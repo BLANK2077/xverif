@@ -280,3 +280,51 @@ def test_line_branch_gap_counts(xverif_fixture, tmp_path, monkeypatch):
             assert payload["gap_count"] == payload["coverage"]["missing"]
     finally:
         instance.close()
+
+
+def test_assert_exports_cross_backend(xverif_fixture, tmp_path, monkeypatch):
+    resources = xverif_fixture("xcov.exclusion")
+    vdb = resources / "exclusion.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    loop = Loop(vdb)
+    try:
+        cpp_dir = tmp_path / "cpp-assert"
+        assert loop.call("export.assert", {
+            "output": {"path": str(cpp_dir), "allow_absolute_path": True},
+        })["ok"]
+        cpp_artifact = cpp_dir / "assert.json"
+        cpp_gap = json.loads(cpp_artifact.read_text())["gaps"][0]
+        responses = _run_backend("urg", vdb, [
+            {"api_version": "xcov.v1", "request_id": "0",
+             "action": "session.open", "target": {"vdb": str(vdb)},
+             "args": {"name": "pya"}},
+            {"api_version": "xcov.v1", "request_id": "1",
+             "action": "exclude.add", "target": {"session_id": "pya"},
+             "args": {"exports": [{"path": str(cpp_artifact), "items": [
+                 {"gap_id": cpp_gap["gap_id"], "reason": "as"}]}]}},
+        ], tmp_path)
+        assert responses[-1]["ok"], responses[-1]
+
+        py_dir = tmp_path / "py-assert"
+        responses = _run_backend("urg", vdb, [
+            {"api_version": "xcov.v1", "request_id": "0",
+             "action": "session.open", "target": {"vdb": str(vdb)},
+             "args": {"name": "pya2"}},
+            {"api_version": "xcov.v1", "request_id": "1",
+             "action": "export.assert", "target": {"session_id": "pya2"},
+             "args": {"output": {"path": str(py_dir),
+                                 "allow_absolute_path": True}}},
+        ], tmp_path)
+        assert responses[1]["ok"], responses[1]
+        py_artifact = py_dir / "assert.json"
+        py_gap = json.loads(py_artifact.read_text())["gaps"][0]
+        cpp_response = loop.call("exclude.add", {"exports": [{
+            "path": str(py_artifact),
+            "items": [{"gap_id": py_gap["gap_id"], "reason": "as"}],
+        }]})
+        assert cpp_response["ok"], cpp_response
+        assert cpp_response["data"]["items"][0]["status"] == "changed"
+    finally:
+        loop.close()
