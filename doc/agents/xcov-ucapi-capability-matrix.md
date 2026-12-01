@@ -43,7 +43,7 @@
 | `exclude.unload_all` | 清空 | 清空 | 既有 suite | pending |
 | `exclude.csv.validate` | 逐行完整校验 | 较弱 | 待补 CSV probe | gap |
 | `exclude.csv.apply` | 两种方言 | code/toggle CSV 双向可应用；container 受 Python 自消费 schema 影响 | capability suite 覆盖 code toggle CSV 双向 | partial |
-| `exclude.csv.compile` | 四类 artifact | four files；C++ code.el 仍含全部，functional/container 另写；assertion 空 | roundtrip probe 文件大小 | partial |
+| `exclude.csv.compile` | 四类 artifact | C++ 按 kind 写 code/functional/container；assertion 空 | roundtrip + cpp_actions | confirmed |
 | `exclude.csv.format` | 稳定顺序 | 稳定顺序 | 既有 suite | pending |
 | `exclude.csv.export` | reason CSV | code/toggle 行已按 Python 方言输出 source_file/object/bin | code/toggle roundtrip probe | partial |
 
@@ -52,7 +52,7 @@
 ### P0
 
 1. export 已存在目录行为差异（C++ `OUTPUT_ALREADY_EXISTS`，Python 当前接受）。
-2. CSV 容器跨后端 control（Python 自消费响应 schema 也失败）与 `csv.compile` 语义分布。
+2. CSV 容器跨后端 control（Python 自消费响应 schema 已修复）。
 
 ### P1
 

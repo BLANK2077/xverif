@@ -187,8 +187,8 @@ weight 查询返回 null/-1；`covdbAttributes` 没有 weight 对象。
 
 | 场景 | 结果 |
 |---|---|
-| C++ CSV → Python `exclude.csv.apply` | `RESPONSE_SCHEMA_INVALID` |
-| Python CSV → Python `exclude.csv.apply`（control） | 同样 `RESPONSE_SCHEMA_INVALID` |
+| C++ CSV → Python `exclude.csv.apply` | 成功（容器补 coverage_ref 后） |
+| Python CSV → Python `exclude.csv.apply`（control） | 成功 |
 | Python CSV → C++ `exclude.csv.apply` | 成功，metrics 与源一致 |
 | C++ EL → Python `exclude.load` | 成功，metrics 与源一致 |
 | Python EL → C++ `exclude.load` | 成功，metrics 与源一致 |
@@ -196,11 +196,11 @@ weight 查询返回 null/-1；`covdbAttributes` 没有 weight 对象。
 `csv.compile` 四个文件都存在，但内容分布不同：
 
 - `urg`：`container.el` 296 bytes，`code.el` 0；其余 0；
-- `ucapi`：`code.el` 320 bytes、`container.el` 215 bytes、
-  `functional.el` 170 bytes、`assertion.el` 0；C++ 仍把多种 kind 合并进 code.el。
+- `ucapi`：code.el 仅保留 header（无 container 记录）、container.el 215 bytes、
+  functional.el 170 bytes、assertion.el 0。
 
-即两边都能 compile，但 artifact 语义/分布仍不兼容。CSV 的 Python 容器自消费
-control 也失败，说明该响应 schema 错误不是 C++ CSV 方言独有。
+C++ 已按 kind 分离 code/container/functional；assertion 无记录时为空。
+Python 容器自消费 schema 问题已单独修复。
 
 ### export path policy
 

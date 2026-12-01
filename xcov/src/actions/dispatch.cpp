@@ -3177,6 +3177,59 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
     };
     try {
         sess.backend->save_exclusions(code_tmp);
+        // Native UCAPI writes every kind into one EL. Keep code objects in
+        // code.el and leave container/functional records to their artifacts.
+        {
+            std::ifstream input(code_tmp);
+            std::vector<std::string> output;
+            std::vector<std::string> block;
+            bool in_block = false;
+            bool has_code = false;
+            bool in_functional = false;
+            auto is_code_line = [](const std::string& line) {
+                static const char* prefixes[] = {
+                    "Block ", "Toggle ", "Branch ", "Condition ", "FSM ",
+                    "Transition ", "Assert ", "Cover ", "Sequence "};
+                for (const char* prefix : prefixes) {
+                    if (line.rfind(prefix, 0) == 0) return true;
+                }
+                return false;
+            };
+            auto flush = [&]() {
+                if (in_block && has_code) {
+                    output.insert(output.end(), block.begin(), block.end());
+                }
+                block.clear();
+                in_block = false;
+                has_code = false;
+            };
+            std::string line;
+            while (std::getline(input, line)) {
+                if (line.rfind("INSTANCE:", 0) == 0) {
+                    flush();
+                    in_block = true;
+                    in_functional = false;
+                    block.push_back(line);
+                } else if (line.rfind("covergroup", 0) == 0) {
+                    flush();
+                    in_functional = true;
+                } else if (in_functional) {
+                    continue;
+                } else if (in_block) {
+                    block.push_back(line);
+                    if (is_code_line(line)) has_code = true;
+                } else {
+                    output.push_back(line);
+                }
+            }
+            flush();
+            std::string filtered;
+            for (const auto& item : output) {
+                filtered += item;
+                filtered.push_back('\n');
+            }
+            write_file(code_tmp, filtered);
+        }
         staged.emplace_back(code_tmp, code_el);
         std::string functional_el =
             "//==================================================\n"

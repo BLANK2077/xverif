@@ -208,7 +208,7 @@ XVERIF_TEST_EXECUTION_ENV=host .conda-xverif/bin/pytest --xverif-gate regression
 
 仍待补：
 
-- `csv.compile` 四类 EL 语义隔离不完整；
+- `csv.compile` 四类 EL 已按 kind 分离；
 - strict 未覆盖/混合场景；
 - loaded EL / EL→CSV 最终矩阵；
 - `per_instance=0` / 多 instance 的 weight 回归。
