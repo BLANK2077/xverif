@@ -84,6 +84,21 @@ variant type=8 top::top_cg
 结论：C++ 能遍历 covergroup/coverpoint/cross/bin；当前 summary 只实现 covergroup
 是 C++ 实现缺口，不是 UCAPI 无法提供对象。
 
+functional EL 测试：
+
+```text
+covergroup 级 status 后 EL 353 bytes:
+  covergroup top::top_cg
+  coveritem "cp_data"
+  coveritem "cr_result"
+
+coverpoint-only exclude.functional.add:
+  status changed / target_count=3，但 export.exclude EL 0 bytes
+```
+
+结论：covergroup EL 可用；coverpoint/cross EL 仍缺，Phase 3 需要合成或找到正确对象
+status 写入方式之前，不应再把它写成“UCAPI 完全不可用”。
+
 ## 4. backend capability probe
 
 `probe_backend.py` 对两个后端发送同一组请求。
@@ -106,6 +121,36 @@ variant type=8 top::top_cg
 - `ucapi`：instance JSON/XOUT，没有 raw 文件；
 - `urg` functional/assert：有 `grpinfo.txt`/`asserts.txt` 等 raw 文本；
 - `ucapi` functional/assert：只有 JSON/XOUT。
+
+### CSV / EL round trip
+
+同一实例排除分别由每个后端产生 CSV/EL，再由另一后端消费：
+
+| 场景 | 结果 |
+|---|---|
+| C++ CSV → Python `exclude.csv.apply` | `RESPONSE_SCHEMA_INVALID`（Python 无法读 C++ ref 方言） |
+| Python CSV → C++ `exclude.csv.apply` | 成功，metrics 与源一致 |
+| C++ EL → Python `exclude.load` | 成功，metrics 与源一致 |
+| Python EL → C++ `exclude.load` | 成功，metrics 与源一致 |
+
+`csv.compile` 四个文件都存在，但内容分布不同：
+
+- `urg`：`container.el` 296 bytes，`code.el` 0；其余 0；
+- `ucapi`：`code.el` 320 bytes，`container.el` 0；其余 0。
+
+即两边都能 compile，但 artifact 语义/分布不兼容；C++ 仍把多种 kind 合并进 code.el。
+
+### export path policy
+
+同一请求（绝对路径 + `allow_absolute_path=true`）：
+
+| 场景 | urg | ucapi |
+|---|---|---|
+| 输出在 `XVERIF_XCOV_EXPORT_ROOTS` 外 | `OUTPUT_PATH_UNSAFE` | 成功 |
+| 路径含 `..` | `OUTPUT_PATH_UNSAFE` | 成功 |
+| 已存在目录 | 成功（probe 未形成拒绝） | 成功 |
+
+C++ 需要补 roots/`..`/symlink 策略；Python 已执行。
 
 ### strict
 

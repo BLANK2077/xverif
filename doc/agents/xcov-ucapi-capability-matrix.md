@@ -31,21 +31,21 @@
 | `export.code_coverage` | JSON/XOUT/raw URG | JSON/XOUT；raw 缺失 | 产物对比：Python 有 `raw/modinfo.urg.txt`，C++ 无 | gap |
 | `export.functional_coverage` | JSON/XOUT/raw + Markdown | JSON/XOUT | 产物对比：Python 有 `grpinfo.txt`/`functional.md`，C++ 无 | gap |
 | `export.assert` | JSON/XOUT/raw + Markdown | JSON/XOUT | 产物对比：Python 有 `asserts.txt`，C++ 无 | gap |
-| `exclude.load` | NPI EL load | UCAPI EL load | 待补双向 EL probe | pending |
+| `exclude.load` | NPI EL load | UCAPI EL load | 双向 EL probe 均成功且 metrics 一致 | confirmed |
 | `exclude.add` refs | 支持 | 支持 | 既有 suite | pending |
 | `exclude.add` exports | 支持 | 返回 `ACTION_NOT_IMPLEMENTED` | backend probe 待构造 export payload | gap |
 | `exclude.remove` | 支持 | 支持 | 既有 suite | pending |
 | `exclude.instance.add` | XML exact scopes + NPI setter | instance bulk | ABI/backend probe：父 scope self-only，child 不变 | confirmed |
 | `exclude.instance.remove` | 记录 ownership | baseline/delta | 既有 suite；probe 待补 | pending |
-| `exclude.functional.add` | covergroup/coverpoint/cross | 状态可写；EL 缺失 | 待补 functional EL probe | gap |
-| `exclude.functional.remove` | 同上 | 同上 | 待补 | gap |
-| `export.exclude` | native EL | native EL | 待补 path/EL 对比 | pending |
+| `exclude.functional.add` | covergroup/coverpoint/cross | covergroup EL 可写；coverpoint/cross EL 为空 | ABI functional EL probe + C++ coverpoint-only probe | partial |
+| `exclude.functional.remove` | 同上 | 同上 | 待补 | partial |
+| `export.exclude` | native EL | native EL | 双向 EL load 均成功 | confirmed |
 | `exclude.unload_all` | 清空 | 清空 | 既有 suite | pending |
 | `exclude.csv.validate` | 逐行完整校验 | 较弱 | 待补 CSV probe | gap |
-| `exclude.csv.apply` | 两种方言 | 当前 ref 方言 | 待补双向 CSV | pending |
-| `exclude.csv.compile` | 四类 artifact | 全部写 code.el | 待补产物 probe | gap |
+| `exclude.csv.apply` | 两种方言 | 能读 Python CSV；C++ CSV 不被 Python 接受 | roundtrip probe | partial |
+| `exclude.csv.compile` | 四类 artifact | 四文件存在但内容全在 code.el | roundtrip probe 文件大小 | gap |
 | `exclude.csv.format` | 稳定顺序 | 稳定顺序 | 既有 suite | pending |
-| `exclude.csv.export` | reason CSV | reason CSV | 待补双向 CSV | pending |
+| `exclude.csv.export` | reason CSV | reason CSV | C++ CSV 可被 C++ 消费，Python 不能读 | partial |
 
 ## 当前已知 P0/P1
 
@@ -58,7 +58,7 @@
 5. functional/assert export 的 raw/Markdown 证据。
 6. export 路径策略（roots/`..`/symlink/已存在目录）。
 7. CSV 双向方言、`csv.compile` 四类 EL。
-8. coverpoint/cross EL。
+8. coverpoint/cross EL（covergroup EL 已确认可用）。
 
 ### P1
 
@@ -80,9 +80,14 @@
   不变。证据：`backend-1/2`。
 - functional 层级：covergroup→variant→coverpoint→bins/cross 可通过
   `qualified_iterate`/`iterate(kObjects)` 到达；cross 类型为 `kCrossObj`。证据：`abi-functional-1/2`。
+- functional EL：covergroup 级 status 后 EL 非空（`covergroup`/`coveritem`）；
+  coverpoint-only 的 `exclude.functional.add` 返回 changed/target_count=3，但 EL 为空。
+  covergroup 可用、coverpoint/cross EL 仍缺。
 - C++ 后端 coverpoint/cross 分组当前返回 `ACTION_NOT_IMPLEMENTED`；Python 返回行。
 - C++ code export 产物没有 raw；Python 有 `raw/modinfo.urg.txt`；Python
   functional/assert 有 raw 文本，C++ 没有。
+- EL 双向 load 成功且 metrics 一致；CSV 只有 Python→C++ 成功，C++→Python 失败。
+- C++ export 接受 roots 外路径和 `..`；Python 拒绝。
 - C++ edge `metrics.list` 7 行（含 functional 2/2），Python 6 行（无 functional 行）；
   这是 zero/empty 行语义差异，Phase 1 处理。
 

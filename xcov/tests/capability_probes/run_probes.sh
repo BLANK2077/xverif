@@ -35,6 +35,10 @@ for run in 1 2; do
   done
   "$PYTHON" "$PROBE_DIR/probe_backend.py" \
     >"$RESULT_DIR/backend-${run}.json" 2>"$RESULT_DIR/backend-${run}.err"
+  "$PYTHON" "$PROBE_DIR/probe_policy.py" \
+    >"$RESULT_DIR/policy-${run}.json" 2>"$RESULT_DIR/policy-${run}.err"
+  "$PYTHON" "$PROBE_DIR/probe_roundtrip.py" \
+    >"$RESULT_DIR/roundtrip-${run}.json" 2>"$RESULT_DIR/roundtrip-${run}.err"
 done
 
 (cd "$RESULT_DIR" && sha256sum abi-*.txt backend-*.json > SHA256SUMS)

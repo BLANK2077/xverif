@@ -40,6 +40,8 @@ recorded in `doc/agents/xcov-ucapi-probe-results.md`.
 ```bash
 .conda-xverif/bin/python xcov/tests/capability_probes/probe_backend.py \
   > xcov/tests/capability_probes/results/backend.json
+.conda-xverif/bin/python xcov/tests/capability_probes/probe_policy.py
+.conda-xverif/bin/python xcov/tests/capability_probes/probe_roundtrip.py
 ```
 
 It runs `tools/xcov --stdio-loop` once per backend and records response

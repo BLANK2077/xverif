@@ -320,6 +320,28 @@ void probe_functional(const UcapiLibrary& api, const ScopeHandles& handles,
                             api.get(variant, nullptr, handles.test, ucapi::kType),
                             api.get_str(variant, ucapi::kFullName) ?: "(null)");
                 print_type(api, variant, nullptr, handles.test, 2);
+                ucapi::Handle fobjs = api.iterate(variant, ucapi::kObjects);
+                ucapi::Handle fobj;
+                while (fobjs != nullptr && (fobj = api.scan(fobjs)) != nullptr) {
+                    const std::string fname =
+                        api.get_str(fobj, ucapi::kName) ?: "";
+                    if (fname != "cp_data" && fname != "cr_result") continue;
+                    const int before = api.get(fobj, variant, handles.test,
+                                               ucapi::kCovStatus);
+                    const int rc = api.set(fobj, variant, handles.test,
+                                           ucapi::kCovStatus,
+                                           before | kExcludedAtReportTime);
+                    const int after = api.get(fobj, variant, handles.test,
+                                              ucapi::kCovStatus);
+                    std::printf("  set functional %s rc=%d status %d->%d\n",
+                                fname.c_str(), rc, before, after);
+                }
+                if (fobjs != nullptr) api.release(fobjs);
+                const std::string functional_el = prefix + "-functional.el";
+                std::printf("  functional_el=%d path=%s\n",
+                            api.save_exclude_file(
+                                handles.test, functional_el.c_str(), "w"),
+                            functional_el.c_str());
             }
             if (variants != nullptr) api.release(variants);
             if (groups_seen >= 3) break;
