@@ -122,6 +122,18 @@ coverpoint-only exclude.functional.add:
 - `urg` functional/assert：有 `grpinfo.txt`/`asserts.txt` 等 raw 文本；
 - `ucapi` functional/assert：只有 JSON/XOUT。
 
+### line/branch gaps
+
+`xcov.exclusion` fixture（scope `top`）两个后端导出：
+
+```text
+urg:   line 1/1, branch 1/1 (gap_count/missing)
+ucapi: line 1/1, branch 1/1
+```
+
+结论：line/branch gap 身份和计数在该 fixture 上一致，已加入
+`xcov.cpp_capability`。
+
 ### zero-weight / 0-coverable
 
 `xcov.zero_coverable`（`zero_weight_cg`）对比：

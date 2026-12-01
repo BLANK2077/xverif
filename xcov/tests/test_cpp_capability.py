@@ -258,3 +258,25 @@ def test_functional_exports_cross_backend(loop, tmp_path, xverif_fixture):
     }]})
     assert cpp_response["ok"], cpp_response
     assert cpp_response["data"]["items"][0]["status"] == "changed"
+
+
+def test_line_branch_gap_counts(xverif_fixture, tmp_path, monkeypatch):
+    resources = xverif_fixture("xcov.exclusion")
+    database = resources / "exclusion.vdb"
+    if not database.is_dir():
+        pytest.skip(f"fixture VDB missing: {database}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    instance = Loop(database)
+    try:
+        out = tmp_path / "gaps"
+        response = instance.call("export.code_coverage", {
+            "scopes": ["top"], "metrics": ["line", "branch"],
+            "output": {"path": str(out), "allow_absolute_path": True},
+        })
+        assert response["ok"], response
+        for metric in ("line", "branch"):
+            artifact = next(out.rglob(f"{metric}.json"))
+            payload = json.loads(artifact.read_text())
+            assert payload["gap_count"] == payload["coverage"]["missing"]
+    finally:
+        instance.close()

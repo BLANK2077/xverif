@@ -94,6 +94,8 @@
   export→load 测试；covergroup 仍走 UCAPI 原生 EL。
 - `exclude.add/remove` 的 refs/exports 批次已改为原子：任一 ref 失败会恢复
   基线并返回 `EXCLUSION_APPLY_FAILED`。
+- `xcov.exclusion` fixture：line/branch gap_count 与 coverage.missing 均为 1，
+  C++ 与 Python 一致；已加入 capability suite。
 - C++ edge `metrics.list` 7 行（含 functional 2/2），Python 6 行（无 functional 行）；
   这是 zero/empty 行语义差异，Phase 1 处理。
 
