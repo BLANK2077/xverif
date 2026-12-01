@@ -188,6 +188,32 @@ XVERIF_TEST_EXECUTION_ENV=host .conda-xverif/bin/pytest --xverif-gate regression
 | 路径收紧破坏旧调用 | 文档说明 `XVERIF_XCOV_EXPORT_ROOTS`，测试覆盖 |
 | 范围过大 | 按 Phase 提交/回归，单 Phase 可回滚；计划变更先更新本文件并请用户确认 |
 
+## 11. 执行进度（2026-12-02）
+
+已完成并验证：
+
+- Phase 0 probe 基座、能力矩阵、正反例和重复运行；
+- functional coverpoint/cross、cross 字段；
+- line/branch gap；
+- code/toggle/functional/assert artifact 双向 `exclude.add exports`；
+- code/toggle CSV 双向；
+- export path/gap_id/raw/Markdown；
+- coverpoint/cross EL 合成；
+- refs/exports 批次原子回滚；
+- strict covered scope；
+- 全量 host regression 1699 passed，`xcov.cpp_capability` 11 passed。
+
+仍阻塞或待补：
+
+- zero-weight/0-coverable：Python 0/0，C++ 2/1；UCAPI `covdbWeight`
+  未提供可用区分字段；
+- container CSV：Python 自消费 `RESPONSE_SCHEMA_INVALID`，参考实现问题；
+- `csv.compile` 四类 EL 语义隔离不完整；
+- strict 未覆盖/混合场景；
+- loaded EL / EL→CSV 最终矩阵。
+
+在这些项关闭或经用户确认降级前，本计划不能标记为完成。
+
 ## 10. 假设
 
 - Python `urg` 是能力参考且不做行为修改。
