@@ -314,27 +314,28 @@ def test_csv_compiles_to_el_with_annotation(loop, vdb, tmp_path):
 
 
 def test_instance_exclusion_reaches_el(loop, tmp_path):
-    """Container-level instance exclusion writes object entries to the EL."""
+    """Container-level instance exclusion writes a native INSTANCE section."""
     scopes = _scopes(loop)
     target = next((name for name in scopes if name.count(".") == 1), scopes[0])
+    before = loop.call("metrics.list", {})
     response = loop.call("exclude.instance.add", {
         "items": [{"scope": target, "reason": "instance reason"}],
     })
     assert response["ok"], response
     assert response["data"]["items"][0]["target_count"] > 0
+    after = loop.call("metrics.list", {})
+    key = lambda row: (row["metric"], row["covered"], row["coverable"])
+    assert [key(row) for row in after["data"]["items"]] != \
+        [key(row) for row in before["data"]["items"]]
 
     el_path = tmp_path / "instance.el"
     exported = loop.call("export.exclude", {
         "output": {"path": str(el_path), "allow_absolute_path": True},
     })
     assert exported["ok"], exported
-    object_lines = [
-        line for line in el_path.read_text(encoding="utf-8").splitlines()
-        if line.strip() and not line.strip().startswith("//")
-        and not line.strip().startswith(("CHECKSUM:", "INSTANCE:", "MODULE:",
-                                         "ANNOTATION:"))
-    ]
-    assert object_lines, "instance exclusion produced no EL object rows"
+    text = el_path.read_text(encoding="utf-8")
+    assert "INSTANCE:" in text and target in text, text[:400]
+    assert 'ANNOTATION: "instance reason"' in text, text[:400]
 
 
 def test_condition_and_decision_groups(loop, tmp_path):
@@ -2572,3 +2573,102 @@ def test_assertion_csv_readd_survives_family_remove(xverif_fixture, tmp_path):
             [key(row) for row in readd["data"]["items"]]
     finally:
         loop.close()
+
+
+def test_instance_bulk_does_not_touch_child_scope(loop, tmp_path):
+    """Bulk instance status is self-only; recursive expansion adds children."""
+    target = "top.u_core0"
+    child = "top.u_core0.g_pipe.u_proc.u_reg_a"
+    before_child = loop.call("scope.summary",
+                             {"scope": child, "metrics": ["line"]})
+    assert before_child["ok"], before_child
+    added = loop.call("exclude.instance.add", {
+        "items": [{"scope": target, "reason": "parent only"}],
+    })
+    assert added["ok"], added
+    after_child = loop.call("scope.summary",
+                            {"scope": child, "metrics": ["line"]})
+    before_row = before_child["data"]["items"][0]
+    after_row = after_child["data"]["items"][0]
+    for field in ("covered", "coverable", "missing", "coverage_pct"):
+        assert after_row[field] == before_row[field], (field, before_row, after_row)
+    el_path = tmp_path / "parent-only.el"
+    assert loop.call("export.exclude", {
+        "output": {"path": str(el_path), "allow_absolute_path": True},
+    })["ok"]
+    text = el_path.read_text()
+    assert f"INSTANCE:{target}" in text
+    assert f"INSTANCE:{child}" not in text
+    assert loop.call("exclude.instance.remove", {
+        "items": [{"scope": target}],
+    })["ok"]
+
+
+def test_instance_bulk_el_round_trip(loop, vdb, tmp_path):
+    """A native INSTANCE-only EL must load and reproduce the same metrics."""
+    target = "top.u_core0"
+    assert loop.call("exclude.instance.add", {
+        "items": [{"scope": target, "reason": "bulk reason"}],
+    })["ok"]
+    before = loop.call("metrics.list", {})
+    el_path = tmp_path / "bulk-instance.el"
+    assert loop.call("export.exclude", {
+        "output": {"path": str(el_path), "allow_absolute_path": True},
+    })["ok"]
+    env = _env()
+    env["XVERIF_XCOV_LOG_DIR"] = str(tmp_path / "logs-2")
+    fresh = Loop([str(CPP_BINARY), "--stdio-loop"], env, vdb)
+    try:
+        assert fresh.call("exclude.load", {"paths": [str(el_path)]})["ok"]
+        after = fresh.call("metrics.list", {})
+        key = lambda row: (row["metric"], row["covered"], row["coverable"])
+        assert [key(row) for row in after["data"]["items"]] == \
+            [key(row) for row in before["data"]["items"]]
+        assert fresh.call("exclude.unload_all", {"confirm": True})["ok"]
+        pristine = fresh.call("metrics.list", {})
+        assert [key(row) for row in pristine["data"]["items"]] != \
+            [key(row) for row in after["data"]["items"]]
+    finally:
+        fresh.close()
+
+
+def test_instance_bulk_preserves_assertion_and_functional_metrics(loop):
+    before = loop.call("metrics.list", {})
+    assert loop.call("exclude.instance.add", {
+        "items": [{"scope": "top.u_core0", "reason": "bulk"}],
+    })["ok"]
+    after = loop.call("metrics.list", {})
+    keep = {"assert", "functional"}
+    select = lambda response: [
+        (row["metric"], row["covered"], row["coverable"])
+        for row in response["data"]["items"] if row["metric"] in keep
+    ]
+    assert select(after) == select(before)
+
+
+def test_instance_bulk_recursive_covers_child_scopes(loop, tmp_path):
+    """Recursive mode sets every exact scope, including child instances."""
+    parent = "top.u_core0"
+    child = "top.u_core0.g_pipe.u_proc.u_reg_a"
+    before = loop.call("metrics.list", {})
+    added = loop.call("exclude.instance.add", {
+        "items": [{"scope": parent, "recursive": True, "reason": "tree"}],
+    })
+    assert added["ok"], added
+    after = loop.call("metrics.list", {})
+    key = lambda row: (row["metric"], row["covered"], row["coverable"])
+    assert [key(row) for row in after["data"]["items"]] != \
+        [key(row) for row in before["data"]["items"]]
+    el_path = tmp_path / "recursive-bulk.el"
+    assert loop.call("export.exclude", {
+        "output": {"path": str(el_path), "allow_absolute_path": True},
+    })["ok"]
+    text = el_path.read_text()
+    assert f"INSTANCE:{parent}" in text
+    assert f"INSTANCE:{child}" in text
+    assert loop.call("exclude.instance.remove", {
+        "items": [{"scope": parent, "recursive": True}],
+    })["ok"]
+    final = loop.call("metrics.list", {})
+    assert [key(row) for row in final["data"]["items"]] == \
+        [key(row) for row in before["data"]["items"]]

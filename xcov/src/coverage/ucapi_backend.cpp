@@ -1478,6 +1478,46 @@ std::size_t exclude_subtree(const UcapiLibrary& api, ucapi::Handle obj,
     return changed;
 }
 
+struct ScopeLeafPlan {
+    std::vector<ExclusionKey> keys;
+};
+
+void collect_subtree_leaf_plan(const UcapiLibrary& api, ucapi::Handle obj,
+                               ucapi::Handle region, ucapi::Handle test,
+                               const std::string& scope_name,
+                               const std::string& metric,
+                               const std::string& parent_path,
+                               ScopeLeafPlan* plan) {
+    const int type = api.get(obj, region, nullptr, ucapi::kType);
+    if (is_leaf_type(type)) {
+        const int status = api.get(obj, region, test, ucapi::kCovStatus);
+        if (status & ucapi::kStatusExcludedAtReportTime) return;
+        const std::string leaf_name = safe_str(api.get_str(obj, ucapi::kName));
+        ExclusionKey key;
+        key.scope = scope_name;
+        key.metric = metric;
+        key.full_name = scope_name + "." +
+                        (parent_path.empty() ? leaf_name
+                                             : parent_path + "." + leaf_name);
+        key.object_handle = api.make_persistent(obj);
+        key.region_handle = api.make_persistent(region);
+        plan->keys.push_back(std::move(key));
+        return;
+    }
+    if (type != ucapi::kContainer) return;
+    ucapi::Handle kids = api.iterate(obj, ucapi::kObjects);
+    if (kids == nullptr) return;
+    const std::string node_name = safe_str(api.get_str(obj, ucapi::kName));
+    const std::string child_path =
+        parent_path.empty() ? node_name : parent_path + "." + node_name;
+    ucapi::Handle kid;
+    while ((kid = api.scan(kids)) != nullptr) {
+        collect_subtree_leaf_plan(api, kid, region, test, scope_name, metric,
+                                  child_path, plan);
+    }
+    api.release(kids);
+}
+
 } // namespace
 
 bool UcapiBackend::exclude_assertion(const std::string& full_name,
@@ -1995,6 +2035,89 @@ std::size_t UcapiBackend::exclude_scope(
              scope.full_name.compare(0, scope_name.size(), scope_name) == 0 &&
              scope.full_name[scope_name.size()] == '.');
         if (match) targets.push_back(&scope);
+    }
+    // UCAPI/NPI both expose an instance-level report-time status. Setting it
+    // once covers all of that instance's own code leaves without touching
+    // child instances; recursive mode still expands to one call per exact
+    // scope. Strict mode keeps the leaf-by-leaf path so its covered-object
+    // preflight/contract is unchanged.
+    if (exclusion_policy_ != "strict") {
+        const int excluded_bit = ucapi::kStatusExcludedAtReportTime;
+        std::size_t changed = 0;
+        for (const ScopeInfo* scope : targets) {
+            if (scope->handle == nullptr) continue;
+            ScopeLeafPlan plan;
+            ucapi::Handle metrics = api.iterate(test_, ucapi::kMetrics);
+            if (metrics == nullptr) continue;
+            ucapi::Handle metric;
+            while ((metric = api.scan(metrics)) != nullptr) {
+                if (api.is_assert_metric(metric) ||
+                    api.is_testbench_metric(metric) ||
+                    api.is_path_metric(metric)) {
+                    continue;
+                }
+                const std::string metric_name = ucapi_metric_key(
+                    safe_str(api.get_str(metric, ucapi::kName)));
+                ucapi::Handle persistent_metric = api.make_persistent(metric);
+                ucapi::Handle raw_region = api.get_qualified_handle(
+                    scope->handle, persistent_metric, ucapi::kIdentity);
+                if (raw_region != nullptr) {
+                    ucapi::Handle region = api.make_persistent(raw_region);
+                    api.release(raw_region);
+                    ucapi::Handle objects = api.iterate(region, ucapi::kObjects);
+                    if (objects != nullptr) {
+                        ucapi::Handle object;
+                        while ((object = api.scan(objects)) != nullptr) {
+                            collect_subtree_leaf_plan(
+                                api, object, region, test_, scope->full_name,
+                                metric_name, "", &plan);
+                        }
+                        api.release(objects);
+                    }
+                    api.release(region);
+                }
+                api.release(persistent_metric);
+            }
+            api.release(metrics);
+            if (plan.keys.empty()) continue;
+            const int scope_status =
+                api.get(scope->handle, nullptr, test_, ucapi::kCovStatus);
+            const int rc = api.set(scope->handle, nullptr, test_,
+                                   ucapi::kCovStatus,
+                                   scope_status | excluded_bit);
+            (void)rc;
+            // Some object types (notably a few synthetic/legacy leaves) do
+            // not inherit the instance bit; complete those individually.
+            for (auto& key : plan.keys) {
+                const int status = api.get(key.object_handle,
+                                           key.region_handle, test_,
+                                           ucapi::kCovStatus);
+                if (!(status & excluded_bit)) {
+                    api.set(key.object_handle, key.region_handle, test_,
+                            ucapi::kCovStatus, status | excluded_bit);
+                }
+            }
+            if (!reason.empty()) {
+                api.set_annotation(scope->handle, "cov_comment",
+                                   reason.c_str());
+                api.set_durable(nullptr, test_, scope->handle, 1);
+            }
+            changed += plan.keys.size();
+            if (changed_keys != nullptr) {
+                changed_keys->insert(changed_keys->end(),
+                                     plan.keys.begin(), plan.keys.end());
+            } else {
+                for (const auto& key : plan.keys) {
+                    api.release(key.object_handle);
+                    if (key.region_handle != nullptr) {
+                        api.release(key.region_handle);
+                    }
+                }
+            }
+        }
+        changed += exclude_assertions(scope_name, recursive, true, reason,
+                                      changed_keys);
+        return changed;
     }
     std::size_t changed = 0;
     ucapi::Handle metrics = api.iterate(test_, ucapi::kMetrics);

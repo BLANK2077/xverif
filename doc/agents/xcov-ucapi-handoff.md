@@ -1,6 +1,6 @@
 # xcov UCAPI C++ 重写 · 交接说明（Handoff）
 
-> 交接时间：2026-11-25。当前 HEAD：`3e7d7bb`。
+> 交接时间：2026-12-01。当前 HEAD：以 `git log -1` 为准。
 > 本文给下一个会话用：现状、已验证/未验证、已知限制、验证命令、待办。
 
 ## 1. 项目与代码位置
@@ -8,7 +8,7 @@
 | 项 | 值 |
 |---|---|
 | 仓库 | `$REPO`（仓库根，当前工作目录） |
-| 当前分支 | `master`，HEAD `3e7d7bb`（已推送 GitHub） |
+| 当前分支 | `master`（已推送 GitHub；HEAD 以 `git log -1` 为准） |
 | 构建 | `make -C xcov`（`-O2 -g`，产物 `xcov/bin/xcov`，不入 git） |
 | 入口 | `tools/xcov`（默认 `XVERIF_XCOV_BACKEND=urg` 走 Python；`=ucapi` 走 C++，可选试用） |
 | 计划文档 | `doc/agents/xcov-ucapi-plan-v2.md`（含历次 review 修复记录和已知限制） |
@@ -40,7 +40,7 @@ Schema/action 元数据是**生成物**：`xcov/xcov/schemas_data/v1/`（63 个 
 `test_schema_export.py` 校验等价性。**不要手改 JSON**，改 Python 定义后重新导出。
 
 > 2026-11-25 更新：第十七轮 review 后按有边界收尾处理，已完成修复（HEAD 之后另行提交）。
-> `xcov.cpp_actions` 现为 87 个用例；query/sort/overflow、run_manifest、
+> `xcov.cpp_actions` 现为 91 个用例；query/sort/overflow、run_manifest、
 > session.close dirty reason、CSV line selector/身份、ref 缓存上限均已实现。
 > 详细修复表与最新已知限制见 `doc/agents/xcov-ucapi-plan-v2.md`
 > 「第六轮 review 修复」和「剩余已知限制」。
@@ -72,8 +72,10 @@ Schema/action 元数据是**生成物**：`xcov/xcov/schemas_data/v1/`（63 个 
 
 见 `doc/agents/xcov-ucapi-plan-v2.md` 末节，摘要：
 
-1. **recursive instance 排除在超大库 >60 s**：`covdb_set_exclude_all_iter` 实测不产生 exclusion，
-   只能逐 leaf；1180 万 leaf 时不可用。单 leaf 正常。
+1. **recursive instance 排除**：default 已改为 instance-level bulk（`covdb_set(scope,NULL,test,
+   kCovStatus,status|64)`，每个 exact scope 一次）；strict 仍逐 leaf 预检。
+   `covdb_set_exclude_all_iter` 是 leaf 级 API（value=64），不是递归方法。
+   instance EL 现在是 `ANNOTATION:` + `INSTANCE:`。
 2. **coverpoint/cross 的 exclusion 在 EL 中不产出对象**（status 可写，EL 空）。
 3. `group_by=coverpoint|cross` 返回 `ACTION_NOT_IMPLEMENTED`（schema 仍声明支持）。
 4. functional summary 的 `missing` 与 `export.functional_coverage.gap_count` 粒度不同。

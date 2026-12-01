@@ -34,7 +34,7 @@
 | 所有对象类型（5/9/10/15/16）都支持 `covdbLineNo` | 探测输出 |
 | `covdb_save_annotations_file` / `load_annotations_file` 各种 mode 均返回 -1 | probe 输出 |
 | `covdb_get_exclusions` 能读 EL 的 metric → container，但 container 上 `get_annotation` 返回 null | probe 输出 |
-| `covdb_set_exclude_all_iter` 对 instance handle 返回 0 但不生效；对 region 返回 -1 | probe 输出 |
+| `covdb_set_exclude_all_iter` 是 leaf 级 API：`value` 必须是 `covdbStatusExcludedAtReportTime`（64），container/region 无效；旧 probe 传 1 且选了无 Line 对象的 `u_core0`，结论作废 | 2026-12-01 复测 |
 | `covdbExpanded` relation 返回 null；`covdbGuid` 对 instance 返回 null | probe 输出 |
 
 ## 验收标准
@@ -46,7 +46,7 @@
 | `exclude.functional.*` | 对 `covergroup`/`coverpoint`/`cross` 三种 `target_kind` 排除后，`export.exclude` 的 EL 出现对应功能覆盖率对象 |
 | instance annotation | `exclude.instance.add(reason)` 后 EL 里每个 INSTANCE 段都有 `ANNOTATION: "<reason>"` |
 | CSV 语义 | `exclude.csv.validate` 对空 scope/未知列/缺列逐行报错；`apply` 返回每行 status；`format` 幂等且 `write=false` 不落盘 |
-| 去丑 | `exclude_scope`/`restore_scope` 不再逐叶子调用（若 `set_exclude_all_iter` 验证失败则保留并写明原因）；错误走 `covdb_set_error_callback` |
+| 去丑 | default 模式的 `exclude_scope` 改为 instance-level bulk；strict 保留逐 leaf 预检；`restore_scope`/delta 仍按 exact leaf 清理 |
 | 测试 | `xcov.cpp_actions` 新增 ≥8 个用例；`xcov.cpp_parity` 新增 condition/branch payload 对拍 |
 | 回归 | `pytest --xverif-gate regression -n auto` 全绿 |
 | 发布 | commit 中文、`git status --short` 只含本任务文件、tag `xverif-1.0.3` + release |
@@ -63,8 +63,7 @@
 
 目标：把 4 个未确认的 API 用法钉子钉死，决定后续用不用。
 
-1. `covdb_set_exclude_all_iter`：用 backend 已验证的 `region`/`object` 组合重试；确认正确三元组与生效判据
-   （`get_exclude_all_iter` + EL 产物）。
+1. `covdb_set_exclude_all_iter`：已确认不是递归 API。正确形态是 leaf + `value=covdbStatusExcludedAtReportTime`（64）；递归应改用 instance-level `covdb_set(scope, NULL, test, covdbCovStatus, status|64)`。
 2. `covdb_get_annotation` 读 EL：`get_exclusions` → metric → container → **递归到 leaf** 后再读 `cov_comment`。
 3. `covdbGuid` 在 line/toggle leaf 上是否可用（可用则评估替代自算 sha256）。
 4. `covdb_set_error_callback` 签名与实际回调行为（能否拿到 code/message）。
@@ -110,7 +109,7 @@
 
 ### 阶段 6：去丑（原生 API 替换）
 
-1. 若阶段 1 确认 `set_exclude_all_iter` 可用：`exclude_scope` 改一次调用；否则保留逐叶子并注释原因。
+1. `exclude_scope` default 模式改为 instance-level bulk：每个 exact scope 一次 `covdb_set(scope,NULL,test,kCovStatus,status|64)`；strict 保留逐 leaf 预检。`set_exclude_all_iter` 不用于生产路径。
 2. 接 `covdb_set_error_callback`：`UcapiLibrary` 注册回调，`api.get`/`api.set` 失败时抛结构化 `Error`，
    替代现在的 stderr 依赖。
 3. `ref_locators_` 缓存扩展到 `exclude.load` / `csv.compile` 生成的 ref，减少 `find_by_ref` 全树扫描。
@@ -143,7 +142,7 @@
 
 | 风险 | 处理 |
 |---|---|
-| `set_exclude_all_iter` 用法验证失败 | 保留逐叶子实现，在注释和 md 里写明"UCAPI 该 API 对 qualified region 不可用" |
+| `set_exclude_all_iter` 仅 leaf 级 | 不作为递归 API；default 使用 instance-level status bulk，strict 保留 leaf 预检 |
 | `get_exclusions` 读不到 annotation | 保留自研 `el_parser` 读路径，不删除 |
 | `decision_groups` 的 branch 树结构与 Python 版不完全一致 | 只保证语义对齐（at/expression/covered/coverable），字段名对齐，不承诺逐字符相同 |
 | condition 的 `terms` 顺序 | 按 UCAPI 对象顺序，不承诺与 URG 报告顺序一致 |
@@ -172,6 +171,45 @@
 
 `decision_groups` 保持在独立扫描中（已验证稳定），未并入 `scan_code`，因为
 container/cross 判定在合并扫描里出现过回归。
+
+## 递归 instance 排除语义（2026-12-01）
+
+UCAPI 的 instance-level `covdbCovStatus` 才是递归排除路径：
+
+```c
+int status = covdb_get(scope, NULL, test, covdbCovStatus);
+covdb_set(scope, NULL, test, covdbCovStatus,
+          status | covdbStatusExcludedAtReportTime);
+```
+
+实测：
+
+- 对 `top.u_core0.g_pipe.u_proc` 一次 set，Line/Toggle/Branch 自身 leaf 全部排除；
+- 子 instance `u_reg_a` 的 leaf 不受影响；
+- EL 写 `ANNOTATION:` + `INSTANCE:`，不再逐 leaf 展开；
+- annotation/durable 可挂在 instance 上；
+- recursive 仍需按 URG XML 展开 exact scopes，每个 scope 调一次。
+
+落地后 `xcov.modinfo_edge_layouts` 的 `route_matrix` recursive add：旧实现约 0.06s /
+5126 leaf keys；instance bulk 约 0.023s；remove 走 family baseline 约 0.005s。
+bulk 会覆盖旧 leaf walk 漏掉的 Toggle 对象（5422 keys），metrics 与 Python NPI 一致
+（全部 code metric 被排除）。
+
+Python/URG 后端的 exclusion 是同一模型：`_exclude_container` 展开 exact scopes，
+`set_exclusion_locator` 对 `npiCovInstance` 调 `set_status_excluded_at_report_time`，
+不逐 leaf。C++ 之前逐 leaf 是性能瓶颈，不是 UCAPI 能力限制。
+
+`covdb_set_exclude_all_iter` 的正确用法（仅作记录，不进入生产路径）：
+
+- `value` 必须是 `covdbStatusExcludedAtReportTime`（64），不是 1；
+- 只对 leaf 生效，container/region 返回 0 或无效果；
+- 实测 Line/Branch/Condition 有效，Toggle/Assert 无效；
+- `get_exclude_all_iter` 返回 “excluded by all” 标志，不是 `covdbCovStatus`；
+- `set value=0` 只清标志，不清 status；恢复需 `covdb_set(... status & ~64)`。
+
+strict 模式两套后端都有原生支持：C++ 用 `covdb_configure(covdbExcludeMode,"strict")`，
+Python 用 `cov.ConfigOpt.ExclusionInStrictMode`。C++ 另外保留整请求 covered 预检；
+本轮不改变 strict 语义。
 
 ## 子 agent review 后的修复（2026-11-25）
 
@@ -220,10 +258,9 @@ review 发现的问题与处理：
 
 已知限制（未修，probe 验证后记录）：
 
-- **recursive instance 排除在超大库上不可用**：`covdb_set_exclude_all_iter` 实测 rc=0 但
-  EL 为空（不产生 exclusion），只能逐 leaf 设置。large_summary（3001 scope / 约 1180 万
-  leaf）上 `exclude.instance.add top recursive=true` 超过 60 秒。单 leaf 正常（0.02s），
-  restore 更慢（逐 leaf 读 status）。
+- recursive instance 的旧实现逐 leaf 设置；2026-12-01 已改为 instance-level bulk（见
+  “递归 instance 排除语义”）。`covdb_set_exclude_all_iter` 是 leaf 级 API，不是递归方法，
+  `value` 必须传 64。
 - **assertion 排除没有可用路径**：`export.assert` 不产出 coverage_ref，`exclude.add` 的
   `exports` 参数未实现，CSV assertion 行走 `exclude_leaf` 匹配不到 test 级容器。
 - `export.code_coverage` 的 `raw` 字段指向不存在的文件。
@@ -485,9 +522,24 @@ tombstone 身份匹配漏了 assertion 的 `metric`（CSV 复加断言在 family
 验证：xcov.unit 179、xcov.cpp_parity 3、xcov.cpp_actions 87、skills.xverif 20；
 全量 host regression 1679 passed, 39 subtests passed。
 
-## 剩余已知限制（2026-11-25 第十七轮 review 后）
+## 递归 instance bulk 落地（2026-12-01）
 
-- recursive instance 排除在超大库仍 >60s（`covdb_set_exclude_all_iter` 不可用，只能逐 leaf）。
+| 项 | 处理 |
+|---|---|
+| default instance 排除 | `exclude_scope` 先收集 exact-scope 的 leaf keys，再对每个 instance 调一次 `covdb_set(scope,NULL,test,kCovStatus,status\|64)`；逐 key 校验并补齐漏项 |
+| annotation/EL | annotation 挂 instance，EL 为 native `ANNOTATION:` + `INSTANCE:`；不再逐 leaf object 行 |
+| strict | 保持逐 leaf + 整请求 covered 预检，不改为 bulk |
+| delta/ownership | 仍保留 leaf `ExclusionKey`，remove/reapply/target_count 语义不变；family baseline bulk restore 不变 |
+| 测试 | 新增 self-only/child、EL round-trip、assert/functional 保持 3 个用例；cpp_actions 90 passed |
+| 性能 | edge `route_matrix` recursive add 约 0.06s → 0.023s；remove 约 0.005s；metrics 与 Python NPI 一致 |
+
+验证：xcov.unit 179、xcov.cpp_parity 3、xcov.cpp_actions 91、skills.xverif 20；
+全量 host regression 1683 passed, 39 subtests passed。
+
+## 剩余已知限制（2026-12-01 递归 bulk 落地后）
+
+- strict 策略的 recursive instance 排除仍逐 leaf 预检；超大库（约 1180 万 leaf）仍可能 >60s。
+  default 策略已改为 instance-level bulk，不再逐 leaf 设置。
 - coverpoint/cross 的 exclusion 在 EL 中不产出对象（UCAPI 限制）。
 - `group_by=coverpoint|cross` 返回 `ACTION_NOT_IMPLEMENTED`（schema 仍声明支持）。
 - functional summary 的 `missing` 与 `export.functional_coverage.gap_count` 粒度不同。
@@ -522,8 +574,8 @@ tombstone 身份匹配漏了 assertion 的 `metric`（CSV 复加断言在 family
 | 3 exclude.functional.* | 完成（covergroup/coverpoint/cross） |
 | 4 annotation 与 EL | 完成（instance 排除写出 ANNOTATION） |
 | 5 CSV 语义 | 完成（validate 逐行必填列/空值校验；apply/format 已有；compile 走新路径） |
-| 6 去丑 | 完成（set_exclude_all_iter 不采用并记录；error callback 已接；annotation 持久化 bug 已修） |
-| 7 测试 | 完成（cpp_actions 当前 87 个用例） |
+| 6 去丑 | 完成（default instance bulk；strict 保留 leaf 预检；error callback 已接） |
+| 7 测试 | 完成（cpp_actions 当前 91 个用例） |
 | 8 清理与发布 | 完成（最终 `xverif-1.0.3`；默认 urg、ucapi 可选试用） |
 
 ## 实施中发现的额外 bug

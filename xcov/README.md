@@ -187,7 +187,10 @@ bsub process；失败不会改走 direct。
 open 时生成/读取固定 URG summary，不会 import pynpi 或调用 `cov.open`。Python 后端首次
 exclusion 操作才创建 NPI 上下文；此时
 `strict` 在双参数接口上把 `cov.ConfigOpt.ExclusionInStrictMode` 传给 `cov.open`，
-拒绝把已覆盖对象设为 report-time exclusion；xcov 从不公开 `ExcludeByStmtLevel`。同名
+拒绝把已覆盖对象设为 report-time exclusion；xcov 从不公开 `ExcludeByStmtLevel`。
+C++/UCAPI 后端对应使用 `covdb_configure(covdbExcludeMode, "strict")`，并额外保留 xcov
+的整请求 covered 预检；两种后端的 instance 排除都按 exact scope 设置，EL 使用 native
+`ANNOTATION:` + `INSTANCE:` 形态。同名
 alive session 返回 `SESSION_EXISTS`；同一 native 进程的其它 alive name 返回
 `SESSION_CAPACITY_EXCEEDED`。xcov 不比较旧、新 VDB，不复用旧 backend，也不隐式关闭后重开。
 需要切换 VDB 时，调用方必须先显式执行 `session.close`，再发起新的
@@ -531,7 +534,7 @@ XVERIF_TEST_EXECUTION_ENV=host .conda-xverif/bin/pytest --xverif-gate regression
 ```
 
 `xcov.cpp_parity` 对比 C++/UCAPI 与 Python `urg` 参考后端；当前收尾基线为
-`xcov.unit` 179、`xcov.cpp_parity` 3、`xcov.cpp_actions` 87 个用例。已知限制以
+`xcov.unit` 179、`xcov.cpp_parity` 3、`xcov.cpp_actions` 91 个用例。已知限制以
 [doc/agents/xcov-ucapi-plan-v2.md](../doc/agents/xcov-ucapi-plan-v2.md) 的
 “剩余已知限制”为准。
 

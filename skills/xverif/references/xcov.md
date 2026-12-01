@@ -196,6 +196,8 @@ assert export（输出目录内保留 `asserts.txt`，并生成 `assert.json`、
   视图隐藏，应重新导出当前 gap，不能绕过 wrapper 调低层 `handle_by_name` 猜测对象。
   不要构造或发送已删除的 `args.selectors`。`coverage_ref` 只在生成它的 session 内有效。
 - 容器 action 全部先预检再原子设置。递归 instance 的 reason 展开为 exact target metadata；
+  默认策略下每个 exact instance 一次 instance-level report-time status 设置，EL 为
+  `ANNOTATION:` + `INSTANCE:`（不保证逐 leaf object 行）；strict 仍逐 leaf 预检。
   remove 只按已记录 ownership 移除，不根据当前 XML 重新扩大范围。同一 exact target 若被不同
   reason 或 expansion root 请求，返回 `TARGET_OWNERSHIP_CONFLICT`。
 - `container_exclusions.csv` 是可选第四份 sidecar，保存 instance/group/point/cross exact target；
