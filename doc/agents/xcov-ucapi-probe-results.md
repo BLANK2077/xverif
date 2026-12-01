@@ -122,6 +122,18 @@ coverpoint-only exclude.functional.add:
 - `urg` functional/assert：有 `grpinfo.txt`/`asserts.txt` 等 raw 文本；
 - `ucapi` functional/assert：只有 JSON/XOUT。
 
+### zero-weight / 0-coverable
+
+`xcov.zero_coverable`（`zero_weight_cg`）对比：
+
+- Python covergroup：`covered=0, coverable=0`；
+- C++ covergroup：`covered=1, coverable=2`；
+- Python coverpoint summary：空；C++ 返回 `cp_zero_weight`（1/2）和
+  `cp_all_ignored`（0/0）。
+
+UCAPI `covdbWeight`（enum 90）对该 variant 返回 `-1`，未找到可区分的
+weight 字段。zero-weight 归一是当前明确剩余 gap，不能用名称特判。
+
 ### CSV / EL round trip
 
 同一实例排除分别由每个后端产生 CSV/EL，再由另一后端消费：

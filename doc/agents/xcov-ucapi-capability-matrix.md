@@ -26,7 +26,7 @@
 | `scope.children` | 层级枚举 | 层级枚举 | 既有 suite | pending |
 | `scope.search` | query 过滤 | query 过滤 | 既有 suite | pending |
 | `code_coverage.summary` | code 聚合 | code 聚合 | backend probe 均 ok | confirmed |
-| `functional_coverage.summary` | covergroup/coverpoint/cross | covergroup/coverpoint/cross | 已实现；`test_functional_summary_coverpoint_and_cross`；zero-weight 待核 | partial |
+| `functional_coverage.summary` | covergroup/coverpoint/cross | covergroup/coverpoint/cross；zero-weight 计数偏大 | 已实现；zero_coverable probe 仍差 2/1 vs 0/0 | partial |
 | `assert.summary` | assertion 行 | assertion 行 | backend probe 均 ok | confirmed |
 | `export.code_coverage` | JSON/XOUT/raw URG；gap_id | JSON/XOUT/raw（C++ 生成文本）；稳定 gap_id | exports probe：均产出 `T0001`；raw 已落盘 | partial |
 | `export.functional_coverage` | JSON/XOUT/raw + Markdown | JSON/XOUT/raw txt/Markdown；cross 字段已输出 | 已补 `functional.txt`/`functional.md` | partial |
