@@ -42,10 +42,10 @@
 | `export.exclude` | native EL | native EL | 双向 EL load 均成功 | confirmed |
 | `exclude.unload_all` | 清空 | 清空 | 既有 suite | pending |
 | `exclude.csv.validate` | 逐行完整校验 | 较弱 | 待补 CSV probe | gap |
-| `exclude.csv.apply` | 两种方言 | 能读 Python CSV；C++ CSV 的 Python 消费受 Python 自身响应 schema 问题影响 | roundtrip probe + Python 自产 control | pending |
+| `exclude.csv.apply` | 两种方言 | code/toggle CSV 双向可应用；container 受 Python 自消费 schema 影响 | code/toggle roundtrip probe | partial |
 | `exclude.csv.compile` | 四类 artifact | four files；C++ code.el 仍含全部，functional/container 另写；assertion 空 | roundtrip probe 文件大小 | partial |
 | `exclude.csv.format` | 稳定顺序 | 稳定顺序 | 既有 suite | pending |
-| `exclude.csv.export` | reason CSV | reason CSV | 两后端均能产出四个 CSV；容器 CSV 的 Python 自消费也失败 | pending |
+| `exclude.csv.export` | reason CSV | code/toggle 行已按 Python 方言输出 source_file/object/bin | code/toggle roundtrip probe | partial |
 
 ## 当前已知 P0/P1
 
@@ -83,7 +83,9 @@
 - C++ code export 产物没有 raw；Python 有 `raw/modinfo.urg.txt`；Python
   functional/assert 有 raw 文本，C++ 没有。
 - EL 双向 load 成功且 metrics 一致。CSV 的 Python 容器自消费也会
-  `RESPONSE_SCHEMA_INVALID`，因此不能把 C++→Python 失败直接归因于 C++ 方言。
+  `RESPONSE_SCHEMA_INVALID`，因此不能把容器失败直接归因于 C++ 方言。
+- code/toggle CSV 双向应用已验证：C++→Python 请求成功，Python→C++
+  toggle coverable 147→349。
 - C++ export 已补 roots/`..`/symlink：roots 外和 `..` 均 `OUTPUT_PATH_UNSAFE`；
   已存在目录 C++ 返回 `OUTPUT_ALREADY_EXISTS`，Python 当前 probe 仍成功。
 - C++ code export 已有稳定 `gap_id`（toggle `T0001`）、Python 兼容的

@@ -2476,9 +2476,13 @@ nlohmann::json Dispatcher::action_csv_export(const nlohmann::json& req) {
         std::vector<std::string> fields;
     };
     std::map<std::string, std::vector<OutRow>> new_rows;
-    auto push_row = [&](const std::string& kind, const std::string& source_file,
+    auto push_row = [&](const std::string& kind, std::string source_file,
                         std::vector<std::string> fields) {
-        new_rows[kind].push_back(OutRow{source_file, std::move(fields)});
+        if (kind != "container" && source_file.empty()) {
+            source_file = "unknown";
+        }
+        new_rows[kind].push_back(OutRow{std::move(source_file),
+                                        std::move(fields)});
     };
     for (const auto& item : sess.exclusion_records) {
         const ExclusionRecord& record = item.second;
@@ -2506,9 +2510,31 @@ nlohmann::json Dispatcher::action_csv_export(const nlohmann::json& req) {
                       record.reason});
 
         } else {
+            std::string object = record.name;
+            std::string bin = record.bin;
+            if (record.metric == "toggle" && bin.empty()) {
+                const std::string full = record.full_name.empty()
+                                             ? record.name
+                                             : record.full_name;
+                const std::size_t arrow = full.find(" -> ");
+                const std::size_t dot =
+                    arrow == std::string::npos
+                        ? std::string::npos
+                        : full.rfind('.', arrow);
+                if (dot != std::string::npos) {
+                    std::string prefix = full.substr(0, dot);
+                    const std::size_t bit = prefix.find('[');
+                    if (bit != std::string::npos) prefix.resize(bit);
+                    const std::size_t last_dot = prefix.rfind('.');
+                    object = last_dot == std::string::npos
+                                 ? prefix
+                                 : prefix.substr(last_dot + 1);
+                    bin = full.substr(dot + 1);
+                }
+            }
             push_row("code", record.source_file,
-                     {record.scope, record.metric, record.line, record.name,
-                      record.bin, record.reason});
+                     {record.scope, record.metric, record.line, object,
+                      bin, record.reason});
         }
     }
     if (sess.exclusion_records.empty()) {
@@ -2647,6 +2673,15 @@ nlohmann::json Dispatcher::action_csv_export(const nlohmann::json& req) {
         }
         for (const auto& row : added) {
             groups[row.source_file].push_back(&row);
+        }
+        if (std::string(spec.kind) != "container") {
+            auto ungrouped = groups.find(std::string());
+            if (ungrouped != groups.end()) {
+                auto& merged = groups["unknown"];
+                merged.insert(merged.end(), ungrouped->second.begin(),
+                              ungrouped->second.end());
+                groups.erase(ungrouped);
+            }
         }
         auto group_rows = groups.find(std::string());
         if (group_rows != groups.end()) {
@@ -3065,7 +3100,11 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
                                          ? row.value("object")
                                          : row.value("bin");
             bool ok = false;
-            if (metric == "line" && name.empty() && !line_text.empty()) {
+            if (metric == "toggle" && !row.value("bin").empty()) {
+                ok = sess.backend->set_toggle_edge(
+                    scope, name, row.value("bin"), true, reason);
+            } else if (metric == "line" && name.empty() &&
+                       !line_text.empty()) {
                 // CSV line selector: exclude the line-metric leaves on the
                 // requested source line inside this scope.
                 int line_no = 0;
@@ -3703,7 +3742,11 @@ nlohmann::json Dispatcher::action_csv_apply(const nlohmann::json& req) {
                     name.compare(0, prefix.size(), prefix) == 0
                         ? name
                         : scope + "." + name;
-                if (metric == "line" && name.empty() && !line_text.empty()) {
+                if (metric == "toggle" && !row.value("bin").empty()) {
+                    row_ok = sess.backend->set_toggle_edge(
+                        scope, name, row.value("bin"), true, reason);
+                } else if (metric == "line" && name.empty() &&
+                           !line_text.empty()) {
                     int line_no = 0;
                     row_ok = parse_canonical_line(line_text, &line_no) &&
                              sess.backend->exclude_line(scope, line_no, reason,

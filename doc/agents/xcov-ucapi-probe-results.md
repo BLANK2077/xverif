@@ -193,6 +193,14 @@ C++ 已补 roots/`..`/symlink 策略；已存在目录行为仍与 Python 不同
 - functional artifact 双向消费也成功（FC0001）；assert 在 comprehensive
   没有可用 gap，待其他 fixture。
 
+### code/toggle CSV cross-backend
+
+- C++ code CSV -> Python `exclude.csv.apply`：请求成功（source_file 分组和
+  toggle object/bin 采用 Python 方言）。
+- Python code CSV -> C++ `exclude.csv.apply`：成功，toggle coverable
+  147→349。
+- container CSV 仍受 Python 容器自消费 schema 问题影响。
+
 ### strict
 
 两个后端对 `top.u_core0` covered scope 的 strict `exclude.instance.add` 都返回
