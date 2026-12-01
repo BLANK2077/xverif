@@ -1869,15 +1869,21 @@ def _apply_csv_refs_transactionally(sess, resolutions: List[Json]) -> List[Json]
         rows: List[Json] = []
         try:
             for resolution in resolutions:
-                result = (
-                    sess.backend.set_exclusion_locator(
-                        resolution["locators"][0], True, test="merged",
+                if resolution["coverage_kind"] == "container":
+                    locator = resolution["locators"][0]
+                    result = sess.backend.set_exclusion_locator(
+                        locator, True, test="merged",
                     )
-                    if resolution["coverage_kind"] == "container"
-                    else sess.backend.set_exclusion(
+                    # Container locators do not own a session coverage_ref;
+                    # the response contract still requires a stable identity.
+                    result.setdefault(
+                        "coverage_ref",
+                        "container:" + str(locator.get("scope") or ""),
+                    )
+                else:
+                    result = sess.backend.set_exclusion(
                         resolution["coverage_refs"][0], True, test="merged",
                     )
-                )
                 result.pop("_csv_row", None)
                 rows.append(result)
                 if result["status"] == "failed":

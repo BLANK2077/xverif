@@ -134,6 +134,27 @@ ucapi: line 1/1, branch 1/1
 结论：line/branch gap 身份和计数在该 fixture 上一致，已加入
 `xcov.cpp_capability`。
 
+### UCAPI weight API 审计（2026-12-02）
+
+对 `zero_coverable` fixture 的 `zero_weight_cg` 直接探测：
+
+| API | covergroup/coverpoint | bin |
+|---|---|---|
+| `covdb_get(..., covdbWeight=4)` | `1` | `-1` |
+| `covdb_get_integer_annotation("weight")` | `1` | `-1` |
+| `covdb_get_annotation("weight")` | null | null |
+| `covdb_get_real(..., weight=4)` | `-1.0` | `0.0` |
+| `covdb_get(..., covdbDeepCoverable=8)` | `-1` | `-1` |
+| `covdb_get(..., covdbCoverable=7)` | `2` | `-1` |
+
+`covdb_get_real` 在 **normal comprehensive fixture 的 bin** 上也返回 `0.0`，
+因此不能把 real=0 当作零权重；annotation/weight/deep 都没有可用区分。
+VDB 文件内也没有可解析的 `weight` 文本。
+
+结论：当前 UCAPI 不暴露“effective weight”或“weight=0 bin”的稳定字段；
+zero-weight 只能从 Python/NPI/URG 参考实现看到，不能靠一个未文档化的
+`get_real` 猜测。
+
 ### zero-weight / 0-coverable
 
 `xcov.zero_coverable`（`zero_weight_cg`）对比：

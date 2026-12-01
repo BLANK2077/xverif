@@ -407,3 +407,40 @@ def test_csv_code_cross_backend(loop, tmp_path, xverif_fixture):
     after = {row["metric"]: row["coverable"]
              for row in loop.call("metrics.list")["data"]["items"]}
     assert after["toggle"] < before["toggle"]
+
+
+def test_container_csv_cross_backend(loop, tmp_path, xverif_fixture):
+    vdb = xverif_fixture("xcov.comprehensive") / "comprehensive.vdb"
+    cpp_csv = tmp_path / "container-cpp"
+    assert loop.call("exclude.instance.add", {"items": [{
+        "scope": "top.u_core0", "reason": "container"}]})["ok"]
+    assert loop.call("exclude.csv.export", {
+        "directory": str(cpp_csv), "allow_absolute_path": True,
+    })["ok"]
+    responses = _run_backend("urg", vdb, [
+        {"api_version": "xcov.v1", "request_id": "0",
+         "action": "session.open", "target": {"vdb": str(vdb)},
+         "args": {"name": "pyc"}},
+        {"api_version": "xcov.v1", "request_id": "1",
+         "action": "exclude.csv.apply", "target": {"session_id": "pyc"},
+         "args": {"directory": str(cpp_csv)}},
+    ], tmp_path)
+    assert responses[-1]["ok"], responses[-1]
+
+    py_csv = tmp_path / "container-py"
+    responses = _run_backend("urg", vdb, [
+        {"api_version": "xcov.v1", "request_id": "0",
+         "action": "session.open", "target": {"vdb": str(vdb)},
+         "args": {"name": "pyc2"}},
+        {"api_version": "xcov.v1", "request_id": "1",
+         "action": "exclude.instance.add", "target": {"session_id": "pyc2"},
+         "args": {"items": [{"scope": "top.u_core0", "reason": "container"}]}},
+        {"api_version": "xcov.v1", "request_id": "2",
+         "action": "exclude.csv.export", "target": {"session_id": "pyc2"},
+         "args": {"directory": str(py_csv),
+                  "allow_absolute_path": True}},
+    ], tmp_path)
+    assert responses[2]["ok"], responses[2]
+    assert loop.call("exclude.unload_all", {"confirm": True})["ok"]
+    applied = loop.call("exclude.csv.apply", {"directory": str(py_csv)})
+    assert applied["ok"], applied

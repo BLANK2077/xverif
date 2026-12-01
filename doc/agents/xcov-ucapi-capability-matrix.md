@@ -57,7 +57,7 @@
 ### P1
 
 1. `csv.validate` 全量校验。
-2. zero-weight / 0/0 行。
+2. zero-weight / 0/0 行：UCAPI weight/annotation/deep/real 均不能区分，C++ 偏大。
 3. loaded EL / EL→CSV。
 4. strict parity 的未覆盖/混合场景矩阵（covered 场景已锁）。
 
