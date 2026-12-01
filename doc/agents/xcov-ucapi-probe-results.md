@@ -96,8 +96,8 @@ coverpoint-only exclude.functional.add:
   status changed / target_count=3，但 export.exclude EL 0 bytes
 ```
 
-结论：covergroup EL 可用；coverpoint/cross EL 仍缺，Phase 3 需要合成或找到正确对象
-status 写入方式之前，不应再把它写成“UCAPI 完全不可用”。
+结论：covergroup EL 可用；coverpoint-only 原生 EL 为空，已改为 C++ 合成
+`covergroup`/`coveritem` 并通过 export→load 测试。
 
 ## 4. backend capability probe
 

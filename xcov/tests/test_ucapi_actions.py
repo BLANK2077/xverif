@@ -2723,3 +2723,27 @@ def test_exclude_add_accepts_own_code_export(loop, tmp_path):
     })
     assert response["ok"], response
     assert response["data"]["items"][0]["status"] == "changed", response
+
+
+def test_functional_coverpoint_cross_el_synth(loop, tmp_path):
+    summary = loop.call("functional_coverage.summary", {
+        "group_by": "coverpoint", "limits": {"max_items": 10},
+    })
+    coverpoint = summary["data"]["items"][0]["coverpoint"]
+    response = loop.call("exclude.functional.add", {
+        "items": [{"target_kind": "coverpoint", "scope": "top",
+                   "covergroup": "top::top_cg", "item": coverpoint,
+                   "reason": "cp el"}],
+    })
+    assert response["ok"], response
+    el_path = tmp_path / "cp.el"
+    exported = loop.call("export.exclude", {
+        "output": {"path": str(el_path), "allow_absolute_path": True},
+    })
+    assert exported["ok"], exported
+    text = el_path.read_text(encoding="utf-8")
+    assert "coveritem " in text and coverpoint in text, text[:400]
+    loaded = loop.call("exclude.load", {
+        "paths": [str(el_path)], "allow_absolute_path": True,
+    })
+    assert loaded["ok"], loaded

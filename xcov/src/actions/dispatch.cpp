@@ -1200,6 +1200,18 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                                        item.full_name);
             gaps.push_back(gap);
         }
+        const std::string raw_text_path = raw_path + "/asserts.txt";
+        const std::string markdown_path = raw_path + "/assert.md";
+        std::string raw_text = "# xcov assertion gaps\n";
+        std::string markdown = "# Assertion gaps\n\n| gap_id | scope | assertion |\n|---|---|---|\n";
+        for (const auto& gap : gaps) {
+            raw_text += gap.value("full_name", std::string()) + "\n";
+            markdown += "| " + gap.value("gap_id", std::string()) + " | " +
+                        gap.value("scope", std::string()) + " | " +
+                        gap.value("full_name", std::string()) + " |\n";
+        }
+        write_file(raw_text_path, raw_text);
+        write_file(markdown_path, markdown);
         const std::string json_path = raw_path + "/assert.json";
         const std::string xout_path = raw_path + "/assert.xout";
         nlohmann::json payload = {
@@ -1545,6 +1557,26 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
             row["evidence"] = nlohmann::json::object();
             rows.push_back(row);
         }
+        const std::string raw_text_path = raw_path + "/functional.txt";
+        const std::string markdown_path = raw_path + "/functional.md";
+        std::string raw_text = "# xcov functional gaps\n";
+        std::string markdown = "# Functional gaps\n\n| gap_id | covergroup | coverpoint | cross | bin |\n|---|---|---|---|---|\n";
+        for (const auto& gap : rows) {
+            const std::string coverpoint =
+                gap["coverpoint"].is_string()
+                    ? gap["coverpoint"].get<std::string>()
+                    : std::string();
+            const std::string cross =
+                gap["cross"].is_string() ? gap["cross"].get<std::string>()
+                                         : std::string();
+            raw_text += gap.value("full_name", std::string()) + "\n";
+            markdown += "| " + gap.value("gap_id", std::string()) + " | " +
+                        gap.value("covergroup", std::string()) + " | " +
+                        coverpoint + " | " + cross + " | " +
+                        gap.value("bin", std::string()) + " |\n";
+        }
+        write_file(raw_text_path, raw_text);
+        write_file(markdown_path, markdown);
         const std::string json_path = raw_path + "/functional.json";
         const std::string xout_path = raw_path + "/functional.xout";
         nlohmann::json payload = {
@@ -2187,6 +2219,32 @@ nlohmann::json Dispatcher::action_export_exclude(const nlohmann::json& req) {
         ensure_directory(path.substr(0, slash));
     }
     sess.backend->save_exclusions(path);
+    // UCAPI writes covergroup-level status natively; coverpoint/cross-only
+    // status changes produce an empty native EL. Preserve those records with
+    // the same covergroup/coveritem sections so the artifact is loadable.
+    std::string functional_el;
+    for (const auto& record : sess.exclusion_records) {
+        const ExclusionRecord& row = record.second;
+        if ((row.target_kind != "coverpoint" && row.target_kind != "cross") ||
+            row.covergroup.empty() || row.item.empty()) {
+            continue;
+        }
+        if (functional_el.empty()) {
+            functional_el =
+                "//==================================================\n"
+                "// This file contains the Excluded objects\n"
+                "// Format Version: 2\n"
+                "//==================================================\n";
+        }
+        functional_el += "ANNOTATION: \"" + row.reason + "\"\n";
+        functional_el += "covergroup " + row.covergroup + "\n";
+        functional_el += "\tcoveritem \"" + row.item + "\"\n";
+    }
+    if (!functional_el.empty()) {
+        std::string existing;
+        if (file_exists(path)) existing = read_file(path);
+        write_file(path, existing + functional_el);
+    }
     nlohmann::json summary_json = completeness_summary(0, 0);
     summary_json["session_id"] = sess.session_id;
     summary_json["output_mode"] = "file";
