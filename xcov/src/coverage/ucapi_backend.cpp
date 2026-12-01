@@ -2554,19 +2554,40 @@ std::size_t UcapiBackend::exclude_functional(const std::string& scope,
                                 api, persistent_variant, nullptr, test_, reason,
                                 excluded, exclusion_policy_ == "strict");
                         } else {
+                            std::function<void(ucapi::Handle)> visit =
+                                [&](ucapi::Handle node) {
+                                    const std::string node_name = safe_str(
+                                        api.get_str(node, ucapi::kName));
+                                    if (target_kind != "covergroup" &&
+                                        node_name == item) {
+                                        changed += exclude_leaf_node(
+                                            api, node, nullptr, test_, reason,
+                                            excluded,
+                                            exclusion_policy_ == "strict");
+                                        return;
+                                    }
+                                    if (target_kind != "bin") return;
+                                    if (api.get(node, persistent_variant, test_,
+                                                ucapi::kType) !=
+                                        ucapi::kContainer) {
+                                        return;
+                                    }
+                                    ucapi::Handle nested =
+                                        api.iterate(node, ucapi::kObjects);
+                                    ucapi::Handle nested_child;
+                                    while (nested != nullptr &&
+                                           (nested_child = api.scan(nested)) !=
+                                               nullptr) {
+                                        visit(nested_child);
+                                    }
+                                    if (nested != nullptr) api.release(nested);
+                                };
                             ucapi::Handle kids =
                                 api.iterate(persistent_variant, ucapi::kObjects);
                             if (kids != nullptr) {
                                 ucapi::Handle kid;
                                 while ((kid = api.scan(kids)) != nullptr) {
-                                    const std::string kid_name = safe_str(
-                                        api.get_str(kid, ucapi::kName));
-                                    if (kid_name == item) {
-                                        changed += exclude_leaf_node(
-                                            api, kid, nullptr, test_, reason,
-                                            excluded,
-                                            exclusion_policy_ == "strict");
-                                    }
+                                    visit(kid);
                                 }
                                 api.release(kids);
                             }

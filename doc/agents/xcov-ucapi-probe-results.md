@@ -166,6 +166,8 @@ C++ 已补 roots/`..`/symlink 策略；已存在目录行为仍与 Python 不同
   `object`/`missing_edges`/`evidence`）。
 - C++ 消费 Python toggle artifact：成功；C++ 新增 signal+transition 的
   toggle edge 定位。
+- functional artifact 双向消费也成功（FC0001）；assert 在 comprehensive
+  没有可用 gap，待其他 fixture。
 
 ### strict
 

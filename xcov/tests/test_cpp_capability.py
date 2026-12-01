@@ -217,3 +217,44 @@ def test_path_policy_rejects_outside_roots(loop):
     })
     assert not response["ok"], response
     assert response["error"]["code"] == "OUTPUT_PATH_UNSAFE"
+
+
+def test_functional_exports_cross_backend(loop, tmp_path, xverif_fixture):
+    vdb = xverif_fixture("xcov.comprehensive") / "comprehensive.vdb"
+    cpp_dir = tmp_path / "cpp-functional"
+    exported = loop.call("export.functional_coverage", {
+        "output": {"path": str(cpp_dir), "allow_absolute_path": True},
+    })
+    assert exported["ok"], exported
+    cpp_artifact = cpp_dir / "functional.json"
+    cpp_gap = json.loads(cpp_artifact.read_text())["gaps"][0]
+    responses = _run_backend("urg", vdb, [
+        {"api_version": "xcov.v1", "request_id": "0",
+         "action": "session.open", "target": {"vdb": str(vdb)},
+         "args": {"name": "pyf"}},
+        {"api_version": "xcov.v1", "request_id": "1",
+         "action": "exclude.add", "target": {"session_id": "pyf"},
+         "args": {"exports": [{"path": str(cpp_artifact), "items": [
+             {"gap_id": cpp_gap["gap_id"], "reason": "fn"}]}]}},
+    ], tmp_path)
+    assert responses[-1]["ok"], responses[-1]
+
+    py_dir = tmp_path / "py-functional"
+    responses = _run_backend("urg", vdb, [
+        {"api_version": "xcov.v1", "request_id": "0",
+         "action": "session.open", "target": {"vdb": str(vdb)},
+         "args": {"name": "pyf2"}},
+        {"api_version": "xcov.v1", "request_id": "1",
+         "action": "export.functional_coverage", "target": {"session_id": "pyf2"},
+         "args": {"output": {"path": str(py_dir),
+                             "allow_absolute_path": True}}},
+    ], tmp_path)
+    assert responses[1]["ok"], responses[1]
+    py_artifact = py_dir / "functional.json"
+    py_gap = json.loads(py_artifact.read_text())["gaps"][0]
+    cpp_response = loop.call("exclude.add", {"exports": [{
+        "path": str(py_artifact),
+        "items": [{"gap_id": py_gap["gap_id"], "reason": "fn"}],
+    }]})
+    assert cpp_response["ok"], cpp_response
+    assert cpp_response["data"]["items"][0]["status"] == "changed"

@@ -33,7 +33,7 @@
 | `export.assert` | JSON/XOUT/raw + Markdown | JSON/XOUT/raw txt/Markdown | 已补 `asserts.txt`/`assert.md` | partial |
 | `exclude.load` | NPI EL load | UCAPI EL load | 双向 EL probe 均成功且 metrics 一致 | confirmed |
 | `exclude.add` refs | 支持 | 支持 | 既有 suite | pending |
-| `exclude.add` exports | 支持 | code/toggle artifact 双向可消费；其他 gap 类型待核 | exports probe：C++↔Python toggle 均成功 | partial |
+| `exclude.add` exports | 支持 | code/toggle/functional artifact 双向可消费；assert 待核 | capability suite 覆盖 toggle/functional 双向 | partial |
 | `exclude.remove` | 支持 | 支持 | 既有 suite | pending |
 | `exclude.instance.add` | XML exact scopes + NPI setter | instance bulk | ABI/backend probe：父 scope self-only，child 不变 | confirmed |
 | `exclude.instance.remove` | 记录 ownership | baseline/delta | 既有 suite；probe 待补 | pending |
@@ -51,7 +51,7 @@
 
 ### P0
 
-1. `exclude.add exports` 的 functional/assert 等非 toggle artifact 跨后端格式。
+1. `exclude.add exports` 的 assert artifact 跨后端格式（code/toggle/functional 已通）。
 2. export 已存在目录行为差异（C++ `OUTPUT_ALREADY_EXISTS`，Python 当前接受）。
 3. CSV 跨后端 control（Python 容器自消费响应 schema 也失败）与 `csv.compile` 语义分布。
 
@@ -87,8 +87,8 @@
 - C++ export 已补 roots/`..`/symlink：roots 外和 `..` 均 `OUTPUT_PATH_UNSAFE`；
   已存在目录 C++ 返回 `OUTPUT_ALREADY_EXISTS`，Python 当前 probe 仍成功。
 - C++ code export 已有稳定 `gap_id`（toggle `T0001`）、Python 兼容的
-  toggle object/missing_edges/evidence 和 raw 文本；Python 可以消费
-  C++ toggle artifact，C++ 也可消费 Python toggle artifact。
+  toggle object/missing_edges/evidence 和 raw 文本；code/toggle/functional
+  artifact 均可双向消费。assert artifact 尚未形成有效 gap 证据。
   functional/assert export 也写 raw txt/Markdown。
 - coverpoint/cross EL 采用 C++ 合成 `covergroup`/`coveritem`，已通过
   export→load 测试；covergroup 仍走 UCAPI 原生 EL。

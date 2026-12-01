@@ -2109,6 +2109,17 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
                             row.at("missing_edges");
                     }
                 }
+                if (metric == "functional") {
+                    for (const char* key : {"covergroup", "coverpoint"}) {
+                        if (row.contains(key) && row.at(key).is_string()) {
+                            synthesized_entry[std::string("functional_") + key] =
+                                row.at(key);
+                        }
+                    }
+                    if (row.contains("bin") && row.at("bin").is_string()) {
+                        synthesized_entry["functional_bin"] = row.at("bin");
+                    }
+                }
                 synthesized.push_back(std::move(synthesized_entry));
             }
         }
@@ -2218,6 +2229,17 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
                                 }
                             }
                         }
+                    } else if (locator_metric == "functional" &&
+                               entry.contains("functional_covergroup")) {
+                        const std::string covergroup =
+                            entry.value("functional_covergroup", std::string());
+                        const std::string bin =
+                            entry.value("functional_bin", std::string());
+                        const std::string target_kind =
+                            bin.empty() ? "covergroup" : "bin";
+                        applied = sess.backend->exclude_functional(
+                                      locator_scope, covergroup, target_kind,
+                                      bin, reason, adding) > 0;
                     } else if (locator_metric != "functional") {
                         applied = adding
                                       ? sess.backend->exclude_leaf(
