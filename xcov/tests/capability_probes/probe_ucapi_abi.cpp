@@ -140,9 +140,7 @@ int count_excluded(const UcapiLibrary& api,
 
 void probe_alliter(const UcapiLibrary& api, const ScopeHandles& handles,
                    const std::string& prefix) {
-    void* library = dlopen(
-        "/home/EDA/synopsys/vcs/X-2025.06-SP1/linux64/lib/libucapi.so",
-        RTLD_NOW);
+    void* library = dlopen(api.library_path().c_str(), RTLD_NOW);
     auto set_all = reinterpret_cast<SetExcludeAllFn>(
         dlsym(library, "covdb_set_exclude_all_iter"));
     auto get_all = reinterpret_cast<GetExcludeAllFn>(

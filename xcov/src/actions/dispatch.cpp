@@ -960,10 +960,56 @@ nlohmann::json Dispatcher::action_functional(const nlohmann::json& req) {
     const nlohmann::json args = req.value("args", nlohmann::json::object());
     const std::string group_by = args.value("group_by", std::string("covergroup"));
     const std::string scope_filter = args.value("scope", std::string());
+    if (group_by == "coverpoint" || group_by == "cross") {
+        const auto level_rows = sess.backend->functional_level_rows(group_by);
+        std::vector<nlohmann::json> rows;
+        rows.reserve(level_rows.size());
+        for (const auto& level : level_rows) {
+            if (!scope_filter.empty() &&
+                !is_descendant(level.scope, scope_filter)) {
+                continue;
+            }
+            nlohmann::json row = nlohmann::json::object();
+            const std::size_t marker = level.full_name.rfind("::");
+            const std::string label =
+                marker == std::string::npos
+                    ? level.full_name
+                    : level.full_name.substr(marker + 2);
+            row[group_by] = label;
+            row["name"] = level.full_name;
+            row["full_name"] = level.full_name;
+            row["covered"] = level.covered;
+            row["coverable"] = level.coverable;
+            row["missing"] = level.coverable > level.covered
+                                 ? level.coverable - level.covered
+                                 : 0;
+            if (level.coverable > 0) {
+                row["coverage_pct"] = py_round(
+                    100.0 * static_cast<double>(level.covered) /
+                        static_cast<double>(level.coverable), 4);
+            } else {
+                row["coverage_pct"] = nullptr;
+            }
+            rows.push_back(std::move(row));
+        }
+        const QuerySpec query_spec = parse_query(args, group_by);
+        rows = filter_rows(rows, query_spec);
+        rows = sort_rows(action, args, rows);
+        for (auto& row : rows) {
+            row.erase("name");
+            row.erase("full_name");
+        }
+        const OutputSlice slice = apply_output(action, args, rows);
+        nlohmann::json summary_json = slice.summary;
+        summary_json["session_id"] = sess.session_id;
+        summary_json["test"] = "merged";
+        return ok_response(req, summary_json,
+                           {{"filters", filters_summary(query_spec)},
+                            {"items", rows_json(slice.rows)}});
+    }
     if (group_by != "covergroup") {
-        throw Error("ACTION_NOT_IMPLEMENTED",
-                    "only group_by=covergroup is implemented by the C++ backend yet",
-                    {{"action", action}});
+        throw Error("SCHEMA_INVALID", "unsupported group_by",
+                    {{"path", "$.args.group_by"}});
     }
     const auto& groups = sess.backend->functional_groups();
     std::vector<const UcapiBackend::FunctionalGroup*> matched;
@@ -1469,8 +1515,12 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
             row["name"] = gap.bin;
             row["full_name"] = gap.full_name;
             row["covergroup"] = gap.covergroup;
-            row["coverpoint"] = gap.coverpoint;
-            row["cross"] = nullptr;
+            row["coverpoint"] = gap.coverpoint.empty()
+                                    ? nlohmann::json(nullptr)
+                                    : nlohmann::json(gap.coverpoint);
+            row["cross"] = gap.cross.empty()
+                               ? nlohmann::json(nullptr)
+                               : nlohmann::json(gap.cross);
             row["bin"] = gap.bin;
             row["covered"] = 0;
             row["coverable"] = 1;

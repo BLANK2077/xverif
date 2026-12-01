@@ -2672,3 +2672,29 @@ def test_instance_bulk_recursive_covers_child_scopes(loop, tmp_path):
     final = loop.call("metrics.list", {})
     assert [key(row) for row in final["data"]["items"]] == \
         [key(row) for row in before["data"]["items"]]
+
+
+def test_functional_summary_coverpoint_and_cross(loop):
+    """C++ exposes the same functional levels as the Python reference."""
+    coverpoint = loop.call("functional_coverage.summary", {
+        "group_by": "coverpoint", "limits": {"max_items": 10},
+    })
+    assert coverpoint["ok"], coverpoint
+    rows = coverpoint["data"]["items"]
+    assert rows and all("coverpoint" in row for row in rows), rows
+    cross = loop.call("functional_coverage.summary", {
+        "group_by": "cross", "limits": {"max_items": 10},
+    })
+    assert cross["ok"], cross
+    cross_rows = cross["data"]["items"]
+    assert cross_rows and all("cross" in row for row in cross_rows), cross_rows
+
+
+def test_functional_export_marks_cross_bins(loop, tmp_path):
+    out = tmp_path / "functional-cross"
+    response = loop.call("export.functional_coverage", {
+        "output": {"path": str(out), "allow_absolute_path": True},
+    })
+    assert response["ok"], response
+    payload = json.loads((out / "functional.json").read_text())
+    assert any(gap.get("cross") for gap in payload["gaps"]), payload["gaps"]

@@ -680,6 +680,111 @@ const std::vector<UcapiBackend::FunctionalGroup>& UcapiBackend::functional_group
     return functional_cache_;
 }
 
+std::vector<UcapiBackend::FunctionalLevelRow>
+UcapiBackend::functional_level_rows(const std::string& group_by) const {
+    std::vector<FunctionalLevelRow> out;
+    if (group_by != "coverpoint" && group_by != "cross") return out;
+    const UcapiLibrary& api = UcapiLibrary::instance();
+    ucapi::Handle metrics = api.iterate(test_, ucapi::kMetrics);
+    if (metrics == nullptr) return out;
+    ucapi::Handle metric;
+    while ((metric = api.scan(metrics)) != nullptr) {
+        if (!api.is_testbench_metric(metric)) continue;
+        ucapi::Handle groups =
+            api.qualified_iterate(test_, metric, ucapi::kDefinitions);
+        if (groups == nullptr) continue;
+        ucapi::Handle group;
+        while ((group = api.scan(groups)) != nullptr) {
+            ucapi::Handle persistent_group = api.make_persistent(group);
+            ucapi::Handle variants = api.qualified_iterate(
+                persistent_group, metric, ucapi::kDefinitions);
+            ucapi::Handle variant;
+            while (variants != nullptr &&
+                   (variant = api.scan(variants)) != nullptr) {
+                ucapi::Handle persistent_variant =
+                    api.make_persistent(variant);
+                const std::string variant_full = safe_str(
+                    api.get_str(persistent_variant, ucapi::kFullName));
+                const std::size_t marker = variant_full.find("::");
+                const std::string scope =
+                    marker == std::string::npos
+                        ? std::string()
+                        : variant_full.substr(0, marker);
+                ucapi::Handle coverpoints = api.iterate(
+                    persistent_variant, ucapi::kObjects);
+                ucapi::Handle coverpoint;
+                while (coverpoints != nullptr &&
+                       (coverpoint = api.scan(coverpoints)) != nullptr) {
+                    const int coverpoint_type = api.get(
+                        coverpoint, persistent_variant, test_, ucapi::kType);
+                    if (coverpoint_type != ucapi::kContainer) continue;
+                    const std::string coverpoint_name = safe_str(
+                        api.get_str(coverpoint, ucapi::kName));
+                    long cross_covered = 0;
+                    long cross_coverable = 0;
+                    bool has_cross = false;
+                    std::function<void(ucapi::Handle)> collect_cross =
+                        [&](ucapi::Handle node) {
+                            const int node_type = api.get(
+                                node, persistent_variant, test_, ucapi::kType);
+                            if (node_type == ucapi::kCrossObj) {
+                                has_cross = true;
+                                cross_covered += api.get(
+                                    node, persistent_variant, test_,
+                                    ucapi::kCovered);
+                                cross_coverable += api.get(
+                                    node, persistent_variant, test_,
+                                    ucapi::kCoverable);
+                                return;
+                            }
+                            if (node_type != ucapi::kContainer) return;
+                            ucapi::Handle nested = api.iterate(
+                                node, ucapi::kObjects);
+                            ucapi::Handle nested_child;
+                            while (nested != nullptr &&
+                                   (nested_child = api.scan(nested)) != nullptr) {
+                                collect_cross(nested_child);
+                            }
+                            if (nested != nullptr) api.release(nested);
+                        };
+                    ucapi::Handle children = api.iterate(
+                        coverpoint, ucapi::kObjects);
+                    ucapi::Handle child;
+                    while (children != nullptr &&
+                           (child = api.scan(children)) != nullptr) {
+                        collect_cross(child);
+                    }
+                    if (children != nullptr) api.release(children);
+                    if (group_by == "cross" && !has_cross) continue;
+                    if (group_by == "coverpoint" && has_cross) continue;
+                    FunctionalLevelRow row;
+                    row.scope = scope;
+                    row.full_name = variant_full + "::" + coverpoint_name;
+                    if (group_by == "cross") {
+                        row.covered = cross_covered;
+                        row.coverable = cross_coverable;
+                    } else {
+                        row.covered = api.get(
+                            coverpoint, persistent_variant, test_,
+                            ucapi::kCovered);
+                        row.coverable = api.get(
+                            coverpoint, persistent_variant, test_,
+                            ucapi::kCoverable);
+                    }
+                    out.push_back(std::move(row));
+                }
+                if (coverpoints != nullptr) api.release(coverpoints);
+                api.release(persistent_variant);
+            }
+            if (variants != nullptr) api.release(variants);
+            api.release(persistent_group);
+        }
+        api.release(groups);
+    }
+    api.release(metrics);
+    return out;
+}
+
 const std::vector<UcapiBackend::AssertionRow>& UcapiBackend::assertions() const {
     if (assertion_cache_valid_) return assertion_cache_;
     const UcapiLibrary& api = UcapiLibrary::instance();
@@ -807,6 +912,12 @@ const std::vector<UcapiBackend::FunctionalGap>& UcapiBackend::functional_gaps() 
                                                         : variant_full.substr(0, marker);
                                                 gap.covergroup = variant_full;
                                                 gap.coverpoint = cp_name;
+                                                if (api.get(bin, persistent_variant,
+                                                            nullptr,
+                                                            ucapi::kType) ==
+                                                    ucapi::kCrossObj) {
+                                                    gap.cross = cp_name;
+                                                }
                                                 gap.bin = safe_str(
                                                     api.get_str(bin, ucapi::kName));
                                                 gap.full_name = variant_full + "." +

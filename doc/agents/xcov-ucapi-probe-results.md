@@ -152,6 +152,14 @@ status 写入方式之前，不应再把它写成“UCAPI 完全不可用”。
 
 C++ 需要补 roots/`..`/symlink 策略；Python 已执行。
 
+### exports
+
+用 Python 生成的 `toggle.gap_id=T0001`：
+
+- Python `exclude.add exports`：成功，toggle 排除 1 个对象；
+- C++ `exclude.add exports`：`ACTION_NOT_IMPLEMENTED`；
+- C++ 生成的 code artifact 中没有 `gaps[].gap_id`，无法作为 exports 输入。
+
 ### strict
 
 两个后端对 `top.u_core0` covered scope 的 strict `exclude.instance.add` 都返回

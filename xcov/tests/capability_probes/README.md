@@ -27,9 +27,9 @@ Usage:
 
 ```bash
 VDB=$(realpath .xverif-test-cache/fixtures/xcov.comprehensive/versions/*/resources/comprehensive.vdb)
-./xcov/tests/capability_probes/build/probe_ucapi_abi alliter "$VDB" /tmp/alliter
-./xcov/tests/capability_probes/build/probe_ucapi_abi instance "$VDB" /tmp/instance
-./xcov/tests/capability_probes/build/probe_ucapi_abi functional "$VDB" /tmp/functional
+./xcov/tests/capability_probes/build/probe_ucapi_abi alliter "$VDB" ${TMPDIR:-/tmp}/alliter
+./xcov/tests/capability_probes/build/probe_ucapi_abi instance "$VDB" ${TMPDIR:-/tmp}/instance
+./xcov/tests/capability_probes/build/probe_ucapi_abi functional "$VDB" ${TMPDIR:-/tmp}/functional
 ```
 
 The probe prints status/get flag/EL paths and must be run twice; results are
@@ -42,11 +42,14 @@ recorded in `doc/agents/xcov-ucapi-probe-results.md`.
   > xcov/tests/capability_probes/results/backend.json
 .conda-xverif/bin/python xcov/tests/capability_probes/probe_policy.py
 .conda-xverif/bin/python xcov/tests/capability_probes/probe_roundtrip.py
+.conda-xverif/bin/python xcov/tests/capability_probes/probe_exports.py
 ```
 
 It runs `tools/xcov --stdio-loop` once per backend and records response
-codes, selected counts, artifact paths and elapsed times. Run it twice for
-reproducibility.
+codes, selected counts, artifact paths and elapsed times. `probe_policy.py`
+checks export roots/`..`, `probe_roundtrip.py` checks CSV/EL cross-backend
+loading, and `probe_exports.py` checks `exclude.add exports` and gap IDs.
+Run each twice for reproducibility.
 
 ## Rules
 

@@ -534,8 +534,8 @@ tombstone 身份匹配漏了 assertion 的 `metric`（CSV 复加断言在 family
 | 测试 | 新增 self-only/child、EL round-trip、assert/functional 保持 3 个用例；cpp_actions 90 passed |
 | 性能 | edge `route_matrix` recursive add 约 0.06s → 0.023s；remove 约 0.005s；metrics 与 Python NPI 一致 |
 
-验证：xcov.unit 179、xcov.cpp_parity 3、xcov.cpp_actions 91、skills.xverif 20；
-全量 host regression 1683 passed, 39 subtests passed。
+验证：xcov.unit 179、xcov.cpp_parity 3、xcov.cpp_actions 93、skills.xverif 20；
+全量 host regression 1685 passed, 39 subtests passed。
 
 ## 剩余已知限制（2026-12-01 递归 bulk 落地后）
 
@@ -576,7 +576,7 @@ tombstone 身份匹配漏了 assertion 的 `metric`（CSV 复加断言在 family
 | 4 annotation 与 EL | 完成（instance 排除写出 ANNOTATION） |
 | 5 CSV 语义 | 完成（validate 逐行必填列/空值校验；apply/format 已有；compile 走新路径） |
 | 6 去丑 | 完成（default instance bulk；strict 保留 leaf 预检；error callback 已接） |
-| 7 测试 | 完成（cpp_actions 当前 91 个用例） |
+| 7 测试 | 完成（cpp_actions 当前 93 个用例） |
 | 8 清理与发布 | 完成（最终 `xverif-1.0.3`；默认 urg、ucapi 可选试用） |
 
 ## 实施中发现的额外 bug

@@ -121,6 +121,15 @@ public:
         double score_pct = 0.0;
         int score_item_count = 0;
     };
+    struct FunctionalLevelRow {
+        std::string scope;
+        std::string full_name;
+        long covered = 0;
+        long coverable = 0;
+    };
+    /// Coverpoint/cross rows for functional_coverage.summary.
+    std::vector<FunctionalLevelRow> functional_level_rows(
+        const std::string& group_by) const;
     struct AssertionRow {
         std::string full_name;
         std::string name;
@@ -140,6 +149,7 @@ public:
         std::string scope;
         std::string covergroup;
         std::string coverpoint;
+        std::string cross;
         std::string bin;
         std::string full_name;
     };

@@ -26,14 +26,14 @@
 | `scope.children` | 层级枚举 | 层级枚举 | 既有 suite | pending |
 | `scope.search` | query 过滤 | query 过滤 | 既有 suite | pending |
 | `code_coverage.summary` | code 聚合 | code 聚合 | backend probe 均 ok | confirmed |
-| `functional_coverage.summary` | covergroup/coverpoint/cross | 仅 covergroup | backend probe：coverpoint/cross 返回 `ACTION_NOT_IMPLEMENTED` | gap |
+| `functional_coverage.summary` | covergroup/coverpoint/cross | covergroup/coverpoint/cross | 已实现；`test_functional_summary_coverpoint_and_cross`；zero-weight 待核 | partial |
 | `assert.summary` | assertion 行 | assertion 行 | backend probe 均 ok | confirmed |
-| `export.code_coverage` | JSON/XOUT/raw URG | JSON/XOUT；raw 缺失 | 产物对比：Python 有 `raw/modinfo.urg.txt`，C++ 无 | gap |
-| `export.functional_coverage` | JSON/XOUT/raw + Markdown | JSON/XOUT | 产物对比：Python 有 `grpinfo.txt`/`functional.md`，C++ 无 | gap |
+| `export.code_coverage` | JSON/XOUT/raw URG；gap_id | JSON/XOUT；无 raw，code gaps 无 gap_id | exports probe：C++ artifact 无可用 gap；Python 有 `T0001` | gap |
+| `export.functional_coverage` | JSON/XOUT/raw + Markdown | JSON/XOUT；cross 字段已输出 | 产物对比：Python 有 `grpinfo.txt`/`functional.md`，C++ 无 | gap |
 | `export.assert` | JSON/XOUT/raw + Markdown | JSON/XOUT | 产物对比：Python 有 `asserts.txt`，C++ 无 | gap |
 | `exclude.load` | NPI EL load | UCAPI EL load | 双向 EL probe 均成功且 metrics 一致 | confirmed |
 | `exclude.add` refs | 支持 | 支持 | 既有 suite | pending |
-| `exclude.add` exports | 支持 | 返回 `ACTION_NOT_IMPLEMENTED` | backend probe 待构造 export payload | gap |
+| `exclude.add` exports | 支持 | 返回 `ACTION_NOT_IMPLEMENTED` | exports probe：Python artifact 可被 Python 消费；C++ 立即报错 | gap |
 | `exclude.remove` | 支持 | 支持 | 既有 suite | pending |
 | `exclude.instance.add` | XML exact scopes + NPI setter | instance bulk | ABI/backend probe：父 scope self-only，child 不变 | confirmed |
 | `exclude.instance.remove` | 记录 ownership | baseline/delta | 既有 suite；probe 待补 | pending |
@@ -51,9 +51,7 @@
 
 ### P0
 
-1. `functional_coverage.summary group_by=coverpoint|cross`。
-2. functional gap 的 `cross` 字段。
-3. `exclude.add exports`。
+1. `exclude.add exports`。
 4. code export `gap_id`、raw artifact。
 5. functional/assert export 的 raw/Markdown 证据。
 6. export 路径策略（roots/`..`/symlink/已存在目录）。
@@ -80,6 +78,8 @@
   不变。证据：`backend-1/2`。
 - functional 层级：covergroup→variant→coverpoint→bins/cross 可通过
   `qualified_iterate`/`iterate(kObjects)` 到达；cross 类型为 `kCrossObj`。证据：`abi-functional-1/2`。
+- C++ `functional_coverage.summary group_by=coverpoint|cross` 已实现，数值与 Python
+  一致；`export.functional_coverage` 的 cross 字段已有值。
 - functional EL：covergroup 级 status 后 EL 非空（`covergroup`/`coveritem`）；
   coverpoint-only 的 `exclude.functional.add` 返回 changed/target_count=3，但 EL 为空。
   covergroup 可用、coverpoint/cross EL 仍缺。
@@ -88,6 +88,8 @@
   functional/assert 有 raw 文本，C++ 没有。
 - EL 双向 load 成功且 metrics 一致；CSV 只有 Python→C++ 成功，C++→Python 失败。
 - C++ export 接受 roots 外路径和 `..`；Python 拒绝。
+- C++ code export 没有带 `gap_id` 的 gap；Python toggle artifact 有 `T0001`，
+  Python 自己可消费，C++ `exclude.add exports` 返回 `ACTION_NOT_IMPLEMENTED`。
 - C++ edge `metrics.list` 7 行（含 functional 2/2），Python 6 行（无 functional 行）；
   这是 zero/empty 行语义差异，Phase 1 处理。
 
