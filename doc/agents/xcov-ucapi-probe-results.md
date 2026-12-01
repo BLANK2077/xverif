@@ -204,7 +204,8 @@ C++ 已补 roots/`..`/symlink 策略；已存在目录行为仍与 Python 不同
 ### strict
 
 两个后端对 `top.u_core0` covered scope 的 strict `exclude.instance.add` 都返回
-`EXCLUSION_APPLY_FAILED`，metrics 不变。
+`EXCLUSION_APPLY_FAILED`，metrics 不变。该 covered 场景已加入
+`xcov.cpp_capability`；未覆盖/混合场景仍未补。
 
 ### instance
 

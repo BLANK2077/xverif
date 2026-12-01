@@ -25,7 +25,7 @@ def _env(backend: str = "ucapi") -> dict:
 
 
 class Loop:
-    def __init__(self, vdb: Path):
+    def __init__(self, vdb: Path, policy: str = "default"):
         self.proc = subprocess.Popen(
             [str(CPP_BINARY), "--stdio-loop"], stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -33,7 +33,8 @@ class Loop:
         )
         ready = self.proc.stdout.readline()
         assert ready.strip(), "stdio-loop did not emit a ready frame"
-        opened = self.call("session.open", {"name": "cap"},
+        opened = self.call("session.open",
+                           {"name": "cap", "exclusion_policy": policy},
                            target={"vdb": str(vdb)})
         assert opened["ok"], opened
 
@@ -328,3 +329,29 @@ def test_assert_exports_cross_backend(xverif_fixture, tmp_path, monkeypatch):
         assert cpp_response["data"]["items"][0]["status"] == "changed"
     finally:
         loop.close()
+
+
+def test_strict_covered_scope_rejected(xverif_fixture, tmp_path, monkeypatch):
+    resources = xverif_fixture("xcov.comprehensive")
+    vdb = resources / "comprehensive.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    cpp = Loop(vdb, policy="strict")
+    try:
+        response = cpp.call("exclude.instance.add", {"items": [{
+            "scope": "top.u_core0", "reason": "strict"}]})
+        assert not response["ok"], response
+        assert response["error"]["code"] == "EXCLUSION_APPLY_FAILED"
+    finally:
+        cpp.close()
+    responses = _run_backend("urg", vdb, [
+        {"api_version": "xcov.v1", "request_id": "0",
+         "action": "session.open", "target": {"vdb": str(vdb)},
+         "args": {"name": "pys", "exclusion_policy": "strict"}},
+        {"api_version": "xcov.v1", "request_id": "1",
+         "action": "exclude.instance.add", "target": {"session_id": "pys"},
+         "args": {"items": [{"scope": "top.u_core0", "reason": "strict"}]}},
+    ], tmp_path)
+    assert not responses[-1]["ok"], responses[-1]
+    assert responses[-1]["error"]["code"] == "EXCLUSION_APPLY_FAILED"

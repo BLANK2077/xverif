@@ -57,10 +57,9 @@
 ### P1
 
 1. `csv.validate` 全量校验。
-3. line/branch container gap。
-4. zero-weight / 0/0 行。
-5. loaded EL / EL→CSV。
-6. strict parity 的完整场景矩阵。
+2. zero-weight / 0/0 行。
+3. loaded EL / EL→CSV。
+4. strict parity 的未覆盖/混合场景矩阵（covered 场景已锁）。
 
 ## 已确认事实（当前 probe）
 
@@ -96,6 +95,8 @@
   基线并返回 `EXCLUSION_APPLY_FAILED`。
 - `xcov.exclusion` fixture：line/branch gap_count 与 coverage.missing 均为 1，
   C++ 与 Python 一致；已加入 capability suite。
+- strict covered scope：C++/Python 均返回 `EXCLUSION_APPLY_FAILED`，已加入
+  capability suite；未覆盖/混合场景仍待补。
 - C++ edge `metrics.list` 7 行（含 functional 2/2），Python 6 行（无 functional 行）；
   这是 zero/empty 行语义差异，Phase 1 处理。
 
