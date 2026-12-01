@@ -476,3 +476,23 @@ def test_zero_weight_summary_matches_urg(xverif_fixture, tmp_path, monkeypatch):
         assert scope["data"]["items"][0]["functional_pct"] is None
     finally:
         loop.close()
+
+
+def test_functional_scope_attribution_edge(xverif_fixture, tmp_path,
+                                           monkeypatch):
+    vdb = xverif_fixture("xcov.modinfo_edge_layouts") / "edge_cases.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    loop = Loop(vdb)
+    try:
+        metrics = loop.call("metrics.list")
+        assert metrics["ok"], metrics
+        assert "functional" not in {
+            row["metric"] for row in metrics["data"]["items"]
+        }
+        scope = loop.call("scope.summary", {"scope": "route_matrix"})
+        assert scope["ok"], scope
+        assert scope["data"]["items"][0]["functional_pct"] is None
+    finally:
+        loop.close()

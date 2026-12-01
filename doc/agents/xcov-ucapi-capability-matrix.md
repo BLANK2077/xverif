@@ -28,8 +28,8 @@
 | `code_coverage.summary` | code 聚合 | code 聚合 | backend probe 均 ok | confirmed |
 | `functional_coverage.summary` | covergroup/coverpoint/cross | covergroup/coverpoint/cross；instance weight 过滤 | zero_coverable 0/0、comprehensive 7/13 均对齐 | confirmed |
 | `assert.summary` | assertion 行 | assertion 行 | backend probe 均 ok | confirmed |
-| `export.code_coverage` | JSON/XOUT/raw URG；gap_id | JSON/XOUT/raw（C++ 生成文本）；稳定 gap_id | exports probe：均产出 `T0001`；raw 已落盘 | partial |
-| `export.functional_coverage` | JSON/XOUT/raw + Markdown | JSON/XOUT/raw txt/Markdown；cross 字段已输出 | 已补 `functional.txt`/`functional.md` | partial |
+| `export.code_coverage` | JSON/XOUT/raw URG；gap_id | JSON/XOUT/raw；gap 分组/身份有差异 | exports/probe：toggle/condition/FSM gap 组数不一致 | partial |
+| `export.functional_coverage` | JSON/XOUT/raw + Markdown | JSON/XOUT/raw txt/Markdown；cross 字段已输出 | 多实例 summary 已对齐；cross gap 组合身份仍差 | partial |
 | `export.assert` | JSON/XOUT/raw + Markdown | JSON/XOUT/raw txt/Markdown | 已补 `asserts.txt`/`assert.md` | partial |
 | `exclude.load` | NPI EL load | UCAPI EL load | 双向 EL probe 均成功且 metrics 一致 | confirmed |
 | `exclude.add` refs | 支持 | 支持 | 既有 suite | pending |
@@ -52,7 +52,8 @@
 ### P0
 
 1. export 已存在目录行为差异（C++ `OUTPUT_ALREADY_EXISTS`，Python 当前接受）。
-2. CSV 容器跨后端 control（Python 自消费响应 schema 已修复）。
+2. `export.code_coverage` gap 分组/身份：functional cross 组合身份、
+   condition 嵌套组、FSM state、toggle signal 分组仍有差异。
 
 ### P1
 

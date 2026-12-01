@@ -134,6 +134,28 @@ ucapi: line 1/1, branch 1/1
 结论：line/branch gap 身份和计数在该 fixture 上一致，已加入
 `xcov.cpp_capability`。
 
+### 独立 UCAPI 遍历审计（2026-12-02）
+
+已修并验证：
+
+- functional scope 归属改为 testbench `top`；edge fixture 不再把 functional
+  挂到 `route_matrix`（C++/Python metrics、scope pct 一致）。
+- functional level rows 按 coverpoint/cross 名称聚合，不再按 3000 个实例
+  拆成 9000/3000 行；large_summary 与 URG 的 3/1 行一致。
+
+仍未关闭（均有真实 fixture 对照）：
+
+- functional cross gap 身份：large_summary 一个 scope C++ 2 行（两个
+  `missing`）vs URG 1 行具体组合；
+- condition 嵌套组：edge `u_leaf` C++ 4 组 vs URG 17 组；
+- FSM state gap：edge C++ 4 vs URG 5（缺 `ERROR` state gap）；
+- toggle gap 分组：edge `u_leaf` 7 vs URG 6，`u_bare` 40 vs URG 9（URG
+  按 signal 一行 + missing_edges 数组）；
+- 部分 scope pct 末位小数差异（C++ 重算 vs URG XML 3 位）。
+
+这些是代码 coverage gap 事实差异，不是 zero-weight 同类 API 认知问题；
+需要按实例/子树修正遍历，不能只改输出格式。
+
 ### UCAPI weight API 审计（2026-12-02）
 
 **关键结论：权重不读 variant/definition，而是读

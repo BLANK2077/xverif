@@ -428,14 +428,15 @@ void UcapiBackend::refresh_functional_scope_metrics() {
     for (auto& scope : scopes_) {
         scope.metrics[MetricKind::Functional] = MetricAggregate{};
     }
+    // URG's functional "Groups" scope is the testbench top ("top"), not the
+    // design prefix embedded in the group name. Attach only when that scope
+    // exists in this design; edge fixtures with route_matrix must not gain a
+    // synthetic functional metric.
+    auto functional_scope = scope_positions_.find("top");
+    if (functional_scope == scope_positions_.end()) return;
+    MetricAggregate& entry =
+        scopes_[functional_scope->second].metrics[MetricKind::Functional];
     for (const auto& group : functional_groups()) {
-        const std::size_t marker = group.full_name.find("::");
-        if (marker == std::string::npos) continue;
-        const std::string scope_name = group.full_name.substr(0, marker);
-        auto position = scope_positions_.find(scope_name);
-        if (position == scope_positions_.end()) continue;
-        MetricAggregate& entry =
-            scopes_[position->second].metrics[MetricKind::Functional];
         entry.covered += group.covered;
         entry.coverable += group.coverable;
     }
@@ -678,6 +679,7 @@ UcapiBackend::functional_level_rows(const std::string& group_by) const {
     const UcapiLibrary& api = UcapiLibrary::instance();
     ucapi::Handle metrics = api.iterate(test_, ucapi::kMetrics);
     if (metrics == nullptr) return out;
+    std::map<std::string, FunctionalLevelRow> rows;
     ucapi::Handle metric;
     while ((metric = api.scan(metrics)) != nullptr) {
         if (!api.is_testbench_metric(metric)) continue;
@@ -725,7 +727,6 @@ UcapiBackend::functional_level_rows(const std::string& group_by) const {
                     }
                     if (cps != nullptr) api.release(cps);
                 }
-                std::map<std::string, FunctionalLevelRow> rows;
                 if (any_weighted) {
                     for (ucapi::Handle region : regions) {
                         ucapi::Handle coverpoints =
@@ -779,8 +780,7 @@ UcapiBackend::functional_level_rows(const std::string& group_by) const {
                             if (children != nullptr) api.release(children);
                             if (group_by == "cross" && !has_cross) continue;
                             if (group_by == "coverpoint" && has_cross) continue;
-                            const std::string key =
-                                variant_full + "::" + coverpoint_name;
+                            const std::string key = coverpoint_name;
                             FunctionalLevelRow& row = rows[key];
                             row.scope = scope;
                             row.full_name = key;
@@ -801,10 +801,6 @@ UcapiBackend::functional_level_rows(const std::string& group_by) const {
                         }
                     }
                 }
-                for (auto& entry : rows) {
-                    if (entry.second.coverable <= 0) continue;
-                    out.push_back(std::move(entry.second));
-                }
                 for (ucapi::Handle region : regions) {
                     if (region != persistent_variant) api.release(region);
                 }
@@ -816,6 +812,10 @@ UcapiBackend::functional_level_rows(const std::string& group_by) const {
         api.release(groups);
     }
     api.release(metrics);
+    for (auto& entry : rows) {
+        if (entry.second.coverable <= 0) continue;
+        out.push_back(std::move(entry.second));
+    }
     return out;
 }
 
