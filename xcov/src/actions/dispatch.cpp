@@ -1218,7 +1218,7 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
             {"artifact_format", "xcov_assert_gaps.v1"},
             {"metric", "assert"},
             {"exclusion_locator",
-             {{"vdb", sess.vdb}, {"version", "xcov.ucapi_semantic.v1"}}},
+             {{"vdb", sess.vdb}, {"version", "xcov.urg_semantic.v1"}}},
             {"source_files", nlohmann::json::array()},
             {"gap_count", gaps.size()},
             {"gaps", gaps},
@@ -1397,6 +1397,9 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                     {"metric", metric},
                     {"scope", scope_name},
                     {"coverage_basis", "self"},
+                    {"exclusion_locator",
+                     {{"vdb", sess.vdb},
+                      {"version", "xcov.urg_semantic.v1"}}},
                     {"analysis_complete", true},
                     {"coverage", coverage},
                     {"gap_count", rows.size()},
@@ -1583,7 +1586,7 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
             {"artifact_format", "xcov_functional_gaps.v1"},
             {"metric", "functional"},
             {"exclusion_locator",
-             {{"vdb", sess.vdb}, {"version", "xcov.ucapi_semantic.v1"}}},
+             {{"vdb", sess.vdb}, {"version", "xcov.urg_semantic.v1"}}},
             {"source_files", nlohmann::json::array()},
             {"gap_count", rows.size()},
             {"gaps", rows},
@@ -3021,11 +3024,36 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
     try {
         sess.backend->save_exclusions(code_tmp);
         staged.emplace_back(code_tmp, code_el);
-        for (const char* extra : {"functional.el", "assertion.el",
-                                  "container.el"}) {
-            const std::string destination = output_directory + "/" + extra;
+        std::string functional_el =
+            "//==================================================\n"
+            "// This file contains the Excluded objects\n"
+            "// Format Version: 2\n"
+            "//==================================================\n";
+        std::string container_el = functional_el;
+        for (const auto& entry : sess.exclusion_records) {
+            const ExclusionRecord& record = entry.second;
+            if (record.target_kind == "instance") {
+                container_el += "ANNOTATION: \"" + record.reason + "\"\n";
+                container_el += "INSTANCE:" + record.scope + "\n";
+                continue;
+            }
+            if (record.target_kind.empty() || record.covergroup.empty()) {
+                continue;
+            }
+            functional_el += "ANNOTATION: \"" + record.reason + "\"\n";
+            functional_el += "covergroup " + record.covergroup + "\n";
+            if (!record.item.empty()) {
+                functional_el += "\tcoveritem \"" + record.item + "\"\n";
+            }
+        }
+        for (const auto& [name, content] :
+             std::vector<std::pair<std::string, std::string>>{
+                 {"functional.el", functional_el},
+                 {"container.el", container_el},
+                 {"assertion.el", std::string()}}) {
+            const std::string destination = output_directory + "/" + name;
             const std::string temporary = destination + suffix;
-            write_file(temporary, std::string());
+            write_file(temporary, content);
             staged.emplace_back(temporary, destination);
         }
         for (const auto& pair : staged) {

@@ -118,6 +118,8 @@ def main() -> int:
         results["produce"][backend] = produce(backend, out)
         for artifact in ("csv", "el"):
             other = "ucapi" if backend == "urg" else "urg"
+            results["consume"].setdefault(f"{backend}->{backend}", {})[artifact] = \
+                consume(backend, artifact, out)
             results["consume"].setdefault(f"{backend}->{other}", {})[artifact] = \
                 consume(other, artifact, out)
     print(json.dumps(results, indent=2, sort_keys=True))
