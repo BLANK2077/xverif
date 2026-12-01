@@ -26,7 +26,7 @@
 | `scope.children` | 层级枚举 | 层级枚举 | 既有 suite | pending |
 | `scope.search` | query 过滤 | query 过滤 | 既有 suite | pending |
 | `code_coverage.summary` | code 聚合 | code 聚合 | backend probe 均 ok | confirmed |
-| `functional_coverage.summary` | covergroup/coverpoint/cross | covergroup/coverpoint/cross；zero-weight 计数偏大 | 已实现；zero_coverable probe 仍差 2/1 vs 0/0 | partial |
+| `functional_coverage.summary` | covergroup/coverpoint/cross | covergroup/coverpoint/cross；instance weight 过滤 | zero_coverable 0/0、comprehensive 7/13 均对齐 | confirmed |
 | `assert.summary` | assertion 行 | assertion 行 | backend probe 均 ok | confirmed |
 | `export.code_coverage` | JSON/XOUT/raw URG；gap_id | JSON/XOUT/raw（C++ 生成文本）；稳定 gap_id | exports probe：均产出 `T0001`；raw 已落盘 | partial |
 | `export.functional_coverage` | JSON/XOUT/raw + Markdown | JSON/XOUT/raw txt/Markdown；cross 字段已输出 | 已补 `functional.txt`/`functional.md` | partial |
@@ -57,7 +57,7 @@
 ### P1
 
 1. `csv.validate` 全量校验。
-2. zero-weight / 0/0 行：UCAPI weight/annotation/deep/real 均不能区分，C++ 偏大。
+2. `per_instance=0` / 多 instance 的 weight 回归（当前单 instance + mixed 已对齐）。
 3. loaded EL / EL→CSV。
 4. strict parity 的未覆盖/混合场景矩阵（covered 场景已锁）。
 
@@ -89,6 +89,8 @@
 - C++ code export 已有稳定 `gap_id`（toggle `T0001`）、Python 兼容的
   toggle object/missing_edges/evidence 和 raw 文本；code/toggle/functional/
   assert artifact 均可双向消费。functional/assert export 也写 raw txt/Markdown。
+- zero-weight 通过 `variant → covdbInstances → coverpoint` 的
+  `covdbWeight` 过滤，zero fixture 已对齐 0/0；comprehensive 保持 7/13。
 - coverpoint/cross EL 采用 C++ 合成 `covergroup`/`coveritem`，已通过
   export→load 测试；covergroup 仍走 UCAPI 原生 EL。
 - `exclude.add/remove` 的 refs/exports 批次已改为原子：任一 ref 失败会恢复

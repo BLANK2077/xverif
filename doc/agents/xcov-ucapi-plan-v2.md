@@ -534,8 +534,8 @@ tombstone 身份匹配漏了 assertion 的 `metric`（CSV 复加断言在 family
 | 测试 | 新增 self-only/child、EL round-trip、assert/functional 保持 3 个用例；cpp_actions 90 passed |
 | 性能 | edge `route_matrix` recursive add 约 0.06s → 0.023s；remove 约 0.005s；metrics 与 Python NPI 一致 |
 
-验证：xcov.unit 179、xcov.cpp_parity 3、xcov.cpp_actions 96、xcov.cpp_capability 11、skills.xverif 20；
-全量 host regression 1699 passed, 39 subtests passed。
+验证：xcov.unit 179、xcov.cpp_parity 3、xcov.cpp_actions 96、xcov.cpp_capability 13、skills.xverif 20；
+全量 host regression 1701 passed, 39 subtests passed。
 
 ## 剩余已知限制（2026-12-01 递归 bulk 落地后）
 

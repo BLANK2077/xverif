@@ -201,16 +201,17 @@ XVERIF_TEST_EXECUTION_ENV=host .conda-xverif/bin/pytest --xverif-gate regression
 - coverpoint/cross EL 合成；
 - refs/exports 批次原子回滚；
 - strict covered scope；
-- 全量 host regression 1699 passed，`xcov.cpp_capability` 11 passed。
+- 全量 host regression 1701 passed（本批完成后），
+  `xcov.cpp_capability` 13 passed；
+- zero-weight 已通过 instance coverpoint 的 `covdbWeight` 对齐；
+- container CSV 的 Python 响应 schema 已修复。
 
-仍阻塞或待补：
+仍待补：
 
-- zero-weight/0-coverable：Python 0/0，C++ 2/1；UCAPI `covdbWeight`
-  未提供可用区分字段；
-- container CSV：Python 自消费 `RESPONSE_SCHEMA_INVALID`，参考实现问题；
 - `csv.compile` 四类 EL 语义隔离不完整；
 - strict 未覆盖/混合场景；
-- loaded EL / EL→CSV 最终矩阵。
+- loaded EL / EL→CSV 最终矩阵；
+- `per_instance=0` / 多 instance 的 weight 回归。
 
 在这些项关闭或经用户确认降级前，本计划不能标记为完成。
 

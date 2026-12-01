@@ -113,6 +113,7 @@ UcapiBackend::UcapiBackend(const std::string& vdb, const std::string& exclusion_
         load_tests();
         walk_instances();
         fill_missing_scopes();
+        refresh_functional_scope_metrics();
         finalize_scope_metrics();
     } catch (...) {
         close();
@@ -263,6 +264,7 @@ void UcapiBackend::refresh_metrics() {
         aggregate_scope(scope);
     }
     fill_missing_scopes();
+    refresh_functional_scope_metrics();
     finalize_scope_metrics();
     metrics_dirty_ = false;
 }
@@ -422,53 +424,30 @@ void UcapiBackend::fill_missing_scopes() {
     }
 }
 
+void UcapiBackend::refresh_functional_scope_metrics() {
+    for (auto& scope : scopes_) {
+        scope.metrics[MetricKind::Functional] = MetricAggregate{};
+    }
+    for (const auto& group : functional_groups()) {
+        const std::size_t marker = group.full_name.find("::");
+        if (marker == std::string::npos) continue;
+        const std::string scope_name = group.full_name.substr(0, marker);
+        auto position = scope_positions_.find(scope_name);
+        if (position == scope_positions_.end()) continue;
+        MetricAggregate& entry =
+            scopes_[position->second].metrics[MetricKind::Functional];
+        entry.covered += group.covered;
+        entry.coverable += group.coverable;
+    }
+}
+
 void UcapiBackend::finalize_scope_metrics() {
     const UcapiLibrary& api = UcapiLibrary::instance();
     ucapi::Handle metrics = api.iterate(test_, ucapi::kMetrics);
     if (metrics != nullptr) {
         ucapi::Handle metric;
         while ((metric = api.scan(metrics)) != nullptr) {
-            if (api.is_testbench_metric(metric)) {
-                ucapi::Handle groups =
-                    api.qualified_iterate(test_, metric, ucapi::kDefinitions);
-                if (groups != nullptr) {
-                    ucapi::Handle group;
-                    while ((group = api.scan(groups)) != nullptr) {
-                        ucapi::Handle persistent_group = api.make_persistent(group);
-                        ucapi::Handle variants = api.qualified_iterate(
-                            persistent_group, metric, ucapi::kDefinitions);
-                        if (variants != nullptr) {
-                            ucapi::Handle variant;
-                            while ((variant = api.scan(variants)) != nullptr) {
-                                ucapi::Handle persistent_variant =
-                                    api.make_persistent(variant);
-                                const std::string full = safe_str(
-                                    api.get_str(persistent_variant, ucapi::kFullName));
-                                const std::size_t marker = full.find("::");
-                                if (marker != std::string::npos) {
-                                    auto pos = scope_positions_.find(
-                                        full.substr(0, marker));
-                                    if (pos != scope_positions_.end()) {
-                                        MetricAggregate& entry =
-                                            scopes_[pos->second]
-                                                .metrics[MetricKind::Functional];
-                                        entry.covered += api.get(
-                                            persistent_variant, nullptr, test_,
-                                            ucapi::kCovered);
-                                        entry.coverable += api.get(
-                                            persistent_variant, nullptr, test_,
-                                            ucapi::kCoverable);
-                                    }
-                                }
-                                api.release(persistent_variant);
-                            }
-                            api.release(variants);
-                        }
-                        api.release(persistent_group);
-                    }
-                    api.release(groups);
-                }
-            } else if (api.is_assert_metric(metric)) {
+            if (api.is_assert_metric(metric)) {
                 ucapi::Handle objects =
                     api.qualified_iterate(test_, metric, ucapi::kObjects);
                 if (objects != nullptr) {
@@ -612,6 +591,35 @@ const std::vector<UcapiBackend::FunctionalGroup>& UcapiBackend::functional_group
         functional_cache_valid_ = true;
         return functional_cache_;
     }
+    auto accumulate = [&](ucapi::Handle region, FunctionalGroup* row) {
+        ucapi::Handle coverpoints = api.iterate(region, ucapi::kObjects);
+        ucapi::Handle coverpoint;
+        while (coverpoints != nullptr &&
+               (coverpoint = api.scan(coverpoints)) != nullptr) {
+            if (api.get(coverpoint, region, test_, ucapi::kType) !=
+                ucapi::kContainer) {
+                continue;
+            }
+            // Effective URG weight lives on the per-instance coverpoint, not
+            // on the shape variant. A zero-weight coverpoint contributes no
+            // coverable object and no score item.
+            if (api.get(coverpoint, region, test_, ucapi::kWeight) <= 0) {
+                continue;
+            }
+            const long covered =
+                api.get(coverpoint, region, test_, ucapi::kCovered);
+            const long coverable =
+                api.get(coverpoint, region, test_, ucapi::kCoverable);
+            row->covered += covered;
+            row->coverable += coverable;
+            if (coverable > 0) {
+                row->score_pct += 100.0 * static_cast<double>(covered) /
+                                  static_cast<double>(coverable);
+                row->score_item_count += 1;
+            }
+        }
+        if (coverpoints != nullptr) api.release(coverpoints);
+    };
     ucapi::Handle metric;
     while ((metric = api.scan(metrics)) != nullptr) {
         if (!api.is_testbench_metric(metric)) continue;
@@ -629,41 +637,24 @@ const std::vector<UcapiBackend::FunctionalGroup>& UcapiBackend::functional_group
                     FunctionalGroup row;
                     row.full_name =
                         safe_str(api.get_str(persistent_variant, ucapi::kFullName));
-                    row.covered =
-                        api.get(persistent_variant, nullptr, test_, ucapi::kCovered);
-                    row.coverable =
-                        api.get(persistent_variant, nullptr, test_, ucapi::kCoverable);
-                    double pct_total = 0.0;
-                    ucapi::Handle children =
-                        api.iterate(persistent_variant, ucapi::kObjects);
-                    if (children != nullptr) {
-                        ucapi::Handle child;
-                        while ((child = api.scan(children)) != nullptr) {
-                            ucapi::Handle persistent_child =
-                                api.make_persistent(child);
-                            const int child_type =
-                                api.get(persistent_child, persistent_variant, nullptr,
-                                        ucapi::kType);
-                            if (child_type == ucapi::kContainer) {
-                                const long child_covered = api.get(
-                                    persistent_child, persistent_variant, test_,
-                                    ucapi::kCovered);
-                                const long child_coverable = api.get(
-                                    persistent_child, persistent_variant, test_,
-                                    ucapi::kCoverable);
-                                if (child_coverable > 0) {
-                                    pct_total += 100.0 *
-                                                 static_cast<double>(child_covered) /
-                                                 static_cast<double>(child_coverable);
-                                    row.score_item_count += 1;
-                                }
-                            }
-                            api.release(persistent_child);
+                    bool any_region = false;
+                    ucapi::Handle instances =
+                        api.iterate(persistent_variant, ucapi::kInstances);
+                    if (instances != nullptr) {
+                        ucapi::Handle instance;
+                        while ((instance = api.scan(instances)) != nullptr) {
+                            any_region = true;
+                            accumulate(instance, &row);
                         }
-                        api.release(children);
+                        api.release(instances);
+                    }
+                    if (!any_region) {
+                        // per_instance=0 / legacy VDB fallback: the variant
+                        // itself is the only score-bearing region.
+                        accumulate(persistent_variant, &row);
                     }
                     if (row.score_item_count > 0) {
-                        row.score_pct = pct_total / row.score_item_count;
+                        row.score_pct /= row.score_item_count;
                     }
                     out.push_back(row);
                     api.release(persistent_variant);
@@ -710,70 +701,113 @@ UcapiBackend::functional_level_rows(const std::string& group_by) const {
                     marker == std::string::npos
                         ? std::string()
                         : variant_full.substr(0, marker);
-                ucapi::Handle coverpoints = api.iterate(
-                    persistent_variant, ucapi::kObjects);
-                ucapi::Handle coverpoint;
-                while (coverpoints != nullptr &&
-                       (coverpoint = api.scan(coverpoints)) != nullptr) {
-                    const int coverpoint_type = api.get(
-                        coverpoint, persistent_variant, test_, ucapi::kType);
-                    if (coverpoint_type != ucapi::kContainer) continue;
-                    const std::string coverpoint_name = safe_str(
-                        api.get_str(coverpoint, ucapi::kName));
-                    long cross_covered = 0;
-                    long cross_coverable = 0;
-                    bool has_cross = false;
-                    std::function<void(ucapi::Handle)> collect_cross =
-                        [&](ucapi::Handle node) {
-                            const int node_type = api.get(
-                                node, persistent_variant, test_, ucapi::kType);
-                            if (node_type == ucapi::kCrossObj) {
-                                has_cross = true;
-                                cross_covered += api.get(
-                                    node, persistent_variant, test_,
-                                    ucapi::kCovered);
-                                cross_coverable += api.get(
-                                    node, persistent_variant, test_,
-                                    ucapi::kCoverable);
-                                return;
-                            }
-                            if (node_type != ucapi::kContainer) return;
-                            ucapi::Handle nested = api.iterate(
-                                node, ucapi::kObjects);
-                            ucapi::Handle nested_child;
-                            while (nested != nullptr &&
-                                   (nested_child = api.scan(nested)) != nullptr) {
-                                collect_cross(nested_child);
-                            }
-                            if (nested != nullptr) api.release(nested);
-                        };
-                    ucapi::Handle children = api.iterate(
-                        coverpoint, ucapi::kObjects);
-                    ucapi::Handle child;
-                    while (children != nullptr &&
-                           (child = api.scan(children)) != nullptr) {
-                        collect_cross(child);
+                std::vector<ucapi::Handle> regions;
+                ucapi::Handle instances =
+                    api.iterate(persistent_variant, ucapi::kInstances);
+                if (instances != nullptr) {
+                    ucapi::Handle instance;
+                    while ((instance = api.scan(instances)) != nullptr) {
+                        regions.push_back(api.make_persistent(instance));
                     }
-                    if (children != nullptr) api.release(children);
-                    if (group_by == "cross" && !has_cross) continue;
-                    if (group_by == "coverpoint" && has_cross) continue;
-                    FunctionalLevelRow row;
-                    row.scope = scope;
-                    row.full_name = variant_full + "::" + coverpoint_name;
-                    if (group_by == "cross") {
-                        row.covered = cross_covered;
-                        row.coverable = cross_coverable;
-                    } else {
-                        row.covered = api.get(
-                            coverpoint, persistent_variant, test_,
-                            ucapi::kCovered);
-                        row.coverable = api.get(
-                            coverpoint, persistent_variant, test_,
-                            ucapi::kCoverable);
-                    }
-                    out.push_back(std::move(row));
+                    api.release(instances);
                 }
-                if (coverpoints != nullptr) api.release(coverpoints);
+                if (regions.empty()) regions.push_back(persistent_variant);
+                bool any_weighted = false;
+                for (ucapi::Handle region : regions) {
+                    ucapi::Handle cps = api.iterate(region, ucapi::kObjects);
+                    ucapi::Handle cp;
+                    while (cps != nullptr && (cp = api.scan(cps)) != nullptr) {
+                        if (api.get(cp, region, test_, ucapi::kType) ==
+                                ucapi::kContainer &&
+                            api.get(cp, region, test_, ucapi::kWeight) > 0) {
+                            any_weighted = true;
+                        }
+                    }
+                    if (cps != nullptr) api.release(cps);
+                }
+                std::map<std::string, FunctionalLevelRow> rows;
+                if (any_weighted) {
+                    for (ucapi::Handle region : regions) {
+                        ucapi::Handle coverpoints =
+                            api.iterate(region, ucapi::kObjects);
+                        ucapi::Handle coverpoint;
+                        while (coverpoints != nullptr &&
+                               (coverpoint = api.scan(coverpoints)) != nullptr) {
+                            if (api.get(coverpoint, region, test_,
+                                        ucapi::kType) != ucapi::kContainer) {
+                                continue;
+                            }
+                            const std::string coverpoint_name = safe_str(
+                                api.get_str(coverpoint, ucapi::kName));
+                            long cross_covered = 0;
+                            long cross_coverable = 0;
+                            bool has_cross = false;
+                            std::function<void(ucapi::Handle)> collect_cross =
+                                [&](ucapi::Handle node) {
+                                    const int node_type = api.get(
+                                        node, region, test_, ucapi::kType);
+                                    if (node_type == ucapi::kCrossObj) {
+                                        has_cross = true;
+                                        cross_covered += api.get(
+                                            node, region, test_,
+                                            ucapi::kCovered);
+                                        cross_coverable += api.get(
+                                            node, region, test_,
+                                            ucapi::kCoverable);
+                                        return;
+                                    }
+                                    if (node_type != ucapi::kContainer) return;
+                                    ucapi::Handle nested =
+                                        api.iterate(node, ucapi::kObjects);
+                                    ucapi::Handle nested_child;
+                                    while (nested != nullptr &&
+                                           (nested_child =
+                                                api.scan(nested)) != nullptr) {
+                                        collect_cross(nested_child);
+                                    }
+                                    if (nested != nullptr) {
+                                        api.release(nested);
+                                    }
+                                };
+                            ucapi::Handle children =
+                                api.iterate(coverpoint, ucapi::kObjects);
+                            ucapi::Handle child;
+                            while (children != nullptr &&
+                                   (child = api.scan(children)) != nullptr) {
+                                collect_cross(child);
+                            }
+                            if (children != nullptr) api.release(children);
+                            if (group_by == "cross" && !has_cross) continue;
+                            if (group_by == "coverpoint" && has_cross) continue;
+                            const std::string key =
+                                variant_full + "::" + coverpoint_name;
+                            FunctionalLevelRow& row = rows[key];
+                            row.scope = scope;
+                            row.full_name = key;
+                            if (group_by == "cross") {
+                                row.covered += cross_covered;
+                                row.coverable += cross_coverable;
+                            } else {
+                                row.covered += api.get(
+                                    coverpoint, region, test_,
+                                    ucapi::kCovered);
+                                row.coverable += api.get(
+                                    coverpoint, region, test_,
+                                    ucapi::kCoverable);
+                            }
+                        }
+                        if (coverpoints != nullptr) {
+                            api.release(coverpoints);
+                        }
+                    }
+                }
+                for (auto& entry : rows) {
+                    if (entry.second.coverable <= 0) continue;
+                    out.push_back(std::move(entry.second));
+                }
+                for (ucapi::Handle region : regions) {
+                    if (region != persistent_variant) api.release(region);
+                }
                 api.release(persistent_variant);
             }
             if (variants != nullptr) api.release(variants);

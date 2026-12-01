@@ -136,36 +136,50 @@ ucapi: line 1/1, branch 1/1
 
 ### UCAPI weight API 审计（2026-12-02）
 
-对 `zero_coverable` fixture 的 `zero_weight_cg` 直接探测：
+**关键结论：权重不读 variant/definition，而是读
+`variant → covdbInstances → coverpoint/cross instance`。** 官方示例
+`$VCS_HOME/doc/examples/coverage/UCAPI/covergroupDumper/binvis.cc:89` 使用
+`covdb_get(cont, reghdl, test, covdbWeight)`，其中 `reghdl` 是 instance
+covergroup；本次独立 probe 复现：
 
-| API | covergroup/coverpoint | bin |
-|---|---|---|
-| `covdb_get(..., covdbWeight=4)` | `1` | `-1` |
-| `covdb_get_integer_annotation("weight")` | `1` | `-1` |
-| `covdb_get_annotation("weight")` | null | null |
-| `covdb_get_real(..., weight=4)` | `-1.0` | `0.0` |
-| `covdb_get(..., covdbDeepCoverable=8)` | `-1` | `-1` |
-| `covdb_get(..., covdbCoverable=7)` | `2` | `-1` |
+| 对象 | `covdb_get(..., covdbWeight=4)` |
+|---|---|
+| variant / definition cp | `1`（默认值，不是有效 weight） |
+| instance coverpoint `cp_zero_weight` | **`0`** |
+| instance cross | `0`（临时 cross-zero fixture） |
+| instance bin container | `0`（zero）/ `1`（normal） |
+| bin leaf | `-1`，UCAPI-CVGB 明确报 unsupported |
+| `covdb_get_integer_annotation(obj, "weight")` | 与 get 一致（instance cp 0/1） |
+| `covdb_get_real(..., weight)` | cp/group `-1.0`；normal/zero bin 都是 `0.0`，不可用 |
 
-`covdb_get_real` 在 **normal comprehensive fixture 的 bin** 上也返回 `0.0`，
-因此不能把 real=0 当作零权重；annotation/weight/deep 都没有可用区分。
-VDB 文件内也没有可解析的 `weight` 文本。
+bin 自身不能读 weight；必须沿 `covdbParent` 找到 instance coverpoint/cross。
+`covdb_get_qualified_annotation` / `qualified_integer_annotation` 的
+weight 查询返回 null/-1；`covdbAttributes` 没有 weight 对象。
 
-结论：当前 UCAPI 不暴露“effective weight”或“weight=0 bin”的稳定字段；
-zero-weight 只能从 Python/NPI/URG 参考实现看到，不能靠一个未文档化的
-`get_real` 猜测。
+实测 `xcov.zero_coverable`：
+
+- shape `zero_weight_cg`：1/2，weight=1；
+- instance `cg_zero`：1/2，weight=1；
+- instance `cp_zero_weight`：weight=0；
+- instance bin `high/low`：weight=-1，parent cp weight=0；
+- C++ 修正后 group summary 为 0/0，coverpoint summary 为空，metrics 不再
+  出现 functional 行；Python 同结果；
+- `export.functional_coverage` 两个后端都仍报 1 个 gap（`high`），符合
+  URG 的 gap 语义，不能据此推断 summary 权重。
 
 ### zero-weight / 0-coverable
 
-`xcov.zero_coverable`（`zero_weight_cg`）对比：
+修正后：
 
-- Python covergroup：`covered=0, coverable=0`；
-- C++ covergroup：`covered=1, coverable=2`；
-- Python coverpoint summary：空；C++ 返回 `cp_zero_weight`（1/2）和
-  `cp_all_ignored`（0/0）。
+- `xcov.zero_coverable`：Python/C++ covergroup 三行都是 `0/0`、pct null；
+  coverpoint summary 都是空；scope `functional_pct` 都是 null。
+- `xcov.comprehensive` control：`top::top_cg` 仍为 7/13、62.5%，
+  coverpoint 仍为 cp_op/cp_data/cp_valid。
+- 临时 mixed fixture：跳过 instance cp weight=0 后为 2/2，与 URG
+  Coverage Instance 语义一致。
 
-UCAPI `covdbWeight`（enum 90）对该 variant 返回 `-1`，未找到可区分的
-weight 字段。zero-weight 归一是当前明确剩余 gap，不能用名称特判。
+`per_instance=0` 时 VDB 可能不记录 instance weight；当前实现保留 variant
+回退路径，需真实 fixture 再核。
 
 ### CSV / EL round trip
 

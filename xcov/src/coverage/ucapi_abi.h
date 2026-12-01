@@ -63,6 +63,7 @@ constexpr int kName = 0;
 constexpr int kFullName = 1;
 constexpr int kFileName = 2;
 constexpr int kLineNo = 3;
+constexpr int kWeight = 4;
 constexpr int kCoverable = 7;
 constexpr int kDeepCoverable = 8;
 constexpr int kValue = 9;
@@ -73,8 +74,8 @@ constexpr int kCovCount = 14;
 constexpr int kCovered = 17;
 constexpr int kDeepCovered = 18;
 constexpr int kExcl = 34;
-constexpr int kScopeName = 42;
-constexpr int kChecksum = 48;
+constexpr int kScopeName = 45;
+constexpr int kChecksum = 51;
 
 // covdbStatusT bits
 constexpr int kStatusCovered = 8;

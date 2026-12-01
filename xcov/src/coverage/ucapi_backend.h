@@ -291,6 +291,7 @@ private:
     void walk_instances();
     void aggregate_scope(ScopeInfo& scope);
     void finalize_scope_metrics();
+    void refresh_functional_scope_metrics();
     void fill_missing_scopes();
     void collect_leaf_rows(const ScopeInfo& scope, nlohmann::json& rows) const;
 

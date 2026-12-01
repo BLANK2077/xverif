@@ -444,3 +444,35 @@ def test_container_csv_cross_backend(loop, tmp_path, xverif_fixture):
     assert loop.call("exclude.unload_all", {"confirm": True})["ok"]
     applied = loop.call("exclude.csv.apply", {"directory": str(py_csv)})
     assert applied["ok"], applied
+
+
+def test_zero_weight_summary_matches_urg(xverif_fixture, tmp_path, monkeypatch):
+    vdb = xverif_fixture("xcov.zero_coverable") / "zero_coverable.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    loop = Loop(vdb)
+    try:
+        metrics = loop.call("metrics.list")
+        assert metrics["ok"], metrics
+        assert "functional" not in {
+            row["metric"] for row in metrics["data"]["items"]
+        }
+        groups = loop.call("functional_coverage.summary", {
+            "group_by": "covergroup", "limits": {"max_items": 10},
+        })
+        assert groups["ok"], groups
+        assert groups["data"]["items"]
+        assert all(row["covered"] == 0 and row["coverable"] == 0 and
+                   row["coverage_pct"] is None
+                   for row in groups["data"]["items"])
+        coverpoints = loop.call("functional_coverage.summary", {
+            "group_by": "coverpoint", "limits": {"max_items": 10},
+        })
+        assert coverpoints["ok"], coverpoints
+        assert coverpoints["data"]["items"] == []
+        scope = loop.call("scope.summary", {"scope": "route_matrix"})
+        assert scope["ok"], scope
+        assert scope["data"]["items"][0]["functional_pct"] is None
+    finally:
+        loop.close()
