@@ -355,3 +355,55 @@ def test_strict_covered_scope_rejected(xverif_fixture, tmp_path, monkeypatch):
     ], tmp_path)
     assert not responses[-1]["ok"], responses[-1]
     assert responses[-1]["error"]["code"] == "EXCLUSION_APPLY_FAILED"
+
+
+def test_csv_code_cross_backend(loop, tmp_path, xverif_fixture):
+    vdb = xverif_fixture("xcov.comprehensive") / "comprehensive.vdb"
+    code_dir = tmp_path / "csv-cpp-code"
+    exported = loop.call("export.code_coverage", {
+        "scopes": ["top.u_core0"], "metrics": ["toggle"],
+        "output": {"path": str(code_dir), "allow_absolute_path": True},
+    })
+    assert exported["ok"], exported
+    artifact = next(code_dir.rglob("toggle.json"))
+    gap = json.loads(artifact.read_text())["gaps"][0]
+    assert loop.call("exclude.add", {"coverage_refs": [{
+        "coverage_ref": gap["coverage_ref"], "reason": "csv",
+    }]})["ok"]
+    cpp_csv = tmp_path / "csv-cpp"
+    assert loop.call("exclude.csv.export", {
+        "directory": str(cpp_csv), "allow_absolute_path": True,
+    })["ok"]
+    responses = _run_backend("urg", vdb, [
+        {"api_version": "xcov.v1", "request_id": "0",
+         "action": "session.open", "target": {"vdb": str(vdb)},
+         "args": {"name": "pycsv"}},
+        {"api_version": "xcov.v1", "request_id": "1",
+         "action": "exclude.csv.apply", "target": {"session_id": "pycsv"},
+         "args": {"directory": str(cpp_csv)}},
+    ], tmp_path)
+    assert responses[-1]["ok"], responses[-1]
+
+    py_csv = tmp_path / "csv-py"
+    responses = _run_backend("urg", vdb, [
+        {"api_version": "xcov.v1", "request_id": "0",
+         "action": "session.open", "target": {"vdb": str(vdb)},
+         "args": {"name": "pycsv2"}},
+        {"api_version": "xcov.v1", "request_id": "1",
+         "action": "exclude.add", "target": {"session_id": "pycsv2"},
+         "args": {"exports": [{"path": str(artifact), "items": [
+             {"gap_id": gap["gap_id"], "reason": "csv"}]}]}},
+        {"api_version": "xcov.v1", "request_id": "2",
+         "action": "exclude.csv.export", "target": {"session_id": "pycsv2"},
+         "args": {"directory": str(py_csv),
+                  "allow_absolute_path": True}},
+    ], tmp_path)
+    assert responses[2]["ok"], responses[2]
+    assert loop.call("exclude.unload_all", {"confirm": True})["ok"]
+    before = {row["metric"]: row["coverable"]
+              for row in loop.call("metrics.list")["data"]["items"]}
+    applied = loop.call("exclude.csv.apply", {"directory": str(py_csv)})
+    assert applied["ok"], applied
+    after = {row["metric"]: row["coverable"]
+             for row in loop.call("metrics.list")["data"]["items"]}
+    assert after["toggle"] < before["toggle"]
