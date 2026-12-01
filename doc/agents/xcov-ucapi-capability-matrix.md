@@ -54,7 +54,7 @@
 1. `exclude.add exports`。
 4. code export `gap_id`、raw artifact。
 5. functional/assert export 的 raw/Markdown 证据。
-6. export 路径策略（roots/`..`/symlink/已存在目录）。
+6. export 已存在目录行为差异（C++ `OUTPUT_ALREADY_EXISTS`，Python 当前接受）。
 7. CSV 双向方言、`csv.compile` 四类 EL。
 8. coverpoint/cross EL（covergroup EL 已确认可用）。
 
@@ -87,7 +87,8 @@
 - C++ code export 产物没有 raw；Python 有 `raw/modinfo.urg.txt`；Python
   functional/assert 有 raw 文本，C++ 没有。
 - EL 双向 load 成功且 metrics 一致；CSV 只有 Python→C++ 成功，C++→Python 失败。
-- C++ export 接受 roots 外路径和 `..`；Python 拒绝。
+- C++ export 已补 roots/`..`/symlink：roots 外和 `..` 均 `OUTPUT_PATH_UNSAFE`；
+  已存在目录 C++ 返回 `OUTPUT_ALREADY_EXISTS`，Python 当前 probe 仍成功。
 - C++ code export 没有带 `gap_id` 的 gap；Python toggle artifact 有 `T0001`，
   Python 自己可消费，C++ `exclude.add exports` 返回 `ACTION_NOT_IMPLEMENTED`。
 - C++ edge `metrics.list` 7 行（含 functional 2/2），Python 6 行（无 functional 行）；

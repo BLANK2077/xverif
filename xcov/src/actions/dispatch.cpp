@@ -1136,15 +1136,17 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
     const std::string action = req.value("action", std::string());
     const nlohmann::json args = req.value("args", nlohmann::json::object());
     const nlohmann::json output = args.value("output", nlohmann::json::object());
-    const std::string raw_path = output.value("path", std::string());
-    if (raw_path.empty()) {
+    const std::string requested_path = output.value("path", std::string());
+    if (requested_path.empty()) {
         throw Error("SCHEMA_INVALID", "output.path is required",
                     {{"path", "$.args.output.path"}});
     }
     const bool allow_absolute = output.value("allow_absolute_path", false);
-    if (raw_path[0] == '/' && !allow_absolute) {
-        throw Error("OUTPUT_PATH_UNSAFE",
-                    "absolute output path requires allow_absolute_path=true",
+    const std::string raw_path =
+        resolve_artifact_path(requested_path, allow_absolute);
+    if (file_exists(raw_path)) {
+        throw Error("OUTPUT_ALREADY_EXISTS",
+                    "export output directory already exists",
                     {{"path", raw_path}});
     }
     ensure_directory(raw_path);
@@ -2025,17 +2027,14 @@ nlohmann::json Dispatcher::action_export_exclude(const nlohmann::json& req) {
     Session& sess = session(req);
     const nlohmann::json args = req.value("args", nlohmann::json::object());
     const nlohmann::json output = args.value("output", nlohmann::json::object());
-    const std::string path = output.value("path", std::string());
-    if (path.empty()) {
+    const std::string requested_path = output.value("path", std::string());
+    if (requested_path.empty()) {
         throw Error("SCHEMA_INVALID", "output.path is required",
                     {{"path", "$.args.output.path"}});
     }
     const bool allow_absolute = output.value("allow_absolute_path", false);
-    if (path[0] == '/' && !allow_absolute) {
-        throw Error("OUTPUT_PATH_UNSAFE",
-                    "absolute output path requires allow_absolute_path=true",
-                    {{"path", path}});
-    }
+    const std::string path =
+        resolve_artifact_path(requested_path, allow_absolute);
     const std::size_t slash = path.find_last_of('/');
     if (slash != std::string::npos && slash > 0) {
         ensure_directory(path.substr(0, slash));
@@ -2099,17 +2098,15 @@ std::string csv_escape(const std::string& value) {
 nlohmann::json Dispatcher::action_csv_export(const nlohmann::json& req) {
     Session& sess = session(req);
     const nlohmann::json args = req.value("args", nlohmann::json::object());
-    const std::string directory = args.value("directory", std::string());
-    if (directory.empty()) {
+    const std::string requested_directory =
+        args.value("directory", std::string());
+    if (requested_directory.empty()) {
         throw Error("SCHEMA_INVALID", "directory is required",
                     {{"path", "$.args.directory"}});
     }
     const bool allow_absolute = args.value("allow_absolute_path", false);
-    if (directory[0] == '/' && !allow_absolute) {
-        throw Error("OUTPUT_PATH_UNSAFE",
-                    "absolute directory requires allow_absolute_path=true",
-                    {{"path", directory}});
-    }
+    const std::string directory =
+        resolve_artifact_path(requested_directory, allow_absolute);
     ensure_directory(directory);
     struct CsvKindSpec {
         const char* kind;
@@ -2533,13 +2530,21 @@ std::map<std::string, CsvDocument> load_validated_csv_directory(
 nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
     Session& sess = session(req);
     const nlohmann::json args = req.value("args", nlohmann::json::object());
-    const std::string directory = args.value("directory", std::string());
-    std::string output_directory = args.value("output_directory", std::string());
-    if (directory.empty()) {
+    const std::string requested_directory =
+        args.value("directory", std::string());
+    const std::string requested_output =
+        args.value("output_directory", std::string());
+    if (requested_directory.empty()) {
         throw Error("SCHEMA_INVALID", "directory is required",
                     {{"path", "$.args.directory"}});
     }
-    if (output_directory.empty()) output_directory = directory;
+    const bool allow_absolute = args.value("allow_absolute_path", false);
+    const std::string directory =
+        resolve_artifact_path(requested_directory, allow_absolute);
+    const std::string output_directory =
+        resolve_artifact_path(requested_output.empty() ? requested_directory
+                                                        : requested_output,
+                              allow_absolute);
     // Validate every input before creating a baseline or touching any EL.
     const std::map<std::string, CsvDocument> validated_documents =
         load_validated_csv_directory(directory);

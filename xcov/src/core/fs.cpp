@@ -3,10 +3,12 @@
 #include "core/errors.h"
 
 #include <cstdlib>
-#include <sys/stat.h>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <sys/stat.h>
 #include <unistd.h>
+#include <vector>
 
 namespace xcov {
 
@@ -58,6 +60,129 @@ std::string schema_root() {
 
 std::string schema_path(const std::string& relative) {
     return schema_root() + "/" + relative;
+}
+
+namespace {
+
+bool path_is_within(const std::filesystem::path& candidate,
+                    const std::filesystem::path& root) {
+    auto relative = candidate.lexically_relative(root);
+    if (relative.empty()) return candidate == root;
+    for (const auto& part : relative) {
+        if (part == "..") return false;
+    }
+    return true;
+}
+
+bool path_has_symlink(const std::filesystem::path& candidate,
+                      const std::filesystem::path& root) {
+    std::error_code ignored;
+    auto probe = root;
+    const auto relative = candidate.lexically_relative(root);
+    for (const auto& part : relative) {
+        if (part.empty() || part == ".") continue;
+        probe /= part;
+        struct stat info {};
+        if (::lstat(probe.c_str(), &info) == 0 && S_ISLNK(info.st_mode)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::filesystem::path default_export_root() {
+    std::error_code ignored;
+    const auto cwd = std::filesystem::current_path(ignored);
+    if (ignored) {
+        throw Error("OUTPUT_PATH_CONFIG_INVALID",
+                    "cannot resolve current workspace");
+    }
+    return cwd / ".xverif" / "xcov_exports";
+}
+
+} // namespace
+
+std::string resolve_artifact_path(const std::string& path,
+                                  bool allow_absolute_path) {
+    if (path.empty() || path != std::string(path)) {
+        throw Error("OUTPUT_PATH_UNSAFE",
+                    "output path must be a non-empty string",
+                    {{"path", path}});
+    }
+    const std::filesystem::path raw(path);
+    if (raw.is_absolute() && !allow_absolute_path) {
+        throw Error("OUTPUT_PATH_UNSAFE",
+                    "absolute output path requires allow_absolute_path=true",
+                    {{"path", path}});
+    }
+    const auto default_root = default_export_root();
+    std::vector<std::filesystem::path> roots{default_root};
+    if (const char* configured = std::getenv("XVERIF_XCOV_EXPORT_ROOTS")) {
+        std::string raw_roots(configured);
+        std::size_t begin = 0;
+        while (begin <= raw_roots.size()) {
+            const std::size_t end = raw_roots.find(':', begin);
+            const std::string item = raw_roots.substr(
+                begin, end == std::string::npos ? std::string::npos
+                                                : end - begin);
+            if (item.empty() || item != item.c_str() ||
+                !std::filesystem::path(item).is_absolute()) {
+                throw Error("OUTPUT_PATH_CONFIG_INVALID",
+                            "XVERIF_XCOV_EXPORT_ROOTS must contain absolute "
+                            "non-empty paths");
+            }
+            std::error_code ec;
+            const auto root = std::filesystem::canonical(item, ec);
+            if (ec || !std::filesystem::is_directory(root, ec)) {
+                throw Error("OUTPUT_PATH_CONFIG_INVALID",
+                            "configured xcov export root cannot be resolved",
+                            {{"root", item}});
+            }
+            roots.push_back(root);
+            if (end == std::string::npos) break;
+            begin = end + 1;
+        }
+    }
+    std::filesystem::path lexical;
+    if (raw.is_absolute()) {
+        lexical = std::filesystem::absolute(raw).lexically_normal();
+    } else {
+        for (const auto& part : raw) {
+            if (part == "..") {
+                throw Error("OUTPUT_PATH_UNSAFE",
+                            "output path must not contain '..'",
+                            {{"path", path}});
+            }
+        }
+        lexical = (default_root / raw).lexically_normal();
+    }
+    for (const auto& part : raw) {
+        if (part == "..") {
+            throw Error("OUTPUT_PATH_UNSAFE",
+                        "output path must not contain '..'",
+                        {{"path", path}});
+        }
+    }
+    std::error_code ec;
+    for (const auto& root : roots) {
+        if (!path_is_within(lexical, root)) continue;
+        if (raw.is_absolute()) {
+            const auto canonical_root = std::filesystem::weakly_canonical(root, ec);
+            if (ec) continue;
+            const auto canonical = std::filesystem::weakly_canonical(lexical, ec);
+            if (ec || !path_is_within(canonical, canonical_root)) continue;
+            if (path_has_symlink(lexical, root)) {
+                throw Error("OUTPUT_PATH_UNSAFE",
+                            "output path must not traverse a symlink",
+                            {{"path", path}});
+            }
+            return canonical.string();
+        }
+        return lexical.string();
+    }
+    throw Error("OUTPUT_PATH_UNSAFE",
+                "absolute output path is outside configured xcov export roots",
+                {{"path", path}});
 }
 
 void ensure_directory(const std::string& path) {

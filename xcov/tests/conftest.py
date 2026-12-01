@@ -10,3 +10,4 @@ def _isolate_xcov_runtime_roots(monkeypatch, tmp_path):
 
     monkeypatch.setenv("XVERIF_XCOV_CACHE_DIR", str(tmp_path / "xcov-cache"))
     monkeypatch.setenv("XVERIF_XCOV_LOG_DIR", str(tmp_path / "xcov-logs"))
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))

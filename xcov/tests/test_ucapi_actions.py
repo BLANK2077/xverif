@@ -212,6 +212,7 @@ def test_all_actions_respond(loop, tmp_path):
         ("exclude.csv.compile", {
             "directory": str(tmp_path),
             "output_directory": str(tmp_path / "actions-el"),
+            "allow_absolute_path": True,
         }),
         ("exclude.csv.export", {"directory": str(tmp_path / "actions-csv"),
                                 "allow_absolute_path": True}),
@@ -1248,7 +1249,10 @@ def test_csv_invalid_input_fails_closed_and_preserves_artifacts(loop,
     previously published EL artifacts."""
     missing = tmp_path / "does-not-exist"
     for action in ("exclude.csv.apply", "exclude.csv.compile"):
-        response = loop.call(action, {"directory": str(missing)})
+        args = {"directory": str(missing)}
+        if action == "exclude.csv.compile":
+            args["allow_absolute_path"] = True
+        response = loop.call(action, args)
         assert not response["ok"], response
         assert response["error"]["code"] == "EXCLUSION_CSV_NOT_FOUND"
 

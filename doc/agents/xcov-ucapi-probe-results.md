@@ -146,11 +146,11 @@ status 写入方式之前，不应再把它写成“UCAPI 完全不可用”。
 
 | 场景 | urg | ucapi |
 |---|---|---|
-| 输出在 `XVERIF_XCOV_EXPORT_ROOTS` 外 | `OUTPUT_PATH_UNSAFE` | 成功 |
-| 路径含 `..` | `OUTPUT_PATH_UNSAFE` | 成功 |
-| 已存在目录 | 成功（probe 未形成拒绝） | 成功 |
+| 输出在 `XVERIF_XCOV_EXPORT_ROOTS` 外 | `OUTPUT_PATH_UNSAFE` | `OUTPUT_PATH_UNSAFE` |
+| 路径含 `..` | `OUTPUT_PATH_UNSAFE` | `OUTPUT_PATH_UNSAFE` |
+| 已存在目录 | 成功（probe 未形成拒绝） | `OUTPUT_ALREADY_EXISTS` |
 
-C++ 需要补 roots/`..`/symlink 策略；Python 已执行。
+C++ 已补 roots/`..`/symlink 策略；已存在目录行为仍与 Python 不同，作为输出差异记录。
 
 ### exports
 
