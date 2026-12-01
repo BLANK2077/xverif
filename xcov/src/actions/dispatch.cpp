@@ -1851,6 +1851,26 @@ struct TempBaselineGuard {
 
 }
 
+std::optional<nlohmann::json> find_export_gap(const nlohmann::json& node,
+                                               const std::string& gap_id) {
+    if (node.is_object()) {
+        if (node.contains("gap_id") && node.at("gap_id").is_string() &&
+            node.at("gap_id").get<std::string>() == gap_id) {
+            return node;
+        }
+        for (auto it = node.begin(); it != node.end(); ++it) {
+            auto found = find_export_gap(*it, gap_id);
+            if (found) return found;
+        }
+    } else if (node.is_array()) {
+        for (const auto& child : node) {
+            auto found = find_export_gap(child, gap_id);
+            if (found) return found;
+        }
+    }
+    return std::nullopt;
+}
+
 nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
     Session& sess = session(req);
     const std::string action = req.value("action", std::string());
@@ -1925,13 +1945,104 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
                            {{"items", items}});
     }
     const bool adding = action == "exclude.add";
+    nlohmann::json refs = args.value("coverage_refs", nlohmann::json::array());
     if (args.contains("exports") && !args.at("exports").is_null()) {
-        throw Error("ACTION_NOT_IMPLEMENTED",
-                    "exclude.add exports is not implemented; use coverage_refs",
-                    {{"path", "$.args.exports"}});
+        if (!adding) {
+            throw Error("SCHEMA_INVALID",
+                        "exports are only valid for exclude.add",
+                        {{"path", "$.args.exports"}});
+        }
+        if (!refs.empty()) {
+            throw Error("SCHEMA_INVALID",
+                        "refs and exports are mutually exclusive",
+                        {{"path", "$.args.coverage_refs"}});
+        }
+        nlohmann::json synthesized = nlohmann::json::array();
+        for (const auto& export_entry : args.at("exports")) {
+            if (!export_entry.is_object()) {
+                throw Error("SCHEMA_INVALID", "export entry must be an object",
+                            {{"path", "$.args.exports"}});
+            }
+            const std::string requested_path =
+                export_entry.value("path", std::string());
+            if (requested_path.empty()) {
+                throw Error("SCHEMA_INVALID", "export path is required",
+                            {{"path", "$.args.exports"}});
+            }
+            const std::string path =
+                resolve_artifact_path(requested_path, true);
+            nlohmann::json payload;
+            try {
+                payload = nlohmann::json::parse(read_file(path));
+            } catch (const std::exception& exc) {
+                throw Error("EXCLUSION_EXPORT_PREFLIGHT_FAILED",
+                            "cannot parse export artifact",
+                            {{"path", path},
+                             {"cause_message", exc.what()}});
+            }
+            const nlohmann::json items =
+                export_entry.value("items", nlohmann::json::array());
+            if (!items.is_array() || items.empty()) {
+                throw Error("SCHEMA_INVALID",
+                            "export items must be a non-empty array",
+                            {{"path", "$.args.exports.items"}});
+            }
+            for (const auto& item : items) {
+                const std::string gap_id =
+                    item.value("gap_id", std::string());
+                const std::string reason =
+                    item.value("reason", std::string());
+                auto found = find_export_gap(payload, gap_id);
+                if (!found) {
+                    throw Error("EXCLUSION_EXPORT_PREFLIGHT_FAILED",
+                                "gap_id was not found in export artifact",
+                                {{"path", path}, {"gap_id", gap_id}});
+                }
+                nlohmann::json row = *found;
+                if (!row.contains("scope") && payload.contains("scope")) {
+                    row["scope"] = payload.at("scope");
+                }
+                if (!row.contains("metric") && payload.contains("metric")) {
+                    row["metric"] = payload.at("metric");
+                }
+                if (!row.contains("type")) {
+                    row["type"] = coverage_type_for_metric(
+                        row.value("metric", std::string()));
+                }
+                if (!row.contains("name") && row.contains("object")) {
+                    row["name"] = row.at("object");
+                }
+                if (!row.contains("full_name") && row.contains("name")) {
+                    row["full_name"] = row.at("name");
+                }
+                if (!row.contains("scope") || !row.contains("metric") ||
+                    !row.contains("name")) {
+                    throw Error("EXCLUSION_EXPORT_PREFLIGHT_FAILED",
+                                "export gap lacks scope/metric/name",
+                                {{"path", path}, {"gap_id", gap_id}});
+                }
+                nlohmann::json normalized = nlohmann::json::object();
+                for (const char* key : {"scope", "metric", "type", "full_name",
+                                        "name", "toggle_bit",
+                                        "toggle_transition", "branch",
+                                        "branch_bin", "condition",
+                                        "condition_bin", "fsm", "assert_kind",
+                                        "assert_object", "covergroup",
+                                        "coverpoint", "cross", "bin"}) {
+                    if (row.contains(key)) normalized[key] = row.at(key);
+                }
+                const std::string ref = coverage_ref(normalized);
+                const std::string scope = normalized.at("scope");
+                const std::string metric = normalized.at("metric");
+                const std::string name = normalized.at("name");
+                sess.backend->register_ref(ref, scope, metric,
+                                           normalized.value("full_name", name));
+                synthesized.push_back(
+                    {{"coverage_ref", ref}, {"reason", reason}});
+            }
+        }
+        refs = std::move(synthesized);
     }
-    const nlohmann::json refs =
-        args.value("coverage_refs", nlohmann::json::array());
     bool records_changed = false;
     for (const auto& entry : refs) {
         const std::string ref =
@@ -1989,8 +2100,29 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
                 items.push_back(item);
                 continue;
             }
-            const bool applied =
+            bool applied =
                 sess.backend->set_exclusion(ref, adding, reason);
+            if (!applied && !known) {
+                std::string locator_scope;
+                std::string locator_metric;
+                std::string locator_name;
+                if (sess.backend->locator_for_ref(ref, &locator_scope,
+                                                  &locator_metric,
+                                                  &locator_name)) {
+                    if (locator_metric == "assert") {
+                        applied = sess.backend->exclude_assertion(
+                            locator_name, adding, reason);
+                    } else if (locator_metric != "functional") {
+                        applied = adding
+                                      ? sess.backend->exclude_leaf(
+                                            locator_scope, locator_metric,
+                                            locator_name, reason)
+                                      : sess.backend->restore_leaf(
+                                            locator_scope, locator_metric,
+                                            locator_name);
+                    }
+                }
+            }
             if (adding && applied) {
                 sess.removed_refs.erase(ref);
                 sess.removed_ref_names.erase(ref);

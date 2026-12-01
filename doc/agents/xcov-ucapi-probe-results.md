@@ -157,10 +157,10 @@ C++ 已补 roots/`..`/symlink 策略；已存在目录行为仍与 Python 不同
 用 Python 生成的 `toggle.gap_id=T0001`：
 
 - Python `exclude.add exports`：成功，toggle 排除 1 个对象；
-- C++ `exclude.add exports`：`ACTION_NOT_IMPLEMENTED`；
-- C++ 生成的 code artifact 已有 `T0001`，但 C++ 仍不能消费 exports。
-- C++ artifact 被 Python `exclude.add exports` 消费时返回
-  `EXCLUSION_EXPORT_PREFLIGHT_FAILED`，格式尚未对齐。
+- C++ 消费自己的 code artifact：成功，toggle 排除 1 个对象；
+- C++ 消费 Python artifact：请求 ok 但 item 为 `invalid`，未改变 metrics；
+- Python 消费 C++ artifact：`EXCLUSION_EXPORT_PREFLIGHT_FAILED`。
+- 跨后端 exports 格式仍是缺口。
 
 ### strict
 

@@ -33,7 +33,7 @@
 | `export.assert` | JSON/XOUT/raw + Markdown | JSON/XOUT | 产物对比：Python 有 `asserts.txt`，C++ 无 | gap |
 | `exclude.load` | NPI EL load | UCAPI EL load | 双向 EL probe 均成功且 metrics 一致 | confirmed |
 | `exclude.add` refs | 支持 | 支持 | 既有 suite | pending |
-| `exclude.add` exports | 支持 | 返回 `ACTION_NOT_IMPLEMENTED` | exports probe：Python artifact 可被 Python 消费；C++ 立即报错 | gap |
+| `exclude.add` exports | 支持 | C++ code artifact 可被 C++ 消费；Python artifact 解析失败 | exports probe：C++ 自己 gap 可加；跨后端仍失败 | partial |
 | `exclude.remove` | 支持 | 支持 | 既有 suite | pending |
 | `exclude.instance.add` | XML exact scopes + NPI setter | instance bulk | ABI/backend probe：父 scope self-only，child 不变 | confirmed |
 | `exclude.instance.remove` | 记录 ownership | baseline/delta | 既有 suite；probe 待补 | pending |
@@ -51,7 +51,7 @@
 
 ### P0
 
-1. `exclude.add exports`。
+1. `exclude.add exports` 跨后端 artifact 格式（C++ 自产已可用）。
 2. functional/assert export 的 raw/Markdown 证据。
 3. export 已存在目录行为差异（C++ `OUTPUT_ALREADY_EXISTS`，Python 当前接受）。
 4. CSV 双向方言、`csv.compile` 四类 EL。
@@ -89,7 +89,8 @@
 - C++ export 已补 roots/`..`/symlink：roots 外和 `..` 均 `OUTPUT_PATH_UNSAFE`；
   已存在目录 C++ 返回 `OUTPUT_ALREADY_EXISTS`，Python 当前 probe 仍成功。
 - C++ code export 已有稳定 `gap_id`（toggle `T0001`）和 raw 文本
-  `raw/modinfo.urg.txt`；`exclude.add exports` 仍返回 `ACTION_NOT_IMPLEMENTED`。
+  `raw/modinfo.urg.txt`；C++ 可消费自己的 code artifact，Python artifact
+  仍因 target 解析失败而不能加。
 - C++ edge `metrics.list` 7 行（含 functional 2/2），Python 6 行（无 functional 行）；
   这是 zero/empty 行语义差异，Phase 1 处理。
 

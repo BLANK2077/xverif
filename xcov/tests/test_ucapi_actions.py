@@ -2521,13 +2521,13 @@ def test_line_selector_readd_survives_family_remove(xverif_fixture, tmp_path):
         session.close()
 
 
-def test_exclude_add_exports_is_explicit_error(loop, tmp_path):
+def test_exclude_add_exports_rejects_missing_artifact(loop, tmp_path):
     response = loop.call("exclude.add", {
         "exports": [{"path": str(tmp_path / "missing.json"),
                      "items": [{"gap_id": "G0001", "reason": "export"}]}],
     })
     assert not response["ok"], response
-    assert response["error"]["code"] == "ACTION_NOT_IMPLEMENTED"
+    assert response["error"]["code"] == "EXCLUSION_EXPORT_PREFLIGHT_FAILED"
 
 
 def test_assertion_csv_readd_survives_family_remove(xverif_fixture, tmp_path):
@@ -2702,3 +2702,24 @@ def test_functional_export_marks_cross_bins(loop, tmp_path):
     assert response["ok"], response
     payload = json.loads((out / "functional.json").read_text())
     assert any(gap.get("cross") for gap in payload["gaps"]), payload["gaps"]
+
+
+def test_exclude_add_accepts_own_code_export(loop, tmp_path):
+    out = tmp_path / "exports-code"
+    exported = loop.call("export.code_coverage", {
+        "scopes": ["top.u_core0"], "metrics": ["toggle"],
+        "output": {"path": str(out), "allow_absolute_path": True},
+    })
+    assert exported["ok"], exported
+    artifacts = list(out.rglob("toggle.json"))
+    assert artifacts, list(out.rglob("*"))
+    payload = json.loads(artifacts[0].read_text())
+    gap = next(gap for gap in payload["gaps"] if gap.get("gap_id"))
+    response = loop.call("exclude.add", {
+        "exports": [{
+            "path": str(artifacts[0]),
+            "items": [{"gap_id": gap["gap_id"], "reason": "exports test"}],
+        }],
+    })
+    assert response["ok"], response
+    assert response["data"]["items"][0]["status"] == "changed", response
