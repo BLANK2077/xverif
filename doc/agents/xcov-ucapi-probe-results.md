@@ -162,8 +162,9 @@ C++ 已补 roots/`..`/symlink 策略；已存在目录行为仍与 Python 不同
 - Python `exclude.add exports`：成功，toggle 排除 1 个对象；
 - C++ 消费自己的 code artifact：成功，toggle 排除 1 个对象；
 - C++ 消费 Python artifact：请求 ok 但 item 为 `invalid`，未改变 metrics；
-- Python 消费 C++ artifact：`EXCLUSION_EXPORT_PREFLIGHT_FAILED`。
-- 跨后端 exports 格式仍是缺口。
+- Python 消费 C++ toggle artifact：成功（需要 C++ 输出 Python 兼容的
+  `object`/`missing_edges`/`evidence`）。
+- C++ 消费 Python toggle artifact：请求 ok 但 item 仍 `invalid`；该方向仍是缺口。
 
 ### strict
 

@@ -256,6 +256,8 @@ public:
         std::string metric;
         std::string name;
         std::string full_name;
+        std::string file;
+        int line_no = -1;
         long coverable = 0;
     };
     std::vector<CodeGap> code_gaps(const ScopeInfo& scope) const;

@@ -1297,6 +1297,29 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                                 gap.full_name + "\n";
                     row["object"] = gap.name;
                     row["name"] = gap.name;
+                    if (gap.metric == "toggle") {
+                        // Python's URG semantic contract names the signal and
+                        // the missing edge separately. Keep C++'s full leaf
+                        // identity, but expose the cross-backend fields too.
+                        std::string parent = gap.full_name;
+                        const std::string suffix = "." + gap.name;
+                        if (parent.size() > suffix.size() &&
+                            parent.compare(parent.size() - suffix.size(),
+                                           suffix.size(), suffix) == 0) {
+                            parent.resize(parent.size() - suffix.size());
+                            const std::size_t dot = parent.rfind('.');
+                            row["object"] = dot == std::string::npos
+                                                ? parent
+                                                : parent.substr(dot + 1);
+                        }
+                        std::string edge = gap.name;
+                        const std::size_t arrow = edge.find(" -> ");
+                        if (arrow != std::string::npos) {
+                            edge.replace(arrow, 4, "->");
+                        }
+                        row["missing_edges"] = nlohmann::json::array({edge});
+                        row["object_kind"] = "signal";
+                    }
                     row["metric"] = gap.metric;
                     row["scope"] = scope_name;
                     row["type"] = coverage_type_for_metric(gap.metric);
@@ -1304,6 +1327,10 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                     row["coverable"] = gap.coverable;
                     row["covered"] = 0;
                     const std::string ref_value = coverage_ref(row);
+                    if (!gap.file.empty() || gap.line_no > 0) {
+                        row["evidence"] = {{"file", gap.file},
+                                           {"line", gap.line_no}};
+                    }
                     row["coverage_ref"] = ref_value;
                     sess.backend->register_ref(ref_value, scope_name,
                                                gap.metric, gap.full_name);
@@ -2058,7 +2085,8 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
                 }
                 nlohmann::json normalized = nlohmann::json::object();
                 for (const char* key : {"scope", "metric", "type", "full_name",
-                                        "name", "toggle_bit",
+                                        "name", "object", "missing_edges",
+                                        "toggle_bit",
                                         "toggle_transition", "branch",
                                         "branch_bin", "condition",
                                         "condition_bin", "fsm", "assert_kind",
@@ -2072,8 +2100,16 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
                 const std::string name = normalized.at("name");
                 sess.backend->register_ref(ref, scope, metric,
                                            normalized.value("full_name", name));
-                synthesized.push_back(
-                    {{"coverage_ref", ref}, {"reason", reason}});
+                nlohmann::json synthesized_entry = {
+                    {"coverage_ref", ref}, {"reason", reason}};
+                if (metric == "toggle" && row.contains("object")) {
+                    synthesized_entry["toggle_object"] = row.at("object");
+                    if (row.contains("missing_edges")) {
+                        synthesized_entry["toggle_edges"] =
+                            row.at("missing_edges");
+                    }
+                }
+                synthesized.push_back(std::move(synthesized_entry));
             }
         }
         refs = std::move(synthesized);
@@ -2081,12 +2117,15 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
     // A refs/exports request is atomic: if any item fails, no earlier item
     // may remain applied and no reason record may leak into CSV/EL export.
     TempBaselineGuard refs_baseline("xcov-refs-");
-    try {
-        sess.backend->save_exclusions(refs_baseline.path);
-    } catch (const Error& exc) {
-        throw Error("EXCLUSION_BASELINE_FAILED",
-                    "cannot snapshot the current exclusion state",
-                    {{"cause_message", exc.message()}});
+    const bool refs_atomic = refs.size() > 1;
+    if (refs_atomic) {
+        try {
+            sess.backend->save_exclusions(refs_baseline.path);
+        } catch (const Error& exc) {
+            throw Error("EXCLUSION_BASELINE_FAILED",
+                        "cannot snapshot the current exclusion state",
+                        {{"cause_message", exc.message()}});
+        }
     }
     const std::map<std::string, ExclusionRecord> refs_baseline_records =
         sess.exclusion_records;
@@ -2163,6 +2202,46 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
                     if (locator_metric == "assert") {
                         applied = sess.backend->exclude_assertion(
                             locator_name, adding, reason);
+                    } else if (locator_metric == "toggle" &&
+                               entry.contains("toggle_object")) {
+                        const std::string object =
+                            entry.value("toggle_object", std::string());
+                        std::set<std::string> edges;
+                        if (entry.contains("toggle_edges")) {
+                            for (const auto& edge : entry.at("toggle_edges")) {
+                                edges.insert(edge.get<std::string>());
+                            }
+                        }
+                        const ScopeInfo* scope =
+                            sess.backend->find_scope(locator_scope);
+                        if (scope != nullptr) {
+                            for (const auto& gap :
+                                 sess.backend->code_gaps(*scope)) {
+                                if (gap.metric != "toggle" ||
+                                    gap.full_name.find(object) ==
+                                        std::string::npos) {
+                                    continue;
+                                }
+                                std::string edge = gap.name;
+                                const std::size_t arrow =
+                                    edge.find(" -> ");
+                                if (arrow != std::string::npos) {
+                                    edge.replace(arrow, 4, "->");
+                                }
+                                if (!edges.empty() &&
+                                    edges.find(edge) == edges.end()) {
+                                    continue;
+                                }
+                                applied = adding
+                                              ? sess.backend->exclude_leaf(
+                                                    locator_scope, "toggle",
+                                                    gap.full_name, reason)
+                                              : sess.backend->restore_leaf(
+                                                    locator_scope, "toggle",
+                                                    gap.full_name);
+                                break;
+                            }
+                        }
                     } else if (locator_metric != "functional") {
                         applied = adding
                                       ? sess.backend->exclude_leaf(
@@ -2214,7 +2293,8 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
             item["status"] = "failed";
             item["error"] = exc.message();
         }
-        if (item["status"] == "failed" || item["status"] == "invalid") {
+        if (refs_atomic && adding &&
+            (item["status"] == "failed" || item["status"] == "invalid")) {
             refs_failed = true;
             failed_ref = item.value("coverage_ref", std::string());
         }

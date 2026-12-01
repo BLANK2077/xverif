@@ -33,7 +33,7 @@
 | `export.assert` | JSON/XOUT/raw + Markdown | JSON/XOUT/raw txt/Markdown | 已补 `asserts.txt`/`assert.md` | partial |
 | `exclude.load` | NPI EL load | UCAPI EL load | 双向 EL probe 均成功且 metrics 一致 | confirmed |
 | `exclude.add` refs | 支持 | 支持 | 既有 suite | pending |
-| `exclude.add` exports | 支持 | C++ code artifact 可被 C++ 消费；Python artifact 解析失败 | exports probe：C++ 自己 gap 可加；跨后端仍失败 | partial |
+| `exclude.add` exports | 支持 | C++ code artifact 可被 C++/Python 消费；Python toggle artifact 仍不能应用 | exports probe：C++→Python 已通；C++←Python 仍 invalid | partial |
 | `exclude.remove` | 支持 | 支持 | 既有 suite | pending |
 | `exclude.instance.add` | XML exact scopes + NPI setter | instance bulk | ABI/backend probe：父 scope self-only，child 不变 | confirmed |
 | `exclude.instance.remove` | 记录 ownership | baseline/delta | 既有 suite；probe 待补 | pending |
@@ -86,9 +86,10 @@
   `RESPONSE_SCHEMA_INVALID`，因此不能把 C++→Python 失败直接归因于 C++ 方言。
 - C++ export 已补 roots/`..`/symlink：roots 外和 `..` 均 `OUTPUT_PATH_UNSAFE`；
   已存在目录 C++ 返回 `OUTPUT_ALREADY_EXISTS`，Python 当前 probe 仍成功。
-- C++ code export 已有稳定 `gap_id`（toggle `T0001`）和 raw 文本
-  `raw/modinfo.urg.txt`；functional/assert export 也写 raw txt/Markdown。
-  C++ 可消费自己的 code artifact，Python artifact 仍因 target 解析失败而不能加。
+- C++ code export 已有稳定 `gap_id`（toggle `T0001`）、Python 兼容的
+  toggle object/missing_edges/evidence 和 raw 文本；Python 现在可以消费
+  C++ toggle artifact。C++ 消费 Python artifact 仍返回 `invalid`。
+  functional/assert export 也写 raw txt/Markdown。
 - coverpoint/cross EL 采用 C++ 合成 `covergroup`/`coveritem`，已通过
   export→load 测试；covergroup 仍走 UCAPI 原生 EL。
 - `exclude.add/remove` 的 refs/exports 批次已改为原子：任一 ref 失败会恢复
