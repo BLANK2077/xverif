@@ -99,6 +99,8 @@ __pycache__/
 xdebug/build/
 xcov/build/
 xcov/bin/
+xcov/tests/capability_probes/build/
+xcov/tests/capability_probes/results/
 xverif_mcp/build/
 xdebug/xdebug
 xdebug/libexec/

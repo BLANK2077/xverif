@@ -3,6 +3,8 @@
 > 状态：已批准（2026-12-01）。
 > 关联文档：`doc/agents/xcov-ucapi-handoff.md`、`doc/agents/xcov-ucapi-plan-v2.md`、
 > `doc/agents/xcov-ucapi-rewrite.md`。
+> Probe 证据：`doc/agents/xcov-ucapi-capability-matrix.md`、
+> `doc/agents/xcov-ucapi-probe-results.md`。
 > 默认后端保持 `urg`；`ucapi` 仍为可选试用。本计划不发布 release。
 
 ## 0. 批准后的第一批动作

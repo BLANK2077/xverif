@@ -1,0 +1,140 @@
+# xcov ucapi probe results
+
+> 2026-12-01，固定 host：VCS/UCAPI `X-2025.06-SP1`。
+> 结论只来自本目录新增 probe；历史 `tmp/ucapi-probe` 只作为待复核假设。
+
+## 环境
+
+- 仓库：`$REPO`（仓库根）
+- VDB fixture：`xcov.comprehensive`、
+  `xcov.modinfo_edge_layouts`（路径/hash 见各 probe 输出）
+- 运行：`XVERIF_TEST_EXECUTION_ENV=host`
+- probe 结果目录：`xcov/tests/capability_probes/results/<timestamp>/`
+  （ignored，不提交大产物；本文件记录关键输出）
+
+## 命令
+
+```bash
+xcov/tests/capability_probes/run_probes.sh
+```
+
+该脚本构建 `probe_ucapi_abi`，运行 ABI probe 两次、backend probe 两次，并写
+`SHA256SUMS`。ABI alliter 输出含结果路径，哈希会因时间/路径不同；关键语义
+逐行比较，不要求文件 hash 相同。
+
+## 1. `set_exclude_all_iter`
+
+输入：`top.u_core0.g_pipe.u_proc.u_reg_a` 的 line leaf，test/region 有效。
+
+```text
+before            status=8  get_all=0
+set value=1       status=8  get_all=0
+set value=64      status=72 get_all=1
+set value=64 again status=72 get_all=1
+set value=0       status=72 get_all=0
+container set value=64 rc=0, get 0->0, leaf status unchanged
+after clear       status=8  get_all=0
+```
+
+结论：
+
+- `value` 是 status 位掩码，必须包含 `64`（`covdbStatusExcludedAtReportTime`）；
+- 只对 leaf 生效；container 返回 0 但不递归；
+- `get_exclude_all_iter` 是 “excluded by all” 标志，不是 `covdbCovStatus`；
+- `value=0` 只清标志，不清 status；恢复需 `covdb_set(... status & ~64)`。
+
+两次运行语义一致（`abi-alliter-1/2`）。
+
+## 2. instance-level bulk
+
+输入：`top.u_core0.g_pipe.u_proc` 与子 scope `...u_reg_a`，line leaves。
+
+```text
+parent_leaves=5 child_leaves=5
+before  parent_ex=0 child_ex=0
+set parent status|64 rc=0 parent_status=64
+after   parent_ex=4 child_ex=0
+clear   parent_ex=0 child_ex=0
+```
+
+结论：
+
+- instance-level status 覆盖该 instance 自身 metric leaves；
+- 子 instance 不受影响；
+- 清除 instance status 后全部恢复；
+- EL 写出（`abi-instance-1/2`）。
+
+## 3. functional 层级
+
+`xcov.comprehensive` 的 `top::top_cg`：
+
+```text
+group type=8 top::top_cg
+variant type=8 top::top_cg
+  coverpoint cp_op
+    bins auto[0], auto[1]
+  coverpoint cp_data
+    bins hi, lo, z
+  coverpoint cp_valid
+    bins [auto[1]], auto[0]
+  cross cr_result
+    cross bins auto, auto, missing, missing
+```
+
+结论：C++ 能遍历 covergroup/coverpoint/cross/bin；当前 summary 只实现 covergroup
+是 C++ 实现缺口，不是 UCAPI 无法提供对象。
+
+## 4. backend capability probe
+
+`probe_backend.py` 对两个后端发送同一组请求。
+
+### 读/functional
+
+| 请求 | urg | ucapi |
+|---|---|---|
+| `metrics.list` comprehensive | ok, 7 rows | ok, 7 rows |
+| `functional group_by=covergroup` | ok, 1 row | ok, 1 row |
+| `functional group_by=coverpoint` | ok, 2 rows | `ACTION_NOT_IMPLEMENTED` |
+| `functional group_by=cross` | ok, 1 row | `ACTION_NOT_IMPLEMENTED` |
+| `metrics.list` edge | ok, 6 rows | ok, 7 rows（多 functional 2/2） |
+
+### export 产物
+
+`export.code_coverage` 两后端均成功。产物对比：
+
+- `urg`：`raw/modinfo.urg.txt`、instance JSON/XOUT；
+- `ucapi`：instance JSON/XOUT，没有 raw 文件；
+- `urg` functional/assert：有 `grpinfo.txt`/`asserts.txt` 等 raw 文本；
+- `ucapi` functional/assert：只有 JSON/XOUT。
+
+### strict
+
+两个后端对 `top.u_core0` covered scope 的 strict `exclude.instance.add` 都返回
+`EXCLUSION_APPLY_FAILED`，metrics 不变。
+
+### instance
+
+edge `route_matrix` recursive：
+
+- `urg` add/remove 成功，31 个 exact items；
+- `ucapi` add/remove 成功，1 个请求 item（输出形状不同，metrics 语义需继续对比）；
+- C++ 端 EL 为 native `INSTANCE:`，Python 端为 NPI EL。
+
+### 重复性
+
+backend probe 两次的语义归一化结果一致（action/ok/error/items 数/total）；时间、
+临时路径、EL 文本允许不同。
+
+## 5. 待补 probe
+
+- functional status → EL save（coverpoint/cross/annotation）。
+- CSV 双向读写和 compile 四类 artifact。
+- EL 双向 load。
+- export roots/`..`/symlink/已存在目录的正反例。
+- line/branch container gap。
+- zero-weight / 0/0。
+- loaded EL / EL→CSV。
+- strict covered/未 covered/混合完整矩阵。
+- `exclude.add exports` 的真实 artifact 解析。
+
+在这些 probe 完成前，能力矩阵中对应行保持 `pending`/`gap`，不能进入实现验收。
