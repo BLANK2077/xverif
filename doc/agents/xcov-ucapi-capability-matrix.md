@@ -57,8 +57,7 @@
 
 ### P1
 
-1. `exclude.add/remove` 批量事务。
-2. `csv.validate` 全量校验。
+1. `csv.validate` 全量校验。
 3. line/branch container gap。
 4. zero-weight / 0/0 行。
 5. loaded EL / EL→CSV。
@@ -92,6 +91,8 @@
   C++ 可消费自己的 code artifact，Python artifact 仍因 target 解析失败而不能加。
 - coverpoint/cross EL 采用 C++ 合成 `covergroup`/`coveritem`，已通过
   export→load 测试；covergroup 仍走 UCAPI 原生 EL。
+- `exclude.add/remove` 的 refs/exports 批次已改为原子：任一 ref 失败会恢复
+  基线并返回 `EXCLUSION_APPLY_FAILED`。
 - C++ edge `metrics.list` 7 行（含 functional 2/2），Python 6 行（无 functional 行）；
   这是 zero/empty 行语义差异，Phase 1 处理。
 

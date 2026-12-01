@@ -2078,7 +2078,23 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
         }
         refs = std::move(synthesized);
     }
+    // A refs/exports request is atomic: if any item fails, no earlier item
+    // may remain applied and no reason record may leak into CSV/EL export.
+    TempBaselineGuard refs_baseline("xcov-refs-");
+    try {
+        sess.backend->save_exclusions(refs_baseline.path);
+    } catch (const Error& exc) {
+        throw Error("EXCLUSION_BASELINE_FAILED",
+                    "cannot snapshot the current exclusion state",
+                    {{"cause_message", exc.message()}});
+    }
+    const std::map<std::string, ExclusionRecord> refs_baseline_records =
+        sess.exclusion_records;
+    const auto refs_baseline_removed = sess.removed_refs;
+    const auto refs_baseline_removed_names = sess.removed_ref_names;
     bool records_changed = false;
+    bool refs_failed = false;
+    std::string failed_ref;
     for (const auto& entry : refs) {
         const std::string ref =
             entry.is_string() ? entry.get<std::string>()
@@ -2198,7 +2214,28 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
             item["status"] = "failed";
             item["error"] = exc.message();
         }
+        if (item["status"] == "failed" || item["status"] == "invalid") {
+            refs_failed = true;
+            failed_ref = item.value("coverage_ref", std::string());
+        }
         items.push_back(item);
+    }
+    if (refs_failed) {
+        sess.backend->unload_exclusions();
+        try {
+            sess.backend->load_exclusions(refs_baseline.path);
+        } catch (const Error& exc) {
+            throw Error("EXCLUSION_ROLLBACK_FAILED",
+                        "batch exclusion failed and baseline could not be restored",
+                        {{"cause_message", exc.message()}});
+        }
+        sess.exclusion_records = refs_baseline_records;
+        sess.removed_refs = refs_baseline_removed;
+        sess.removed_ref_names = refs_baseline_removed_names;
+        throw Error("EXCLUSION_APPLY_FAILED",
+                    "every coverage_ref in the batch must resolve; no changes applied",
+                    {{"failed_ref", failed_ref},
+                     {"failed_count", 1}});
     }
     if (records_changed) sess.mark_reason_mutation();
     return ok_response(req, completeness_summary(items.size(), items.size()),

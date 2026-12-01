@@ -225,7 +225,13 @@ def test_all_actions_respond(loop, tmp_path):
     for action, args in requests:
         response = loop.call(action, args)
         if not response.get("ok"):
-            failures.append((action, (response.get("error") or {}).get("code")))
+            code = (response.get("error") or {}).get("code")
+            # The smoke ref is intentionally invalid. Atomic ref batches now
+            # reject the whole request instead of returning a per-item error.
+            if (action in {"exclude.add", "exclude.remove"} and
+                    code == "EXCLUSION_APPLY_FAILED"):
+                continue
+            failures.append((action, code))
     assert not failures, failures
 
 
@@ -2747,3 +2753,16 @@ def test_functional_coverpoint_cross_el_synth(loop, tmp_path):
         "paths": [str(el_path)], "allow_absolute_path": True,
     })
     assert loaded["ok"], loaded
+
+
+def test_refs_batch_failure_rolls_back(loop, tmp_path):
+    ref = _first_gap_ref(loop, tmp_path)
+    before = loop.call("metrics.list")["data"]["items"]
+    response = loop.call("exclude.add", {"coverage_refs": [
+        {"coverage_ref": ref, "reason": "first"},
+        {"coverage_ref": "xcovref.v1:bogus", "reason": "second"},
+    ]})
+    assert not response["ok"], response
+    assert response["error"]["code"] == "EXCLUSION_APPLY_FAILED"
+    after = loop.call("metrics.list")["data"]["items"]
+    assert after == before
