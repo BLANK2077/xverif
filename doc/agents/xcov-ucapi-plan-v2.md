@@ -3,6 +3,7 @@
 > 状态：已完成（2026-11-25），最终发布 `xverif-1.0.3`（承接公开的上一个 release
 > `xverif-1.0.2`）；默认后端为 `urg`，`ucapi` 为可选试用。
 > 前置：`doc/agents/xcov-ucapi-rewrite.md`（C++ 重写的验收合同）。
+> 后续全面能力补齐按 [xcov-ucapi-capability-parity-plan.md](xcov-ucapi-capability-parity-plan.md) 执行。
 
 ## 背景
 

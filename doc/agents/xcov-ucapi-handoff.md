@@ -2,6 +2,7 @@
 
 > 交接时间：2026-12-01。当前 HEAD：以 `git log -1` 为准。
 > 本文给下一个会话用：现状、已验证/未验证、已知限制、验证命令、待办。
+> 后续全面能力补齐按 [xcov-ucapi-capability-parity-plan.md](xcov-ucapi-capability-parity-plan.md) 执行。
 
 ## 1. 项目与代码位置
 
