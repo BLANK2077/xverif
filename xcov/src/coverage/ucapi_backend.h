@@ -172,6 +172,10 @@ public:
                            const std::string& reason);
     bool exclude_leaf(const std::string& scope_name, const std::string& metric,
                       const std::string& name, const std::string& reason);
+    /// Set one toggle edge selected by signal name + "from->to" transition.
+    bool set_toggle_edge(const std::string& scope_name,
+                         const std::string& object, const std::string& edge,
+                         bool excluded, const std::string& reason);
     /// Clear one leaf's report-time exclusion (inverse of exclude_leaf).
     bool restore_leaf(const std::string& scope_name, const std::string& metric,
                       const std::string& name);

@@ -147,6 +147,68 @@ def test_coverpoint_el_round_trip(loop, tmp_path):
     assert loaded["ok"], loaded
 
 
+
+
+def _run_backend(backend, vdb, requests, roots):
+    env = _env(backend)
+    env["XVERIF_XCOV_EXPORT_ROOTS"] = str(roots)
+    process = subprocess.run(
+        [str(ROOT / "tools" / "xcov"), "--stdio-loop"],
+        input="\n".join(json.dumps(item) for item in requests) + "\n",
+        capture_output=True, text=True, env=env, cwd=str(ROOT),
+    )
+    rows = [json.loads(line)["json"] for line in process.stdout.splitlines()
+            if line.strip() and json.loads(line).get("type") != "ready"]
+    return rows
+
+
+def test_toggle_exports_cross_backend(loop, tmp_path, xverif_fixture):
+    vdb = xverif_fixture("xcov.comprehensive") / "comprehensive.vdb"
+    cpp_dir = tmp_path / "cpp-toggle"
+    exported = loop.call("export.code_coverage", {
+        "scopes": ["top.u_core0"], "metrics": ["toggle"],
+        "output": {"path": str(cpp_dir), "allow_absolute_path": True},
+    })
+    assert exported["ok"], exported
+    cpp_artifact = next(cpp_dir.rglob("toggle.json"))
+    gap = json.loads(cpp_artifact.read_text())["gaps"][0]
+    python_root = tmp_path
+    responses = _run_backend("urg", vdb, [
+        {"api_version": "xcov.v1", "request_id": "0",
+         "action": "session.open", "target": {"vdb": str(vdb)},
+         "args": {"name": "py"}},
+        {"api_version": "xcov.v1", "request_id": "1",
+         "action": "exclude.add", "target": {"session_id": "py"},
+         "args": {"exports": [{"path": str(cpp_artifact), "items": [
+             {"gap_id": gap["gap_id"], "reason": "cross"}]}]}},
+    ], python_root)
+    assert responses[-1]["ok"], responses[-1]
+
+    py_dir = tmp_path / "py-toggle"
+    responses = _run_backend("urg", vdb, [
+        {"api_version": "xcov.v1", "request_id": "0",
+         "action": "session.open", "target": {"vdb": str(vdb)},
+         "args": {"name": "py2"}},
+        {"api_version": "xcov.v1", "request_id": "1",
+         "action": "export.code_coverage", "target": {"session_id": "py2"},
+         "args": {"scopes": ["top.u_core0"], "metrics": ["toggle"],
+                  "output": {"path": str(py_dir),
+                             "allow_absolute_path": True}}},
+        {"api_version": "xcov.v1", "request_id": "2",
+         "action": "session.close", "target": {"session_id": "py2"},
+         "args": {"confirm_discard_reasons": True}},
+    ], python_root)
+    assert responses[1]["ok"], responses[1]
+    py_artifact = next(py_dir.rglob("toggle.json"))
+    py_gap = json.loads(py_artifact.read_text())["gaps"][0]
+    cpp_response = loop.call("exclude.add", {"exports": [{
+        "path": str(py_artifact),
+        "items": [{"gap_id": py_gap["gap_id"], "reason": "cross"}],
+    }]})
+    assert cpp_response["ok"], cpp_response
+    assert cpp_response["data"]["items"][0]["status"] == "changed"
+
+
 def test_path_policy_rejects_outside_roots(loop):
     response = loop.call("export.code_coverage", {
         "scopes": ["top.u_core0"], "metrics": ["line"],

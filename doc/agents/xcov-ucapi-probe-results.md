@@ -164,7 +164,8 @@ C++ 已补 roots/`..`/symlink 策略；已存在目录行为仍与 Python 不同
 - C++ 消费 Python artifact：请求 ok 但 item 为 `invalid`，未改变 metrics；
 - Python 消费 C++ toggle artifact：成功（需要 C++ 输出 Python 兼容的
   `object`/`missing_edges`/`evidence`）。
-- C++ 消费 Python toggle artifact：请求 ok 但 item 仍 `invalid`；该方向仍是缺口。
+- C++ 消费 Python toggle artifact：成功；C++ 新增 signal+transition 的
+  toggle edge 定位。
 
 ### strict
 

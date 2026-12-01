@@ -1817,6 +1817,96 @@ bool UcapiBackend::exclude_leaf(const std::string& scope_name,
     return rc == 0;
 }
 
+bool UcapiBackend::set_toggle_edge(const std::string& scope_name,
+                                   const std::string& object,
+                                   const std::string& edge, bool excluded,
+                                   const std::string& reason) {
+    const UcapiLibrary& api = UcapiLibrary::instance();
+    const ScopeInfo* scope = find_scope(scope_name);
+    if (scope == nullptr || scope->handle == nullptr) return false;
+    auto normalize = [](std::string value) {
+        std::string out;
+        for (char ch : value) {
+            if (ch != ' ') out.push_back(ch);
+        }
+        return out;
+    };
+    std::string base = object;
+    const std::size_t bracket = base.find('[');
+    if (bracket != std::string::npos) base.resize(bracket);
+    const std::string wanted_edge = normalize(edge);
+    bool changed = false;
+    ucapi::Handle metrics = api.iterate(test_, ucapi::kMetrics);
+    ucapi::Handle metric;
+    while (metrics != nullptr && (metric = api.scan(metrics)) != nullptr) {
+        if (!api.is_tgl_metric(metric)) continue;
+        ucapi::Handle persistent_metric = api.make_persistent(metric);
+        ucapi::Handle region = api.get_qualified_handle(
+            scope->handle, persistent_metric, ucapi::kIdentity);
+        if (region == nullptr) {
+            api.release(persistent_metric);
+            continue;
+        }
+        std::function<void(ucapi::Handle, const std::string&)> walk =
+            [&](ucapi::Handle node, const std::string& parent) {
+                if (changed) return;
+                const int type = api.get(node, region, test_, ucapi::kType);
+                const std::string name = safe_str(api.get_str(node, ucapi::kName));
+                if (is_leaf_type(type) &&
+                    normalize(name) == wanted_edge &&
+                    parent.find(base) != std::string::npos) {
+                    const long covered =
+                        api.get(node, region, test_, ucapi::kCovered);
+                    if (excluded && exclusion_policy_ == "strict" &&
+                        covered > 0) {
+                        return;
+                    }
+                    const int status =
+                        api.get(node, region, test_, ucapi::kCovStatus);
+                    const int updated =
+                        excluded
+                            ? (status | ucapi::kStatusExcludedAtReportTime)
+                            : (status & ~ucapi::kStatusExcludedAtReportTime);
+                    if (updated != status &&
+                        api.set(node, region, test_, ucapi::kCovStatus,
+                                updated) == 0) {
+                        if (excluded && !reason.empty()) {
+                            api.set_annotation(node, "cov_comment",
+                                               reason.c_str());
+                            api.set_durable(region, test_, node, 1);
+                        }
+                        changed = true;
+                    } else if (updated == status) {
+                        changed = true;
+                    }
+                    return;
+                }
+                if (type != ucapi::kContainer) return;
+                ucapi::Handle kids = api.iterate(node, ucapi::kObjects);
+                ucapi::Handle kid;
+                const std::string child_parent =
+                    parent.empty() ? name : parent + "." + name;
+                while (kids != nullptr && (kid = api.scan(kids)) != nullptr) {
+                    walk(kid, child_parent);
+                }
+                if (kids != nullptr) api.release(kids);
+            };
+        ucapi::Handle objects = api.iterate(region, ucapi::kObjects);
+        ucapi::Handle object_handle;
+        while (objects != nullptr &&
+               (object_handle = api.scan(objects)) != nullptr) {
+            walk(object_handle, "");
+        }
+        if (objects != nullptr) api.release(objects);
+        api.release(region);
+        api.release(persistent_metric);
+        if (changed) break;
+    }
+    if (metrics != nullptr) api.release(metrics);
+    if (changed) invalidate_caches();
+    return changed;
+}
+
 bool UcapiBackend::restore_leaf(const std::string& scope_name,
                                 const std::string& metric,
                                 const std::string& name) {

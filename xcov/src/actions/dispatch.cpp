@@ -2206,40 +2206,16 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
                                entry.contains("toggle_object")) {
                         const std::string object =
                             entry.value("toggle_object", std::string());
-                        std::set<std::string> edges;
                         if (entry.contains("toggle_edges")) {
-                            for (const auto& edge : entry.at("toggle_edges")) {
-                                edges.insert(edge.get<std::string>());
-                            }
-                        }
-                        const ScopeInfo* scope =
-                            sess.backend->find_scope(locator_scope);
-                        if (scope != nullptr) {
-                            for (const auto& gap :
-                                 sess.backend->code_gaps(*scope)) {
-                                if (gap.metric != "toggle" ||
-                                    gap.full_name.find(object) ==
-                                        std::string::npos) {
-                                    continue;
+                            for (const auto& edge_value :
+                                 entry.at("toggle_edges")) {
+                                if (sess.backend->set_toggle_edge(
+                                        locator_scope, object,
+                                        edge_value.get<std::string>(), adding,
+                                        reason)) {
+                                    applied = true;
+                                    break;
                                 }
-                                std::string edge = gap.name;
-                                const std::size_t arrow =
-                                    edge.find(" -> ");
-                                if (arrow != std::string::npos) {
-                                    edge.replace(arrow, 4, "->");
-                                }
-                                if (!edges.empty() &&
-                                    edges.find(edge) == edges.end()) {
-                                    continue;
-                                }
-                                applied = adding
-                                              ? sess.backend->exclude_leaf(
-                                                    locator_scope, "toggle",
-                                                    gap.full_name, reason)
-                                              : sess.backend->restore_leaf(
-                                                    locator_scope, "toggle",
-                                                    gap.full_name);
-                                break;
                             }
                         }
                     } else if (locator_metric != "functional") {
