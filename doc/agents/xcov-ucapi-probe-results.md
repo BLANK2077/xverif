@@ -158,7 +158,9 @@ C++ 已补 roots/`..`/symlink 策略；已存在目录行为仍与 Python 不同
 
 - Python `exclude.add exports`：成功，toggle 排除 1 个对象；
 - C++ `exclude.add exports`：`ACTION_NOT_IMPLEMENTED`；
-- C++ 生成的 code artifact 中没有 `gaps[].gap_id`，无法作为 exports 输入。
+- C++ 生成的 code artifact 已有 `T0001`，但 C++ 仍不能消费 exports。
+- C++ artifact 被 Python `exclude.add exports` 消费时返回
+  `EXCLUSION_EXPORT_PREFLIGHT_FAILED`，格式尚未对齐。
 
 ### strict
 

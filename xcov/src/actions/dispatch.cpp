@@ -1235,6 +1235,7 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                         {{"path", "$.args.scopes"}});
         }
         nlohmann::json items = nlohmann::json::array();
+        std::string raw_text = "# xcov ucapi code coverage raw evidence\n";
         std::size_t index = 0;
         for (const auto& scope_value : scopes) {
             const std::string scope_name = scope_value.get<std::string>();
@@ -1260,6 +1261,7 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
             }
             const auto scan = sess.backend->scan_code(*scope, requested_metrics);
             const auto& gaps = scan.gaps;
+            std::map<std::string, std::size_t> gap_counters;
             nlohmann::json metrics_meta = nlohmann::json::array();
             for (const char* metric : {"line", "toggle", "branch", "condition", "fsm"}) {
                 if (requested_metrics.find(metric) == requested_metrics.end()) {
@@ -1269,7 +1271,18 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                 for (const auto& gap : gaps) {
                     if (gap.metric != metric) continue;
                     nlohmann::json row = nlohmann::json::object();
-                    row["gap_id"] = "";
+                    const char prefix =
+                        gap.metric == "line" ? 'L'
+                        : gap.metric == "toggle" ? 'T'
+                        : gap.metric == "branch" ? 'B'
+                        : gap.metric == "condition" ? 'C'
+                                                    : 'F';
+                    char gap_id[16];
+                    std::snprintf(gap_id, sizeof gap_id, "%c%04zu", prefix,
+                                  ++gap_counters[gap.metric]);
+                    row["gap_id"] = gap_id;
+                    raw_text += scope_name + " " + gap.metric + " " +
+                                gap.full_name + "\n";
                     row["object"] = gap.name;
                     row["name"] = gap.name;
                     row["metric"] = gap.metric;
@@ -1486,6 +1499,8 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                  {"navigation", {{"json", "navigation.json"},
                                  {"xout", "navigation.xout"}}}});
         }
+        ensure_directory(raw_path + "/raw");
+        write_file(raw_path + "/raw/modinfo.urg.txt", raw_text);
         nlohmann::json summary_json =
             completeness_summary(items.size(), items.size());
         summary_json["session_id"] = sess.session_id;

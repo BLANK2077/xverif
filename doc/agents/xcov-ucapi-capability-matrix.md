@@ -28,7 +28,7 @@
 | `code_coverage.summary` | code 聚合 | code 聚合 | backend probe 均 ok | confirmed |
 | `functional_coverage.summary` | covergroup/coverpoint/cross | covergroup/coverpoint/cross | 已实现；`test_functional_summary_coverpoint_and_cross`；zero-weight 待核 | partial |
 | `assert.summary` | assertion 行 | assertion 行 | backend probe 均 ok | confirmed |
-| `export.code_coverage` | JSON/XOUT/raw URG；gap_id | JSON/XOUT；无 raw，code gaps 无 gap_id | exports probe：C++ artifact 无可用 gap；Python 有 `T0001` | gap |
+| `export.code_coverage` | JSON/XOUT/raw URG；gap_id | JSON/XOUT/raw（C++ 生成文本）；稳定 gap_id | exports probe：均产出 `T0001`；raw 已落盘 | partial |
 | `export.functional_coverage` | JSON/XOUT/raw + Markdown | JSON/XOUT；cross 字段已输出 | 产物对比：Python 有 `grpinfo.txt`/`functional.md`，C++ 无 | gap |
 | `export.assert` | JSON/XOUT/raw + Markdown | JSON/XOUT | 产物对比：Python 有 `asserts.txt`，C++ 无 | gap |
 | `exclude.load` | NPI EL load | UCAPI EL load | 双向 EL probe 均成功且 metrics 一致 | confirmed |
@@ -52,11 +52,10 @@
 ### P0
 
 1. `exclude.add exports`。
-4. code export `gap_id`、raw artifact。
-5. functional/assert export 的 raw/Markdown 证据。
-6. export 已存在目录行为差异（C++ `OUTPUT_ALREADY_EXISTS`，Python 当前接受）。
-7. CSV 双向方言、`csv.compile` 四类 EL。
-8. coverpoint/cross EL（covergroup EL 已确认可用）。
+2. functional/assert export 的 raw/Markdown 证据。
+3. export 已存在目录行为差异（C++ `OUTPUT_ALREADY_EXISTS`，Python 当前接受）。
+4. CSV 双向方言、`csv.compile` 四类 EL。
+5. coverpoint/cross EL（covergroup EL 已确认可用）。
 
 ### P1
 
@@ -89,8 +88,8 @@
 - EL 双向 load 成功且 metrics 一致；CSV 只有 Python→C++ 成功，C++→Python 失败。
 - C++ export 已补 roots/`..`/symlink：roots 外和 `..` 均 `OUTPUT_PATH_UNSAFE`；
   已存在目录 C++ 返回 `OUTPUT_ALREADY_EXISTS`，Python 当前 probe 仍成功。
-- C++ code export 没有带 `gap_id` 的 gap；Python toggle artifact 有 `T0001`，
-  Python 自己可消费，C++ `exclude.add exports` 返回 `ACTION_NOT_IMPLEMENTED`。
+- C++ code export 已有稳定 `gap_id`（toggle `T0001`）和 raw 文本
+  `raw/modinfo.urg.txt`；`exclude.add exports` 仍返回 `ACTION_NOT_IMPLEMENTED`。
 - C++ edge `metrics.list` 7 行（含 functional 2/2），Python 6 行（无 functional 行）；
   这是 zero/empty 行语义差异，Phase 1 处理。
 
