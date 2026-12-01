@@ -2845,22 +2845,24 @@ void collect_code_node(const UcapiLibrary& api, ucapi::Handle obj,
     const std::string name = safe_str(api.get_str(obj, ucapi::kName));
     if (is_leaf_type(type)) {
         const bool in_fsm_transitions = !fsm || in_transitions;
+        const long covered = api.get(obj, region, test, ucapi::kCovered);
+        const long coverable = api.get(obj, region, test, ucapi::kCoverable);
+        // URG FSM scores only transitions but still lists uncovered states in
+        // its gap report. States never contribute to the coverage aggregate.
+        if ((in_fsm_transitions || fsm) && coverable > 0 && covered == 0) {
+            UcapiBackend::CodeGap gap;
+            gap.name = name;
+            gap.full_name = parent_path.empty()
+                                ? scope_name + "." + name
+                                : scope_name + "." + parent_path + "." + name;
+            gap.metric = metric;
+            gap.file = safe_str(api.get_str(obj, ucapi::kFileName));
+            gap.line_no = api.get(obj, region, test, ucapi::kLineNo);
+            if (gap.line_no <= 0) gap.line_no = inherited_line;
+            gap.coverable = coverable;
+            scan->gaps.push_back(gap);
+        }
         if (in_fsm_transitions) {
-            const long covered = api.get(obj, region, test, ucapi::kCovered);
-            const long coverable = api.get(obj, region, test, ucapi::kCoverable);
-            if (coverable > 0 && covered == 0) {
-                UcapiBackend::CodeGap gap;
-                gap.name = name;
-                gap.full_name = parent_path.empty()
-                                    ? scope_name + "." + name
-                                    : scope_name + "." + parent_path + "." + name;
-                gap.metric = metric;
-                gap.file = safe_str(api.get_str(obj, ucapi::kFileName));
-                gap.line_no = api.get(obj, region, test, ucapi::kLineNo);
-                if (gap.line_no <= 0) gap.line_no = inherited_line;
-                gap.coverable = coverable;
-                scan->gaps.push_back(gap);
-            }
             if (metric == "line") {
                 UcapiBackend::LineLeaf leaf;
                 leaf.name = name;

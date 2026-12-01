@@ -174,7 +174,8 @@ ucapi: line 1/1, branch 1/1
   Group Summary 163/570、Group Instance Summary 191/612、Python selected
   rows 56/84 三种口径）；
 - `functional_gaps` 仍在 variant 层，cross 组合身份丢失；
-- condition 嵌套组 4 vs 17、FSM state gap、toggle signal 分组；
+- condition 嵌套组 4 vs 17、toggle signal 分组仍未对齐；
+- FSM state gap 已修（edge u_leaf 5，包含 ERROR state），并加入 capability suite；
 - line groups 块边界、assert_totals 死代码、pct rounding。
 
 ### UCAPI weight API 审计（2026-12-02）

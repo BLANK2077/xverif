@@ -526,3 +526,24 @@ def test_functional_coverpoint_exclusion_changes_metrics(
             (before["covered"], before["coverable"])
     finally:
         loop.close()
+
+
+def test_fsm_gap_includes_state(xverif_fixture, tmp_path, monkeypatch):
+    vdb = xverif_fixture("xcov.modinfo_edge_layouts") / "edge_cases.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    loop = Loop(vdb)
+    try:
+        out = tmp_path / "fsm"
+        response = loop.call("export.code_coverage", {
+            "scopes": ["route_matrix.u_only.g_lane[0].u_leaf"],
+            "metrics": ["fsm"],
+            "output": {"path": str(out), "allow_absolute_path": True},
+        })
+        assert response["ok"], response
+        payload = json.loads(next(out.rglob("fsm.json")).read_text())
+        assert payload["gap_count"] == 5
+        assert any(gap["name"] == "ERROR" for gap in payload["gaps"])
+    finally:
+        loop.close()
