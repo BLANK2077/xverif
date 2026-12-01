@@ -37,7 +37,7 @@
 | `exclude.remove` | 支持 | 支持 | 既有 suite | pending |
 | `exclude.instance.add` | XML exact scopes + NPI setter | instance bulk | ABI/backend probe：父 scope self-only，child 不变 | confirmed |
 | `exclude.instance.remove` | 记录 ownership | baseline/delta | 既有 suite；probe 待补 | pending |
-| `exclude.functional.add` | covergroup/coverpoint/cross | covergroup 原生 EL；coverpoint/cross 合成 EL | 新增 EL 合成并 load 测试 | partial |
+| `exclude.functional.add` | covergroup/coverpoint/cross | covergroup/coverpoint 已改 instance 级；cross 待完整验证 | traffic cp exclusion metrics 15/19→4/4 | partial |
 | `exclude.functional.remove` | 同上 | 同上 | 待补 | partial |
 | `export.exclude` | native EL | native EL | 双向 EL load 均成功 | confirmed |
 | `exclude.unload_all` | 清空 | 清空 | 既有 suite | pending |

@@ -496,3 +496,33 @@ def test_functional_scope_attribution_edge(xverif_fixture, tmp_path,
         assert scope["data"]["items"][0]["functional_pct"] is None
     finally:
         loop.close()
+
+
+def test_functional_coverpoint_exclusion_changes_metrics(
+        xverif_fixture, tmp_path, monkeypatch):
+    vdb = xverif_fixture("xcov.modinfo_complex") / "complex.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    loop = Loop(vdb)
+    try:
+        def traffic():
+            response = loop.call("functional_coverage.summary", {
+                "group_by": "covergroup", "limits": {"max_items": 100},
+            })
+            assert response["ok"], response
+            return next(row for row in response["data"]["items"]
+                        if row["covergroup"] == "top::traffic_cg")
+
+        before = traffic()
+        added = loop.call("exclude.functional.add", {"items": [{
+            "target_kind": "coverpoint", "scope": "top",
+            "covergroup": "top::traffic_cg", "item": "cp_a_data",
+            "reason": "cap",
+        }]})
+        assert added["ok"], added
+        after = traffic()
+        assert (after["covered"], after["coverable"]) != \
+            (before["covered"], before["coverable"])
+    finally:
+        loop.close()

@@ -2569,72 +2569,83 @@ std::size_t UcapiBackend::exclude_functional(const std::string& scope,
     ucapi::Handle metric;
     while ((metric = api.scan(metrics)) != nullptr) {
         if (!api.is_testbench_metric(metric)) continue;
-        ucapi::Handle groups = api.qualified_iterate(test_, metric, ucapi::kDefinitions);
+        ucapi::Handle groups =
+            api.qualified_iterate(test_, metric, ucapi::kDefinitions);
         if (groups == nullptr) continue;
         ucapi::Handle group;
         while ((group = api.scan(groups)) != nullptr) {
             ucapi::Handle persistent_group = api.make_persistent(group);
-            ucapi::Handle variants =
-                api.qualified_iterate(persistent_group, metric, ucapi::kDefinitions);
-            if (variants != nullptr) {
-                ucapi::Handle variant;
-                while ((variant = api.scan(variants)) != nullptr) {
-                    ucapi::Handle persistent_variant = api.make_persistent(variant);
-                    const std::string full_name = safe_str(
-                        api.get_str(persistent_variant, ucapi::kFullName));
-                    const bool name_match =
-                        full_name == covergroup ||
-                        (!scope.empty() &&
-                         full_name == scope + "::" + covergroup);
-                    if (name_match) {
-                        if (target_kind == "covergroup") {
-                            changed += exclude_leaf_node(
-                                api, persistent_variant, nullptr, test_, reason,
-                                excluded, exclusion_policy_ == "strict");
-                        } else {
-                            std::function<void(ucapi::Handle)> visit =
-                                [&](ucapi::Handle node) {
-                                    const std::string node_name = safe_str(
-                                        api.get_str(node, ucapi::kName));
-                                    if (target_kind != "covergroup" &&
-                                        node_name == item) {
-                                        changed += exclude_leaf_node(
-                                            api, node, nullptr, test_, reason,
-                                            excluded,
-                                            exclusion_policy_ == "strict");
-                                        return;
-                                    }
-                                    if (target_kind != "bin") return;
-                                    if (api.get(node, persistent_variant, test_,
-                                                ucapi::kType) !=
-                                        ucapi::kContainer) {
-                                        return;
-                                    }
-                                    ucapi::Handle nested =
-                                        api.iterate(node, ucapi::kObjects);
-                                    ucapi::Handle nested_child;
-                                    while (nested != nullptr &&
-                                           (nested_child = api.scan(nested)) !=
-                                               nullptr) {
-                                        visit(nested_child);
-                                    }
-                                    if (nested != nullptr) api.release(nested);
-                                };
-                            ucapi::Handle kids =
-                                api.iterate(persistent_variant, ucapi::kObjects);
-                            if (kids != nullptr) {
-                                ucapi::Handle kid;
-                                while ((kid = api.scan(kids)) != nullptr) {
-                                    visit(kid);
-                                }
-                                api.release(kids);
-                            }
-                        }
-                    }
+            ucapi::Handle variants = api.qualified_iterate(
+                persistent_group, metric, ucapi::kDefinitions);
+            ucapi::Handle variant;
+            while (variants != nullptr &&
+                   (variant = api.scan(variants)) != nullptr) {
+                ucapi::Handle persistent_variant =
+                    api.make_persistent(variant);
+                const std::string full_name = safe_str(
+                    api.get_str(persistent_variant, ucapi::kFullName));
+                const bool name_match =
+                    full_name == covergroup ||
+                    (!scope.empty() && full_name == scope + "::" + covergroup);
+                if (!name_match) {
                     api.release(persistent_variant);
+                    continue;
                 }
-                api.release(variants);
+                if (target_kind == "covergroup") {
+                    changed += exclude_leaf_node(
+                        api, persistent_variant, nullptr, test_, reason,
+                        excluded, exclusion_policy_ == "strict");
+                    api.release(persistent_variant);
+                    continue;
+                }
+                auto visit = [&](ucapi::Handle region) {
+                    std::function<void(ucapi::Handle)> walk =
+                        [&](ucapi::Handle node) {
+                            const std::string node_name = safe_str(
+                                api.get_str(node, ucapi::kName));
+                            if (node_name == item) {
+                                changed += exclude_leaf_node(
+                                    api, node, region, test_, reason, excluded,
+                                    exclusion_policy_ == "strict");
+                                return;
+                            }
+                            if (target_kind != "bin") return;
+                            if (api.get(node, region, test_, ucapi::kType) !=
+                                ucapi::kContainer) {
+                                return;
+                            }
+                            ucapi::Handle nested =
+                                api.iterate(node, ucapi::kObjects);
+                            ucapi::Handle nested_child;
+                            while (nested != nullptr &&
+                                   (nested_child = api.scan(nested)) != nullptr) {
+                                walk(nested_child);
+                            }
+                            if (nested != nullptr) api.release(nested);
+                        };
+                    ucapi::Handle kids = api.iterate(region, ucapi::kObjects);
+                    ucapi::Handle kid;
+                    while (kids != nullptr &&
+                           (kid = api.scan(kids)) != nullptr) {
+                        walk(kid);
+                    }
+                    if (kids != nullptr) api.release(kids);
+                };
+                ucapi::Handle instances =
+                    api.iterate(persistent_variant, ucapi::kInstances);
+                bool used_instance = false;
+                if (instances != nullptr) {
+                    ucapi::Handle instance;
+                    while ((instance = api.scan(instances)) != nullptr) {
+                        used_instance = true;
+                        visit(instance);
+                    }
+                    api.release(instances);
+                }
+                if (!used_instance) visit(persistent_variant);
+                api.release(persistent_variant);
             }
+            if (variants != nullptr) api.release(variants);
             api.release(persistent_group);
         }
         api.release(groups);

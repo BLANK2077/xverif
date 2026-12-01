@@ -156,6 +156,27 @@ ucapi: line 1/1, branch 1/1
 这些是代码 coverage gap 事实差异，不是 zero-weight 同类 API 认知问题；
 需要按实例/子树修正遍历，不能只改输出格式。
 
+### 独立遍历审计修复记录（2026-12-02）
+
+- `set_toggle_edge` 不再把 `data_i[3]` 截成 `data_i`；保留完整 bit
+  selector，避免误排 `data_i[0]`。
+- `exclude_functional` coverpoint/cross 改为
+  `variant -> covdbInstances -> instance cp/cross`，coverpoint 排除后
+  traffic_cg 的 metrics 从 15/19 变为 4/4，已加入 capability suite。
+- `functional_level_rows` 保留 per-scope key，dispatch 先 scope filter
+  再按名称聚合，修复 `scope=top.u_leaf_0000` 返回 0 行。
+- `functional_groups` 使用首个 Coverage Instance，traffic/response
+  行恢复 15/19、13/23。
+
+仍未关闭的审计项：
+
+- `functional_groups` 的 top functional 合计口径未对齐（URG 有
+  Group Summary 163/570、Group Instance Summary 191/612、Python selected
+  rows 56/84 三种口径）；
+- `functional_gaps` 仍在 variant 层，cross 组合身份丢失；
+- condition 嵌套组 4 vs 17、FSM state gap、toggle signal 分组；
+- line groups 块边界、assert_totals 死代码、pct rounding。
+
 ### UCAPI weight API 审计（2026-12-02）
 
 **关键结论：权重不读 variant/definition，而是读
