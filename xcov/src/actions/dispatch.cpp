@@ -994,6 +994,38 @@ nlohmann::json Dispatcher::action_functional(const nlohmann::json& req) {
         }
         const QuerySpec query_spec = parse_query(args, group_by);
         rows = filter_rows(rows, query_spec);
+        // URG emits coverpoint/cross summary rows by name, aggregating all
+        // matching scopes/instances; keep that projection after scope filters.
+        std::map<std::string, nlohmann::json> aggregated;
+        for (const auto& row : rows) {
+            const std::string key = row.value(group_by, std::string());
+            auto it = aggregated.find(key);
+            if (it == aggregated.end()) {
+                nlohmann::json copy = row;
+                aggregated.emplace(key, std::move(copy));
+            } else {
+                it->second["covered"] =
+                    it->second.value("covered", 0L) + row.value("covered", 0L);
+                it->second["coverable"] =
+                    it->second.value("coverable", 0L) +
+                    row.value("coverable", 0L);
+            }
+        }
+        rows.clear();
+        for (auto& entry : aggregated) {
+            nlohmann::json row = std::move(entry.second);
+            const long covered = row.value("covered", 0L);
+            const long coverable = row.value("coverable", 0L);
+            row["missing"] = coverable > covered ? coverable - covered : 0;
+            if (coverable > 0) {
+                row["coverage_pct"] = py_round(
+                    100.0 * static_cast<double>(covered) /
+                        static_cast<double>(coverable), 4);
+            } else {
+                row["coverage_pct"] = nullptr;
+            }
+            rows.push_back(std::move(row));
+        }
         rows = sort_rows(action, args, rows);
         for (auto& row : rows) {
             row.erase("name");

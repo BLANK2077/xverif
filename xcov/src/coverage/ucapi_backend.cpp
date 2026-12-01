@@ -638,20 +638,23 @@ const std::vector<UcapiBackend::FunctionalGroup>& UcapiBackend::functional_group
                     FunctionalGroup row;
                     row.full_name =
                         safe_str(api.get_str(persistent_variant, ucapi::kFullName));
-                    bool any_region = false;
+                    // URG group summary is variant/Coverage Instance
+                    // semantics: multiple instances of one variant are not
+                    // summed into a single group score. Use the first
+                    // instance as the representative; fall back to the
+                    // shape variant for per_instance=0 / legacy VDBs.
                     ucapi::Handle instances =
                         api.iterate(persistent_variant, ucapi::kInstances);
+                    bool used_instance = false;
                     if (instances != nullptr) {
-                        ucapi::Handle instance;
-                        while ((instance = api.scan(instances)) != nullptr) {
-                            any_region = true;
+                        ucapi::Handle instance = api.scan(instances);
+                        if (instance != nullptr) {
                             accumulate(instance, &row);
+                            used_instance = true;
                         }
                         api.release(instances);
                     }
-                    if (!any_region) {
-                        // per_instance=0 / legacy VDB fallback: the variant
-                        // itself is the only score-bearing region.
+                    if (!used_instance) {
                         accumulate(persistent_variant, &row);
                     }
                     if (row.score_item_count > 0) {
@@ -780,10 +783,11 @@ UcapiBackend::functional_level_rows(const std::string& group_by) const {
                             if (children != nullptr) api.release(children);
                             if (group_by == "cross" && !has_cross) continue;
                             if (group_by == "coverpoint" && has_cross) continue;
-                            const std::string key = coverpoint_name;
+                            const std::string key =
+                                scope + "\x1f" + coverpoint_name;
                             FunctionalLevelRow& row = rows[key];
                             row.scope = scope;
-                            row.full_name = key;
+                            row.full_name = coverpoint_name;
                             if (group_by == "cross") {
                                 row.covered += cross_covered;
                                 row.coverable += cross_coverable;
@@ -1865,9 +1869,9 @@ bool UcapiBackend::set_toggle_edge(const std::string& scope_name,
         }
         return out;
     };
-    std::string base = object;
-    const std::size_t bracket = base.find('[');
-    if (bracket != std::string::npos) base.resize(bracket);
+    // Keep the full bit selector (e.g. data_i[3]); stripping it makes a
+    // vector's first bit match before the requested bit.
+    const std::string base = object;
     const std::string wanted_edge = normalize(edge);
     bool changed = false;
     ucapi::Handle metrics = api.iterate(test_, ucapi::kMetrics);
