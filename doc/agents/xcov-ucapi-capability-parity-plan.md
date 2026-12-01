@@ -204,11 +204,11 @@ XVERIF_TEST_EXECUTION_ENV=host .conda-xverif/bin/pytest --xverif-gate regression
 - 全量 host regression 1701 passed（本批完成后），
   `xcov.cpp_capability` 13 passed；
 - zero-weight 已通过 instance coverpoint 的 `covdbWeight` 对齐；
-- container CSV 的 Python 响应 schema 已修复。
+- container CSV 的 Python 响应 schema 已修复（用户批准修改 Python 参考实现）；
+- `csv.compile` 四类 EL 已按 kind 分离。
 
 仍待补：
 
-- `csv.compile` 四类 EL 已按 kind 分离；
 - strict 未覆盖/混合场景；
 - loaded EL / EL→CSV 最终矩阵；
 - `per_instance=0` / 多 instance 的 weight 回归。
@@ -217,6 +217,7 @@ XVERIF_TEST_EXECUTION_ENV=host .conda-xverif/bin/pytest --xverif-gate regression
 
 ## 10. 假设
 
-- Python `urg` 是能力参考且不做行为修改。
+- Python `urg` 是能力参考；本轮经用户明确批准，只修复了 Python 容器 CSV
+  响应 schema，不改变 coverage 语义。
 - UCAPI 版本以当前 host 的 X-2025.06-SP1 为准；其他版本差异通过 probe 显式处理。
 - 默认后端和 release 策略不变；本次不发布 release。
