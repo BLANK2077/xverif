@@ -914,3 +914,37 @@ def test_strict_functional_covered_target_rejected(xverif_fixture,
              for row in before["data"]["items"]]
     finally:
         loop.close()
+
+
+def test_external_loaded_el_code_csv_is_not_replayable(
+        xverif_fixture, tmp_path, monkeypatch):
+    vdb = xverif_fixture("xcov.comprehensive") / "comprehensive.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    el = tmp_path / "external.el"
+    el.write_text(
+        'CHECKSUM: "1 1"\n'
+        'INSTANCE: top\n'
+        'ANNOTATION: "external"\n'
+        'Block 1 "0" "external statement"\n',
+        encoding="utf-8",
+    )
+    loop = Loop(vdb)
+    try:
+        loaded = loop.call("exclude.load", {
+            "paths": [str(el)], "allow_absolute_path": True,
+        })
+        assert loaded["ok"], loaded
+        csv_dir = tmp_path / "external-csv"
+        exported = loop.call("exclude.csv.export", {
+            "directory": str(csv_dir), "allow_absolute_path": True,
+        })
+        assert exported["ok"], exported
+        applied = loop.call("exclude.csv.apply", {
+            "directory": str(csv_dir),
+        })
+        assert not applied["ok"], applied
+        assert applied["error"]["code"] == "EXCLUSION_RESOLVE_FAILED"
+    finally:
+        loop.close()
