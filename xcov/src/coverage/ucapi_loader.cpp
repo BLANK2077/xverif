@@ -77,6 +77,8 @@ UcapiLibrary::UcapiLibrary() {
         bind("covdb_qualified_iterate"));
     get_assert_type =
         reinterpret_cast<ucapi::FnGetAssertType>(bind("covdb_get_assert_type"));
+    get_object_type =
+        reinterpret_cast<ucapi::FnGetObjectType>(bind("covdb_get_object_type"));
     set = reinterpret_cast<ucapi::FnSet>(bind("covdb_set"));
     set_annotation =
         reinterpret_cast<ucapi::FnSetAnnotation>(bind("covdb_set_annotation"));
@@ -96,6 +98,8 @@ UcapiLibrary::UcapiLibrary() {
         set_error_callback(&UcapiLibrary::error_callback, nullptr);
     }
     configure = reinterpret_cast<ucapi::FnConfigure>(bind("covdb_configure"));
+    qualified_configure = reinterpret_cast<ucapi::FnQualifiedConfigure>(
+        bind("covdb_qualified_configure"));
     version_fn = reinterpret_cast<ucapi::FnVersion>(bind("covdb_version"));
     get_integer_annotation = reinterpret_cast<ucapi::FnGetIntegerAnnotation>(
         bind("covdb_get_integer_annotation"));

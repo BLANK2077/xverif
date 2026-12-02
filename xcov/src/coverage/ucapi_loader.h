@@ -27,6 +27,7 @@ public:
     ucapi::FnGetQualifiedHandle get_qualified_handle = nullptr;
     ucapi::FnQualifiedIterate qualified_iterate = nullptr;
     ucapi::FnGetAssertType get_assert_type = nullptr;
+    ucapi::FnGetObjectType get_object_type = nullptr;
     ucapi::FnSet set = nullptr;
     ucapi::FnSetAnnotation set_annotation = nullptr;
     ucapi::FnGetAnnotation get_annotation = nullptr;
@@ -37,6 +38,7 @@ public:
     ucapi::FnUnloadExclusion unload_exclusion = nullptr;
     ucapi::FnSetErrorCallback set_error_callback = nullptr;
     ucapi::FnConfigure configure = nullptr;
+    ucapi::FnQualifiedConfigure qualified_configure = nullptr;
     ucapi::FnVersion version_fn = nullptr;
     ucapi::FnGetIntegerAnnotation get_integer_annotation = nullptr;
     ucapi::FnIsMetric is_line_metric = nullptr;

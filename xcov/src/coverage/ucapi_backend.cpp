@@ -107,8 +107,12 @@ UcapiBackend::UcapiBackend(const std::string& vdb, const std::string& exclusion_
                     {{"vdb", vdb_}});
     }
     try {
-        if (exclusion_policy_ == "strict" && api.configure != nullptr) {
-            api.configure(ucapi::kConfigExcludeMode, "strict");
+        if (exclusion_policy_ == "strict" &&
+            api.qualified_configure != nullptr) {
+            // The global covdb_configure is a no-op after load; strict must
+            // be configured on the loaded design handle.
+            api.qualified_configure(design_, ucapi::kConfigExcludeMode,
+                                    "strict");
         }
         load_tests();
         walk_instances();
@@ -871,7 +875,6 @@ UcapiBackend::functional_level_rows(const std::string& group_by) const {
                     }
                 }
                 for (ucapi::Handle region : regions) {
-                    if (region != persistent_variant) api.release(region);
                 }
                 api.release(persistent_variant);
             }
@@ -959,132 +962,112 @@ const std::vector<UcapiBackend::FunctionalGap>& UcapiBackend::functional_gaps() 
         functional_gap_cache_valid_ = true;
         return functional_gap_cache_;
     }
+    auto emit = [&](const std::string& variant_full, const std::string& cp_name,
+                    const std::string& cross, const std::string& bin_name) {
+        FunctionalGap gap;
+        const std::size_t marker = variant_full.find("::");
+        gap.scope = marker == std::string::npos
+                        ? std::string()
+                        : variant_full.substr(0, marker);
+        gap.covergroup = variant_full;
+        gap.coverpoint = cross.empty() ? cp_name : std::string();
+        gap.cross = cross;
+        gap.bin = bin_name;
+        gap.full_name = variant_full + "." + cp_name + "." + bin_name;
+        out.push_back(std::move(gap));
+    };
     ucapi::Handle metric;
     while ((metric = api.scan(metrics)) != nullptr) {
         if (!api.is_testbench_metric(metric)) continue;
-        ucapi::Handle groups = api.qualified_iterate(test_, metric, ucapi::kDefinitions);
+        ucapi::Handle groups =
+            api.qualified_iterate(test_, metric, ucapi::kDefinitions);
         if (groups == nullptr) continue;
         ucapi::Handle group;
         while ((group = api.scan(groups)) != nullptr) {
             ucapi::Handle persistent_group = api.make_persistent(group);
-            ucapi::Handle variants =
-                api.qualified_iterate(persistent_group, metric, ucapi::kDefinitions);
-            if (variants != nullptr) {
-                ucapi::Handle variant;
-                while ((variant = api.scan(variants)) != nullptr) {
-                    ucapi::Handle persistent_variant = api.make_persistent(variant);
-                    const std::string variant_full = safe_str(
-                        api.get_str(persistent_variant, ucapi::kFullName));
-                    // A fully excluded covergroup reports zero coverable; skip
-                    // it so its bins stop showing up as gaps.
-                    if (api.get(persistent_variant, nullptr, test_,
-                                ucapi::kCoverable) == 0) {
-                        api.release(persistent_variant);
-                        continue;
-                    }
-                    std::set<std::string> emitted_cross;
-                    ucapi::Handle coverpoints =
-                        api.iterate(persistent_variant, ucapi::kObjects);
-                    if (coverpoints != nullptr) {
-                        ucapi::Handle coverpoint;
-                        while ((coverpoint = api.scan(coverpoints)) != nullptr) {
-                            const std::string cp_name =
-                                safe_str(api.get_str(coverpoint, ucapi::kName));
-                            ucapi::Handle bin_groups =
-                                api.iterate(coverpoint, ucapi::kObjects);
-                            if (bin_groups != nullptr) {
-                                ucapi::Handle bin_group;
-                                while ((bin_group = api.scan(bin_groups)) != nullptr) {
-                                    ucapi::Handle bins =
-                                        api.iterate(bin_group, ucapi::kObjects);
-                                    if (bins != nullptr) {
-                                        ucapi::Handle bin;
-                                        while ((bin = api.scan(bins)) != nullptr) {
-                                            const long covered = api.get(
-                                                bin, persistent_variant, test_,
-                                                ucapi::kCovered);
-                                            const long coverable = api.get(
-                                                bin, persistent_variant, test_,
-                                                ucapi::kCoverable);
-                                            const int bin_type = api.get(
-                                                bin, persistent_variant, nullptr,
-                                                ucapi::kType);
-                                            if (bin_type == ucapi::kCrossObj) {
-                                                // URG reports one cross gap per
-                                                // cross (its missing combinations
-                                                // are represented inside that
-                                                // gap); parent "missing" rows are
-                                                // not separate identities.
-                                                if (coverable > covered &&
-                                                    emitted_cross.insert(cp_name)
-                                                        .second) {
-                                                    FunctionalGap gap;
-                                                    const std::size_t marker =
-                                                        variant_full.find("::");
-                                                    gap.scope = marker ==
-                                                                        std::string::npos
-                                                                    ? std::string()
-                                                                    : variant_full.substr(
-                                                                          0, marker);
-                                                    gap.covergroup = variant_full;
-                                                    gap.coverpoint.clear();
-                                                    gap.cross = cp_name;
-                                                    gap.bin = safe_str(
-                                                        api.get_str(bin,
-                                                                    ucapi::kName));
-                                                    ucapi::Handle children =
-                                                        api.iterate(
-                                                            bin,
-                                                            ucapi::kObjects);
-                                                    ucapi::Handle child;
-                                                    if (children != nullptr &&
-                                                        (child =
-                                                             api.scan(children)) !=
-                                                            nullptr) {
-                                                        gap.bin = safe_str(
-                                                            api.get_str(
-                                                                child,
-                                                                ucapi::kName));
-                                                    }
-                                                    if (children != nullptr) {
-                                                        api.release(children);
-                                                    }
-                                                    gap.full_name = variant_full +
-                                                                    "." + cp_name +
-                                                                    "." + gap.bin;
-                                                    out.push_back(gap);
-                                                }
-                                                continue;
-                                            }
-                                            if (coverable > covered) {
-                                                FunctionalGap gap;
-                                                const std::size_t marker =
-                                                    variant_full.find("::");
-                                                gap.scope =
-                                                    marker == std::string::npos
-                                                        ? std::string()
-                                                        : variant_full.substr(0, marker);
-                                                gap.covergroup = variant_full;
-                                                gap.coverpoint = cp_name;
-                                                gap.bin = safe_str(
-                                                    api.get_str(bin, ucapi::kName));
-                                                gap.full_name = variant_full + "." +
-                                                                cp_name + "." + gap.bin;
-                                                out.push_back(gap);
-                                            }
-                                        }
-                                        api.release(bins);
-                                    }
-                                }
-                                api.release(bin_groups);
-                            }
-                        }
-                        api.release(coverpoints);
-                    }
+            ucapi::Handle variants = api.qualified_iterate(
+                persistent_group, metric, ucapi::kDefinitions);
+            ucapi::Handle variant;
+            while (variants != nullptr &&
+                   (variant = api.scan(variants)) != nullptr) {
+                ucapi::Handle persistent_variant =
+                    api.make_persistent(variant);
+                const std::string variant_full = safe_str(
+                    api.get_str(persistent_variant, ucapi::kFullName));
+                if (api.get(persistent_variant, nullptr, test_,
+                            ucapi::kCoverable) == 0) {
                     api.release(persistent_variant);
+                    continue;
                 }
-                api.release(variants);
+                // Gap lists are per covergroup definition, not repeated for
+                // every coverage instance; instance stats already feed the
+                // summary rows. Counts are read from the variant region.
+                std::vector<ucapi::Handle> regions{persistent_variant};
+                for (ucapi::Handle region : regions) {
+                    ucapi::Handle coverpoints =
+                        api.iterate(region, ucapi::kObjects);
+                    ucapi::Handle cp;
+                    while (coverpoints != nullptr &&
+                           (cp = api.scan(coverpoints)) != nullptr) {
+                        const std::string cp_name =
+                            safe_str(api.get_str(cp, ucapi::kName));
+                        const std::string is_cross = safe_str(
+                            api.get_annotation(cp, "isCross"));
+                        const bool cp_is_cross = is_cross == "1";
+                        ucapi::Handle bin_groups =
+                            api.iterate(cp, ucapi::kObjects);
+                        ucapi::Handle bin_group;
+                        while (bin_groups != nullptr &&
+                               (bin_group = api.scan(bin_groups)) != nullptr) {
+                            ucapi::Handle bins =
+                                api.iterate(bin_group, ucapi::kObjects);
+                            ucapi::Handle bin;
+                            while (bins != nullptr &&
+                                   (bin = api.scan(bins)) != nullptr) {
+                                const long covered = api.get(
+                                    bin, region, test_, ucapi::kCovered);
+                                const long coverable = api.get(
+                                    bin, region, test_, ucapi::kCoverable);
+                                if (coverable <= covered) continue;
+                                const int bin_type = api.get(
+                                    bin, region, nullptr, ucapi::kType);
+                                if (cp_is_cross || bin_type == ucapi::kCrossObj) {
+                                    // URG combines one cross row per missing
+                                    // bin, using the component value ranges
+                                    // (e.g. "[modes_1] [active_LOAD]").
+                                    std::string label;
+                                    ucapi::Handle comps =
+                                        api.iterate(bin, ucapi::kComponents);
+                                    ucapi::Handle comp;
+                                    while (comps != nullptr &&
+                                           (comp = api.scan(comps)) != nullptr) {
+                                        const std::string value = safe_str(
+                                            api.get_str(comp, ucapi::kName));
+                                        if (!label.empty()) label += " ";
+                                        label += value;
+                                    }
+                                    if (comps != nullptr) api.release(comps);
+                                    if (label.empty()) {
+                                        label = safe_str(api.get_str(
+                                            bin, ucapi::kName));
+                                    }
+                                    emit(variant_full, cp_name, cp_name, label);
+                                } else {
+                                    emit(variant_full, cp_name, "",
+                                         safe_str(api.get_str(bin,
+                                                              ucapi::kName)));
+                                }
+                            }
+                            if (bins != nullptr) api.release(bins);
+                        }
+                        if (bin_groups != nullptr) api.release(bin_groups);
+                    }
+                    if (coverpoints != nullptr) api.release(coverpoints);
+                    if (region != persistent_variant) api.release(region);
+                }
+                api.release(persistent_variant);
             }
+            if (variants != nullptr) api.release(variants);
             api.release(persistent_group);
         }
         api.release(groups);
@@ -2566,6 +2549,29 @@ std::size_t UcapiBackend::restore_scope(const std::string& scope_name,
 
 namespace {
 
+std::size_t set_direct_exclusion(const UcapiLibrary& api, ucapi::Handle obj,
+                                 ucapi::Handle region, ucapi::Handle test,
+                                 const std::string& reason, bool excluded,
+                                 bool strict) {
+    if (excluded && strict) {
+        const long covered = api.get(obj, region, test, ucapi::kCovered);
+        if (covered > 0) return 0;
+    }
+    const int status = api.get(obj, region, test, ucapi::kCovStatus);
+    int updated = status < 0
+                      ? (excluded ? ucapi::kStatusExcludedAtReportTime : 0)
+                      : (excluded
+                             ? status | ucapi::kStatusExcludedAtReportTime
+                             : status & ~ucapi::kStatusExcludedAtReportTime);
+    if (updated == status) return 0;
+    api.set(obj, region, test, ucapi::kCovStatus, updated);
+    if (excluded && !reason.empty()) {
+        api.set_annotation(obj, "cov_comment", reason.c_str());
+        api.set_durable(region, test, obj, 1);
+    }
+    return 1;
+}
+
 std::size_t exclude_leaf_node(const UcapiLibrary& api, ucapi::Handle obj,
                               ucapi::Handle region, ucapi::Handle test,
                               const std::string& reason, bool excluded = true,
@@ -2714,9 +2720,20 @@ std::size_t UcapiBackend::exclude_functional(const std::string& scope,
                             const std::string node_name = safe_str(
                                 api.get_str(node, ucapi::kName));
                             if (node_name == item) {
-                                changed += exclude_leaf_node(
-                                    api, node, region, test_, reason, excluded,
-                                    exclusion_policy_ == "strict");
+                                if (target_kind != "bin" &&
+                                    api.get(node, region, test_,
+                                            ucapi::kType) ==
+                                        ucapi::kContainer) {
+                                    changed += set_direct_exclusion(
+                                        api, node, region, test_, reason,
+                                        excluded,
+                                        exclusion_policy_ == "strict");
+                                } else {
+                                    changed += exclude_leaf_node(
+                                        api, node, region, test_, reason,
+                                        excluded,
+                                        exclusion_policy_ == "strict");
+                                }
                                 return;
                             }
                             if (target_kind != "bin") return;
@@ -2829,6 +2846,82 @@ void collect_line_leaves(const UcapiLibrary& api, ucapi::Handle obj,
 
 namespace {
 
+// Condition groups are expression nodes (CondSpecDefault / ExprMonitored),
+// with direct cross-arm children. Parent nodes expose deep aggregates that
+// already include nested expressions; sum only direct arms.
+void collect_condition_groups(const UcapiLibrary& api, ucapi::Handle obj,
+                              ucapi::Handle region, ucapi::Handle test,
+                              std::vector<UcapiBackend::DecisionGroup>* out) {
+    const int type = api.get(obj, region, test, ucapi::kType);
+    const int object_type = api.get_object_type
+                                ? api.get_object_type(obj)
+                                : -1;
+    const bool is_group =
+        object_type == ucapi::kCondSpecDefaultObject ||
+        object_type == ucapi::kExprMonitoredObject ||
+        object_type == ucapi::kCondSpecObject;
+    if (is_group) {
+        UcapiBackend::DecisionGroup group;
+        group.expression = safe_str(api.get_str(obj, ucapi::kName));
+        group.file = safe_str(api.get_str(obj, ucapi::kFileName));
+        group.line_no = api.get(obj, region, test, ucapi::kLineNo);
+        ucapi::Handle kids = api.iterate(obj, ucapi::kObjects);
+        ucapi::Handle kid;
+        while (kids != nullptr && (kid = api.scan(kids)) != nullptr) {
+            const int kid_type = api.get(kid, region, test, ucapi::kType);
+            const int kid_object_type =
+                api.get_object_type ? api.get_object_type(kid) : -1;
+            if (kid_type == ucapi::kCrossObj &&
+                kid_object_type == ucapi::kCondCovContainerImplObject) {
+                UcapiBackend::DecisionArm arm;
+                arm.pattern = safe_str(api.get_str(kid, ucapi::kName));
+                arm.expression = safe_str(
+                    api.get_str(kid, ucapi::kFullName));
+                arm.line_no = api.get(kid, region, test, ucapi::kLineNo);
+                arm.covered = api.get(kid, region, test, ucapi::kCovered);
+                arm.coverable = api.get(kid, region, test,
+                                        ucapi::kCoverable);
+                std::string terms;
+                ucapi::Handle comps =
+                    api.iterate(kid, ucapi::kComponents);
+                ucapi::Handle comp;
+                while (comps != nullptr &&
+                       (comp = api.scan(comps)) != nullptr) {
+                    const std::string name =
+                        safe_str(api.get_str(comp, ucapi::kName));
+                    const std::string value =
+                        safe_str(api.get_str(comp, ucapi::kValueName));
+                    if (!terms.empty()) terms += ", ";
+                    terms += name + "=" + value;
+                }
+                if (comps != nullptr) api.release(comps);
+                if (!terms.empty()) arm.expression = terms;
+                group.covered += arm.covered;
+                group.coverable += arm.coverable;
+                group.arms.push_back(std::move(arm));
+            } else {
+                // Probe-confirmed: nested ExprMonitored groups may be
+                // containers, cross objects, or scalars; recurse all
+                // non-arm children exactly like the official tree walk.
+                collect_condition_groups(api, kid, region, test, out);
+            }
+        }
+        if (kids != nullptr) api.release(kids);
+        if (group.coverable > group.covered) {
+            group.missing_gaps = group.coverable - group.covered;
+            out->push_back(group);
+        }
+        return;
+    }
+    if (type != ucapi::kContainer) return;
+    ucapi::Handle kids = api.iterate(obj, ucapi::kObjects);
+    ucapi::Handle kid;
+    while (kids != nullptr && (kid = api.scan(kids)) != nullptr) {
+        collect_condition_groups(api, kid, region, test, out);
+    }
+    if (kids != nullptr) api.release(kids);
+}
+
 void collect_decision_groups(const UcapiLibrary& api, ucapi::Handle obj,
                              ucapi::Handle region, ucapi::Handle test,
                              std::vector<UcapiBackend::DecisionGroup>* out) {
@@ -2931,7 +3024,13 @@ std::vector<UcapiBackend::DecisionGroup> UcapiBackend::decision_groups(
             if (objects != nullptr) {
                 ucapi::Handle object;
                 while ((object = api.scan(objects)) != nullptr) {
-                    collect_decision_groups(api, object, region, test_, &out);
+                    if (metric == "Condition") {
+                        collect_condition_groups(api, object, region, test_,
+                                                 &out);
+                    } else {
+                        collect_decision_groups(api, object, region, test_,
+                                                &out);
+                    }
                 }
                 api.release(objects);
             }

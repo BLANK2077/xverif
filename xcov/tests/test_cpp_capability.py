@@ -638,9 +638,35 @@ def test_functional_cross_gap_identity(xverif_fixture, tmp_path, monkeypatch):
         })
         assert response["ok"], response
         payload = json.loads((out / "functional.json").read_text())
-        assert payload["gap_count"] == 1
-        gap = payload["gaps"][0]
-        assert gap["cross"] == "mode_x_state"
-        assert "modes_1" in gap["bin"]
+        assert payload["gap_count"] == 2
+        labels = {gap["bin"] for gap in payload["gaps"]}
+        assert any("modes_1" in label and "active_LOAD" in label
+                   for label in labels)
+        assert any("modes_2" in label and "active_EXECUTE" in label
+                   for label in labels)
+    finally:
+        loop.close()
+
+
+def test_condition_groups_follow_native_expression_tree(
+        xverif_fixture, tmp_path, monkeypatch):
+    vdb = xverif_fixture("xcov.modinfo_edge_layouts") / "edge_cases.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    loop = Loop(vdb)
+    try:
+        out = tmp_path / "condition"
+        response = loop.call("export.code_coverage", {
+            "scopes": ["route_matrix.u_only.g_lane[0].u_leaf"],
+            "metrics": ["condition"],
+            "output": {"path": str(out), "allow_absolute_path": True},
+        })
+        assert response["ok"], response
+        payload = json.loads(next(out.rglob("condition.json")).read_text())
+        assert payload["condition_group_count"] == 17
+        assert payload["gap_count"] == 23
+        assert payload["unattributed_gap_count"] == 0
+        assert all(group["terms"] for group in payload["condition_groups"])
     finally:
         loop.close()

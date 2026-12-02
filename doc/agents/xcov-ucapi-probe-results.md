@@ -172,10 +172,15 @@ ucapi: line 1/1, branch 1/1
 
 - functional top counts 已按 Coverage Instance 口径对齐为 56/84；
   `functional_pct` 仍为 66.6667 vs Python 67.7345（舍入口径）；
-- `functional_gaps` 已按 cross 聚合（large 1/1）；modinfo 126 vs URG 115，
-  comprehensive 3 vs Python 2（C++ 保留了真实 cross gap）；
-- condition 嵌套组 4 vs 17 仍未对齐；
+- `functional_gaps` 改为原生 variant→cross bin→components 遍历；
+  large 2 行覆盖 3 个 missing 组合，comprehensive 4，modinfo 138；
+  URG JSON parser 会丢 `--` 行，因此不再用 parser 数量当唯一真值；
+- condition 嵌套组已按 `covdb_get_object_type` + `covdbObjects` 原生树修复：
+  edge 17 groups / 23 gaps / 0 unattributed；terms 来自 `covdbComponents`；
 - line groups 已按 always 块聚合（edge 1 vs1，context 10/14，4 gaps）；
+- strict 已改用 `covdb_qualified_configure(design, covdbExcludeMode,"strict")`，
+  EL header 实测 `// ExclMode: strict`；
+- functional coverpoint/cross 改为 instance 容器直接 status set；
 - toggle signal 分组已修：edge u_leaf 6 vs 6，保留 bit 级对象和
   missing_edges；
 - FSM state gap 已修（edge u_leaf 5，包含 ERROR state），并加入 capability suite；

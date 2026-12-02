@@ -57,6 +57,7 @@ constexpr int kMetrics = 201;
 constexpr int kInstances = 202;
 constexpr int kDefinitions = 203;
 constexpr int kAvailableTests = 205;
+constexpr int kComponents = 207;
 
 // covdbPropertiesT
 constexpr int kName = 0;
@@ -67,6 +68,7 @@ constexpr int kWeight = 4;
 constexpr int kCoverable = 7;
 constexpr int kDeepCoverable = 8;
 constexpr int kValue = 9;
+constexpr int kValueName = 10;
 constexpr int kType = 11;
 constexpr int kTypeStr = 12;
 constexpr int kCovStatus = 13;
@@ -76,6 +78,12 @@ constexpr int kDeepCovered = 18;
 constexpr int kExcl = 34;
 constexpr int kScopeName = 45;
 constexpr int kChecksum = 51;
+
+// excludeObjectType
+constexpr int kCondCovContainerImplObject = 4;
+constexpr int kExprMonitoredObject = 5;
+constexpr int kCondSpecDefaultObject = 6;
+constexpr int kCondSpecObject = 7;
 
 // covdbStatusT bits
 constexpr int kStatusCovered = 8;
@@ -100,6 +108,7 @@ using FnGetStr = char* (*)(Handle obj, int property);
 using FnGetQualifiedHandle = Handle (*)(Handle obj, Handle prop, int relation);
 using FnQualifiedIterate = Handle (*)(Handle obj, Handle prop, int relation);
 using FnGetAssertType = int (*)(Handle assert_hdl);
+using FnGetObjectType = int (*)(Handle obj);
 using FnSet = int (*)(Handle obj, Handle region, Handle test, int property, int value);
 using FnSetAnnotation = int (*)(Handle obj, const char* key, const char* value);
 using FnGetAnnotation = char* (*)(Handle obj, const char* key);
@@ -110,6 +119,7 @@ using FnLoadExcludeFile = int (*)(Handle design_or_test, const char* fname);
 using FnUnloadExclusion = int (*)(Handle design);
 using FnSetErrorCallback = int (*)(ErrorCallback fn, void* data);
 using FnConfigure = void (*)(int item, const char* value);
+using FnQualifiedConfigure = int (*)(Handle design, int item, const char* value);
 using FnVersion = const char* (*)(void);
 using FnGetIntegerAnnotation = int (*)(Handle obj, const char* key);
 using FnIsMetric = int (*)(Handle metric);
