@@ -170,8 +170,9 @@ ucapi: line 1/1, branch 1/1
 
 仍未关闭的审计项：
 
-- functional top counts 已按 Coverage Instance 口径对齐为 56/84；
-  `functional_pct` 仍为 66.6667 vs Python 67.7345（舍入口径）；
+- functional_pct 合同已定为计数比（与官方 gettop 一致）；Python 参考
+  同步改为 `round(100*covered/coverable,4)`，C++ 扩展到所有 scope；
+  modinfo top 66.6667、worker 30.303，C++/Python 一致；
 - `functional_gaps` 改为原生 variant→cross bin→components 遍历；
   large 2 行覆盖 3 个 missing 组合，comprehensive 4，modinfo 138；
   URG JSON parser 会丢 `--` 行，因此不再用 parser 数量当唯一真值；

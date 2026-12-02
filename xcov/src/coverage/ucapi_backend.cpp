@@ -428,13 +428,12 @@ void UcapiBackend::fill_missing_scopes() {
     }
 }
 
-MetricAggregate UcapiBackend::functional_scope_totals() const {
-    MetricAggregate aggregate;
-    auto top = scope_positions_.find("top");
-    if (top == scope_positions_.end()) return aggregate;
+std::map<std::string, MetricAggregate>
+UcapiBackend::functional_scope_totals() const {
+    std::map<std::string, MetricAggregate> totals;
     const UcapiLibrary& api = UcapiLibrary::instance();
     ucapi::Handle metrics = api.iterate(test_, ucapi::kMetrics);
-    if (metrics == nullptr) return aggregate;
+    if (metrics == nullptr) return totals;
     auto add_region = [&](ucapi::Handle region, MetricAggregate* out) {
         ucapi::Handle cps = api.iterate(region, ucapi::kObjects);
         ucapi::Handle cp;
@@ -469,10 +468,11 @@ MetricAggregate UcapiBackend::functional_scope_totals() const {
                 const std::size_t marker = full.find("::");
                 const std::string scope =
                     marker == std::string::npos ? full : full.substr(0, marker);
-                if (scope != "top") {
+                if (scope_positions_.find(scope) == scope_positions_.end()) {
                     api.release(persistent_variant);
                     continue;
                 }
+                MetricAggregate& aggregate = totals[scope];
                 bool used = false;
                 ucapi::Handle instances =
                     api.iterate(persistent_variant, ucapi::kInstances);
@@ -493,17 +493,17 @@ MetricAggregate UcapiBackend::functional_scope_totals() const {
         if (groups != nullptr) api.release(groups);
     }
     api.release(metrics);
-    return aggregate;
+    return totals;
 }
 
 void UcapiBackend::refresh_functional_scope_metrics() {
     for (auto& scope : scopes_) {
         scope.metrics[MetricKind::Functional] = MetricAggregate{};
     }
-    auto top = scope_positions_.find("top");
-    if (top != scope_positions_.end()) {
-        scopes_[top->second].metrics[MetricKind::Functional] =
-            functional_scope_totals();
+    for (const auto& entry : functional_scope_totals()) {
+        auto pos = scope_positions_.find(entry.first);
+        if (pos == scope_positions_.end()) continue;
+        scopes_[pos->second].metrics[MetricKind::Functional] = entry.second;
     }
 }
 

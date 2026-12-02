@@ -670,3 +670,34 @@ def test_condition_groups_follow_native_expression_tree(
         assert all(group["terms"] for group in payload["condition_groups"])
     finally:
         loop.close()
+
+
+def test_functional_pct_uses_count_ratio(xverif_fixture, tmp_path):
+    vdb = xverif_fixture("xcov.modinfo_complex") / "complex.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    scopes = [
+        "top",
+        "top.u_cluster_a.g_wrapper_level.u_fabric.g_lane[0].g_even.u_worker",
+    ]
+    requests = [{
+        "api_version": "xcov.v1", "request_id": "open",
+        "action": "session.open", "target": {"vdb": str(vdb)},
+        "args": {"name": "cap"},
+    }] + [{
+        "api_version": "xcov.v1", "request_id": f"s{i}",
+        "action": "scope.summary", "target": {"session_id": "cap"},
+        "args": {"scope": scope},
+    } for i, scope in enumerate(scopes)]
+    by_backend = {}
+    for backend in ("urg", "ucapi"):
+        responses = _run_backend(backend, vdb, requests, tmp_path)
+        by_backend[backend] = [
+            r["data"]["items"][0] for r in responses[1:]
+        ]
+    expected_pcts = [66.6667, 30.303]
+    for index, backend in enumerate(("urg", "ucapi")):
+        assert by_backend[backend][index]["functional_pct"] ==             expected_pcts[index]
+    for py, cpp in zip(by_backend["urg"], by_backend["ucapi"]):
+        assert py["functional_pct"] == cpp["functional_pct"]
+        assert py["coverage_pct"] == cpp["coverage_pct"]
