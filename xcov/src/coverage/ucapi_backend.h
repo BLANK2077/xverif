@@ -210,6 +210,11 @@ public:
                                   const std::string& covergroup,
                                   const std::string& target_kind,
                                   const std::string& item) const;
+    /// Resolve a coveritem to "coverpoint"/"cross" using the loaded VDB.
+    /// Returns an empty string when the item cannot be found.
+    std::string functional_target_kind(const std::string& scope,
+                                       const std::string& covergroup,
+                                       const std::string& item) const;
     std::size_t exclude_functional(const std::string& scope,
                                    const std::string& covergroup,
                                    const std::string& target_kind,

@@ -6,6 +6,7 @@ CSV compiles into EL, and container exclusions reach the EL.
 """
 from __future__ import annotations
 
+import csv
 import json
 import os
 from pathlib import Path
@@ -2766,3 +2767,299 @@ def test_refs_batch_failure_rolls_back(loop, tmp_path):
     assert response["error"]["code"] == "EXCLUSION_APPLY_FAILED"
     after = loop.call("metrics.list")["data"]["items"]
     assert after == before
+
+
+def _csv_records(path: Path) -> list[dict[str, str]]:
+    # keepends=True keeps quoted multi-line reason fields intact.
+    lines = [line for line in path.read_text(encoding="utf-8").splitlines(True)
+             if line.strip() and not line.startswith("#")]
+    return list(csv.DictReader(lines))
+
+
+def _metric_gap_ref(loop: Loop, tmp_path: Path, scope: str,
+                    metric: str) -> str | None:
+    output = tmp_path / f"gap-{metric}-{scope.replace('.', '_')}"
+    response = loop.call("export.code_coverage", {
+        "scopes": [scope], "metrics": [metric],
+        "output": {"path": str(output), "allow_absolute_path": True},
+    })
+    assert response["ok"], response
+    for artifact in output.rglob(f"{metric}.json"):
+        payload = json.loads(artifact.read_text())
+        for gap in payload.get("gaps", []):
+            if gap.get("coverage_ref"):
+                return gap["coverage_ref"]
+    return None
+
+
+def _new_loop(vdb: Path, tmp_path: Path, suffix: str) -> Loop:
+    env = _env()
+    env["XVERIF_XCOV_LOG_DIR"] = str(tmp_path / f"logs-{suffix}")
+    return Loop([str(CPP_BINARY), "--stdio-loop"], env, vdb)
+
+
+def _code_el_for_metric(vdb: Path, tmp_path: Path, scope: str,
+                        metric: str, reason: str) -> Path | None:
+    session = _new_loop(vdb, tmp_path, f"gen-{metric}")
+    try:
+        reference = _metric_gap_ref(session, tmp_path, scope, metric)
+        if reference is None:
+            return None
+        response = session.call("exclude.add", {"coverage_refs": [{
+            "coverage_ref": reference, "reason": reason,
+        }]})
+        assert response["ok"], response
+        path = tmp_path / f"generated-{metric}.el"
+        assert session.call("export.exclude", {
+            "output": {"path": str(path), "allow_absolute_path": True},
+        })["ok"]
+        return path
+    finally:
+        session.close()
+
+
+_BINS_EL = """//==================================================
+// This file contains the Excluded objects
+// Format Version: 2
+// ExclMode: default
+//==================================================
+CHECKSUM: "1210765578 2441541763"
+covergroup_instance "top::cg"
+\tcoveritem "cp_data"
+\t\tANNOTATION: "reason-cp-bin"
+\t\tbins "hi"
+\t\tANNOTATION: "reason-cp-bin"
+\t\tbins "lo"
+\t\tANNOTATION: "reason-cp-bin"
+\t\tbins "z"
+\tcoveritem "cr_result"
+\t\tANNOTATION: "reason-cross-bin"
+\t\tbins {{"lo"},{auto[0]}}
+\t\tANNOTATION: "reason-cross-bin"
+\t\tbins {{"z"},{auto[0]}}
+\t\tANNOTATION: "reason-cross-bin"
+\t\tbins {{"hi"},{auto[0]-auto[1]}}
+\t\tANNOTATION: "reason-cross-bin"
+\t\tbins {{"lo","z"},{auto[1]}}
+"""
+
+
+def test_loaded_el_csv_structured_rows(loop, vdb, tmp_path):
+    """Loaded EL rows keep code object/line separate and cover all families."""
+    line_scope = "top.u_core0.g_pipe.u_proc.u_alu"
+    line_ref = _metric_gap_ref(loop, tmp_path, line_scope, "line")
+    if line_ref is None:
+        pytest.skip("fixture has no line gap in the selected scope")
+    added = loop.call("exclude.add", {"coverage_refs": [{
+        "coverage_ref": line_ref, "reason": "reason-line",
+    }]})
+    assert added["ok"], added
+    line_el = tmp_path / "line.el"
+    assert loop.call("export.exclude", {
+        "output": {"path": str(line_el), "allow_absolute_path": True},
+    })["ok"]
+
+    assertion = loop.call("assert.summary", {})["data"]["items"][0]
+    assert_dir = tmp_path / "assert-csv"
+    _seed_required_csvs(assert_dir)
+    (assert_dir / "assertion_exclusions.csv").write_text(
+        "# schema_version=xcov-assertion-exclusions.v1\n"
+        "# coverage_kind=assertion\n"
+        "scope,line,assertion,assertion_kind,reason\n"
+        f"top,,{assertion['full_name']},assertion,reason-assert\n",
+        encoding="utf-8",
+    )
+    applied = loop.call("exclude.csv.apply", {"directory": str(assert_dir)})
+    assert applied["ok"], applied
+    assert_el = tmp_path / "assert.el"
+    assert loop.call("export.exclude", {
+        "output": {"path": str(assert_el), "allow_absolute_path": True},
+    })["ok"]
+
+    functional = []
+    for kind, item, reason, name in [
+        ("coverpoint", "cp_data", "reason-cp", "cp.el"),
+        ("cross", "cr_result", "reason-cross", "cross.el"),
+    ]:
+        session = _new_loop(vdb, tmp_path, name.replace(".", "-"))
+        try:
+            response = session.call("exclude.functional.add", {"items": [{
+                "target_kind": kind, "scope": "top",
+                "covergroup": "top::top_cg", "item": item, "reason": reason,
+            }]})
+            assert response["ok"], response
+            artifact = tmp_path / name
+            assert session.call("export.exclude", {
+                "output": {"path": str(artifact),
+                           "allow_absolute_path": True},
+            })["ok"]
+            functional.append(artifact)
+        finally:
+            session.close()
+
+    bins_el = tmp_path / "bins.el"
+    bins_el.write_text(_BINS_EL, encoding="utf-8")
+    container_el = tmp_path / "container.el"
+    container = _new_loop(vdb, tmp_path, "container")
+    try:
+        response = container.call("exclude.instance.add", {"items": [{
+            "scope": "top.u_core0.g_pipe.u_proc.u_reg_a",
+            "reason": "reason-container",
+        }]})
+        assert response["ok"], response
+        assert container.call("export.exclude", {
+            "output": {"path": str(container_el),
+                       "allow_absolute_path": True},
+        })["ok"]
+    finally:
+        container.close()
+
+    loaded = _new_loop(vdb, tmp_path, "loaded")
+    try:
+        response = loaded.call("exclude.load", {
+            "paths": [str(line_el), str(assert_el), *map(str, functional),
+                      str(bins_el), str(container_el)],
+            "allow_absolute_path": True,
+        })
+        assert response["ok"], response
+        csv_dir = tmp_path / "loaded-csv"
+        exported = loaded.call("exclude.csv.export", {
+            "directory": str(csv_dir), "allow_absolute_path": True,
+        })
+        assert exported["ok"], exported
+        assert exported["summary"]["el_reason_unknown"] is False, exported
+
+        code = _csv_records(csv_dir / "code_exclusions.csv")
+        assert any(row["metric"] == "line" and row["reason"] == "reason-line"
+                   and row["line"] == "" and row["object"].startswith("Block ")
+                   for row in code), code
+
+        assertions = _csv_records(csv_dir / "assertion_exclusions.csv")
+        assert any(row["assertion"] == assertion["full_name"] and
+                   row["assertion_kind"] == "assertion" and
+                   row["reason"] == "reason-assert"
+                   for row in assertions), assertions
+
+        functional_rows = _csv_records(csv_dir / "functional_exclusions.csv")
+        assert any(row["covergroup"] == "top::top_cg" and
+                   row["coverpoint"] == "cp_data" and
+                   row["reason"] == "reason-cp" for row in functional_rows)
+        assert any(row["covergroup"] == "top::top_cg" and
+                   row["cross"] == "cr_result" and
+                   row["reason"] == "reason-cross" for row in functional_rows)
+        assert any(row["coverpoint"] == "cp_data" and row["bin"] == "hi" and
+                   row["reason"] == "reason-cp-bin" for row in functional_rows)
+        assert any(row["cross"] == "cr_result" and
+                   '{{"hi"},{auto[0]-auto[1]}}' in row["bin"] and
+                   row["reason"] == "reason-cross-bin"
+                   for row in functional_rows)
+
+        containers = _csv_records(csv_dir / "container_exclusions.csv")
+        assert any(row["target_kind"] == "instance" and
+                   row["scope"] == "top.u_core0.g_pipe.u_proc.u_reg_a" and
+                   row["reason"] == "reason-container" for row in containers)
+    finally:
+        loaded.close()
+
+
+def test_loaded_el_csv_reason_unknown_counts_missing(vdb, tmp_path):
+    scope = "top.u_core0.g_pipe.u_proc.u_alu"
+    line_el = _code_el_for_metric(vdb, tmp_path, scope, "line",
+                                  "reason-line")
+    toggle_el = _code_el_for_metric(vdb, tmp_path, "top", "toggle",
+                                    "reason-toggle")
+    if line_el is None or toggle_el is None:
+        pytest.skip("fixture lacks the required line/toggle gap")
+
+    line_text = line_el.read_text(encoding="utf-8")
+    toggle_text = toggle_el.read_text(encoding="utf-8")
+    toggle_without_reason = "\n".join(
+        line for line in toggle_text.splitlines()
+        if not line.strip().startswith("ANNOTATION:")
+    ) + "\n"
+    partial = tmp_path / "partial.el"
+    partial.write_text(line_text.rstrip() + "\n" + toggle_without_reason,
+                       encoding="utf-8")
+    no_reason = tmp_path / "no-reason.el"
+    no_reason.write_text("\n".join(
+        line for line in line_text.splitlines()
+        if not line.strip().startswith("ANNOTATION:")
+    ) + "\n", encoding="utf-8")
+
+    loaded = _new_loop(vdb, tmp_path, "reason-unknown")
+    try:
+        assert loaded.call("exclude.load", {
+            "paths": [str(partial)], "allow_absolute_path": True,
+        })["ok"]
+        csv_dir = tmp_path / "partial-csv"
+        response = loaded.call("exclude.csv.export", {
+            "directory": str(csv_dir), "allow_absolute_path": True,
+        })
+        assert response["ok"], response
+        assert response["summary"]["el_reason_unknown"] is True
+        rows = _csv_records(csv_dir / "code_exclusions.csv")
+        assert [row["reason"] for row in rows] == ["reason-line"], rows
+
+        loaded.call("exclude.unload_all", {"confirm": True})
+        assert loaded.call("exclude.load", {
+            "paths": [str(no_reason)], "allow_absolute_path": True,
+        })["ok"]
+        csv_dir2 = tmp_path / "none-csv"
+        response = loaded.call("exclude.csv.export", {
+            "directory": str(csv_dir2), "allow_absolute_path": True,
+        })
+        assert response["ok"], response
+        assert response["summary"]["el_reason_unknown"] is True
+        assert _csv_records(csv_dir2 / "code_exclusions.csv") == []
+
+        loaded.call("exclude.unload_all", {"confirm": True})
+        container_el = tmp_path / "container-no-reason.el"
+        container_el.write_text(
+            'CHECKSUM: "4"\n'
+            f"INSTANCE: {scope}\n",
+            encoding="utf-8",
+        )
+        assert loaded.call("exclude.load", {
+            "paths": [str(container_el)], "allow_absolute_path": True,
+        })["ok"]
+        csv_dir3 = tmp_path / "container-none-csv"
+        response = loaded.call("exclude.csv.export", {
+            "directory": str(csv_dir3), "allow_absolute_path": True,
+        })
+        assert response["ok"], response
+        assert response["summary"]["el_reason_unknown"] is True
+        assert _csv_records(csv_dir3 / "container_exclusions.csv") == []
+    finally:
+        loaded.close()
+
+
+def test_loaded_el_csv_multiline_annotation(vdb, tmp_path):
+    scope = "top.u_core0.g_pipe.u_proc.u_alu"
+    source_el = _code_el_for_metric(vdb, tmp_path, scope, "line",
+                                    "reason-line")
+    if source_el is None:
+        pytest.skip("fixture has no line gap in the selected scope")
+    text = source_el.read_text(encoding="utf-8")
+    needle = 'ANNOTATION: "reason-line"'
+    assert needle in text, text[:400]
+    el_path = tmp_path / "multiline.el"
+    el_path.write_text(
+        text.replace(needle, 'ANNOTATION: "first line\nsecond line"', 1),
+        encoding="utf-8",
+    )
+    loaded = _new_loop(vdb, tmp_path, "multiline")
+    try:
+        assert loaded.call("exclude.load", {
+            "paths": [str(el_path)], "allow_absolute_path": True,
+        })["ok"]
+        csv_dir = tmp_path / "multiline-csv"
+        response = loaded.call("exclude.csv.export", {
+            "directory": str(csv_dir), "allow_absolute_path": True,
+        })
+        assert response["ok"], response
+        assert response["summary"]["el_reason_unknown"] is False
+        rows = _csv_records(csv_dir / "code_exclusions.csv")
+        assert len(rows) == 1, rows
+        assert rows[0]["reason"] == "first line\nsecond line", rows
+    finally:
+        loaded.close()

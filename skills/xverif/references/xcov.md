@@ -51,8 +51,9 @@ UCAPI 源码或库。`ucapi` 二进制不存在时 `tools/xcov` 直接报错，�
 instance/metric/object/bin 全树遍历且容易重复计入 aggregate/leaf，因此不再用于 coverage read。
 x-npi 的 NPI coverage helper 只保留 exclusion target 遍历和 EL load/set/save/unload；CSV→EL
 内建 indexed resolver，不依赖项目模块或 xcov。code/assertion 按 scope+metric 裁剪，functional
-受 pynpi 限制扫描该类全树；每个非空 kind 固定预检、应用两遍，不按 CSV 行重扫。CSV reason
-是 sidecar，原生 EL 无法无损转换回带 reason 的 CSV。`+` 仅能用于 URG help 明确声明的 metric
+受 pynpi 限制扫描该类全树；每个非空 kind 固定预检、应用两遍，不按 CSV 行重扫。Python/NPI
+路径的 CSV reason 是 sidecar，不能从 EL 补回；C++/ucapi 路径会解析 EL Format v2 的
+`ANNOTATION`，但 Block 源码行号/URG full name 仍可能不可恢复。`+` 仅能用于 URG help 明确声明的 metric
 list（如 `-show brief line+cond`），不能写成 `-show summary+tests` 组合多个信息类别。
 
 ## Exclusion 关键生命周期
@@ -77,9 +78,10 @@ Coverage 分析和 exclusion 的标准顺序：
 7. 调用 `exclude.csv.export` 原子合并 reason-bearing CSV；随后调用 `export.exclude` 保存 EL。
 8. 确认 CSV 和 EL 均成功落盘后，才允许关闭 session。
 
-EL 不保存 reason。从 EL 加载的既有 exclusion 无法补回原因；`exclude.csv.export` 会明确告警，
-并只导出当前 session 中已知 reason 且具有可移植 CSV 身份的条目。CSV 是 reason 的持久化来源，
-EL 是 Synopsys 原生 exclusion 状态的持久化来源，两者都应在关闭前导出。
+EL 没有独立的 reason 字段。C++/ucapi 后端会从 EL 文本的 `ANNOTATION` 恢复 code/assert/
+functional/container 行；Python/NPI 路径仍把 EL 导入视为没有 reason。没有 `ANNOTATION` 的
+条目通过 `el_reason_unknown=true` 告警且不写 CSV。CSV 是 reason 的持久化来源，EL 是
+Synopsys 原生 exclusion 状态的持久化来源，两者都应在关闭前导出。
 `export.exclude.summary.native_entry_count_known=false` 表示当前 NPI save 接口不能返回 EL 内
 原生条目数；不要把 `session_reason_record_count` 或 `loaded_el_file_count` 解释为排除条目数。
 

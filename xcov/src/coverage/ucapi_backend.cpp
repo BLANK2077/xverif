@@ -2624,6 +2624,69 @@ std::size_t exclude_leaf_node(const UcapiLibrary& api, ucapi::Handle obj,
 
 } // namespace
 
+std::string UcapiBackend::functional_target_kind(
+    const std::string& scope, const std::string& covergroup,
+    const std::string& item) const {
+    if (item.empty()) return std::string();
+    const UcapiLibrary& api = UcapiLibrary::instance();
+    ucapi::Handle metrics = api.iterate(test_, ucapi::kMetrics);
+    if (metrics == nullptr) return std::string();
+    std::string result;
+    ucapi::Handle metric;
+    while (result.empty() && (metric = api.scan(metrics)) != nullptr) {
+        if (!api.is_testbench_metric(metric)) continue;
+        ucapi::Handle groups =
+            api.qualified_iterate(test_, metric, ucapi::kDefinitions);
+        if (groups == nullptr) continue;
+        ucapi::Handle group;
+        while (result.empty() && (group = api.scan(groups)) != nullptr) {
+            ucapi::Handle persistent_group = api.make_persistent(group);
+            ucapi::Handle variants = api.qualified_iterate(
+                persistent_group, metric, ucapi::kDefinitions);
+            ucapi::Handle variant;
+            while (result.empty() && variants != nullptr &&
+                   (variant = api.scan(variants)) != nullptr) {
+                ucapi::Handle persistent_variant =
+                    api.make_persistent(variant);
+                const std::string full_name = safe_str(
+                    api.get_str(persistent_variant, ucapi::kFullName));
+                const bool name_match =
+                    full_name == covergroup ||
+                    (!scope.empty() && full_name == scope + "::" + covergroup);
+                if (name_match) {
+                    ucapi::Handle kids = api.iterate(
+                        persistent_variant, ucapi::kObjects);
+                    ucapi::Handle kid;
+                    while (kids != nullptr &&
+                           (kid = api.scan(kids)) != nullptr) {
+                        if (safe_str(api.get_str(kid, ucapi::kName)) != item) {
+                            continue;
+                        }
+                        const int object_type = api.get_object_type
+                                                    ? api.get_object_type(kid)
+                                                    : -1;
+                        // UCAPI coverpoint definitions/instances are object
+                        // types 27/28; cross definitions/instances are 29/30.
+                        if (object_type == 27 || object_type == 28) {
+                            result = "coverpoint";
+                        } else if (object_type == 29 || object_type == 30) {
+                            result = "cross";
+                        }
+                        break;
+                    }
+                    if (kids != nullptr) api.release(kids);
+                }
+                api.release(persistent_variant);
+            }
+            if (variants != nullptr) api.release(variants);
+            api.release(persistent_group);
+        }
+        if (groups != nullptr) api.release(groups);
+    }
+    api.release(metrics);
+    return result;
+}
+
 bool UcapiBackend::functional_target_exists(const std::string& scope,
                                            const std::string& covergroup,
                                            const std::string& target_kind,

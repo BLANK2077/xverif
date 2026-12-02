@@ -2590,25 +2590,174 @@ nlohmann::json Dispatcher::action_csv_export(const nlohmann::json& req) {
                       bin, record.reason});
         }
     }
+    // ---- loaded native EL rows -------------------------------------------
+    // EL v2 has no reason/annotation query API. Everything below comes from
+    // the text parser; the backend is consulted only to classify a coveritem
+    // as coverpoint vs cross and to resolve an instance path to its
+    // covergroup definition.
+    struct CovergroupDefinition {
+        std::string scope;
+        std::string full_name;
+    };
+    std::vector<CovergroupDefinition> definitions;
+    std::set<std::string> definition_full_names;
     for (const auto& entry : sess.loaded_el_entries) {
-        if (entry.annotation.empty()) continue;
-        if (entry.object_kind == "Assert") {
-            push_row("assertion", "",
-                     {entry.section_name, "", entry.object_line,
-                      "assert", entry.annotation});
+        if (entry.object_kind != "covergroup" || entry.metric != "functional") {
             continue;
         }
-        std::string metric;
-        if (entry.object_kind == "Block") metric = "line";
-        else if (entry.object_kind == "Toggle") metric = "toggle";
-        else if (entry.object_kind == "Branch") metric = "branch";
-        else if (entry.object_kind == "Condition") metric = "condition";
-        else if (entry.object_kind == "Fsm" || entry.object_kind == "Transition")
-            metric = "fsm";
-        else continue;
+        const std::string full = entry.covergroup;
+        if (!definition_full_names.insert(full).second) continue;
+        const std::size_t split = full.rfind("::");
+        CovergroupDefinition def;
+        def.full_name = full;
+        def.scope = split == std::string::npos ? std::string()
+                                               : full.substr(0, split);
+        definitions.push_back(std::move(def));
+    }
+    auto covergroup_scope = [](const std::string& full, std::string* scope,
+                               std::string* name) {
+        const std::size_t split = full.rfind("::");
+        if (split == std::string::npos) {
+            *scope = std::string();
+            *name = full;
+        } else {
+            *scope = full.substr(0, split);
+            *name = full.substr(split + 2);
+        }
+    };
+    auto resolve_covergroup = [&](const ElEntry& entry,
+                                  std::string* scope_out,
+                                  std::string* covergroup_out) {
+        std::string scope = entry.scope;
+        std::string name;
+        if (entry.definition_level) {
+            covergroup_scope(entry.covergroup, &scope, &name);
+            if (scope.empty()) {
+                scope = entry.section_name;
+            }
+            if (scope.empty() && !entry.item.empty()) {
+                for (const auto& other : sess.loaded_el_entries) {
+                    if (other.definition_level ||
+                        (other.object_kind != "covergroup_instance" &&
+                         other.object_kind != "coveritem") ||
+                        other.item != entry.item) {
+                        continue;
+                    }
+                    std::string other_scope;
+                    std::string other_name;
+                    covergroup_scope(other.covergroup, &other_scope,
+                                     &other_name);
+                    if (!other_scope.empty()) {
+                        scope = other_scope;
+                        break;
+                    }
+                }
+            }
+            *scope_out = scope;
+            *covergroup_out = entry.covergroup;
+            return;
+        }
+        std::string instance_name;
+        covergroup_scope(entry.covergroup, &scope, &instance_name);
+        if (scope.empty()) scope = entry.section_name;
+        std::vector<std::string> candidates;
+        for (const auto& def : definitions) {
+            if (def.scope == scope || def.scope.empty()) {
+                candidates.push_back(def.full_name);
+            }
+        }
+        *scope_out = scope;
+        *covergroup_out =
+            candidates.size() == 1 ? candidates.front() : instance_name;
+    };
+    std::map<std::string, std::string> functional_kind_cache;
+    std::set<std::string> functional_seen;
+    auto functional_kind = [&](const std::string& scope,
+                               const std::string& covergroup,
+                               const std::string& item) {
+        const std::string key =
+            scope + "\x1f" + covergroup + "\x1f" + item;
+        auto cached = functional_kind_cache.find(key);
+        if (cached != functional_kind_cache.end()) return cached->second;
+        std::string kind = sess.backend->functional_target_kind(
+            scope, covergroup, item);
+        if (kind.empty()) {
+            std::string ignored_scope;
+            std::string short_name;
+            covergroup_scope(covergroup, &ignored_scope, &short_name);
+            if (short_name != covergroup) {
+                kind = sess.backend->functional_target_kind(
+                    scope, short_name, item);
+            }
+        }
+        if (kind.empty()) kind = "coverpoint";
+        functional_kind_cache.emplace(key, kind);
+        return kind;
+    };
+    std::size_t loaded_missing_reason = 0;
+    for (const auto& entry : sess.loaded_el_entries) {
+        if (entry.reason_required && entry.annotation.empty()) {
+            ++loaded_missing_reason;
+        }
+        if (entry.structural_header || entry.annotation.empty()) continue;
+        if (entry.metric == "container") {
+            std::string scope = entry.scope;
+            std::string covergroup;
+            if (entry.target_kind != "instance") {
+                std::string ignored;
+                resolve_covergroup(entry, &scope, &covergroup);
+            }
+            const std::string expansion =
+                entry.target_kind == "instance"
+                    ? (entry.expansion_root.empty() ? scope
+                                                    : entry.expansion_root)
+                    : std::string();
+            push_row("container", "",
+                     {entry.target_kind, scope, covergroup, entry.item,
+                      expansion, entry.annotation});
+            continue;
+        }
+        if (entry.metric == "assert") {
+            std::string full_name = entry.assertion_name;
+            if (full_name.find('.') == std::string::npos &&
+                !entry.section_name.empty()) {
+                full_name = entry.section_name + "." + full_name;
+            }
+            std::string kind = lower_copy(entry.assertion_kind);
+            if (kind == "cover property") kind = "cover_property";
+            else if (kind == "cover sequence") kind = "cover_sequence";
+            else if (kind != "assertion" && kind != "cover_property" &&
+                     kind != "cover_sequence") {
+                kind = "assertion";
+            }
+            push_row("assertion", "",
+                     {entry.section_name, "", full_name, kind,
+                      entry.annotation});
+            continue;
+        }
+        if (entry.metric == "functional") {
+            std::string scope;
+            std::string covergroup;
+            resolve_covergroup(entry, &scope, &covergroup);
+            const std::string item = entry.item;
+            const std::string kind = functional_kind(scope, covergroup, item);
+            const std::string key = scope + "\x1f" + covergroup + "\x1f" +
+                                    (kind == "cross" ? std::string() : item) +
+                                    "\x1f" +
+                                    (kind == "cross" ? item : std::string()) +
+                                    "\x1f" + entry.bin;
+            if (!functional_seen.insert(key).second) continue;
+            push_row("functional", "",
+                     {scope, "", covergroup,
+                      kind == "coverpoint" ? item : std::string(),
+                      kind == "cross" ? item : std::string(), entry.bin,
+                      entry.annotation});
+            continue;
+        }
+        if (entry.metric.empty()) continue;
         push_row("code", "",
-                 {entry.section_name, metric, entry.object_line, "", "",
-                  entry.annotation});
+                 {entry.section_name, entry.metric, "", entry.object,
+                  entry.bin, entry.annotation});
     }
 
     std::size_t added_rows = 0;
@@ -2770,7 +2919,7 @@ nlohmann::json Dispatcher::action_csv_export(const nlohmann::json& req) {
     summary_json["exported_session_record_count"] = sess.exclusion_records.size();
     summary_json["added_record_count"] = added_rows;
     summary_json["unexportable_session_record_count"] = unexportable;
-    summary_json["el_reason_unknown"] = !sess.loaded_el_entries.empty();
+    summary_json["el_reason_unknown"] = loaded_missing_reason > 0;
     return ok_response(req, summary_json, {{"items", items}});
 }
 
