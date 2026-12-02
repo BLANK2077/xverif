@@ -622,3 +622,25 @@ def test_line_groups_use_block_context(xverif_fixture, tmp_path, monkeypatch):
         assert all(gap["statement"].strip() for gap in group["uncovered"])
     finally:
         loop.close()
+
+
+def test_functional_cross_gap_identity(xverif_fixture, tmp_path, monkeypatch):
+    vdb = xverif_fixture("xcov.large_summary") / "large_summary.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    loop = Loop(vdb)
+    try:
+        out = tmp_path / "functional-gap"
+        response = loop.call("export.functional_coverage", {
+            "scope": "top.u_leaf_0000",
+            "output": {"path": str(out), "allow_absolute_path": True},
+        })
+        assert response["ok"], response
+        payload = json.loads((out / "functional.json").read_text())
+        assert payload["gap_count"] == 1
+        gap = payload["gaps"][0]
+        assert gap["cross"] == "mode_x_state"
+        assert "modes_1" in gap["bin"]
+    finally:
+        loop.close()

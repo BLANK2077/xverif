@@ -146,7 +146,7 @@ suites:
     intent: [contract, semantics, lifecycle]
     domains: [coverage]
     runner: {kind: pytest, path: xcov/tests/test_cpp_capability.py}
-    fixtures: [xcov.comprehensive, xcov.zero_coverable, xcov.modinfo_edge_layouts, xcov.modinfo_complex]
+    fixtures: [xcov.comprehensive, xcov.zero_coverable, xcov.modinfo_edge_layouts, xcov.modinfo_complex, xcov.large_summary]
     capabilities: [child_process]
     hermetic: false
     deterministic: true
