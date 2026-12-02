@@ -1349,7 +1349,21 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                         if (arrow != std::string::npos) {
                             edge.replace(arrow, 4, "->");
                         }
-                        row["missing_edges"] = nlohmann::json::array({edge});
+                        nlohmann::json edges = nlohmann::json::array();
+                        if (!gap.missing_edges.empty()) {
+                            for (const auto& missing : gap.missing_edges) {
+                                std::string normalized = missing;
+                                const std::size_t arrow =
+                                    normalized.find(" -> ");
+                                if (arrow != std::string::npos) {
+                                    normalized.replace(arrow, 4, "->");
+                                }
+                                edges.push_back(normalized);
+                            }
+                        } else {
+                            edges.push_back(edge);
+                        }
+                        row["missing_edges"] = edges;
                         row["object_kind"] = "signal";
                     }
                     row["metric"] = gap.metric;

@@ -263,6 +263,7 @@ public:
         std::string file;
         int line_no = -1;
         long coverable = 0;
+        std::vector<std::string> missing_edges;
     };
     std::vector<CodeGap> code_gaps(const ScopeInfo& scope) const;
 

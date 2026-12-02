@@ -3082,6 +3082,37 @@ UcapiBackend::CodeScan UcapiBackend::scan_code(
         api.release(persistent_metric);
     }
     api.release(metric_list);
+    // URG reports one toggle gap per signal with a missing_edges array.
+    // Collapse the edge-level CodeGap rows while keeping the first edge's
+    // full_name as the resolvable identity for existing CSV/exclusion paths.
+    if (metrics.find("toggle") != metrics.end()) {
+        std::map<std::string, std::size_t> by_signal;
+        std::vector<CodeGap> grouped;
+        for (auto& gap : scan.gaps) {
+            if (gap.metric != "toggle") {
+                grouped.push_back(std::move(gap));
+                continue;
+            }
+            const std::string suffix = "." + gap.name;
+            std::string signal = gap.full_name;
+            if (signal.size() > suffix.size() &&
+                signal.compare(signal.size() - suffix.size(), suffix.size(),
+                                suffix) == 0) {
+                signal.resize(signal.size() - suffix.size());
+            }
+            // Keep the bit selector: URG reports data_i[2] and data_i[3]
+            // separately; only repeated edges of the same bit collapse.
+            auto it = by_signal.find(signal);
+            if (it == by_signal.end()) {
+                by_signal[signal] = grouped.size();
+                gap.missing_edges.push_back(gap.name);
+                grouped.push_back(std::move(gap));
+            } else {
+                grouped[it->second].missing_edges.push_back(gap.name);
+            }
+        }
+        scan.gaps = std::move(grouped);
+    }
     return scan;
 }
 

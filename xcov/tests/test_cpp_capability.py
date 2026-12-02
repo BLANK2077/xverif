@@ -573,3 +573,26 @@ def test_functional_scope_multi_instance_totals(xverif_fixture, tmp_path,
                 by_name["top::response_cg"]["coverable"]) == (13, 23)
     finally:
         loop.close()
+
+
+def test_toggle_gap_grouped_by_signal(xverif_fixture, tmp_path, monkeypatch):
+    vdb = xverif_fixture("xcov.modinfo_edge_layouts") / "edge_cases.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    loop = Loop(vdb)
+    try:
+        out = tmp_path / "toggle"
+        response = loop.call("export.code_coverage", {
+            "scopes": ["route_matrix.u_only.g_lane[0].u_leaf"],
+            "metrics": ["toggle"],
+            "output": {"path": str(out), "allow_absolute_path": True},
+        })
+        assert response["ok"], response
+        payload = json.loads(next(out.rglob("toggle.json")).read_text())
+        assert payload["gap_count"] == 6
+        by_object = {gap["object"]: gap for gap in payload["gaps"]}
+        assert "data_i[3]" in by_object
+        assert by_object["data_i[3]"]["missing_edges"] == ["1->0"]
+    finally:
+        loop.close()

@@ -174,7 +174,9 @@ ucapi: line 1/1, branch 1/1
   `functional_pct` 仍为 66.6667 vs Python 67.7345（舍入口径）；
 - `functional_gaps` 已按 cross 聚合（large 1/1）；modinfo 126 vs URG 115，
   comprehensive 3 vs Python 2（C++ 保留了真实 cross gap）；
-- condition 嵌套组 4 vs 17、toggle signal 分组仍未对齐；
+- condition 嵌套组 4 vs 17 仍未对齐；
+- toggle signal 分组已修：edge u_leaf 6 vs 6，保留 bit 级对象和
+  missing_edges；
 - FSM state gap 已修（edge u_leaf 5，包含 ERROR state），并加入 capability suite；
 - line groups 块边界、assert_totals 死代码、pct rounding。
 
