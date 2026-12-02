@@ -982,6 +982,7 @@ const std::vector<UcapiBackend::FunctionalGap>& UcapiBackend::functional_gaps() 
                         api.release(persistent_variant);
                         continue;
                     }
+                    std::set<std::string> emitted_cross;
                     ucapi::Handle coverpoints =
                         api.iterate(persistent_variant, ucapi::kObjects);
                     if (coverpoints != nullptr) {
@@ -1005,6 +1006,56 @@ const std::vector<UcapiBackend::FunctionalGap>& UcapiBackend::functional_gaps() 
                                             const long coverable = api.get(
                                                 bin, persistent_variant, test_,
                                                 ucapi::kCoverable);
+                                            const int bin_type = api.get(
+                                                bin, persistent_variant, nullptr,
+                                                ucapi::kType);
+                                            if (bin_type == ucapi::kCrossObj) {
+                                                // URG reports one cross gap per
+                                                // cross (its missing combinations
+                                                // are represented inside that
+                                                // gap); parent "missing" rows are
+                                                // not separate identities.
+                                                if (coverable > covered &&
+                                                    emitted_cross.insert(cp_name)
+                                                        .second) {
+                                                    FunctionalGap gap;
+                                                    const std::size_t marker =
+                                                        variant_full.find("::");
+                                                    gap.scope = marker ==
+                                                                        std::string::npos
+                                                                    ? std::string()
+                                                                    : variant_full.substr(
+                                                                          0, marker);
+                                                    gap.covergroup = variant_full;
+                                                    gap.coverpoint.clear();
+                                                    gap.cross = cp_name;
+                                                    gap.bin = safe_str(
+                                                        api.get_str(bin,
+                                                                    ucapi::kName));
+                                                    ucapi::Handle children =
+                                                        api.iterate(
+                                                            bin,
+                                                            ucapi::kObjects);
+                                                    ucapi::Handle child;
+                                                    if (children != nullptr &&
+                                                        (child =
+                                                             api.scan(children)) !=
+                                                            nullptr) {
+                                                        gap.bin = safe_str(
+                                                            api.get_str(
+                                                                child,
+                                                                ucapi::kName));
+                                                    }
+                                                    if (children != nullptr) {
+                                                        api.release(children);
+                                                    }
+                                                    gap.full_name = variant_full +
+                                                                    "." + cp_name +
+                                                                    "." + gap.bin;
+                                                    out.push_back(gap);
+                                                }
+                                                continue;
+                                            }
                                             if (coverable > covered) {
                                                 FunctionalGap gap;
                                                 const std::size_t marker =
@@ -1015,12 +1066,6 @@ const std::vector<UcapiBackend::FunctionalGap>& UcapiBackend::functional_gaps() 
                                                         : variant_full.substr(0, marker);
                                                 gap.covergroup = variant_full;
                                                 gap.coverpoint = cp_name;
-                                                if (api.get(bin, persistent_variant,
-                                                            nullptr,
-                                                            ucapi::kType) ==
-                                                    ucapi::kCrossObj) {
-                                                    gap.cross = cp_name;
-                                                }
                                                 gap.bin = safe_str(
                                                     api.get_str(bin, ucapi::kName));
                                                 gap.full_name = variant_full + "." +

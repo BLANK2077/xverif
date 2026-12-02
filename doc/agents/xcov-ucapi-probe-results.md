@@ -172,7 +172,8 @@ ucapi: line 1/1, branch 1/1
 
 - functional top counts 已按 Coverage Instance 口径对齐为 56/84；
   `functional_pct` 仍为 66.6667 vs Python 67.7345（舍入口径）；
-- `functional_gaps` 仍在 variant 层，cross 组合身份丢失；
+- `functional_gaps` 已按 cross 聚合（large 1/1）；modinfo 126 vs URG 115，
+  comprehensive 3 vs Python 2（C++ 保留了真实 cross gap）；
 - condition 嵌套组 4 vs 17、toggle signal 分组仍未对齐；
 - FSM state gap 已修（edge u_leaf 5，包含 ERROR state），并加入 capability suite；
 - line groups 块边界、assert_totals 死代码、pct rounding。
