@@ -59,7 +59,7 @@
 
 1. `csv.validate` 全量校验。
 2. `per_instance=0` / 多 instance 的 weight 回归（当前单 instance + mixed 已对齐）。
-3. loaded EL / EL→CSV。
+3. loaded EL→CSV 已结构化导出 code/assert/functional/container，但 EL 文本无 Block 行号/URG full name，回灌仍为 best-effort。
 4. strict parity 的未覆盖/混合场景矩阵（covered 场景已锁）。
 
 ## 已确认事实（当前 probe）

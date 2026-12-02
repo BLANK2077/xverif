@@ -189,6 +189,17 @@ ucapi: line 1/1, branch 1/1
 - FSM state gap 已修（edge u_leaf 5，包含 ERROR state），并加入 capability suite；
 - line groups 块边界、assert_totals 死代码、pct rounding。
 
+### loaded EL→CSV 结构化实现（2026-12-02）
+
+- `ElEntry` 扩展 checksum/metric/object/bin/assertion/functional/container/
+  definition 字段；解析跨行 ANNOTATION、ANNOTATION_BEGIN、Block reason 继承、
+  Fsm state/transition、covergroup/coveritem/bins。
+- `exclude.csv.export` 不再要求 session 无 records，四类 CSV 并行输出；
+  `el_reason_unknown` 改为 missing reason 计数。
+- 新增 3 个 loaded EL CSV 用例（cpp_actions 99）。
+- 仍不能从 EL 文本恢复 Block 源码行号/URG full name；functional bin 回灌
+  仍按 coverpoint 处理，CSV 无 instance 列，属于受限 best-effort。
+
 ### UCAPI weight API 审计（2026-12-02）
 
 **关键结论：权重不读 variant/definition，而是读
