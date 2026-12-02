@@ -2950,7 +2950,10 @@ void collect_code_node(const UcapiLibrary& api, ucapi::Handle obj,
                        const std::string& metric, const std::string& scope_name,
                        const std::string& parent_path, bool fsm,
                        bool in_transitions, UcapiBackend::CodeScan* scan,
-                       int inherited_line = 0) {
+                       int inherited_line = 0,
+                       const std::string& block_file = std::string(),
+                       int block_line = -1,
+                       const std::string& block_kind = std::string()) {
     const int type = api.get(obj, region, nullptr, ucapi::kType);
     const std::string name = safe_str(api.get_str(obj, ucapi::kName));
     if (is_leaf_type(type)) {
@@ -2986,6 +2989,9 @@ void collect_code_node(const UcapiLibrary& api, ucapi::Handle obj,
                 leaf.parent_kind = dot == std::string::npos
                                        ? parent_path
                                        : parent_path.substr(dot + 1);
+                leaf.block_file = block_file;
+                leaf.block_line = block_line;
+                leaf.block_kind = block_kind;
                 scan->line_leaves.push_back(leaf);
             }
         }
@@ -2995,6 +3001,14 @@ void collect_code_node(const UcapiLibrary& api, ucapi::Handle obj,
     const bool now = in_transitions || (fsm && name == "transitions");
     int child_line = api.get(obj, region, test, ucapi::kLineNo);
     if (child_line <= 0) child_line = inherited_line;
+    std::string child_block_file = block_file;
+    int child_block_line = block_line;
+    std::string child_block_kind = block_kind;
+    if (child_block_file.empty() || child_block_line <= 0) {
+        child_block_file = safe_str(api.get_str(obj, ucapi::kFileName));
+        child_block_line = api.get(obj, region, test, ucapi::kLineNo);
+        child_block_kind = name;
+    }
     const std::string child_path =
         parent_path.empty() ? name : parent_path + "." + name;
     ucapi::Handle kids = api.iterate(obj, ucapi::kObjects);
@@ -3002,7 +3016,8 @@ void collect_code_node(const UcapiLibrary& api, ucapi::Handle obj,
     ucapi::Handle kid;
     while ((kid = api.scan(kids)) != nullptr) {
         collect_code_node(api, kid, region, test, metric, scope_name, child_path,
-                          fsm, now, scan, child_line);
+                          fsm, now, scan, child_line, child_block_file,
+                          child_block_line, child_block_kind);
     }
     api.release(kids);
 }
@@ -3073,7 +3088,8 @@ UcapiBackend::CodeScan UcapiBackend::scan_code(
                 ucapi::Handle object;
                 while ((object = api.scan(objects)) != nullptr) {
                     collect_code_node(api, object, region, test_, key,
-                                      scope.full_name, "", fsm, false, &scan, 0);
+                                      scope.full_name, "", fsm, false, &scan, 0,
+                                      "", -1, "");
                 }
                 api.release(objects);
             }

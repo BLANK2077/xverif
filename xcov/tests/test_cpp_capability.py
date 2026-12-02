@@ -596,3 +596,29 @@ def test_toggle_gap_grouped_by_signal(xverif_fixture, tmp_path, monkeypatch):
         assert by_object["data_i[3]"]["missing_edges"] == ["1->0"]
     finally:
         loop.close()
+
+
+def test_line_groups_use_block_context(xverif_fixture, tmp_path, monkeypatch):
+    vdb = xverif_fixture("xcov.modinfo_edge_layouts") / "edge_cases.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    loop = Loop(vdb)
+    try:
+        out = tmp_path / "line"
+        response = loop.call("export.code_coverage", {
+            "scopes": ["route_matrix.u_only.g_lane[0].u_leaf"],
+            "metrics": ["line"],
+            "output": {"path": str(out), "allow_absolute_path": True},
+        })
+        assert response["ok"], response
+        payload = json.loads(next(out.rglob("line.json")).read_text())
+        assert payload["line_group_count"] == 1
+        group = payload["line_groups"][0]
+        assert group["context"]["covered"] == 10
+        assert group["context"]["coverable"] == 14
+        assert len(group["uncovered"]) == 4
+        assert group["context"]["kind"] == "always"
+        assert all(gap["statement"].strip() for gap in group["uncovered"])
+    finally:
+        loop.close()

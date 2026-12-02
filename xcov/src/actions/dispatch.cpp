@@ -1387,17 +1387,20 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                     std::map<std::pair<std::string, int>, nlohmann::json> groups;
                     int gap_index = 0;
                     for (const auto& leaf : scan.line_leaves) {
-                        if (leaf.coverable <= 0 || leaf.covered >= leaf.coverable) {
-                            continue;
-                        }
-                        const std::pair<std::string, int> key{leaf.file,
-                                                              leaf.line_no};
+                        const std::pair<std::string, int> key{
+                            leaf.block_file.empty() ? leaf.file
+                                                    : leaf.block_file,
+                            leaf.block_line > 0 ? leaf.block_line
+                                                : leaf.line_no};
                         auto& group = groups[key];
                         if (!group.contains("context")) {
                             group["context"] = nlohmann::json::object();
-                            group["context"]["kind"] = lower_copy(leaf.parent_kind);
-                            group["context"]["at"] = leaf.file + ":" +
-                                                     std::to_string(leaf.line_no);
+                            const std::string kind =
+                                leaf.block_kind.empty() ? leaf.parent_kind
+                                                        : leaf.block_kind;
+                            group["context"]["kind"] = lower_copy(kind);
+                            group["context"]["at"] = key.first + ":" +
+                                                     std::to_string(key.second);
                             group["context"]["covered"] = 0;
                             group["context"]["coverable"] = 0;
                             group["context"]["missing"] = 0;
@@ -1421,20 +1424,24 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                                 py_round(100.0 * static_cast<double>(covered) /
                                              static_cast<double>(coverable), 2);
                         }
-                        ++gap_index;
-                        char gap_id[16];
-                        std::snprintf(gap_id, sizeof gap_id, "L%04d", gap_index);
-                        std::string statement =
-                            read_source_line(leaf.file, leaf.line_no);
-                        if (statement.empty()) statement = leaf.name;
-                        group["uncovered"].push_back(
-                            {{"gap_id", gap_id},
-                             {"at", leaf.file + ":" +
-                                        std::to_string(leaf.line_no)},
-                             {"statement", statement}});
+                        if (leaf.coverable > leaf.covered) {
+                            ++gap_index;
+                            char gap_id[16];
+                            std::snprintf(gap_id, sizeof gap_id, "L%04d",
+                                          gap_index);
+                            std::string statement =
+                                read_source_line(leaf.file, leaf.line_no);
+                            if (statement.empty()) statement = leaf.name;
+                            group["uncovered"].push_back(
+                                {{"gap_id", gap_id},
+                                 {"at", leaf.file + ":" +
+                                            std::to_string(leaf.line_no)},
+                                 {"statement", statement}});
+                        }
                     }
                     int group_index = 0;
                     for (auto& entry : groups) {
+                        if (entry.second["uncovered"].empty()) continue;
                         ++group_index;
                         char group_id[16];
                         std::snprintf(group_id, sizeof group_id, "LG%04d",

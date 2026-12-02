@@ -251,6 +251,9 @@ public:
         long covered = 0;
         long coverable = 0;
         std::string parent_kind;
+        std::string block_file;
+        int block_line = -1;
+        std::string block_kind;
     };
 
     /// All line leaves of one instance with source location and parent kind.

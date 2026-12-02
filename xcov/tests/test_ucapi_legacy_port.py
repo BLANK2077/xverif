@@ -492,10 +492,11 @@ def test_line_groups_context_carries_source_location(cpp_env, xverif_fixture,
                                   ["route_matrix.u_value_dark"], "line")
     assert payload["line_groups"]
     for group in payload["line_groups"]:
-        at = group["context"]["at"]
-        assert ".sv:" in at, at
+        # URG groups by source block (e.g. always), while each uncovered
+        # statement keeps its own line inside that block.
+        assert ".sv:" in group["context"]["at"], group["context"]
         for gap in group["uncovered"]:
-            assert gap["at"] == at
+            assert ".sv:" in gap["at"], gap
             assert gap["statement"].strip(), gap
 
 

@@ -534,7 +534,7 @@ XVERIF_TEST_EXECUTION_ENV=host .conda-xverif/bin/pytest --xverif-gate regression
 ```
 
 `xcov.cpp_parity` 对比 C++/UCAPI 与 Python `urg` 参考后端；当前收尾基线为
-`xcov.unit` 179、`xcov.cpp_parity` 3、`xcov.cpp_actions` 96 个用例、`xcov.cpp_capability` 18 个用例。已知限制以
+`xcov.unit` 179、`xcov.cpp_parity` 3、`xcov.cpp_actions` 96 个用例、`xcov.cpp_capability` 19 个用例。已知限制以
 [doc/agents/xcov-ucapi-plan-v2.md](../doc/agents/xcov-ucapi-plan-v2.md) 的
 “剩余已知限制”为准。
 
