@@ -165,8 +165,8 @@ ucapi: line 1/1, branch 1/1
   traffic_cg 的 metrics 从 15/19 变为 4/4，已加入 capability suite。
 - `functional_level_rows` 保留 per-scope key，dispatch 先 scope filter
   再按名称聚合，修复 `scope=top.u_leaf_0000` 返回 0 行。
-- `functional_groups` 使用首个 Coverage Instance，traffic/response
-  行恢复 15/19、13/23。
+- `functional_groups` counts 保留首 instance，但 score 改为所有 Coverage
+  Instance 的 group score 平均；synth cg_same 50.0，与 Python 一致。
 
 仍未关闭的审计项：
 

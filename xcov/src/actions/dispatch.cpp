@@ -2590,22 +2590,25 @@ nlohmann::json Dispatcher::action_csv_export(const nlohmann::json& req) {
                       bin, record.reason});
         }
     }
-    if (sess.exclusion_records.empty()) {
-        for (const auto& entry : sess.loaded_el_entries) {
-            if (entry.annotation.empty()) continue;
-            std::string metric;
-            if (entry.object_kind == "Block") metric = "line";
-            else if (entry.object_kind == "Toggle") metric = "toggle";
-            else if (entry.object_kind == "Branch") metric = "branch";
-            else if (entry.object_kind == "Condition") metric = "condition";
-            else if (entry.object_kind == "Fsm" || entry.object_kind == "Transition")
-                metric = "fsm";
-            else if (entry.object_kind == "Assert") metric = "assert";
-            else continue;
-            push_row("code", "",
-                     {entry.section_name, metric, entry.object_line, "", "",
-                      entry.annotation});
+    for (const auto& entry : sess.loaded_el_entries) {
+        if (entry.annotation.empty()) continue;
+        if (entry.object_kind == "Assert") {
+            push_row("assertion", "",
+                     {entry.section_name, "", entry.object_line,
+                      "assert", entry.annotation});
+            continue;
         }
+        std::string metric;
+        if (entry.object_kind == "Block") metric = "line";
+        else if (entry.object_kind == "Toggle") metric = "toggle";
+        else if (entry.object_kind == "Branch") metric = "branch";
+        else if (entry.object_kind == "Condition") metric = "condition";
+        else if (entry.object_kind == "Fsm" || entry.object_kind == "Transition")
+            metric = "fsm";
+        else continue;
+        push_row("code", "",
+                 {entry.section_name, metric, entry.object_line, "", "",
+                  entry.annotation});
     }
 
     std::size_t added_rows = 0;

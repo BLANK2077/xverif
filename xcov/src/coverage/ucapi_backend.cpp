@@ -708,28 +708,41 @@ const std::vector<UcapiBackend::FunctionalGroup>& UcapiBackend::functional_group
                     FunctionalGroup row;
                     row.full_name =
                         safe_str(api.get_str(persistent_variant, ucapi::kFullName));
-                    // URG group summary is variant/Coverage Instance
-                    // semantics: multiple instances of one variant are not
-                    // summed into a single group score. Use the first
-                    // instance as the representative; fall back to the
-                    // shape variant for per_instance=0 / legacy VDBs.
+                    // Keep the first instance for counts (URG group rows
+                    // are not summed), but average each instance's group
+                    // score like Python's direct CP/cross percentage mean.
+                    std::vector<ucapi::Handle> regions;
                     ucapi::Handle instances =
                         api.iterate(persistent_variant, ucapi::kInstances);
-                    bool used_instance = false;
                     if (instances != nullptr) {
-                        ucapi::Handle instance = api.scan(instances);
-                        if (instance != nullptr) {
-                            accumulate(instance, &row);
-                            used_instance = true;
+                        ucapi::Handle instance;
+                        while ((instance = api.scan(instances)) != nullptr) {
+                            regions.push_back(api.make_persistent(instance));
                         }
                         api.release(instances);
                     }
-                    if (!used_instance) {
-                        accumulate(persistent_variant, &row);
+                    if (regions.empty()) regions.push_back(persistent_variant);
+                    double score_sum = 0.0;
+                    int score_regions = 0;
+                    bool first = true;
+                    for (ucapi::Handle region : regions) {
+                        FunctionalGroup scratch;
+                        accumulate(region, &scratch);
+                        if (first) {
+                            row.covered = scratch.covered;
+                            row.coverable = scratch.coverable;
+                            first = false;
+                        }
+                        if (scratch.score_item_count > 0) {
+                            score_sum +=
+                                scratch.score_pct / scratch.score_item_count;
+                            ++score_regions;
+                        }
+                        if (region != persistent_variant) api.release(region);
                     }
-                    if (row.score_item_count > 0) {
-                        row.score_pct /= row.score_item_count;
-                    }
+                    row.score_pct =
+                        score_regions > 0 ? score_sum / score_regions : 0.0;
+                    row.score_item_count = score_regions > 0 ? 1 : 0;
                     out.push_back(row);
                     api.release(persistent_variant);
                 }
