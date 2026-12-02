@@ -2298,9 +2298,14 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
                                                           : !coverpoint.empty()
                                                                 ? "coverpoint"
                                                                 : "covergroup";
-                        const std::string item =
+                        std::string item =
                             !bin.empty() ? bin
                                          : !cross.empty() ? cross : coverpoint;
+                        if (!bin.empty() &&
+                            (!cross.empty() || !coverpoint.empty())) {
+                            item = (cross.empty() ? coverpoint : cross) +
+                                   "\x1f" + bin;
+                        }
                         applied = sess.backend->exclude_functional(
                                       locator_scope, covergroup, target_kind,
                                       item, reason, adding) > 0;

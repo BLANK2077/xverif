@@ -2791,12 +2791,26 @@ std::size_t UcapiBackend::exclude_functional(const std::string& scope,
                     api.release(persistent_variant);
                     continue;
                 }
+                std::string bin_qualifier;
+                std::string bin_item = item;
+                if (target_kind == "bin") {
+                    const std::size_t separator = item.find('\x1f');
+                    if (separator != std::string::npos) {
+                        bin_qualifier = item.substr(0, separator);
+                        bin_item = item.substr(separator + 1);
+                    }
+                }
                 auto visit = [&](ucapi::Handle region) {
-                    std::function<void(ucapi::Handle)> walk =
-                        [&](ucapi::Handle node) {
+                    std::function<void(ucapi::Handle, const std::string&)> walk =
+                        [&](ucapi::Handle node, const std::string& ancestor) {
                             const std::string node_name = safe_str(
                                 api.get_str(node, ucapi::kName));
-                            if (node_name == item) {
+                            const std::string wanted =
+                                target_kind == "bin" ? bin_item : item;
+                            if (node_name == wanted &&
+                                (target_kind != "bin" ||
+                                 bin_qualifier.empty() ||
+                                 ancestor == bin_qualifier)) {
                                 if (target_kind != "bin" &&
                                     api.get(node, region, test_,
                                             ucapi::kType) ==
@@ -2823,7 +2837,8 @@ std::size_t UcapiBackend::exclude_functional(const std::string& scope,
                             ucapi::Handle nested_child;
                             while (nested != nullptr &&
                                    (nested_child = api.scan(nested)) != nullptr) {
-                                walk(nested_child);
+                                walk(nested_child,
+                                     ancestor.empty() ? node_name : ancestor);
                             }
                             if (nested != nullptr) api.release(nested);
                         };
@@ -2831,7 +2846,7 @@ std::size_t UcapiBackend::exclude_functional(const std::string& scope,
                     ucapi::Handle kid;
                     while (kids != nullptr &&
                            (kid = api.scan(kids)) != nullptr) {
-                        walk(kid);
+                        walk(kid, std::string());
                     }
                     if (kids != nullptr) api.release(kids);
                 };
