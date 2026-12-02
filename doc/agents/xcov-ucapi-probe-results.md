@@ -215,7 +215,8 @@ ucapi: line 1/1, branch 1/1
   score 50）。
 
 仍为 best-effort：外部 loaded EL 的 code locator 不可回灌；
-compile 的 assertion/functional EL 仍可能为空/definition 级。
+compile 已生成 assertion EL 文本，functional EL 仍是 definition 级、
+per-instance=1 回灌需最终矩阵。
 
 ### UCAPI weight API 审计（2026-12-02）
 

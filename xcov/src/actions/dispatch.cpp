@@ -3480,8 +3480,19 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
             "// Format Version: 2\n"
             "//==================================================\n";
         std::string container_el = functional_el;
+        std::string assertion_el = functional_el;
         for (const auto& entry : sess.exclusion_records) {
             const ExclusionRecord& record = entry.second;
+            if (record.kind == "assertion") {
+                std::string kind = record.target_kind;
+                if (kind == "cover_property") kind = "cover property";
+                else if (kind == "cover_sequence") kind = "cover sequence";
+                if (kind.empty()) kind = "assert";
+                assertion_el += "ANNOTATION: \"" + record.reason + "\"\n";
+                assertion_el += "INSTANCE:" + record.scope + "\n";
+                assertion_el += "Assert " + record.name + " \"" + kind + "\"\n";
+                continue;
+            }
             if (record.target_kind == "instance") {
                 container_el += "ANNOTATION: \"" + record.reason + "\"\n";
                 container_el += "INSTANCE:" + record.scope + "\n";
@@ -3500,7 +3511,7 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
              std::vector<std::pair<std::string, std::string>>{
                  {"functional.el", functional_el},
                  {"container.el", container_el},
-                 {"assertion.el", std::string()}}) {
+                 {"assertion.el", assertion_el}}) {
             const std::string destination = output_directory + "/" + name;
             const std::string temporary = destination + suffix;
             write_file(temporary, content);
