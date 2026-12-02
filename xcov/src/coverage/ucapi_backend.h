@@ -158,6 +158,10 @@ public:
     /// Session-local exclusion operations (UCAPI report-time exclusion bits).
     void register_ref(const std::string& coverage_ref, const std::string& scope,
                       const std::string& metric, const std::string& name);
+    void register_toggle_ref(const std::string& coverage_ref,
+                             const std::string& scope,
+                             const std::string& object,
+                             const std::vector<std::string>& edges);
     /// Recompute aggregate metrics after exclusion mutations.
     void refresh_metrics();
     bool locator_for_ref(const std::string& coverage_ref, std::string* scope,
@@ -340,6 +344,12 @@ private:
     std::size_t ref_locator_limit_ = 200000;
     // When the full locator cache evicts an entry, retain only its scope id so
     // a later lookup scans one instance instead of the whole tree.
+    struct ToggleRef {
+        std::string scope;
+        std::string object;
+        std::vector<std::string> edges;
+    };
+    std::map<std::string, ToggleRef> toggle_refs_;
     std::unordered_map<RefHashKey, std::uint32_t, RefHashKeyHasher>
         ref_scope_hints_;
     std::size_t ref_hint_limit_ = 2000000;

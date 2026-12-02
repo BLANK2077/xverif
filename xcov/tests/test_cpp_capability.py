@@ -737,3 +737,180 @@ def test_strict_attempted_exclusion_is_not_exported(
         assert not (tmp_path / "blocked.el").exists()
     finally:
         strict.close()
+
+
+def test_functional_multi_instance_group_counts(xverif_fixture, tmp_path,
+                                                monkeypatch):
+    vdb = xverif_fixture("xcov.functional_multi_instance") / \
+        "functional_multi_instance.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    loop = Loop(vdb)
+    try:
+        response = loop.call("functional_coverage.summary", {
+            "group_by": "covergroup", "limits": {"max_items": 20},
+        })
+        assert response["ok"], response
+        rows = {row["covergroup"]: row for row in response["data"]["items"]}
+        same = rows["top::cg_same"]
+        assert (same["covered"], same["coverable"]) == (3, 4)
+        assert same["coverage_pct"] == 50.0
+    finally:
+        loop.close()
+
+
+def test_large_top_functional_total_fallback(xverif_fixture, tmp_path,
+                                             monkeypatch):
+    vdb = xverif_fixture("xcov.large_summary") / "large_summary.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    loop = Loop(vdb)
+    try:
+        metrics = loop.call("metrics.list")
+        assert metrics["ok"], metrics
+        functional = next(row for row in metrics["data"]["items"]
+                          if row["metric"] == "functional")
+        assert (functional["covered"], functional["coverable"]) == \
+            (69000, 78000)
+        scope = loop.call("scope.summary", {"scope": "top"})
+        assert scope["ok"], scope
+        assert scope["data"]["items"][0]["functional_pct"] == 88.4615
+    finally:
+        loop.close()
+
+
+def test_cross_level_rows_reflect_exclusion(xverif_fixture, tmp_path,
+                                            monkeypatch):
+    vdb = xverif_fixture("xcov.modinfo_complex") / "complex.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    loop = Loop(vdb)
+    try:
+        before = loop.call("functional_coverage.summary", {
+            "scope": "top", "group_by": "cross",
+            "limits": {"max_items": 50},
+        })
+        assert before["ok"], before
+        assert any(row["cross"] == "cross_a"
+                   for row in before["data"]["items"])
+        added = loop.call("exclude.functional.add", {"items": [{
+            "target_kind": "cross", "scope": "top",
+            "covergroup": "top::traffic_cg", "item": "cross_a",
+            "reason": "cap",
+        }]})
+        assert added["ok"], added
+        after = loop.call("functional_coverage.summary", {
+            "scope": "top", "group_by": "cross",
+            "limits": {"max_items": 50},
+        })
+        assert after["ok"], after
+        assert not any(row["cross"] == "cross_a"
+                       for row in after["data"]["items"])
+    finally:
+        loop.close()
+
+
+def test_zero_weight_functional_gaps_are_empty(xverif_fixture, tmp_path,
+                                               monkeypatch):
+    vdb = xverif_fixture("xcov.zero_coverable") / "zero_coverable.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    loop = Loop(vdb)
+    try:
+        out = tmp_path / "functional-zero"
+        response = loop.call("export.functional_coverage", {
+            "output": {"path": str(out), "allow_absolute_path": True},
+        })
+        assert response["ok"], response
+        payload = json.loads((out / "functional.json").read_text())
+        assert payload["gap_count"] == 0
+    finally:
+        loop.close()
+
+
+def test_toggle_signal_ref_covers_all_edges(xverif_fixture, tmp_path,
+                                            monkeypatch):
+    vdb = xverif_fixture("xcov.modinfo_edge_layouts") / "edge_cases.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    loop = Loop(vdb)
+    try:
+        first = tmp_path / "toggle-ref-1"
+        exported = loop.call("export.code_coverage", {
+            "scopes": ["route_matrix.u_only.g_lane[0].u_leaf"],
+            "metrics": ["toggle"],
+            "output": {"path": str(first), "allow_absolute_path": True},
+        })
+        assert exported["ok"], exported
+        payload = json.loads(next(first.rglob("toggle.json")).read_text())
+        gap = next(gap for gap in payload["gaps"]
+                   if len(gap.get("missing_edges", [])) > 1)
+        added = loop.call("exclude.add", {"coverage_refs": [{
+            "coverage_ref": gap["coverage_ref"], "reason": "all edges",
+        }]})
+        assert added["ok"], added
+        second = tmp_path / "toggle-ref-2"
+        exported = loop.call("export.code_coverage", {
+            "scopes": ["route_matrix.u_only.g_lane[0].u_leaf"],
+            "metrics": ["toggle"],
+            "output": {"path": str(second), "allow_absolute_path": True},
+        })
+        assert exported["ok"], exported
+        after = json.loads(next(second.rglob("toggle.json")).read_text())
+        assert not any(item["object"] == gap["object"]
+                       for item in after["gaps"])
+    finally:
+        loop.close()
+
+
+def test_condition_gap_refs_are_unique(xverif_fixture, tmp_path, monkeypatch):
+    vdb = xverif_fixture("xcov.modinfo_edge_layouts") / "edge_cases.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    loop = Loop(vdb)
+    try:
+        out = tmp_path / "condition-refs"
+        response = loop.call("export.code_coverage", {
+            "scopes": ["route_matrix.u_only.g_lane[0].u_leaf"],
+            "metrics": ["condition"],
+            "output": {"path": str(out), "allow_absolute_path": True},
+        })
+        assert response["ok"], response
+        payload = json.loads(next(out.rglob("condition.json")).read_text())
+        refs = [gap["coverage_ref"] for gap in payload["gaps"]]
+        assert len(refs) == len(set(refs))
+    finally:
+        loop.close()
+
+
+def test_strict_functional_covered_target_rejected(xverif_fixture,
+                                                   tmp_path, monkeypatch):
+    vdb = xverif_fixture("xcov.modinfo_complex") / "complex.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    loop = Loop(vdb, policy="strict")
+    try:
+        before = loop.call("metrics.list")
+        assert before["ok"], before
+        rejected = loop.call("exclude.functional.add", {"items": [{
+            "target_kind": "coverpoint", "scope": "top",
+            "covergroup": "top::traffic_cg", "item": "cp_a_data",
+            "reason": "strict",
+        }]})
+        assert not rejected["ok"], rejected
+        assert rejected["error"]["code"] == "EXCLUSION_APPLY_FAILED"
+        assert rejected["error"].get("detail.strict_covered_target") is True
+        after = loop.call("metrics.list")
+        assert [(row["metric"], row["covered"], row["coverable"])
+                for row in after["data"]["items"]] == \
+            [(row["metric"], row["covered"], row["coverable"])
+             for row in before["data"]["items"]]
+    finally:
+        loop.close()

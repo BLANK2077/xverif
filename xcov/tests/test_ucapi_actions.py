@@ -1188,7 +1188,7 @@ def test_functional_csv_bin_does_not_leave_record(loop, vdb, tmp_path):
         "scope,line,covergroup,coverpoint,cross,bin,reason\n"
         "\n"
         "# source_file=design.sv\n"
-        f"{scope},10,{covergroup},cp_data,,binR,bin reason\n",
+        f"{scope},10,{covergroup},cp_data,,hi,bin reason\n",
         encoding="utf-8",
     )
     _seed_required_csvs(csv_dir)
@@ -1200,8 +1200,7 @@ def test_functional_csv_bin_does_not_leave_record(loop, vdb, tmp_path):
             "directory": str(csv_dir), "output_directory": str(tmp_path / "bin-el"),
             "allow_absolute_path": True,
         })
-        if not compiled["ok"]:
-            pytest.skip("fixture coverpoint cp_data not present")
+        assert compiled["ok"], compiled
         removed = fresh.call("exclude.functional.remove", {
             "items": [{"target_kind": "coverpoint", "scope": scope,
                        "covergroup": covergroup, "item": "cp_data"}],
@@ -1958,7 +1957,10 @@ def test_duplicate_full_name_transfer_keeps_siblings_in_family(
                 break
             by_ref[ref] = gap
         if duplicate_ref is None:
-            pytest.skip("fixture has no duplicate condition ref")
+            # P0 fix: condition coverage_ref now includes source line, so a
+            # scope with repeated expression text must have unique refs.
+            assert len(by_ref) == len(payload.get("gaps", []))
+            return
         add = session.call("exclude.instance.add", {
             "items": [{"scope": scope, "reason": "family"}],
         })

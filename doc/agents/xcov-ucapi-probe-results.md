@@ -200,6 +200,23 @@ ucapi: line 1/1, branch 1/1
 - 仍不能从 EL 文本恢复 Block 源码行号/URG full name；functional bin 回灌
   仍按 coverpoint 处理，CSV 无 instance 列，属于受限 best-effort。
 
+### P0 实测修复批次（2026-12-02）
+
+- functional group counts 改 weighted union；large top functional 回退到
+  test-level 69000/78000；complex 保持 56/84。
+- cross level rows 读 cross 容器自身计数，排除后行消失。
+- functional gaps 跳过 excluded/zero-weight；zero 0 gaps。
+- toggle signal ref 携带全部 missing_edges；同一 session 多 edge 全部排除。
+- condition ref 加入 evidence line，23/23 唯一。
+- strict functional covered 目标明确 `EXCLUSION_APPLY_FAILED`。
+- functional bin CSV apply/compile 限定 coverpoint/cross；移除 coverpoint
+  时清理 bin child record。
+- 新增 `xcov.functional_multi_instance` fixture（0/2 + 2/2 => 2/2，
+  score 50）。
+
+仍为 best-effort：外部 loaded EL 的 code locator 不可回灌；
+compile 的 assertion/functional EL 仍可能为空/definition 级。
+
 ### UCAPI weight API 审计（2026-12-02）
 
 **关键结论：权重不读 variant/definition，而是读

@@ -42,6 +42,20 @@ fixtures:
       - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --text-glob, complex.vdb/.vdb_version]
     tool_env: [VERDI_HOME]
 
+  - id: xcov.functional_multi_instance
+    build_capabilities: [make, vcs, npi]
+    source_dir: xcov/fixtures/functional_multi_instance
+    inputs: [Makefile, design.sv]
+    builder:
+      argv: [make, fixture, "RUN_DIR={resources}"]
+      cwd: "{source}"
+      timeout_sec: 1200
+    outputs:
+      - {name: vdb, path: functional_multi_instance.vdb, kind: dir}
+    probes:
+      - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --text-glob, functional_multi_instance.vdb/.vdb_version]
+    tool_env: [VERDI_HOME]
+
   - id: xcov.modinfo_edge_layouts
     build_capabilities: [make, vcs, npi]
     source_dir: xcov/fixtures/edge_cases

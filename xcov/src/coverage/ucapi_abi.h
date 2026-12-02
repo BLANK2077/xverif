@@ -84,6 +84,10 @@ constexpr int kCondCovContainerImplObject = 4;
 constexpr int kExprMonitoredObject = 5;
 constexpr int kCondSpecDefaultObject = 6;
 constexpr int kCondSpecObject = 7;
+constexpr int kCoverPointCovDefObject = 27;
+constexpr int kCoverPointCovInstObject = 28;
+constexpr int kCrossPointCovDefObject = 29;
+constexpr int kCrossPointCovInstObject = 30;
 
 // covdbStatusT bits
 constexpr int kStatusCovered = 8;

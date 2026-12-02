@@ -1372,14 +1372,26 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                     row["full_name"] = gap.full_name;
                     row["coverable"] = gap.coverable;
                     row["covered"] = 0;
-                    const std::string ref_value = coverage_ref(row);
                     if (!gap.file.empty() || gap.line_no > 0) {
                         row["evidence"] = {{"file", gap.file},
                                            {"line", gap.line_no}};
                     }
+                    const std::string ref_value = coverage_ref(row);
                     row["coverage_ref"] = ref_value;
                     sess.backend->register_ref(ref_value, scope_name,
                                                gap.metric, gap.full_name);
+                    if (gap.metric == "toggle") {
+                        std::vector<std::string> toggle_edges;
+                        for (const auto& edge_value :
+                             row.value("missing_edges",
+                                       nlohmann::json::array())) {
+                            toggle_edges.push_back(
+                                edge_value.get<std::string>());
+                        }
+                        sess.backend->register_toggle_ref(
+                            ref_value, scope_name,
+                            row.value("object", gap.name), toggle_edges);
+                    }
                     rows.push_back(row);
                 }
                 nlohmann::json line_groups = nlohmann::json::array();
@@ -3215,6 +3227,16 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
                 } else if (target_kind == "cross") {
                     item = row.value("cross");
                 }
+                if (kind_name == "functional" &&
+                    !row.value("bin").empty()) {
+                    const std::string qualifier =
+                        row.value("cross").empty() ? row.value("coverpoint")
+                                                   : row.value("cross");
+                    target_kind = "bin";
+                    item = qualifier.empty()
+                               ? row.value("bin")
+                               : qualifier + "\x1f" + row.value("bin");
+                }
                 const std::string covergroup = row.value("covergroup");
                 ExclusionRecord record;
                 record.kind = kind_name;
@@ -3718,6 +3740,24 @@ nlohmann::json Dispatcher::action_exclude_container(const nlohmann::json& req) {
             const std::size_t changed = sess.backend->exclude_functional(
                 scope, record.covergroup, record.target_kind, record.item,
                 reason, adding);
+            if (!adding && record.target_kind == "coverpoint") {
+                // Removing a coverpoint also drops its bin-child records;
+                // otherwise a compiled bin row survives as an orphan in CSV.
+                const std::string prefix = record.item + "\x1f";
+                for (auto it = sess.exclusion_records.begin();
+                     it != sess.exclusion_records.end();) {
+                    const ExclusionRecord& existing = it->second;
+                    if (existing.kind == "functional" &&
+                        existing.scope == scope &&
+                        existing.covergroup == record.covergroup &&
+                        existing.target_kind == "bin" &&
+                        existing.item.compare(0, prefix.size(), prefix) == 0) {
+                        it = sess.exclusion_records.erase(it);
+                    } else {
+                        ++it;
+                    }
+                }
+            }
             row["status"] = changed > 0 ? "changed" : "already_in_state";
             row["target_count"] = changed;
         }
@@ -3945,6 +3985,16 @@ nlohmann::json Dispatcher::action_csv_apply(const nlohmann::json& req) {
                     item = row.value("coverpoint");
                 } else if (target_kind == "cross") {
                     item = row.value("cross");
+                }
+                if (kind_name == "functional" &&
+                    !row.value("bin").empty()) {
+                    const std::string qualifier =
+                        row.value("cross").empty() ? row.value("coverpoint")
+                                                   : row.value("cross");
+                    target_kind = "bin";
+                    item = qualifier.empty()
+                               ? row.value("bin")
+                               : qualifier + "\x1f" + row.value("bin");
                 }
                 const std::string covergroup = row.value("covergroup");
                 record.target_kind = target_kind;
