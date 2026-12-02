@@ -3,6 +3,7 @@
 #include "coverage/ucapi_loader.h"
 #include "coverage/coverage_ref.h"
 #include "core/errors.h"
+#include "core/fs.h"
 
 #include <sys/stat.h>
 
@@ -2787,6 +2788,33 @@ void UcapiBackend::save_exclusions(const std::string& path) const {
     if (rc != 0) {
         throw Error("EXCLUSION_SAVE_FAILED", "failed to save exclusion file",
                     {{"path", path}, {"returncode", rc < 0 ? 0 : rc}});
+    }
+    if (exclusion_policy_ == "strict" && api.save_attempted_file != nullptr) {
+        const std::string attempted = path + ".attempted.tmp";
+        const int attempted_rc =
+            api.save_attempted_file(test_, attempted.c_str(), "w");
+        std::string text;
+        if (attempted_rc == 0) {
+            try {
+                text = read_file(attempted);
+            } catch (...) {
+                text.clear();
+            }
+        }
+        std::remove(attempted.c_str());
+        const std::size_t marker = text.find("INSTANCE:");
+        if (marker != std::string::npos &&
+            text.find_first_not_of(" \t\r\n", marker) !=
+                std::string::npos) {
+            std::remove(path.c_str());
+            throw Error(
+                "STRICT_ATTEMPTED_EXCLUSION",
+                "strict exclusion attempted covered objects; refusing to "
+                "write an EL that a default session could reapply",
+                {{"path", path},
+                 {"attempted_entries",
+                  static_cast<long>(std::count(text.begin(), text.end(), '\n'))}});
+        }
     }
 }
 

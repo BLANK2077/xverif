@@ -701,3 +701,39 @@ def test_functional_pct_uses_count_ratio(xverif_fixture, tmp_path):
     for py, cpp in zip(by_backend["urg"], by_backend["ucapi"]):
         assert py["functional_pct"] == cpp["functional_pct"]
         assert py["coverage_pct"] == cpp["coverage_pct"]
+
+
+def test_strict_attempted_exclusion_is_not_exported(
+        xverif_fixture, tmp_path, monkeypatch):
+    vdb = xverif_fixture("xcov.exclusion") / "exclusion.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    default = Loop(vdb)
+    try:
+        added = default.call("exclude.instance.add", {"items": [{
+            "scope": "top.u_dut", "reason": "strict-attempt",
+        }]})
+        assert added["ok"], added
+        el = tmp_path / "covered.el"
+        exported = default.call("export.exclude", {
+            "output": {"path": str(el), "allow_absolute_path": True},
+        })
+        assert exported["ok"], exported
+    finally:
+        default.close()
+    strict = Loop(vdb, policy="strict")
+    try:
+        loaded = strict.call("exclude.load", {
+            "paths": [str(el)], "allow_absolute_path": True,
+        })
+        assert loaded["ok"], loaded
+        rejected = strict.call("export.exclude", {
+            "output": {"path": str(tmp_path / "blocked.el"),
+                       "allow_absolute_path": True},
+        })
+        assert not rejected["ok"]
+        assert rejected["error"]["code"] == "STRICT_ATTEMPTED_EXCLUSION"
+        assert not (tmp_path / "blocked.el").exists()
+    finally:
+        strict.close()

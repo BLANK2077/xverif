@@ -181,6 +181,8 @@ ucapi: line 1/1, branch 1/1
 - line groups 已按 always 块聚合（edge 1 vs1，context 10/14，4 gaps）；
 - strict 已改用 `covdb_qualified_configure(design, covdbExcludeMode,"strict")`，
   EL header 实测 `// ExclMode: strict`；
+- strict 导出检测 attempted 文件；若主 EL 会携带 attempted covered 对象则
+  拒绝导出（`STRICT_ATTEMPTED_EXCLUSION`），堵住 strict→EL→default 旁路；
 - functional coverpoint/cross 改为 instance 容器直接 status set；
 - toggle signal 分组已修：edge u_leaf 6 vs 6，保留 bit 级对象和
   missing_edges；

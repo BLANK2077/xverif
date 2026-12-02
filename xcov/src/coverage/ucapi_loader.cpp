@@ -88,6 +88,8 @@ UcapiLibrary::UcapiLibrary() {
     is_durable = reinterpret_cast<ucapi::FnIsDurable>(bind("covdb_is_durable"));
     save_exclude_file =
         reinterpret_cast<ucapi::FnSaveExcludeFile>(bind("covdb_save_exclude_file"));
+    save_attempted_file = reinterpret_cast<ucapi::FnSaveAttemptedFile>(
+        bind("covdb_save_attempted_file"));
     load_exclude_file =
         reinterpret_cast<ucapi::FnLoadExcludeFile>(bind("covdb_load_exclude_file"));
     unload_exclusion =

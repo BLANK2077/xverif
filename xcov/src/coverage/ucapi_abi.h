@@ -115,6 +115,7 @@ using FnGetAnnotation = char* (*)(Handle obj, const char* key);
 using FnSetDurable = int (*)(Handle region, Handle test, Handle obj, int value);
 using FnIsDurable = int (*)(Handle region, Handle test, Handle obj);
 using FnSaveExcludeFile = int (*)(Handle design_or_test, const char* fname, const char* mode);
+using FnSaveAttemptedFile = int (*)(Handle design_or_test, const char* fname, const char* mode);
 using FnLoadExcludeFile = int (*)(Handle design_or_test, const char* fname);
 using FnUnloadExclusion = int (*)(Handle design);
 using FnSetErrorCallback = int (*)(ErrorCallback fn, void* data);

@@ -34,6 +34,7 @@ public:
     ucapi::FnSetDurable set_durable = nullptr;
     ucapi::FnIsDurable is_durable = nullptr;
     ucapi::FnSaveExcludeFile save_exclude_file = nullptr;
+    ucapi::FnSaveAttemptedFile save_attempted_file = nullptr;
     ucapi::FnLoadExcludeFile load_exclude_file = nullptr;
     ucapi::FnUnloadExclusion unload_exclusion = nullptr;
     ucapi::FnSetErrorCallback set_error_callback = nullptr;
