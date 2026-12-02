@@ -170,9 +170,8 @@ ucapi: line 1/1, branch 1/1
 
 仍未关闭的审计项：
 
-- `functional_groups` 的 top functional 合计口径未对齐（URG 有
-  Group Summary 163/570、Group Instance Summary 191/612、Python selected
-  rows 56/84 三种口径）；
+- functional top counts 已按 Coverage Instance 口径对齐为 56/84；
+  `functional_pct` 仍为 66.6667 vs Python 67.7345（舍入口径）；
 - `functional_gaps` 仍在 variant 层，cross 组合身份丢失；
 - condition 嵌套组 4 vs 17、toggle signal 分组仍未对齐；
 - FSM state gap 已修（edge u_leaf 5，包含 ERROR state），并加入 capability suite；

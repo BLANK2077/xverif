@@ -424,21 +424,82 @@ void UcapiBackend::fill_missing_scopes() {
     }
 }
 
+MetricAggregate UcapiBackend::functional_scope_totals() const {
+    MetricAggregate aggregate;
+    auto top = scope_positions_.find("top");
+    if (top == scope_positions_.end()) return aggregate;
+    const UcapiLibrary& api = UcapiLibrary::instance();
+    ucapi::Handle metrics = api.iterate(test_, ucapi::kMetrics);
+    if (metrics == nullptr) return aggregate;
+    auto add_region = [&](ucapi::Handle region, MetricAggregate* out) {
+        ucapi::Handle cps = api.iterate(region, ucapi::kObjects);
+        ucapi::Handle cp;
+        while (cps != nullptr && (cp = api.scan(cps)) != nullptr) {
+            if (api.get(cp, region, test_, ucapi::kType) !=
+                ucapi::kContainer) {
+                continue;
+            }
+            if (api.get(cp, region, test_, ucapi::kWeight) <= 0) continue;
+            out->covered += api.get(cp, region, test_, ucapi::kCovered);
+            out->coverable += api.get(cp, region, test_, ucapi::kCoverable);
+        }
+        if (cps != nullptr) api.release(cps);
+    };
+    ucapi::Handle metric;
+    while ((metric = api.scan(metrics)) != nullptr) {
+        if (!api.is_testbench_metric(metric)) continue;
+        ucapi::Handle groups =
+            api.qualified_iterate(test_, metric, ucapi::kDefinitions);
+        ucapi::Handle group;
+        while (groups != nullptr && (group = api.scan(groups)) != nullptr) {
+            ucapi::Handle persistent_group = api.make_persistent(group);
+            ucapi::Handle variants = api.qualified_iterate(
+                persistent_group, metric, ucapi::kDefinitions);
+            ucapi::Handle variant;
+            while (variants != nullptr &&
+                   (variant = api.scan(variants)) != nullptr) {
+                ucapi::Handle persistent_variant =
+                    api.make_persistent(variant);
+                const std::string full = safe_str(
+                    api.get_str(persistent_variant, ucapi::kFullName));
+                const std::size_t marker = full.find("::");
+                const std::string scope =
+                    marker == std::string::npos ? full : full.substr(0, marker);
+                if (scope != "top") {
+                    api.release(persistent_variant);
+                    continue;
+                }
+                bool used = false;
+                ucapi::Handle instances =
+                    api.iterate(persistent_variant, ucapi::kInstances);
+                if (instances != nullptr) {
+                    ucapi::Handle instance;
+                    while ((instance = api.scan(instances)) != nullptr) {
+                        add_region(instance, &aggregate);
+                        used = true;
+                    }
+                    api.release(instances);
+                }
+                if (!used) add_region(persistent_variant, &aggregate);
+                api.release(persistent_variant);
+            }
+            if (variants != nullptr) api.release(variants);
+            api.release(persistent_group);
+        }
+        if (groups != nullptr) api.release(groups);
+    }
+    api.release(metrics);
+    return aggregate;
+}
+
 void UcapiBackend::refresh_functional_scope_metrics() {
     for (auto& scope : scopes_) {
         scope.metrics[MetricKind::Functional] = MetricAggregate{};
     }
-    // URG's functional "Groups" scope is the testbench top ("top"), not the
-    // design prefix embedded in the group name. Attach only when that scope
-    // exists in this design; edge fixtures with route_matrix must not gain a
-    // synthetic functional metric.
-    auto functional_scope = scope_positions_.find("top");
-    if (functional_scope == scope_positions_.end()) return;
-    MetricAggregate& entry =
-        scopes_[functional_scope->second].metrics[MetricKind::Functional];
-    for (const auto& group : functional_groups()) {
-        entry.covered += group.covered;
-        entry.coverable += group.coverable;
+    auto top = scope_positions_.find("top");
+    if (top != scope_positions_.end()) {
+        scopes_[top->second].metrics[MetricKind::Functional] =
+            functional_scope_totals();
     }
 }
 
@@ -554,11 +615,15 @@ void UcapiBackend::finalize_scope_metrics() {
         if (pos == scope_positions_.end()) continue;
         ScopeInfo& parent = scopes_[pos->second];
         for (const auto& item : scope.deep_metrics) {
+            // URG does not deep-aggregate functional groups into ancestor
+            // scopes; keep the testbench top's direct Coverage Instance total.
+            if (item.first == MetricKind::Functional) continue;
             MetricAggregate& entry = parent.deep_metrics[item.first];
             entry.covered += item.second.covered;
             entry.coverable += item.second.coverable;
         }
         for (MetricKind kind : scope.deep_present) {
+            if (kind == MetricKind::Functional) continue;
             parent.deep_present.insert(kind);
         }
     }

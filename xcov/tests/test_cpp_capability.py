@@ -547,3 +547,29 @@ def test_fsm_gap_includes_state(xverif_fixture, tmp_path, monkeypatch):
         assert any(gap["name"] == "ERROR" for gap in payload["gaps"])
     finally:
         loop.close()
+
+
+def test_functional_scope_multi_instance_totals(xverif_fixture, tmp_path,
+                                                monkeypatch):
+    vdb = xverif_fixture("xcov.modinfo_complex") / "complex.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    loop = Loop(vdb)
+    try:
+        metrics = loop.call("metrics.list")
+        assert metrics["ok"], metrics
+        functional = next(row for row in metrics["data"]["items"]
+                          if row["metric"] == "functional")
+        assert (functional["covered"], functional["coverable"]) == (56, 84)
+        groups = loop.call("functional_coverage.summary", {
+            "group_by": "covergroup", "limits": {"max_items": 100},
+        })
+        assert groups["ok"], groups
+        by_name = {row["covergroup"]: row for row in groups["data"]["items"]}
+        assert (by_name["top::traffic_cg"]["covered"],
+                by_name["top::traffic_cg"]["coverable"]) == (15, 19)
+        assert (by_name["top::response_cg"]["covered"],
+                by_name["top::response_cg"]["coverable"]) == (13, 23)
+    finally:
+        loop.close()
