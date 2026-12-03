@@ -948,3 +948,28 @@ def test_external_loaded_el_code_csv_is_not_replayable(
         assert applied["error"]["code"] == "EXCLUSION_RESOLVE_FAILED"
     finally:
         loop.close()
+
+
+def test_strict_policy_uncovered_and_mixed_scopes(
+        xverif_fixture, tmp_path, monkeypatch):
+    vdb = xverif_fixture("xcov.strict_policy") / "strict_policy.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    loop = Loop(vdb, policy="strict")
+    try:
+        uncovered = loop.call("exclude.instance.add", {"items": [{
+            "scope": "top.u_dead", "reason": "strict uncovered",
+        }]})
+        assert uncovered["ok"], uncovered
+        assert uncovered["data"]["items"][0]["status"] == "changed"
+        mixed = loop.call("exclude.instance.add", {"items": [{
+            "scope": "top.u_mixed", "reason": "strict mixed",
+        }]})
+        assert not mixed["ok"], mixed
+        assert mixed["error"]["code"] == "EXCLUSION_APPLY_FAILED"
+        mixed_scope = loop.call("scope.summary", {"scope": "top.u_mixed"})
+        assert mixed_scope["ok"], mixed_scope
+        assert mixed_scope["data"]["items"][0]["coverage_pct"] == 51.3889
+    finally:
+        loop.close()

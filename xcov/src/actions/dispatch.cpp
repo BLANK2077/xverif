@@ -3474,13 +3474,13 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
             write_file(code_tmp, filtered);
         }
         staged.emplace_back(code_tmp, code_el);
-        std::string functional_el =
+        std::string manual_functional =
             "//==================================================\n"
             "// This file contains the Excluded objects\n"
             "// Format Version: 2\n"
             "//==================================================\n";
-        std::string container_el = functional_el;
-        std::string assertion_el = functional_el;
+        std::string container_el = manual_functional;
+        std::string manual_assertion = manual_functional;
         for (const auto& entry : sess.exclusion_records) {
             const ExclusionRecord& record = entry.second;
             if (record.kind == "assertion") {
@@ -3488,9 +3488,9 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
                 if (kind == "cover_property") kind = "cover property";
                 else if (kind == "cover_sequence") kind = "cover sequence";
                 if (kind.empty()) kind = "assert";
-                assertion_el += "ANNOTATION: \"" + record.reason + "\"\n";
-                assertion_el += "INSTANCE:" + record.scope + "\n";
-                assertion_el += "Assert " + record.name + " \"" + kind + "\"\n";
+                manual_assertion += "ANNOTATION: \"" + record.reason + "\"\n";
+                manual_assertion += "INSTANCE:" + record.scope + "\n";
+                manual_assertion += "Assert " + record.name + " \"" + kind + "\"\n";
                 continue;
             }
             if (record.target_kind == "instance") {
@@ -3501,12 +3501,55 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
             if (record.target_kind.empty() || record.covergroup.empty()) {
                 continue;
             }
-            functional_el += "ANNOTATION: \"" + record.reason + "\"\n";
-            functional_el += "covergroup " + record.covergroup + "\n";
+            manual_functional += "ANNOTATION: \"" + record.reason + "\"\n";
+            manual_functional += "covergroup " + record.covergroup + "\n";
             if (!record.item.empty()) {
-                functional_el += "\tcoveritem \"" + record.item + "\"\n";
+                manual_functional += "\tcoveritem \"" + record.item + "\"\n";
             }
         }
+        std::string functional_el = manual_functional;
+        std::string assertion_el = manual_assertion;
+        const std::string native_tmp = output_directory + "/.native" + suffix;
+        try {
+            sess.backend->save_exclusions(native_tmp);
+            const std::string native_text = read_file(native_tmp);
+            std::vector<std::string> chunks;
+            std::string header;
+            std::string current;
+            bool started = false;
+            std::istringstream lines(native_text);
+            std::string line;
+            while (std::getline(lines, line)) {
+                if (line.rfind("CHECKSUM:", 0) == 0) {
+                    if (started) chunks.push_back(current);
+                    current = line + "\n";
+                    started = true;
+                } else if (!started) {
+                    header += line + "\n";
+                } else {
+                    current += line + "\n";
+                }
+            }
+            if (started) chunks.push_back(current);
+            auto extract = [&](const std::string& needle) {
+                std::string out = header;
+                for (const auto& chunk : chunks) {
+                    if (chunk.find(needle) != std::string::npos) out += chunk;
+                }
+                return out;
+            };
+            const std::string native_functional = extract("covergroup");
+            const std::string native_assertion = extract("Assert ");
+            if (native_functional.find("covergroup") != std::string::npos) {
+                functional_el = native_functional;
+            }
+            if (native_assertion.find("Assert ") != std::string::npos) {
+                assertion_el = native_assertion;
+            }
+        } catch (...) {
+            // Native section extraction is optional; manual text remains.
+        }
+        std::remove(native_tmp.c_str());
         for (const auto& [name, content] :
              std::vector<std::pair<std::string, std::string>>{
                  {"functional.el", functional_el},

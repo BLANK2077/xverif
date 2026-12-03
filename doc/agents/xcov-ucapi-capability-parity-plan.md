@@ -201,7 +201,7 @@ XVERIF_TEST_EXECUTION_ENV=host .conda-xverif/bin/pytest --xverif-gate regression
 - coverpoint/cross EL 合成；
 - refs/exports 批次原子回滚；
 - strict covered scope；
-- 全量 host regression 1722 passed（P0 批次完成后），
+- 全量 host regression 1723 passed（P0 批次完成后），
   `xcov.cpp_capability` 13 passed；
 - zero-weight 已通过 instance coverpoint 的 `covdbWeight` 对齐；
 - container CSV 的 Python 响应 schema 已修复（用户批准修改 Python 参考实现）；
@@ -230,7 +230,7 @@ exclusion、functional gaps status/weight、toggle signal ref 全 edge、
 condition ref line 去重、strict functional covered 拒绝、functional bin
 CSV/compile 限定、multi-instance fixture。
 
-验证：xcov.cpp_capability 31、xcov.cpp_actions 99、全量 1722 passed。
+验证：xcov.cpp_capability 32、xcov.cpp_actions 99、全量 1723 passed。
 
 剩余：外部 loaded EL code locator 只读 best-effort；compile 的
 functional EL 仍为 definition 级；strict 未覆盖/混合专用 fixture 不在本批。
