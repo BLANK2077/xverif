@@ -17,6 +17,7 @@ struct ElEntry {
     std::string object_kind;    // Block/Toggle/.../coveritem/bins/container
     std::string annotation;     // ANNOTATION attached to this entry
     int line_number = 0;
+    std::string source_path;    // EL file this entry was loaded from
     std::string checksum;       // CHECKSUM section owning this entry
 
     // Structured CSV locator. `line` is deliberately not stored here: EL v2

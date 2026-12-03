@@ -232,5 +232,5 @@ CSV/compile 限定、multi-instance fixture。
 
 验证：xcov.cpp_capability 32、xcov.cpp_actions 99、全量 1723 passed。
 
-剩余：外部 loaded EL code locator 只读 best-effort；compile 的
-functional EL 仍为 definition 级；strict 未覆盖/混合专用 fixture 不在本批。
+剩余：外部 loaded EL 回灌依赖 source EL 仍存在；compile functional EL
+已切原生 section；strict uncovered/mixed fixture 已加入。

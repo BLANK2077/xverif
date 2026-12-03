@@ -916,7 +916,7 @@ def test_strict_functional_covered_target_rejected(xverif_fixture,
         loop.close()
 
 
-def test_external_loaded_el_code_csv_is_not_replayable(
+def test_external_loaded_el_code_csv_replays_from_source_path(
         xverif_fixture, tmp_path, monkeypatch):
     vdb = xverif_fixture("xcov.comprehensive") / "comprehensive.vdb"
     if not vdb.is_dir():
@@ -944,8 +944,20 @@ def test_external_loaded_el_code_csv_is_not_replayable(
         applied = loop.call("exclude.csv.apply", {
             "directory": str(csv_dir),
         })
-        assert not applied["ok"], applied
-        assert applied["error"]["code"] == "EXCLUSION_RESOLVE_FAILED"
+        assert applied["ok"], applied
+        assert "source_file=" + str(el) in (
+            csv_dir / "code_exclusions.csv").read_text()
+        # Without the source EL the locator is not resolvable.
+        el.unlink()
+        fresh = Loop(vdb)
+        try:
+            missing = fresh.call("exclude.csv.apply", {
+                "directory": str(csv_dir),
+            })
+            assert not missing["ok"], missing
+            assert missing["error"]["code"] == "EXCLUSION_RESOLVE_FAILED"
+        finally:
+            fresh.close()
     finally:
         loop.close()
 

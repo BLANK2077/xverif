@@ -2026,7 +2026,9 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
                 sess.backend->load_exclusions(path);
                 sess.loaded_el_paths.push_back(path);
                 for (const auto& entry : document.entries) {
-                    sess.loaded_el_entries.push_back(entry);
+                    ElEntry loaded = entry;
+                    loaded.source_path = path;
+                    sess.loaded_el_entries.push_back(std::move(loaded));
                 }
                 items.push_back({{"path", path}, {"status", "loaded"}});
             }
@@ -2783,7 +2785,7 @@ nlohmann::json Dispatcher::action_csv_export(const nlohmann::json& req) {
             continue;
         }
         if (entry.metric.empty()) continue;
-        push_row("code", "",
+        push_row("code", entry.source_path,
                  {entry.section_name, entry.metric, "", entry.object,
                   entry.bin, entry.annotation});
     }
@@ -4112,6 +4114,37 @@ nlohmann::json Dispatcher::action_csv_apply(const nlohmann::json& req) {
                 const std::string name = row.has("object")
                                              ? row.value("object")
                                              : row.value("bin");
+                const std::string source_file = row.source_file;
+                if (!source_file.empty() &&
+                    source_file.size() > 3 &&
+                    source_file.compare(source_file.size() - 3, 3, ".el") ==
+                        0 &&
+                    !name.empty() &&
+                    (name.rfind("Block ", 0) == 0 ||
+                     name.rfind("Branch ", 0) == 0 ||
+                     name.rfind("Condition ", 0) == 0)) {
+                    try {
+                        sess.backend->load_exclusions(source_file);
+                        row_ok = true;
+                    } catch (const Error&) {
+                        row_ok = false;
+                    }
+                    if (row_ok) {
+                        record.metric = metric;
+                        record.name = name;
+                        record.full_name = name;
+                        record.bin = row.value("bin");
+                        record.source_file = source_file;
+                        if (records_changed) {
+                            // Keep the loaded EL as the authoritative source;
+                            // no synthetic record is needed.
+                        }
+                        items.push_back(
+                            {{"coverage_ref", nullptr},
+                             {"status", "changed"}});
+                        continue;
+                    }
+                }
                 record.metric = metric;
                 record.name = name;
                 record.bin = row.value("bin");

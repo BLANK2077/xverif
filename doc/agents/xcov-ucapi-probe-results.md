@@ -214,8 +214,9 @@ ucapi: line 1/1, branch 1/1
 - 新增 `xcov.functional_multi_instance` fixture（0/2 + 2/2 => 2/2，
   score 50）。
 
-仍为 best-effort：外部 loaded EL 的 Block/Branch/Condition locator
-不可回灌；toggle external locator 已是 canonical signal+edge。
+外部 loaded EL 的 CSV 行保留 `source_file=<EL path>`；apply 在该 EL
+仍存在时重新加载，因此 Block/Branch/Condition 可回灌；EL 被删除/移动时
+明确 `EXCLUSION_RESOLVE_FAILED`。
 compile 的 functional EL 改为从原生 EL section 提取
 `covergroup_instance`，不再手写 definition；assertion EL 由 records 生成。
 新增 `xcov.strict_policy` fixture：u_dead 0/0 strict 可排，u_mixed
