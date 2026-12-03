@@ -5,7 +5,7 @@
 > [!IMPORTANT]
 > **Open-source scope and Synopsys proprietary dependencies**
 >
-> The MIT License in this repository applies only to source code and documentation independently developed by the xverif project. This repository does not include or license Synopsys Verdi NPI, **UCAPI**, FSDB Reader, coverage runtime, headers, libraries, source, or documentation. The optional xcov `ucapi` backend requires a user-built C++ binary and a separately installed Verdi/UCAPI runtime; UCAPI source code and libraries are not part of this open-source repository.
+> The MIT License in this repository applies only to source code and documentation independently developed by the xverif project. This repository does not include or license Synopsys Verdi NPI, **UCAPI**, FSDB Reader, coverage runtime, headers, libraries, source, or documentation. The **default xcov `ucapi` backend** requires a user-built C++ binary and a separately installed Verdi/UCAPI runtime; the legacy Python/URG backend remains available with `XVERIF_XCOV_BACKEND=urg`. UCAPI source code and libraries are not part of this open-source repository.
 >
 > Some `xdebug` and `xcov` capabilities require users to separately obtain the applicable Synopsys license rights and install the required software locally. Setting `VERDI_HOME` or being able to access vendor files does not itself grant NPI/FSDB API usage or redistribution rights. Do not distribute `libNPI.so`, `libnpiL1.so`, `libnffr.so`, Synopsys headers/documentation, or binaries, packages, and container images containing those materials with this project. See [`THIRD_PARTY.md`](THIRD_PARTY.md) for the complete boundary.
 
@@ -108,7 +108,7 @@ tools/xsva explain --file xsva/tests/golden_ir/path_expand/input.sva --property 
 
 ### xcov
 
-`xcov` provides an AI/MCP-oriented query engine for VCS/Verdi coverage databases. It supports code and functional coverage, hierarchy summaries, holes, source mappings, and large-result export.
+`xcov` provides an AI/MCP-oriented query engine for VCS/Verdi coverage databases. It supports code and functional coverage, hierarchy summaries, holes, source mappings, and large-result export. The default backend is C++/UCAPI (`XVERIF_XCOV_BACKEND=ucapi`); build `xcov/bin/xcov` with `make -C xcov`. Set `XVERIF_XCOV_BACKEND=urg` only when you explicitly want the Python/URG path.
 
 ```bash
 printf '%s\n' '{"api_version":"xcov.v1","action":"session.open","target":{"vdb":"fake"},"args":{"name":"cov0","fake":true}}' | tools/xcov --json -
@@ -264,7 +264,7 @@ Dependency checks are isolated by suite. The `fast` gate is hermetic and starts 
 - xdebug user guide: [`xdebug/README.md`](xdebug/README.md)
 - xverif capability-routing skill: [`skills/xverif/SKILL.md`](skills/xverif/SKILL.md)
 - xverif administration skill: [`skills/xverif-admin/SKILL.md`](skills/xverif-admin/SKILL.md)
-- x-npi agent skill: [`skills/x-npi/SKILL.md`](skills/x-npi/SKILL.md)
+- x-npi agent skill: [`skills/x-npi/SKILL.md`](skills/x-npi/SKILL.md); UCAPI probe subskill: [`skills/x-npi/ucapi/SKILL.md`](skills/x-npi/ucapi/SKILL.md)
 - xsimdebug live VCS/Xcelium skill: [`skills/xsimdebug/SKILL.md`](skills/xsimdebug/SKILL.md)
 - xdebug CLI reference: [`skills/xverif/references/xdebug/overview.md`](skills/xverif/references/xdebug/overview.md)
 - xdebug JSON API reference: [`skills/xverif/references/xdebug/json-api.md`](skills/xverif/references/xdebug/json-api.md)

@@ -5,7 +5,7 @@
 > `doc/agents/xcov-ucapi-rewrite.md`。
 > Probe 证据：`doc/agents/xcov-ucapi-capability-matrix.md`、
 > `doc/agents/xcov-ucapi-probe-results.md`。
-> 默认后端保持 `urg`；`ucapi` 仍为可选试用。本计划不发布 release。
+> 默认后端现为 `ucapi`（2026-12-03 切换）；显式 `urg` 保留。本计划不发布 release。
 
 ## 0. 批准后的第一批动作
 
@@ -24,7 +24,7 @@ Goal 验收标准：
 - CSV/EL 双向后端互操作；
 - 三个核心 suite、`xcov.cpp_capability`、`skills.xverif`、全量 host regression 全绿；
 - `git status --short` 只含本任务文件，中文 commit，推送 master；
-- 默认后端仍为 `urg`，不发布 release。
+- 默认后端为 `ucapi`，显式 `urg` 保留；不发布 release。
 
 ## 1. 可信度原则
 
@@ -142,7 +142,7 @@ scope 被误判为“UCAPI 不可用”。因此：
 2. 性能：保持 instance bulk；记录 open/metrics/export/exclusion，确认无 URG 依赖回退。
 3. 文档：更新 capability matrix、probe results、plan-v2、handoff、README/skill；
    旧错误结论必须按新 probe 修正。
-4. 每 Phase 中文 commit、全量回归、推送 master；默认 `urg` 不变，不发布 release。
+4. 每 Phase 中文 commit、全量回归、推送 master；默认 `ucapi`（显式 urg 保留），不发布 release。
 
 ## 8. 测试与验收
 
@@ -173,7 +173,7 @@ XVERIF_TEST_EXECUTION_ENV=host .conda-xverif/bin/pytest --xverif-gate regression
 - 所有 P0/P1 行有 probe 证据；
 - capability suite 无未解释 skip/xfail；
 - CSV/EL 双向互操作；
-- 默认 `urg` 行为不变；
+- 显式 `urg` 行为保留；
 - `git status --short` 只含本任务文件。
 
 ## 9. 风险与回滚

@@ -24,6 +24,19 @@ description: >
 | SDK-free LSF | [SDK-free LSF](references/sdk-free-loop/lsf.md) |
 | xdebug transport | [transport](references/xdebug-transport.md) |
 | engine/session 排障 | [xdebug troubleshooting](references/xdebug-troubleshooting.md) |
+| xcov backend/runtime | [xcov backend](#xcov-backend) |
+
+## xcov backend
+
+- 默认 `XVERIF_XCOV_BACKEND=ucapi`：`tools/xcov` 执行 `xcov/bin/xcov`，需要先
+  `make -C xcov`，并安装 Verdi UCAPI runtime/license；C++ 二进制不存在时直接报错，
+  不自动切 Python。
+- 显式 `XVERIF_XCOV_BACKEND=urg` 才走 Python/URG + pynpi；URG cache、URG LSF、
+  `XVERIF_XCOV_URG_*` 只在该显式路径生效。
+- `VERDI_HOME`/UCAPI runtime 是默认后端的运行依赖；`VCS_HOME` 的 URG 只属于显式 urg。
+- 默认 ucapi 的 coverage 读取/exclusion 不启动 URG、不 import pynpi；不要按 URG
+  cache/LSF 规则配置它。
+- loaded EL 的外部 locator 回灌依赖 source EL 仍存在；session 内先持久化 CSV/EL 再关闭。
 
 ## 规则
 

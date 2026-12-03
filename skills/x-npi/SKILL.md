@@ -18,6 +18,7 @@ x-npi 用来教 AI agent 编写可复用的 Python `pynpi` 批量分析脚本。
 | 读取 FSDB 值、变化、统计信息或时钟沿采样 | [references/waveform-patterns.md](references/waveform-patterns.md) |
 | 提取 APB、AXI 或 valid-ready stream 摘要 | [references/protocol-patterns.md](references/protocol-patterns.md) |
 | 导出 VCS/Verdi coverage summary、coverage detail 或管理原生 exclusion | [references/coverage-patterns.md](references/coverage-patterns.md) |
+| 直接用 C++/UCAPI 读取 VDB、验证 condition/FSM/toggle/functional 对象树、strict/EL probe | [ucapi/SKILL.md](ucapi/SKILL.md) |
 | 从 daidir/design DB 查询静态 driver/load 事实 | [references/design-trace-patterns.md](references/design-trace-patterns.md) |
 
 ## 可复用 helper
@@ -38,7 +39,7 @@ from x_npi.container import plan_container_records, write_csv_set
 - `runtime`：`verdi_home`、`configure_pynpi`、`json_stdout_quarantine`、`pynpi_lifecycle`。
 - `wave`：`open_fsdb`、`close_fsdb`、`time_in`、`preflight_signals`、`sample_values`、`iter_signal_changes`、`iter_edge_samples`、`clock_edges`、`edge_samples`、`value_statistics`。
 - `protocol`：`apb_transactions`、`apb_summary`、`axi_transactions`、`axi_summary`、`stream_summary`。
-- `urg`：`urg_path`、`export_summary`、`parse_summary`；coverage read/export 的默认且推荐入口，
+- `urg`：`urg_path`、`export_summary`、`parse_summary`；**离线 Python helper** 的 coverage read/export 推荐入口，
   固定 `-full64 -xml_verbose -format text -show summary`，不加载 pynpi。
 - `coverage`：只负责 exclusion 的 `open_covdb`、`close_covdb`、`test_names`、
   `merged_test_handle`、`load_exclusion_files`、`set_report_time_excluded`、
@@ -53,7 +54,10 @@ from x_npi.container import plan_container_records, write_csv_set
 ## 决策规则
 
 - 针对已经打开的 xdebug 会话做一次性 AI debug 时，使用 xdebug。
-- 需要批量 FSDB 扫描、事务提取、coverage export、值分布统计或报告生成时，使用本 skill 编写 Python 脚本。coverage 读取优先 URG；不要把 x-npi 的名字误解为所有 coverage 工作都必须走 pynpi。
+- 需要批量 FSDB 扫描、事务提取、coverage export、值分布统计或报告生成时，使用本 skill 编写 Python 脚本。离线 coverage 读取优先固定 URG helper；不要把 x-npi 的名字误解为所有 coverage 工作都必须走 pynpi。
+- 需要 C++/UCAPI 直接读 VDB、复核 condition/FSM/toggle/functional 对象树、strict
+  attempted 或构建 xcov 默认后端 probe 时，读 [ucapi/SKILL.md](ucapi/SKILL.md)；这是
+  x-npi 下的独立 UCAPI 子技能，不依赖 pynpi。
 - 不确定 pynpi API、类名、枚举或调用约定时，AI 可以直接查看 `$VERDI_HOME/share/NPI/python/pynpi/` 下当前安装版本的 Python 包和实现；例如 waveform 的时间归并遍历可查 `pynpi/waveform.py` 中的 `TimeBasedHandle`。先核对当前安装 API，再写脚本，不凭记忆猜接口。这是正式 API 查证入口，不是失败后的 fallback。
 - 做波形协议分析、事务统计、窗口验证或跨信号相关性判断时，必须基于同一个 `clock` 的 edge 采样。公开配置只接受 `edge=negedge|posedge`；`posedge` 还必须显式指定 `sample_point=before|after`，`negedge` 禁止 `sample_point`。默认使用 `negedge`。
 - 大窗口优先使用流式 `iter_edge_samples`，让 Python 状态机边读边聚合；只有确实需要完整采样行时才使用会物化列表的 `edge_samples`。

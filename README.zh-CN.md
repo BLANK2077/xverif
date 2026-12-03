@@ -5,7 +5,7 @@
 > [!IMPORTANT]
 > **开源范围与 Synopsys proprietary dependencies**
 >
-> 本仓库以 MIT License 发布的范围仅包括仓库中由本项目独立开发的 source code 和 documentation。仓库不包含、也不授权 Synopsys Verdi NPI、**UCAPI**、FSDB Reader、coverage runtime、headers、libraries、source 或 documentation。xcov 的可选 `ucapi` 后端需要用户自行构建 C++ 二进制并安装 Verdi/UCAPI；UCAPI 的源码和库不属于本仓库开源范围。
+> 本仓库以 MIT License 发布的范围仅包括仓库中由本项目独立开发的 source code 和 documentation。仓库不包含、也不授权 Synopsys Verdi NPI、**UCAPI**、FSDB Reader、coverage runtime、headers、libraries、source 或 documentation。xcov 的**默认 `ucapi` 后端**需要用户自行构建 C++ 二进制并安装 Verdi/UCAPI；旧 Python/URG 路径保留为显式 `XVERIF_XCOV_BACKEND=urg`。UCAPI 的源码和库不属于本仓库开源范围。
 >
 > `xdebug` 和 `xcov` 的部分能力需要用户在本地另行取得合法授权并安装相应 Synopsys software；设置 `VERDI_HOME` 或能够访问相关文件本身不代表已经获得 NPI/FSDB API 的使用权或 redistribution 权。不得把 `libNPI.so`、`libnpiL1.so`、`libnffr.so`、Synopsys headers/documentation，或包含这些内容的 binary、package、container image 随本仓库分发。具体边界见 [`THIRD_PARTY.md`](THIRD_PARTY.md)。
 
@@ -166,7 +166,7 @@ tools/xsva explain --file xsva/tests/golden_ir/path_expand/input.sva --property 
 
 ### xcov
 
-`xcov` 是面向 AI/MCP 的 VCS/Verdi coverage database 查询引擎。它用 `xcov.v1` JSON request 查询 `simv.vdb` / `merged.vdb`，默认输出 `xout`，支持 code coverage、functional coverage、scope summary、coverage holes、source file/line 映射和大结果导出。
+`xcov` 是面向 AI/MCP 的 VCS/Verdi coverage database 查询引擎。它用 `xcov.v1` JSON request 查询 `simv.vdb` / `merged.vdb`，默认输出 `xout`，支持 code coverage、functional coverage、scope summary、coverage holes、source file/line 映射和大结果导出。默认后端是 C++/UCAPI（`XVERIF_XCOV_BACKEND=ucapi`），先执行 `make -C xcov` 构建 `xcov/bin/xcov`；只有显式需要 Python/URG 路径时才设置 `XVERIF_XCOV_BACKEND=urg`。
 
 适合的问题：
 
@@ -343,7 +343,7 @@ builder/probe phase。
 - xdebug 用户文档：[`xdebug/README.md`](xdebug/README.md)
 - xverif 能力路由 skill：[`skills/xverif/SKILL.md`](skills/xverif/SKILL.md)
 - xverif 运维 skill：[`skills/xverif-admin/SKILL.md`](skills/xverif-admin/SKILL.md)
-- x-npi agent skill：[`skills/x-npi/SKILL.md`](skills/x-npi/SKILL.md)，用于 AI 编写 Python `pynpi` 批量波形统计、APB/AXI/stream 离线分析和静态 driver/load 脚本；实时 active-driver 因果追踪仍用 xdebug。
+- x-npi agent skill：[`skills/x-npi/SKILL.md`](skills/x-npi/SKILL.md)，用于 AI 编写 Python `pynpi` 批量波形统计、APB/AXI/stream 离线分析和静态 driver/load 脚本；UCAPI/C++ probe 子技能见 [`skills/x-npi/ucapi/SKILL.md`](skills/x-npi/ucapi/SKILL.md)；实时 active-driver 因果追踪仍用 xdebug。
 - xsimdebug 实时 VCS/Xcelium skill：[`skills/xsimdebug/SKILL.md`](skills/xsimdebug/SKILL.md)
 - xdebug CLI reference：[`skills/xverif/references/xdebug/overview.md`](skills/xverif/references/xdebug/overview.md)
 - xdebug JSON API 速查：[`skills/xverif/references/xdebug/json-api.md`](skills/xverif/references/xdebug/json-api.md)

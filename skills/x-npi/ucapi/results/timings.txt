@@ -1,0 +1,5 @@
+xcov.comprehensive: open=0.054s metrics=0.001s groups=0.000s (n=1) cps=0.001s scope=0.000s
+xcov.exclusion: open=0.054s metrics=0.001s groups=0.000s (n=1) cps=0.000s scope=0.000s
+xcov.modinfo_complex: open=0.054s metrics=0.001s groups=0.001s (n=18) cps=0.001s scope=0.000s
+xcov.large_summary: open=1.727s metrics=0.001s groups=0.131s (n=3000) cps=0.096s scope=0.000s
+multiscore-local: open=0.084s metrics=0.001s groups=0.001s (n=2) cps=0.000s scope=0.000s

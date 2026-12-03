@@ -1,14 +1,14 @@
 # xcov UCAPI 能力补全与实现清理计划
 
 > 状态：已完成（2026-11-25），最终发布 `xverif-1.0.3`（承接公开的上一个 release
-> `xverif-1.0.2`）；默认后端为 `urg`，`ucapi` 为可选试用。
+> `xverif-1.0.2`）；默认后端为 `ucapi`（2026-12-03 切换），显式 `urg` 保留。
 > 前置：`doc/agents/xcov-ucapi-rewrite.md`（C++ 重写的验收合同）。
 > 后续全面能力补齐按 [xcov-ucapi-capability-parity-plan.md](xcov-ucapi-capability-parity-plan.md) 执行。
 
 ## 背景
 
 本任务的 C++ + UCAPI 实现完成后，最终发布 `xverif-1.0.3`（承接公开的 `xverif-1.0.2`），
-保留 Python/URG 为默认后端，`ucapi` 作为可选试用；30 个 action 与全量回归保持可用。
+默认后端已切 `ucapi`，保留 Python/URG 作为显式 `urg` 路径；30 个 action 与全量回归保持可用。
 研究 UCAPI 源码后发现两类问题：
 
 1. **有未实现的能力**：`condition_groups` / `decision_groups`、`exclude.functional.*` 真实语义、
@@ -136,7 +136,7 @@
 2. 检查 `xcov/README.md`、`skills/xverif/references/xcov.md` 是否需要同步。
 3. 全量回归：`XVERIF_TEST_EXECUTION_ENV=host pytest --xverif-gate regression -n auto -q`。
 4. `git status --short` 确认范围，中文 commit，推送 `master`，打 `xverif-1.0.3` 并 `gh release create`。
-   最终发布策略：默认 `XVERIF_XCOV_BACKEND=urg`，`ucapi` 作为可选试用；不删除 Python 实现，
+   最终发布策略：默认 `XVERIF_XCOV_BACKEND=ucapi`，显式 `urg` 保留；不删除 Python 实现，
    不发布第二个 release。
 
 ## 风险与不承诺项
@@ -154,7 +154,7 @@
 1. `doc/agents/` 是计划文档的正确位置（与 `xcov-ucapi-rewrite.md` 一致）。
 2. 新增字段只加不删，`condition_groups`/`decision_groups` 对旧调用方是增量字段。
 3. 发布版本号沿用 `xverif-1.0.x`，本次为最终 `xverif-1.0.3`；只发布这一个最终 release。
-4. 默认后端为 `urg`；`ucapi` 为可选试用，需要用户自备 Verdi/UCAPI，仓库不分发 UCAPI
+4. 默认后端为 `ucapi`，需要用户自备并构建 Verdi/UCAPI，仓库不分发 UCAPI；显式 urg 保留 Python 路径
    源码/库。
 4. 阶段 1 的 probe 结论如果推翻某阶段前提，该阶段降级为"记录限制 + 不做"，并在 md 里更新，不阻塞其他阶段。
 
@@ -577,7 +577,7 @@ tombstone 身份匹配漏了 assertion 的 `metric`（CSV 复加断言在 family
 | 5 CSV 语义 | 完成（validate 逐行必填列/空值校验；apply/format 已有；compile 走新路径） |
 | 6 去丑 | 完成（default instance bulk；strict 保留 leaf 预检；error callback 已接） |
 | 7 测试 | 完成（cpp_actions 当前 99 个用例） |
-| 8 清理与发布 | 完成（最终 `xverif-1.0.3`；默认 urg、ucapi 可选试用） |
+| 8 清理与发布 | 完成（最终 `xverif-1.0.3`；2026-12-03 起默认 ucapi、显式 urg） |
 
 ## 实施中发现的额外 bug
 

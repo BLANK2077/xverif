@@ -158,3 +158,36 @@ def test_cpp_binary_does_not_link_python_or_pynpi():
     output = completed.stdout.lower()
     for forbidden in ("python", "pynpi", "urg"):
         assert forbidden not in output, output
+
+
+def test_default_backend_is_ucapi(xverif_fixture, tmp_path):
+    """Unset XVERIF_XCOV_BACKEND must select the C++/UCAPI wrapper."""
+    if not CPP_BINARY.is_file():
+        pytest.skip(f"C++ binary not built: {CPP_BINARY}; run `make -C xcov`")
+    resources = xverif_fixture("xcov.comprehensive")
+    vdb = resources / "comprehensive.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    env = os.environ.copy()
+    env.pop("XVERIF_XCOV_BACKEND", None)
+    env["XVERIF_XCOV_LOG_DIR"] = str(tmp_path / "logs-default")
+    proc = subprocess.Popen(
+        [str(XCOV_ENTRY), "--stdio-loop"], stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        env=env, bufsize=1,
+    )
+    try:
+        proc.stdout.readline()
+        request = {
+            "api_version": "xcov.v1", "request_id": "open",
+            "action": "session.open", "target": {"vdb": str(vdb)},
+            "args": {"name": "cov0"},
+        }
+        proc.stdin.write(json.dumps(request) + "\n")
+        proc.stdin.flush()
+        opened = json.loads(proc.stdout.readline())["json"]
+        assert opened["ok"], opened
+        assert opened["data"]["session"]["worker"] == "ucapi"
+    finally:
+        proc.kill()
+        proc.wait(timeout=10)

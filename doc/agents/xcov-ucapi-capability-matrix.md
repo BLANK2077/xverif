@@ -2,7 +2,7 @@
 
 > 状态：probe-first 初始版（2026-12-01）。
 > 规则：历史 probe/文档结论只作为待复核假设；`confirmed` 必须有正例、反例和
-> 两条独立运行证据。当前 C++ 默认后端仍是 `urg`，`ucapi` 为可选试用。
+> 两条独立运行证据。当前默认后端是 `ucapi`（2026-12-03 切换）；显式 `XVERIF_XCOV_BACKEND=urg` 保留 Python/URG 路径。
 
 ## 图例
 

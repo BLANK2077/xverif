@@ -1,0 +1,553 @@
+test='<fixture-cache>/xcov.modinfo_complex/versions/519dcde450900e2ed2da7e57ecd383ccae59bc299628a9a854b3ea34606ae8c0-prepare-vushyb4i/resources/complex.vdb/complex'
+VARIANT 'top.u_cluster_a.g_wrapper_level.u_fabric.g_lane[0].g_even.u_worker::lane_instance_cg'
+ INSTANCE 'lane_instance_coverage'
+GAP inst cross=opcode_x_response bintype=UcapiAutoBin bin='missing' covered=0 coverable=32
+    COMP name='[reserved , extended_4 , extended_5 , extended_6 , arithmetic_0 , arithmetic_1 , arithmetic_2 , arithmetic_3]' id=-1 low=0 high=7 cov=0 cab=8
+    COMP name='[auto[0] - auto[3]]' id=-1 low=0 high=3 cov=0 cab=4
+    CHILD name='[reserved|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=32
+VARIANT 'top.u_cluster_a.g_wrapper_level.u_fabric.g_lane[2].g_even.u_worker::lane_instance_cg'
+ INSTANCE 'lane_instance_coverage'
+GAP inst cross=opcode_x_response bintype=UcapiAutoBin bin='missing' covered=0 coverable=32
+    COMP name='[reserved , extended_4 , extended_5 , extended_6 , arithmetic_0 , arithmetic_1 , arithmetic_2 , arithmetic_3]' id=-1 low=0 high=7 cov=0 cab=8
+    COMP name='[auto[0] - auto[3]]' id=-1 low=0 high=3 cov=0 cab=4
+    CHILD name='[reserved|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=32
+VARIANT 'top.u_cluster_b.g_wrapper_level.u_fabric.g_lane[0].g_even.u_worker::lane_instance_cg'
+ INSTANCE 'lane_instance_coverage'
+GAP inst cross=opcode_x_response bintype=UcapiAutoBin bin='missing' covered=0 coverable=32
+    COMP name='[reserved , extended_4 , extended_5 , extended_6 , arithmetic_0 , arithmetic_1 , arithmetic_2 , arithmetic_3]' id=-1 low=0 high=7 cov=0 cab=8
+    COMP name='[auto[0] - auto[3]]' id=-1 low=0 high=3 cov=0 cab=4
+    CHILD name='[reserved|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=32
+VARIANT 'top.u_cluster_b.g_wrapper_level.u_fabric.g_lane[2].g_even.u_worker::lane_instance_cg'
+ INSTANCE 'lane_instance_coverage'
+GAP inst cross=opcode_x_response bintype=UcapiAutoBin bin='missing' covered=0 coverable=32
+    COMP name='[reserved , extended_4 , extended_5 , extended_6 , arithmetic_0 , arithmetic_1 , arithmetic_2 , arithmetic_3]' id=-1 low=0 high=7 cov=0 cab=8
+    COMP name='[auto[0] - auto[3]]' id=-1 low=0 high=3 cov=0 cab=4
+    CHILD name='[reserved|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=32
+VARIANT 'top.u_cluster_sparse.g_wrapper_level.u_fabric.g_lane[0].g_even.u_worker::lane_instance_cg'
+ INSTANCE 'lane_instance_coverage'
+GAP inst cross=opcode_x_response bintype=UcapiAutoBin bin='missing' covered=0 coverable=32
+    COMP name='[reserved , extended_4 , extended_5 , extended_6 , arithmetic_0 , arithmetic_1 , arithmetic_2 , arithmetic_3]' id=-1 low=0 high=7 cov=0 cab=8
+    COMP name='[auto[0] - auto[3]]' id=-1 low=0 high=3 cov=0 cab=4
+    CHILD name='[reserved|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=32
+VARIANT 'top.u_cluster_sparse.g_wrapper_level.u_fabric.g_lane[2].g_even.u_worker::lane_instance_cg'
+ INSTANCE 'lane_instance_coverage'
+GAP inst cross=opcode_x_response bintype=UcapiAutoBin bin='missing' covered=0 coverable=32
+    COMP name='[reserved , extended_4 , extended_5 , extended_6 , arithmetic_0 , arithmetic_1 , arithmetic_2 , arithmetic_3]' id=-1 low=0 high=7 cov=0 cab=8
+    COMP name='[auto[0] - auto[3]]' id=-1 low=0 high=3 cov=0 cab=4
+    CHILD name='[reserved|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=32
+VARIANT 'top.u_cluster_a.g_wrapper_level.u_fabric.g_lane[1].g_odd_enabled.u_worker::lane_instance_cg'
+ INSTANCE 'lane_instance_coverage'
+GAP inst cross=opcode_x_response bintype=UcapiAutoBin bin='missing' covered=0 coverable=32
+    COMP name='[reserved , extended_4 , extended_5 , extended_6 , arithmetic_0 , arithmetic_1 , arithmetic_2 , arithmetic_3]' id=-1 low=0 high=7 cov=0 cab=8
+    COMP name='[auto[0] - auto[3]]' id=-1 low=0 high=3 cov=0 cab=4
+    CHILD name='[reserved|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=32
+VARIANT 'top.u_cluster_sparse.g_wrapper_level.u_fabric.g_lane[1].g_odd_enabled.u_worker::lane_instance_cg'
+ INSTANCE 'lane_instance_coverage'
+GAP inst cross=opcode_x_response bintype=UcapiAutoBin bin='missing' covered=0 coverable=32
+    COMP name='[reserved , extended_4 , extended_5 , extended_6 , arithmetic_0 , arithmetic_1 , arithmetic_2 , arithmetic_3]' id=-1 low=0 high=7 cov=0 cab=8
+    COMP name='[auto[0] - auto[3]]' id=-1 low=0 high=3 cov=0 cab=4
+    CHILD name='[reserved|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=32
+VARIANT 'lane_worker::lane_instance_cg'
+GAP variant cross=opcode_x_response bintype=UcapiAutoBin bin='missing' covered=0 coverable=32
+    COMP name='[reserved , extended_4 , extended_5 , extended_6 , arithmetic_0 , arithmetic_1 , arithmetic_2 , arithmetic_3]' id=-1 low=0 high=7 cov=0 cab=8
+    COMP name='[auto[0] - auto[3]]' id=-1 low=0 high=3 cov=0 cab=4
+    CHILD name='[reserved|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[reserved|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_4|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_5|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[extended_6|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_0|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_1|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_2|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[2]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[arithmetic_3|auto[3]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=32
+VARIANT 'top.u_cluster_a.g_wrapper_level.u_fabric.g_lane[0].g_even.u_worker::lane_aggregate_cg'
+GAP variant cross=state_x_rejected bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[auto_RESPOND]' id=3 low=3 high=3 cov=0 cab=1
+    COMP name='[auto[0]]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[auto_RESPOND|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+VARIANT 'top.u_cluster_a.g_wrapper_level.u_fabric.g_lane[2].g_even.u_worker::lane_aggregate_cg'
+VARIANT 'top.u_cluster_b.g_wrapper_level.u_fabric.g_lane[0].g_even.u_worker::lane_aggregate_cg'
+GAP variant cross=state_x_rejected bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[auto_IDLE]' id=0 low=0 high=0 cov=0 cab=1
+    COMP name='[auto[0]]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[auto_IDLE|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+GAP variant cross=state_x_rejected bintype=UcapiAutoBin bin='missing' covered=0 coverable=2
+    COMP name='[auto_ACCEPT , auto_EXECUTE]' id=-1 low=1 high=2 cov=0 cab=2
+    COMP name='[auto[1]]' id=1 low=1 high=1 cov=0 cab=1
+    CHILD name='[auto_ACCEPT|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[auto_EXECUTE|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=2
+GAP variant cross=state_x_rejected bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[auto_RESPOND]' id=3 low=3 high=3 cov=0 cab=1
+    COMP name='[auto[0]]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[auto_RESPOND|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+VARIANT 'top.u_cluster_b.g_wrapper_level.u_fabric.g_lane[2].g_even.u_worker::lane_aggregate_cg'
+GAP variant cross=state_x_rejected bintype=UcapiAutoBin bin='missing' covered=0 coverable=2
+    COMP name='[auto_ACCEPT , auto_EXECUTE]' id=-1 low=1 high=2 cov=0 cab=2
+    COMP name='[auto[0]]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[auto_ACCEPT|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[auto_EXECUTE|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=2
+GAP variant cross=state_x_rejected bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[auto_RESPOND]' id=3 low=3 high=3 cov=0 cab=1
+    COMP name='[auto[1]]' id=1 low=1 high=1 cov=0 cab=1
+    CHILD name='[auto_RESPOND|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+VARIANT 'top.u_cluster_sparse.g_wrapper_level.u_fabric.g_lane[0].g_even.u_worker::lane_aggregate_cg'
+GAP variant cross=state_x_rejected bintype=UcapiAutoBin bin='missing' covered=0 coverable=2
+    COMP name='[auto_ACCEPT , auto_EXECUTE]' id=-1 low=1 high=2 cov=0 cab=2
+    COMP name='[auto[1]]' id=1 low=1 high=1 cov=0 cab=1
+    CHILD name='[auto_ACCEPT|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[auto_EXECUTE|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=2
+GAP variant cross=state_x_rejected bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[auto_RESPOND]' id=3 low=3 high=3 cov=0 cab=1
+    COMP name='[auto[0]]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[auto_RESPOND|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+VARIANT 'top.u_cluster_sparse.g_wrapper_level.u_fabric.g_lane[2].g_even.u_worker::lane_aggregate_cg'
+GAP variant cross=state_x_rejected bintype=UcapiAutoBin bin='missing' covered=0 coverable=2
+    COMP name='[auto_ACCEPT , auto_EXECUTE]' id=-1 low=1 high=2 cov=0 cab=2
+    COMP name='[auto[1]]' id=1 low=1 high=1 cov=0 cab=1
+    CHILD name='[auto_ACCEPT|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[auto_EXECUTE|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=2
+GAP variant cross=state_x_rejected bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[auto_RESPOND]' id=3 low=3 high=3 cov=0 cab=1
+    COMP name='[auto[0]]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[auto_RESPOND|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+VARIANT 'top.u_cluster_a.g_wrapper_level.u_fabric.g_lane[1].g_odd_enabled.u_worker::lane_aggregate_cg'
+VARIANT 'top.u_cluster_sparse.g_wrapper_level.u_fabric.g_lane[1].g_odd_enabled.u_worker::lane_aggregate_cg'
+GAP variant cross=state_x_rejected bintype=UcapiAutoBin bin='missing' covered=0 coverable=2
+    COMP name='[auto_ACCEPT , auto_EXECUTE]' id=-1 low=1 high=2 cov=0 cab=2
+    COMP name='[auto[1]]' id=1 low=1 high=1 cov=0 cab=1
+    CHILD name='[auto_ACCEPT|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[auto_EXECUTE|auto[1]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=2
+GAP variant cross=state_x_rejected bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[auto_RESPOND]' id=3 low=3 high=3 cov=0 cab=1
+    COMP name='[auto[0]]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[auto_RESPOND|auto[0]]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+VARIANT 'lane_worker::lane_aggregate_cg'
+VARIANT 'top::traffic_cg'
+ INSTANCE 'traffic_mirror'
+GAP inst cross=cross_a bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[auto[0]]' id=0 low=0 high=0 cov=0 cab=1
+    COMP name='[other]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[auto[0]|other]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+GAP inst cross=cross_a bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[auto[1]]' id=1 low=1 high=1 cov=0 cab=1
+    COMP name='[other]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[auto[1]|other]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+GAP inst cross=cross_a bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[auto[1]]' id=1 low=1 high=1 cov=0 cab=1
+    COMP name='[add]' id=4 low=4 high=4 cov=0 cab=1
+    CHILD name='[auto[1]|add]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+ INSTANCE 'traffic'
+GAP inst cross=cross_a bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[auto[0]]' id=0 low=0 high=0 cov=0 cab=1
+    COMP name='[other]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[auto[0]|other]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+GAP inst cross=cross_a bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[auto[1]]' id=1 low=1 high=1 cov=0 cab=1
+    COMP name='[other]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[auto[1]|other]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+GAP inst cross=cross_a bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[auto[1]]' id=1 low=1 high=1 cov=0 cab=1
+    COMP name='[add]' id=4 low=4 high=4 cov=0 cab=1
+    CHILD name='[auto[1]|add]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+VARIANT 'top::traffic_cg'
+GAP variant cross=cross_a bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[auto[0]]' id=0 low=0 high=0 cov=0 cab=1
+    COMP name='[other]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[auto[0]|other]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+GAP variant cross=cross_a bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[auto[1]]' id=1 low=1 high=1 cov=0 cab=1
+    COMP name='[other]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[auto[1]|other]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+GAP variant cross=cross_a bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[auto[1]]' id=1 low=1 high=1 cov=0 cab=1
+    COMP name='[add]' id=4 low=4 high=4 cov=0 cab=1
+    CHILD name='[auto[1]|add]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+VARIANT 'top::response_cg'
+ INSTANCE 'response_secondary'
+GAP inst cross=done_x_result bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[multiple]' id=0 low=0 high=0 cov=0 cab=1
+    COMP name='[high]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[multiple|high]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+GAP inst cross=done_x_result bintype=UcapiAutoBin bin='missing' covered=0 coverable=3
+    COMP name='[one_done_1]' id=1 low=1 high=1 cov=0 cab=1
+    COMP name='[high , middle , low]' id=-1 low=0 high=2 cov=0 cab=3
+    CHILD name='[one_done_1|high]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[one_done_1|middle]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[one_done_1|low]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=3
+GAP inst cross=done_x_result bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[one_done_2]' id=2 low=2 high=2 cov=0 cab=1
+    COMP name='[high]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[one_done_2|high]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+GAP inst cross=done_x_result bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[one_done_2]' id=2 low=2 high=2 cov=0 cab=1
+    COMP name='[low]' id=2 low=2 high=2 cov=0 cab=1
+    CHILD name='[one_done_2|low]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+GAP inst cross=done_x_result bintype=UcapiAutoBin bin='missing' covered=0 coverable=2
+    COMP name='[one_done_4 , idle]' id=-1 low=3 high=4 cov=0 cab=2
+    COMP name='[high]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[one_done_4|high]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[idle|high]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=2
+ INSTANCE 'response_primary'
+GAP inst cross=done_x_result bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[multiple]' id=0 low=0 high=0 cov=0 cab=1
+    COMP name='[high]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[multiple|high]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+GAP inst cross=done_x_result bintype=UcapiAutoBin bin='missing' covered=0 coverable=3
+    COMP name='[one_done_1]' id=1 low=1 high=1 cov=0 cab=1
+    COMP name='[high , middle , low]' id=-1 low=0 high=2 cov=0 cab=3
+    CHILD name='[one_done_1|high]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[one_done_1|middle]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[one_done_1|low]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=3
+GAP inst cross=done_x_result bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[one_done_2]' id=2 low=2 high=2 cov=0 cab=1
+    COMP name='[high]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[one_done_2|high]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+GAP inst cross=done_x_result bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[one_done_2]' id=2 low=2 high=2 cov=0 cab=1
+    COMP name='[low]' id=2 low=2 high=2 cov=0 cab=1
+    CHILD name='[one_done_2|low]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+GAP inst cross=done_x_result bintype=UcapiAutoBin bin='missing' covered=0 coverable=2
+    COMP name='[one_done_4 , idle]' id=-1 low=3 high=4 cov=0 cab=2
+    COMP name='[high]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[one_done_4|high]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[idle|high]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=2
+VARIANT 'top::response_cg'
+GAP variant cross=done_x_result bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[multiple]' id=0 low=0 high=0 cov=0 cab=1
+    COMP name='[high]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[multiple|high]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+GAP variant cross=done_x_result bintype=UcapiAutoBin bin='missing' covered=0 coverable=3
+    COMP name='[one_done_1]' id=1 low=1 high=1 cov=0 cab=1
+    COMP name='[high , middle , low]' id=-1 low=0 high=2 cov=0 cab=3
+    CHILD name='[one_done_1|high]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[one_done_1|middle]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[one_done_1|low]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=3
+GAP variant cross=done_x_result bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[one_done_2]' id=2 low=2 high=2 cov=0 cab=1
+    COMP name='[high]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[one_done_2|high]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+GAP variant cross=done_x_result bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[one_done_2]' id=2 low=2 high=2 cov=0 cab=1
+    COMP name='[low]' id=2 low=2 high=2 cov=0 cab=1
+    CHILD name='[one_done_2|low]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+GAP variant cross=done_x_result bintype=UcapiAutoBin bin='missing' covered=0 coverable=2
+    COMP name='[one_done_4 , idle]' id=-1 low=3 high=4 cov=0 cab=2
+    COMP name='[high]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[one_done_4|high]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[idle|high]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=2
