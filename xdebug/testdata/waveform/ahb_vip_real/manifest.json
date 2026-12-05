@@ -11,10 +11,11 @@
     "simulation_log": "out/regression/test/ahb_vip_test/sim.log"
   },
   "expected": {
-    "transactions": 5000,
+    "total_transfers": 5000,
     "writes": 2501,
     "reads": 2499,
     "errors": 27,
+    "total_wait_cycles": 45,
     "wait_cycles": [
       0,
       1,

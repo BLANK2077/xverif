@@ -185,7 +185,7 @@ def test_ahb_vip_real_query_statistics_and_cache_reuse(
         assert summary["matched_write_count"] == expected["writes"]
         assert summary["matched_read_count"] == expected["reads"]
         assert summary["error_transaction_count"] == expected["errors"]
-        assert summary["total_wait_cycles"] == expected["wait_cycles"]
+        assert summary["total_wait_cycles"] == expected["total_wait_cycles"]
         assert summary["dropped_pending_count"] == 0
         assert summary["full_scan_count"] == 1
 

@@ -25,7 +25,7 @@ RESOURCE_PATHS = {
     "W": ("xdebug.ai_complex_wave", "out/waves.fsdb", "out/simv.daidir"),
     "C": ("xdebug.active_semantics", "out/waves.fsdb", "out/simv.daidir"),
     "X": ("xdebug.trace_x_xprop", "out/waves.fsdb", "out/simv.daidir"),
-    "H": ("xdebug.ahb_vip", "out/design/examples/sverilog/amba_svt/tb_ahb_svt_uvm_basic_sys/test_top.fsdb", "out/design/examples/sverilog/amba_svt/tb_ahb_svt_uvm_basic_sys/output/simvcssvlog.daidir"),
+    "H": ("xdebug.ahb_vip", "out/regression/test/ahb_vip_test/waves.fsdb", "out/regression/build/simv.daidir"),
     "P": ("xdebug.apb_vip", "out/regression/test/apb_vip_test/waves.fsdb", "out/regression/build/simv.daidir"),
     "A": ("xdebug.axi_vip", "out/regression/test/axi_multi_id_test/waves.fsdb", "out/regression/build/simv.daidir"),
     "S": ("xdebug.stream_v1", "out/waves.fsdb", "out/simv.daidir"),
@@ -140,19 +140,21 @@ class MatrixRuntime:
             stream_config_path.read_text(encoding="utf-8")
         )["streams"][0]
         primary_stream["name"] = "native_primary_stream"
-        ahb_prefix = "test_top.ahb_if"
+        ahb_prefix = "ahb_vip_fixture_top.ahb_if"
         ahb = {
             "haddr": ahb_prefix + ".master_if[0].haddr",
             "htrans": ahb_prefix + ".master_if[0].htrans",
             "hwrite": ahb_prefix + ".master_if[0].hwrite",
             "hburst": ahb_prefix + ".master_if[0].hburst",
             "hsize": ahb_prefix + ".master_if[0].hsize",
+            "hprot": ahb_prefix + ".master_if[0].hprot",
+            "hnonsec": ahb_prefix + ".master_if[0].hnonsec",
             "hready": ahb_prefix + ".slave_if[0].hready",
             "hresp": ahb_prefix + ".slave_if[0].hresp",
             "hwdata": ahb_prefix + ".master_if[0].hwdata",
             "hrdata": ahb_prefix + ".slave_if[0].hrdata",
-            "clock": "test_top.SystemClock",
-            "reset": {"signal": "test_top.ahb_reset_if.resetn", "polarity": "active_low"},
+            "clock": "ahb_vip_fixture_top.clk",
+            "reset": {"signal": "ahb_vip_fixture_top.rst_n", "polarity": "active_low"},
             "edge": "posedge",
         }
         return {

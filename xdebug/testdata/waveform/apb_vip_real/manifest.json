@@ -1,8 +1,6 @@
 {
   "name": "apb_vip_real",
   "kind": "synthetic-vip",
-  "environment_reference": "<xring-root>/dv",
-  "compile_reference": "<xring-root>/dv/cfg/Makefile",
   "top": "apb_vip_fixture_top",
   "interface": "apb_vip_fixture_top.apb_if",
   "testcase": "apb_vip_test",
