@@ -246,6 +246,7 @@ def test_vip_configs_match_runtime_schema_and_real_fixture_shape(
     }
     assert set(replacements["$AHB_CONFIG"]) == {
         "haddr", "htrans", "hwrite", "hburst", "hsize",
+        "hprot", "hnonsec",
         "hready", "hresp", "hwdata", "hrdata",
         "clock", "reset", "edge",
     }

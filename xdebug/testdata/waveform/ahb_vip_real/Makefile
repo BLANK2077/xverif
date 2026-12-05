@@ -10,6 +10,7 @@ SVT_COMMON_INCDIR ?= $(SVT_COMMON_HOME)/sverilog/include
 SVT_COMMON_SRCDIR ?= $(SVT_COMMON_HOME)/sverilog/src/vcs
 
 SEED             ?= 11
+FSDB_MAX_BYTES   ?= 5242880
 VERBOSITY        ?= UVM_MEDIUM
 
 ROOT_DIR  := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
@@ -87,6 +88,7 @@ ncrun:
 	cd $(RUN_DIR) && $(SIMV) $(SIM_OPTS)
 	@test -s $(RUN_DIR)/waves.fsdb
 	@test -d $(BUILD_DIR)/simv.daidir
+	@test $$(stat -c%s $(RUN_DIR)/waves.fsdb) -le $(FSDB_MAX_BYTES) || { echo "waves.fsdb exceeds FSDB_MAX_BYTES"; exit 2; }
 	@grep -q "UVM_ERROR :    0" $(RUN_DIR)/sim.log
 	@grep -q "UVM_FATAL :    0" $(RUN_DIR)/sim.log
 	@grep -q "AHB VIP fixture completed: writes=2501 reads=2499 errors=27 total=5000" $(RUN_DIR)/sim.log

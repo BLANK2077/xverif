@@ -25,5 +25,11 @@
   "required_env": [
     "SVT_VIP_INCDIR",
     "SVT_VIP_SRCDIR"
-  ]
+  ],
+  "performance": {
+    "build_sec": 54,
+    "sim_time_ns": 100225,
+    "fsdb_bytes": 470303,
+    "fsdb_max_bytes": 5242880
+  }
 }

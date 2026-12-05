@@ -27,5 +27,11 @@
     "SVT_AMBA_VIP_HOME",
     "SVT_COMMON_HOME",
     "DESIGNWARE_HOME"
-  ]
+  ],
+  "performance": {
+    "build_sec": 82,
+    "sim_time_ns": 100615,
+    "fsdb_bytes": 107666,
+    "fsdb_max_bytes": 5242880
+  }
 }
