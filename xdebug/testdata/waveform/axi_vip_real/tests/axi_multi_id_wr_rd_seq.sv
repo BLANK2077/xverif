@@ -146,6 +146,7 @@ class axi_multi_id_master_seq extends svt_axi_master_base_sequence;
         cache_type == (local::attr_cache_profile == 0) ? 4'b0011 :
                          (local::attr_cache_profile == 1) ? 4'b0000 :
                          (local::attr_cache_profile == 2) ? 4'b1111 : 4'b0010;
+        atomic_type == svt_axi_transaction::NORMAL;
         // Explicitly size dynamic arrays for O-2018.09 VIP
         data.size() == local::burst_len;
         wstrb.size() == local::burst_len;
@@ -290,6 +291,7 @@ class axi_multi_id_master_seq extends svt_axi_master_base_sequence;
         cache_type == (local::attr_cache_profile == 0) ? 4'b0011 :
                          (local::attr_cache_profile == 1) ? 4'b0000 :
                          (local::attr_cache_profile == 2) ? 4'b1111 : 4'b0010;
+        atomic_type == svt_axi_transaction::NORMAL;
         // Explicitly size dynamic arrays for O-2018.09 VIP
         data.size() == local::burst_len;
         rresp.size() == local::burst_len;

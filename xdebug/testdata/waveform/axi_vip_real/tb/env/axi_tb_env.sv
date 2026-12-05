@@ -138,6 +138,13 @@ class axi_tb_env extends uvm_env;
     cfg.slave_cfg[0].wuser_enable = 1;
     cfg.slave_cfg[0].ruser_enable = 1;
     cfg.slave_cfg[0].buser_enable = 1;
+    // Exclusive access: the master and slave both support it, and the default
+    // active-exclusive limit of 4 is removed (0 means unlimited) so paired
+    // exclusive traffic cannot trip the "Max Exclusive access" check.
+    cfg.master_cfg[0].exclusive_access_enable = 1;
+    cfg.slave_cfg[0].exclusive_access_enable = 1;
+    cfg.master_cfg[0].max_num_exclusive_access = 0;
+    cfg.slave_cfg[0].max_num_exclusive_access = 0;
 
     // Set address range for slave
     cfg.set_addr_range(0, 64'h0000_0000, 64'h0001_FFFF);

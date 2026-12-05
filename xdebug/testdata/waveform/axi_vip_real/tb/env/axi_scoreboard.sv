@@ -160,12 +160,25 @@ class axi_scoreboard extends uvm_scoreboard;
     longint unsigned len_field;
     longint unsigned beat_count;
     longint unsigned completion_time_ps;
+    longint unsigned resp_value;
 
     expected_request_order++;
     expected_completion_order++;
     len_field = axi_len_field(xact);
     beat_count = xact.burst_length;
     completion_time_ps = $time;
+
+    // Publish the observed response so exclusive accesses are comparable:
+    // a successful exclusive read completes with EXOKAY, not OKAY.
+    if (xact.xact_type == svt_axi_transaction::WRITE) begin
+      resp_value = xact.bresp;
+    end
+    else if (xact.rresp.size() > 0) begin
+      resp_value = xact.rresp[0];
+    end
+    else begin
+      resp_value = 0;
+    end
 
     if (xact.xact_type == svt_axi_transaction::WRITE) begin
       dir = "WR";
@@ -178,13 +191,17 @@ class axi_scoreboard extends uvm_scoreboard;
       id_index = expected_read_index_by_id[xact.id];
     end
 
-    $display("AXI_EXPECTED_TXN_JSON {\"dir\":\"%s\",\"id\":\"'h%0h\",\"addr\":\"'h%0h\",\"len\":\"'h%0h\",\"size\":\"'h%0h\",\"burst\":\"'h%0h\",\"resp\":\"'h0\",\"request_index\":%0d,\"id_index\":%0d,\"completion_order\":%0d,\"completion_time_ps\":%0d,\"latency_ps\":0,\"beat_count\":%0d,\"expected_beat_count\":%0d}",
+    $display("AXI_EXPECTED_TXN_JSON {\"dir\":\"%s\",\"id\":\"'h%0h\",\"addr\":\"'h%0h\",\"len\":\"'h%0h\",\"size\":\"'h%0h\",\"burst\":\"'h%0h\",\"resp\":\"'h%0h\",\"request_index\":%0d,\"id_index\":%0d,\"completion_order\":%0d,\"completion_time_ps\":%0d,\"latency_ps\":0,\"beat_count\":%0d,\"expected_beat_count\":%0d}",
       dir, xact.id, xact.addr, len_field, xact.burst_size, xact.burst_type,
-      expected_request_order, id_index, expected_completion_order,
+      resp_value, expected_request_order, id_index, expected_completion_order,
       completion_time_ps, beat_count, beat_count);
   endfunction
 
   virtual function void process_slave_started_transaction(svt_axi_transaction xact);
+    // Exclusive accesses are validated by the VIP exclusive monitor; the data
+    // scoreboard intentionally ignores them so their read data is not compared
+    // against the plain-memory model.
+    if (xact.atomic_type == svt_axi_transaction::EXCLUSIVE) return;
     if (xact.xact_type == svt_axi_transaction::WRITE) begin
       axi_sb_write_range_t write_range;
 
@@ -228,6 +245,7 @@ class axi_scoreboard extends uvm_scoreboard;
 
   // Process slave transaction
   virtual function void process_slave_transaction(svt_axi_transaction xact);
+    if (xact.atomic_type == svt_axi_transaction::EXCLUSIVE) return;
     if (xact.xact_type == svt_axi_transaction::WRITE) begin
       num_slave_wr++;
       // Store completed write data for later read comparison.

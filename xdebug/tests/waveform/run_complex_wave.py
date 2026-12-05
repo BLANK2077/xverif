@@ -643,9 +643,11 @@ def compare_axi_export_to_log(export_data, expected_log, handshake_oracle,
     read_count_by_id = {normalize_sv_hex(k): v for k, v in meta["read_count_by_id"].items()}
     require(write_ids == set(expected_ids), "unexpected write id set: {}".format(meta["unique_write_ids"]))
     require(read_ids == set(expected_ids), "unexpected read id set: {}".format(meta["unique_read_ids"]))
+    # Each ID emits two extra paired exclusive transactions per direction.
+    expected_per_id = transactions_per_id + 2
     for axi_id in expected_ids:
-        require(write_count_by_id.get(axi_id) == transactions_per_id, "write count mismatch for {}".format(axi_id))
-        require(read_count_by_id.get(axi_id) == transactions_per_id, "read count mismatch for {}".format(axi_id))
+        require(write_count_by_id.get(axi_id) == expected_per_id, "write count mismatch for {}".format(axi_id))
+        require(read_count_by_id.get(axi_id) == expected_per_id, "read count mismatch for {}".format(axi_id))
     require(meta["max_total_write_outstanding"] >= min(num_ids, 4), "write outstanding pressure was not observed")
     require(meta["max_total_read_outstanding"] >= min(num_ids, 4), "read outstanding pressure was not observed")
     require(meta["beat_count_mismatch_count"] == 0, "beat count mismatch in export meta")
@@ -1633,6 +1635,24 @@ def run_axi(xdebug, fsdb, sim_log=AXI_SIM_LOG, handshake_oracle_path=AXI_HANDSHA
         require(secure_only["summary"]["matched_transaction_count"] ==
                 attribute_summary["matched_secure_count"],
                 "AXI security filter disagrees with the grouping count")
+        exclusive_stats = r.query("axi.statistics", args={
+            "name": "axi0", "filter": {"exclusive": "yes"}})
+        require(
+            exclusive_stats["summary"]["matched_read_count"] == num_ids * 2 and
+            exclusive_stats["summary"]["matched_write_count"] == num_ids * 2 and
+            exclusive_stats["summary"]["matched_exclusive_count"] == num_ids * 4 and
+            exclusive_stats["summary"]["matched_transaction_count"] == num_ids * 4,
+            "AXI exclusive statistics mismatch: {}".format(exclusive_stats["summary"]))
+        exclusive_read = r.query("axi.query", args={
+            "name": "axi0",
+            "direction": "read",
+            "address": {"mode": "exact", "values": ["64'h10000"]},
+            "query": {"line_limit": 1}})
+        exclusive_txn = exclusive_read["data"]["transactions"][0]
+        require(exclusive_txn["address"]["lock"] == "2'h1" and
+                exclusive_txn.get("exclusive") is True and
+                exclusive_txn["security"] in ("secure", "non_secure"),
+                "AXI exclusive read did not expose lock/exclusive attributes")
         cacheable_only = r.query("axi.statistics", args={
             "name": "axi0", "filter": {"cacheable": "yes"}})
         require(cacheable_only["summary"]["matched_transaction_count"] ==
@@ -1828,7 +1848,9 @@ def run_axi(xdebug, fsdb, sim_log=AXI_SIM_LOG, handshake_oracle_path=AXI_HANDSHA
         stall = r.query("axi.channel_stall", args={"name": "axi0", "channel": "r", "time_range": tr, "rules": {"max_wait_cycles": 2}, "line_limit": 1000000})
         require(stall["summary"]["sample_count"] > 0, "AXI channel_stall did not sample")
 
-        require_axi_delay_matrix(sim_log, expected_count,
+        # The delay-profile matrix covers only the ordinary traffic; paired
+        # exclusive transactions do not emit a delay profile.
+        require_axi_delay_matrix(sim_log, num_ids * transactions_per_id,
                                  min_random_delay, max_random_delay)
         handshake_oracle = parse_axi_handshake_oracle(handshake_oracle_path)
         require_axi_handshake_queries(r, handshake_oracle)

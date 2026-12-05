@@ -72,10 +72,18 @@ oracle 同时记录 AW/AR/W/R 当前 payload 的 `valid_begin_time_ps`，并用�
   `tb/env/axi_tb_env.sv` 打开对应的 port 使能后由 VIP 随机化驱动；
 - `wuser` / `buser` / `ruser`：逐 beat 与响应上采集。
 
-已知限制：
+独占访问（`awlock` / `arlock`）：
 
-- **独占访问未覆盖**。给 `atomic_type` 强制 `EXCLUSIVE` 会触发 VIP 约束冲突
-  （`Constraints inconsistency failure`），因此波形中 `awlock` 恒为 0，
-  `exclusive` 恒为 false。这是本 fixture 的显式限制，不代表 xdebug 不支持
-  该字段。
-- `security_bit` 固定为 1，符合 Arm AXI 的 `AxPROT[1]` 编码。
+- master 与 slave 都打开 `exclusive_access_enable`，并把
+  `max_num_exclusive_access` 设为 0（不限制）。默认值是 4，超过后 slave 会
+  故意回 OKAY 而不是 EXOKAY，看起来像"独占失败"，实际是数量限制。
+- 普通流量全部 `atomic_type = NORMAL`；独占流量由独立序列
+  `axi_exclusive_pair_seq` 产生：每 ID 2 对"独占读 → 独占写同地址"，
+  地址窗口 `0x1_0000 + id*64 + pair*8`，单拍 64-bit、`cache_type = 0`，
+  满足独占访问的 2 的幂与对齐要求。
+- 独占阶段的 slave 响应由 VIP 的 `svt_axi_slave_exclusive_sequence` 接管，
+  独占响应是预计算的，不能随机化。
+- 结果：stress run 每方向 32 笔独占传输（共 64 笔），`awlock`/`arlock`
+  同时出现 0 与 1，`exclusive` 同时出现 true/false。
+
+`security_bit` 固定为 1，符合 Arm AXI 的 `AxPROT[1]` 编码。

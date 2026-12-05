@@ -142,7 +142,6 @@ class axi_slave_mem_delayed_seq extends svt_axi_slave_base_sequence;
           rvalid_delay[i] == rvalid_delay_val;
         }
 
-        // Response status
         bresp == svt_axi_slave_transaction::OKAY;
         foreach (rresp[i]) {
           rresp[i] == svt_axi_slave_transaction::OKAY;

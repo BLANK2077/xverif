@@ -73,7 +73,11 @@ def test_axi_vip_real_waveform_actions(
     )
     results = []
     for run in manifest["runs"]:
-        expected_count = run["num_ids"] * run["transactions_per_id"]
+        # Each ID also emits two protocol-paired exclusive read/write pairs.
+        expected_count = (
+            run["num_ids"] * run["transactions_per_id"]
+            + run["num_ids"] * 2
+        )
         command = [
             sys.executable,
             str(xdebug_root / "tests" / "waveform" / "run_complex_wave.py"),
@@ -116,8 +120,8 @@ def test_axi_vip_real_waveform_actions(
     log_text = sim_log.read_text(encoding="utf-8", errors="replace")
     assert "UVM_ERROR :    0" in log_text
     assert "UVM_FATAL :    0" in log_text
-    assert "Master WRITE transactions: 3200" in log_text
-    assert "Master READ transactions:  3200" in log_text
+    assert "Master WRITE transactions: 3232" in log_text
+    assert "Master READ transactions:  3232" in log_text
     assert "AXI_EXPECTED_TXN_JSON" in log_text
     assert "AXI_DELAY_PROFILE_JSON" in log_text
     assert "AXI_RESPONSE_DELAY_JSON" in log_text
