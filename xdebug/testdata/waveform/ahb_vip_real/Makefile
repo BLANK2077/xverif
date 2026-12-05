@@ -91,7 +91,7 @@ ncrun:
 	@test $$(stat -c%s $(RUN_DIR)/waves.fsdb) -le $(FSDB_MAX_BYTES) || { echo "waves.fsdb exceeds FSDB_MAX_BYTES"; exit 2; }
 	@grep -q "UVM_ERROR :    0" $(RUN_DIR)/sim.log
 	@grep -q "UVM_FATAL :    0" $(RUN_DIR)/sim.log
-	@grep -q "AHB VIP fixture completed: writes=2501 reads=2499 errors=27 total=5000" $(RUN_DIR)/sim.log
+	@grep -q "AHB VIP fixture completed: writes=2508 reads=2492 errors=27 total=5000" $(RUN_DIR)/sim.log
 
 run: cmp ncrun
 

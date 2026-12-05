@@ -44,6 +44,11 @@ class ahb_vip_sequence extends svt_ahb_master_transaction_base_sequence;
     // INCR4 produces four transfers; the remaining headline reads fill the
     // pinned fifteen-transfer block.
     ahb_single(0, 32'h20, 32'h0, 0);
+    // Protocol coverage block: transfer sizes and additional burst types.
+    ahb_single_sized(1, 32'h30, 32'hAB, svt_ahb_transaction::BURST_SIZE_8BIT, 0);
+    ahb_single_sized(1, 32'h34, 32'hABCD, svt_ahb_transaction::BURST_SIZE_16BIT, 0);
+    ahb_burst_n(1, 32'h40, svt_ahb_transaction::INCR8, 8, 32'h1, 1);
+    ahb_burst_n(1, 32'h60, svt_ahb_transaction::WRAP4, 4, 32'h2, 0);
 
     bulk = total_transfers > (write_count + read_count)
         ? total_transfers - (write_count + read_count) : 0;
@@ -103,6 +108,17 @@ class ahb_vip_sequence extends svt_ahb_master_transaction_base_sequence;
       bit [31:0] first_data,
       bit non_secure
   );
+    ahb_burst_n(is_write, address, bt, 4, first_data, non_secure);
+  endtask
+
+  task ahb_burst_n(
+      bit is_write,
+      bit [31:0] address,
+      bit [2:0] bt,
+      int unsigned beats,
+      bit [31:0] first_data,
+      bit non_secure
+  );
     svt_ahb_master_transaction tr;
     tr = svt_ahb_master_transaction::type_id::create("tr");
     tr.cfg = cfg;
@@ -121,7 +137,32 @@ class ahb_vip_sequence extends svt_ahb_master_transaction_base_sequence;
     start_item(tr);
     finish_item(tr);
     get_response(tr);
-    if (is_write) write_count += 4; else read_count += 4;
+    if (is_write) write_count += beats; else read_count += beats;
+  endtask
+
+  task ahb_single_sized(
+      bit is_write,
+      bit [31:0] address,
+      bit [31:0] data,
+      bit [2:0] size,
+      bit non_secure
+  );
+    svt_ahb_master_transaction tr;
+    tr = svt_ahb_master_transaction::type_id::create("tr");
+    tr.xact_type = is_write ? svt_ahb_transaction::WRITE
+                            : svt_ahb_transaction::READ;
+    tr.addr = address;
+    tr.burst_type = svt_ahb_transaction::SINGLE;
+    tr.burst_size = size;
+    tr.data = new[1];
+    tr.data[0] = data;
+    tr.cfg = cfg;
+    set_security(tr, non_secure);
+    start_item(tr);
+    finish_item(tr);
+    get_response(tr);
+    if (tr.response_type == svt_ahb_transaction::ERROR) error_count++;
+    if (is_write) write_count++; else read_count++;
   endtask
 
   function void set_security(svt_ahb_master_transaction tr, bit non_secure);

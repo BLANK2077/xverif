@@ -12,10 +12,10 @@
   },
   "expected": {
     "total_transfers": 5000,
-    "writes": 2501,
-    "reads": 2499,
+    "writes": 2508,
+    "reads": 2492,
     "errors": 27,
-    "total_wait_cycles": 45,
+    "total_wait_cycles": 64,
     "wait_cycles": [
       0,
       1,
@@ -30,8 +30,8 @@
   ],
   "performance": {
     "build_sec": 82,
-    "sim_time_ns": 100615,
-    "fsdb_bytes": 107666,
+    "sim_time_ns": 101935,
+    "fsdb_bytes": 109031,
     "fsdb_max_bytes": 5242880
   }
 }
