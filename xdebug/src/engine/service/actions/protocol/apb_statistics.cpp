@@ -73,8 +73,9 @@ public:
         size_t unresolved_security = 0;
         for (const ApbTransaction* transaction : result->all) {
             if (!transaction) continue;
-            const auto security = xdebug_waveform::security_from_lsb(
-                transaction->pprot, transaction->has_pprot);
+            const auto security = xdebug_waveform::security_from_bit(
+                transaction->pprot, transaction->has_pprot,
+                transaction->security_bit);
             if (filter.has_security &&
                 security == xdebug_waveform::SecurityState::Unknown) {
                 ++unresolved_security;

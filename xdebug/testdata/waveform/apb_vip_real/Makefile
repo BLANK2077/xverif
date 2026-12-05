@@ -45,7 +45,7 @@ SIM_OPTS := +UVM_TESTNAME=$(TC) \
 	+fsdb+force +fsdb+autoflush +fsdbfile+waves.fsdb \
 	-l sim.log
 
-.PHONY: check-env vlog_com vlog_rtl vlog_tb elab cmp ncrun run clean
+.PHONY: check-env vlog_com vlog_tb elab cmp ncrun run clean
 
 check-env:
 	@test -n "$(DESIGNWARE_HOME)" || { echo "DESIGNWARE_HOME is required"; exit 2; }
@@ -62,12 +62,6 @@ vlog_com: check-env
 	@mkdir -p $(ANDB_DIR)
 	cd $(ANDB_DIR) && $(VLOGAN) $(VCS_SHARED) -l $(BUILD_DIR)/vlog_com.log
 
-vlog_rtl: check-env
-	@mkdir -p $(ANDB_DIR)
-	cd $(ANDB_DIR) && $(VLOGAN) $(VCS_SHARED) \
-		$(ROOT_DIR)/tb/apb_slave_dut.sv \
-		-l $(BUILD_DIR)/vlog_rtl.log
-
 vlog_tb: check-env
 	@mkdir -p $(ANDB_DIR)
 	cd $(ANDB_DIR) && $(VLOGAN) $(VCS_SHARED) \
@@ -82,7 +76,7 @@ elab:
 		-debug_access+all -kdb -lca -timescale=1ns/1ps \
 		-j$(NPROC) -top $(TOP) -o $(SIMV) -l $(BUILD_DIR)/elab.log
 
-cmp: vlog_com vlog_rtl vlog_tb elab
+cmp: vlog_com vlog_tb elab
 
 ncrun:
 	@test -x $(SIMV) || { echo "missing $(SIMV); run make cmp first"; exit 2; }
@@ -92,7 +86,7 @@ ncrun:
 	@test -d $(BUILD_DIR)/simv.daidir
 	@grep -q "UVM_ERROR :    0" $(RUN_DIR)/sim.log
 	@grep -q "UVM_FATAL :    0" $(RUN_DIR)/sim.log
-	@grep -q "APB VIP fixture completed: writes=5 reads=5 errors=1" $(RUN_DIR)/sim.log
+	@grep -q "APB VIP fixture completed: writes=2500 reads=2500" $(RUN_DIR)/sim.log
 
 run: cmp ncrun
 

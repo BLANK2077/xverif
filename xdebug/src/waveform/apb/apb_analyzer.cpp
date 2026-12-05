@@ -33,6 +33,7 @@ std::string normalized_apb_config_semantics(const ApbConfig& config) {
     value["pslverr"] = config.pslverr;
     value["pstrb"] = config.pstrb;
     value["pprot"] = config.pprot;
+    value["security_bit"] = config.security_bit;
     value["clock"] = config.clock_sample.clock;
     value["edge"] = clock_edge_kind_text(config.clock_sample.edge);
     if (config.clock_sample.edge != ClockEdgeKind::Negedge)
@@ -243,6 +244,7 @@ bool ApbAnalyzer::analyze(const std::string& name, npiFsdbFileHandle file,
             txn.pstrb_width = pstrb_width;
             txn.pstrb_signal = config.pstrb;
         }
+        txn.security_bit = config.security_bit;
         if (pprot_index >= 0) {
             txn.has_pprot = true;
             txn.pprot = values[static_cast<size_t>(pprot_index)];

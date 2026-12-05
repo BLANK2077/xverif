@@ -424,6 +424,7 @@ def _apb_config_schema() -> Schema:
         "pslverr": _string(),
         "pstrb": _string(),
         "pprot": _string(),
+        "security_bit": _integer(),
     }
     return _edge_closed(
         properties,

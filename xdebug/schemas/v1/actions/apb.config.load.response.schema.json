@@ -1556,6 +1556,10 @@
         "pprot": {
           "type": "string",
           "minLength": 1
+        },
+        "security_bit": {
+          "type": "integer",
+          "minimum": 0
         }
       },
       "additionalProperties": false,

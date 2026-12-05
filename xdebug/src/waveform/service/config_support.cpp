@@ -118,7 +118,7 @@ bool parse_apb_config(const Json& j, ApbConfig& c, std::string& err) {
             "APB",
             {"clock", "edge", "sample_point", "reset", "paddr",
              "psel", "penable", "pwrite", "pwdata", "prdata",
-             "pready", "pslverr", "pstrb", "pprot"},
+             "pready", "pslverr", "pstrb", "pprot", "security_bit"},
             err)) {
         return false;
     }
@@ -135,6 +135,18 @@ bool parse_apb_config(const Json& j, ApbConfig& c, std::string& err) {
                 j, "APB", field.first, *field.second, err)) {
             return false;
         }
+    }
+    if (j.contains("security_bit")) {
+        if (!j["security_bit"].is_number_integer()) {
+            err = "APB config security_bit must be an integer";
+            return false;
+        }
+        const int bit = j["security_bit"].get<int>();
+        if (bit < 0 || bit > 2) {
+            err = "APB config security_bit must be 0, 1, or 2";
+            return false;
+        }
+        c.security_bit = bit;
     }
     if (!j.contains("reset") || !parse_reset_config(j["reset"], c.reset, err)) return false;
     if (!parse_clock_sample_config(

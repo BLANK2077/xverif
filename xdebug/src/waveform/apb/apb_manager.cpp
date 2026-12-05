@@ -23,6 +23,7 @@ StoreJson apb_to_json(const ApbConfig& config) {
     if (!config.pslverr.empty()) value["pslverr"] = config.pslverr;
     if (!config.pstrb.empty()) value["pstrb"] = config.pstrb;
     if (!config.pprot.empty()) value["pprot"] = config.pprot;
+    value["security_bit"] = config.security_bit;
     if (config.clock_sample.edge != ClockEdgeKind::Negedge) {
         value["sample_point"] =
             clock_sample_point_text(config.clock_sample.sample_point);
@@ -47,12 +48,14 @@ bool json_to_apb(
     const bool has_pstrb = value.contains("pstrb");
     const bool has_pprot = value.contains("pprot");
     const bool has_sample_point = value.contains("sample_point");
+    const bool has_security_bit = value.contains("security_bit");
     if (value.size() !=
         base_fields.size() +
             (has_pready ? 1U : 0U) +
             (has_pslverr ? 1U : 0U) +
             (has_pstrb ? 1U : 0U) +
             (has_pprot ? 1U : 0U) +
+            (has_security_bit ? 1U : 0U) +
             (has_sample_point ? 1U : 0U)) {
         error = "APB config contains unknown or missing fields";
         return false;
@@ -100,6 +103,8 @@ bool json_to_apb(
         has_pstrb ? value["pstrb"].get<std::string>() : std::string();
     config.pprot =
         has_pprot ? value["pprot"].get<std::string>() : std::string();
+    config.security_bit =
+        has_security_bit ? value["security_bit"].get<int>() : 0;
     config.clock_sample.clock = value["clock"].get<std::string>();
     std::string parse_error;
     if (!parse_reset_config(value["reset"], config.reset, parse_error)) {

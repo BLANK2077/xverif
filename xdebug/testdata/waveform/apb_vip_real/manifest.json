@@ -13,10 +13,16 @@
     "simulation_log": "out/regression/test/apb_vip_test/sim.log"
   },
   "expected": {
-    "writes": 5,
-    "reads": 5,
-    "errors": 1,
-    "wait_cycles": [0, 1, 2, 3]
+    "transactions": 5000,
+    "writes": 2500,
+    "reads": 2500,
+    "errors": 27,
+    "wait_cycles": [
+      0,
+      1,
+      2,
+      3
+    ]
   },
   "required_env": [
     "SVT_VIP_INCDIR",

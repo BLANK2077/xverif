@@ -8,14 +8,6 @@ module apb_vip_fixture_top;
 
   bit clk;
   bit rst_n;
-  logic [31:0] prdata;
-  logic pready;
-  logic pslverr;
-  logic [1:0][7:0] packed2d;
-
-  initial begin
-    packed2d = '0;
-  end
 
   initial begin
     clk = 0;
@@ -31,26 +23,6 @@ module apb_vip_fixture_top;
   svt_apb_if apb_if();
   assign apb_if.pclk = clk;
   assign apb_if.presetn = rst_n;
-
-  apb_slave_dut dut (
-      .pclk(clk),
-      .presetn(rst_n),
-      .paddr(apb_if.paddr),
-      .psel(apb_if.psel[0]),
-      .penable(apb_if.penable),
-      .pwrite(apb_if.pwrite),
-      .pwdata(apb_if.pwdata),
-      .pstrb(apb_if.pstrb),
-      .prdata(prdata),
-      .pready(pready),
-      .pslverr(pslverr)
-  );
-
-  initial begin
-    force apb_if.slave_if[0].prdata = prdata;
-    force apb_if.slave_if[0].pready = pready;
-    force apb_if.slave_if[0].pslverr = pslverr;
-  end
 
   initial begin
     uvm_config_db#(virtual svt_apb_if)::set(
@@ -69,7 +41,7 @@ module apb_vip_fixture_top;
   end
 
   initial begin
-    #1ms;
+    #5ms;
     `uvm_fatal("TIMEOUT", "APB VIP fixture timeout")
   end
 endmodule

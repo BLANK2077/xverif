@@ -30,6 +30,29 @@ inline SecurityState security_from_lsb(const std::string& raw, bool present) {
                             : SecurityState::Secure;
 }
 
+// Derive the security state from an explicit bit of a raw FSDB hex value.
+// Some VIP interfaces expose the secure/non-secure attribute on a bit other
+// than bit 0, so the bit index is part of the protocol configuration.
+inline SecurityState security_from_bit(const std::string& raw, bool present,
+                                       int bit) {
+    if (!present || raw.empty() || bit < 0 || bit > 63) {
+        return SecurityState::Unknown;
+    }
+    unsigned long long value = 0;
+    bool unknown = false;
+    for (char ch : raw) {
+        const int digit = hex_digit_value(ch);
+        if (digit < 0) {
+            unknown = true;
+            break;
+        }
+        value = (value << 4) | static_cast<unsigned long long>(digit);
+    }
+    if (unknown) return SecurityState::Unknown;
+    return ((value >> bit) & 1ULL) != 0 ? SecurityState::NonSecure
+                                       : SecurityState::Secure;
+}
+
 inline const char* security_state_text(SecurityState state) {
     switch (state) {
         case SecurityState::Secure:

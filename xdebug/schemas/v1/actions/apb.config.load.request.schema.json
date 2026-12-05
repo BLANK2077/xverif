@@ -171,6 +171,16 @@
               },
               "additionalProperties": false,
               "description": "Reset definition. Both signal and polarity are required when reset is supplied."
+            },
+            "security_bit": {
+              "type": "integer",
+              "enum": [
+                0,
+                1,
+                2
+              ],
+              "default": 0,
+              "description": "Which PPROT bit carries the secure/non-secure attribute. Arm APB uses bit 0; some VIP interfaces expose it on another bit."
             }
           },
           "required": [

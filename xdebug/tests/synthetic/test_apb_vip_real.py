@@ -96,14 +96,21 @@ def _apb_export_preview_row(transaction: dict[str, Any]) -> dict[str, Any]:
         "addr": transaction["addr"],
         "data": transaction["data"],
         "has_error": transaction["has_error"],
+        "pstrb": transaction["pstrb"],
+        "pprot": transaction["pprot"],
+        "security": transaction["security"],
     }
 
 
 def _apb_export_artifact_row(transaction: dict[str, Any]) -> dict[str, str]:
-    preview = _apb_export_preview_row(transaction)
+    # The tabular artifact keeps the stable five-column contract; the rich
+    # attribute projection is published by the JSON preview only.
     return {
-        **preview,
-        "has_error": "true" if preview["has_error"] else "false",
+        "time": transaction["time"],
+        "direction": "write" if transaction["is_write"] else "read",
+        "addr": transaction["addr"],
+        "data": transaction["data"],
+        "has_error": "true" if transaction["has_error"] else "false",
     }
 
 
@@ -162,7 +169,7 @@ def test_apb_vip_real_wait_state_and_error_actions(
     log_text = sim_log.read_text(encoding="utf-8", errors="replace")
     assert "UVM_ERROR :    0" in log_text
     assert "UVM_FATAL :    0" in log_text
-    assert "APB VIP fixture completed: writes=5 reads=5 errors=1" in log_text
+    assert "APB VIP fixture completed: writes=2500 reads=2500 errors=27 total=5000" in log_text
 
     probe_path = tmp_path / "apb-analysis-probe.jsonl"
     cli_runner.base_env["XDEBUG_TEST_ANALYSIS_PROBE_PATH"] = str(probe_path)
@@ -192,6 +199,9 @@ def test_apb_vip_real_wait_state_and_error_actions(
         "psel": prefix + ".psel[0]",
         "pready": prefix + ".pready[0]",
         "pslverr": prefix + ".pslverr[0]",
+        "pstrb": prefix + ".pstrb",
+        "pprot": prefix + ".pprot",
+        "security_bit": 1,
         "clock": manifest["top"] + ".clk",
         "reset": {"signal": manifest["top"] + ".rst_n", "polarity": "active_low"},
         "edge": "posedge",
@@ -230,7 +240,7 @@ def test_apb_vip_real_wait_state_and_error_actions(
         assert listed["data"]["config"]["pready"] == config["pready"]
         assert listed["data"]["config"]["pslverr"] == config["pslverr"]
 
-        for direction, expected_count in (("write", 5), ("read", 5)):
+        for direction, expected_count in (("write", 2500), ("read", 2500)):
             queried = _query(
                 cli_runner,
                 {
@@ -262,8 +272,16 @@ def test_apb_vip_real_wait_state_and_error_actions(
         )
         assert all_query["summary"]["direction"] == "all"
         assert all_query["summary"]["query_mode"] == "list"
-        assert all_query["summary"]["total_count"] == 10
+        assert all_query["summary"]["total_count"] == 5000
         assert all_query["summary"]["returned_count"] == 10
+        # The first ten transactions are the pinned functional headline; the
+        # remaining bulk block keeps its own disjoint address window.
+        headline = all_query["data"]["transactions"]
+        assert [item["addr"] for item in headline[:5]] == [
+            "32'h00000000", "32'h00000004", "32'h00000008",
+            "32'h0000000c", "32'h00000004",
+        ]
+        headline_end = headline[-1]["time"]
         transaction_times = [
             float(item["time"].removesuffix("ns"))
             for item in all_query["data"]["transactions"]
@@ -282,23 +300,30 @@ def test_apb_vip_real_wait_state_and_error_actions(
             artifact_root=artifact_root,
             manifest=manifest,
         )
-        assert all_statistics["summary"] == {
-            "name": "apb0",
-            "scanned_transaction_count": 10,
-            "matched_transaction_count": 10,
-            "matched_read_count": 5,
-            "matched_write_count": 5,
-            "unresolved_transaction_count": 0,
-            "filter_applied": False,
-            "scan_complete": True,
-            "analysis_complete": True,
-            "response_truncated": False,
-            "total_count": 10,
-            "returned_count": 10,
-            "truncation_scopes": [],
-            "analysis_quality": "complete",
-            "full_scan_count": 1,
-        }
+        summary = all_statistics["summary"]
+        assert summary["name"] == "apb0"
+        assert summary["scanned_transaction_count"] == 5000
+        assert summary["matched_transaction_count"] == 5000
+        assert summary["matched_read_count"] == 2500
+        assert summary["matched_write_count"] == 2500
+        assert summary["unresolved_transaction_count"] == 0
+        assert summary["filter_applied"] is False
+        assert summary["scan_complete"] is True
+        assert summary["analysis_complete"] is True
+        assert summary["response_truncated"] is False
+        assert summary["total_count"] == 5000
+        assert summary["returned_count"] == 5000
+        assert summary["truncation_scopes"] == []
+        assert summary["analysis_quality"] == "complete"
+        assert summary["full_scan_count"] == 1
+        # Security grouping is derived from PPROT[0].
+        assert summary["unresolved_security_count"] == 0
+        assert (
+            summary["matched_secure_count"] + summary["matched_nonsecure_count"]
+            == summary["matched_transaction_count"]
+        )
+        assert summary["matched_secure_count"] > 0
+        assert summary["matched_nonsecure_count"] > 0
         assert "含 X/Z 或不可解析" in all_statistics["data"]["notes"][
             "unresolved_transaction_count"
         ]
@@ -474,7 +499,7 @@ def test_apb_vip_real_wait_state_and_error_actions(
                 "target": target,
                 "args": {
                     "name": "apb0",
-                    "time_range": {"begin": "0ns", "end": "1us"},
+                    "time_range": {"begin": "0ns", "end": headline_end},
                 },
             },
             case_name="apb-vip-export-preview",
@@ -484,7 +509,7 @@ def test_apb_vip_real_wait_state_and_error_actions(
         preview_summary = preview["summary"]
         assert preview_summary["status"] == "preview"
         assert preview_summary["output_written"] is False
-        assert preview_summary["scanned_transaction_count"] == 10
+        assert preview_summary["scanned_transaction_count"] == 5000
         assert preview_summary["in_range_transaction_count"] == 10
         assert preview_summary["matched_transaction_count"] == 10
         assert preview_summary["matched_write_count"] == 5
@@ -494,7 +519,7 @@ def test_apb_vip_real_wait_state_and_error_actions(
         assert preview_summary["sample_count"] > 0
         assert preview_summary["full_scan_count"] == 1
         assert preview_summary["requested_range"] == {
-            "begin": "0ns", "end": "1000ns"
+            "begin": "0ns", "end": headline_end
         }
         assert "output" not in preview_summary
         assert "artifact_bytes" not in preview_summary
@@ -505,12 +530,10 @@ def test_apb_vip_real_wait_state_and_error_actions(
             truncated=True,
         )
         expected_all_preview_rows = [
-            _apb_export_preview_row(transaction)
-            for transaction in all_query["data"]["transactions"]
+            _apb_export_preview_row(transaction) for transaction in headline
         ]
         expected_all_artifact_rows = [
-            _apb_export_artifact_row(transaction)
-            for transaction in all_query["data"]["transactions"]
+            _apb_export_artifact_row(transaction) for transaction in headline
         ]
         assert preview["data"]["preview"] == expected_all_preview_rows[:8]
 
@@ -561,7 +584,7 @@ def test_apb_vip_real_wait_state_and_error_actions(
                         "mode": "exact",
                         "values": ["32'h4"],
                     },
-                    "time_range": {"begin": "0ns", "end": "1us"},
+                    "time_range": {"begin": "0ns", "end": headline_end},
                     "value_format": "dec",
                 },
             },
@@ -663,7 +686,7 @@ def test_apb_vip_real_wait_state_and_error_actions(
                 "target": target,
                 "args": {
                     "name": "apb0",
-                    "time_range": {"begin": "0ns", "end": "1us"},
+                    "time_range": {"begin": "0ns", "end": headline_end},
                     "output": {
                         "path": str(tsv_prefix),
                         "file_format": "tsv",
@@ -711,7 +734,7 @@ def test_apb_vip_real_wait_state_and_error_actions(
                         "mode": "exact",
                         "values": ["32'h4"],
                     },
-                    "time_range": {"begin": "0ns", "end": "1us"},
+                    "time_range": {"begin": "0ns", "end": headline_end},
                     "value_format": "dec",
                     "render_time_unit": "ns",
                     "output": {
@@ -758,7 +781,7 @@ def test_apb_vip_real_wait_state_and_error_actions(
                 "target": target,
                 "args": {
                     "name": "apb0",
-                    "time_range": {"begin": "0ns", "end": "1us"},
+                    "time_range": {"begin": "0ns", "end": headline_end},
                     "line_limit": 20,
                 },
             },

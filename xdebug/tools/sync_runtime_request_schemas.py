@@ -1562,6 +1562,19 @@ def sync_schema(schema: dict[str, Any], spec: dict[str, Any], arg_schemas: dict[
             PARAM_DESCRIPTIONS["config"],
             optional_signals=["pready", "pslverr", "pstrb", "pprot"],
         )
+        selected_props["config"]["properties"]["security_bit"] = {
+            "type": "integer",
+            "enum": [0, 1, 2],
+            "default": 0,
+            "description": (
+                "Which PPROT bit carries the secure/non-secure attribute. "
+                "Arm APB uses bit 0; some VIP interfaces expose it on another bit."
+            ),
+            "x-description-zh": (
+                "PPROT 中承载 secure/non-secure 的 bit 下标；Arm APB 为 bit0，"
+                "部分 VIP 接口放在其它 bit。"
+            ),
+        }
     if action == "ahb.config.load" and "config" in selected_props:
         selected_props["config"] = protocol_config_schema(
             [

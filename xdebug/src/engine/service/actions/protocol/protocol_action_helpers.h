@@ -171,6 +171,7 @@ inline Json apb_config_json(const xdebug_waveform::ApbConfig& cfg) {
     if (!cfg.pslverr.empty()) out["pslverr"] = cfg.pslverr;
     if (!cfg.pstrb.empty()) out["pstrb"] = cfg.pstrb;
     if (!cfg.pprot.empty()) out["pprot"] = cfg.pprot;
+    out["security_bit"] = cfg.security_bit;
     return out;
 }
 
