@@ -985,3 +985,39 @@ def test_strict_policy_uncovered_and_mixed_scopes(
         assert mixed_scope["data"]["items"][0]["coverage_pct"] == 51.3889
     finally:
         loop.close()
+
+
+def test_stdio_loop_echoes_request_id_on_schema_rejection() -> None:
+    """A schema rejection is a normal result: echo the request id and keep serving.
+
+    The MCP stdio-loop transport matches responses by ``request_id``. Before
+    this contract was enforced the C++ loop validated the request before
+    reading the id, so every rejected request answered with ``req-unknown`` and
+    the transport waited until its timeout.
+    """
+    proc = subprocess.Popen(
+        [str(CPP_BINARY), "--stdio-loop"], stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        env=_env(), bufsize=1,
+    )
+    try:
+        assert proc.stdout.readline().strip(), "stdio-loop did not emit a ready frame"
+        for request_id in ("req-schema-a", "req-schema-b"):
+            request = {
+                "api_version": "xcov.v1",
+                "request_id": request_id,
+                "action": "exclude.remove",
+                "target": {"session_id": "unused"},
+                "args": {"selectors": []},
+            }
+            proc.stdin.write(json.dumps(request) + "\n")
+            proc.stdin.flush()
+            envelope = json.loads(proc.stdout.readline())
+            assert envelope["request_id"] == request_id, envelope
+            payload = envelope["json"]
+            assert payload["ok"] is False, payload
+            assert payload["error"]["code"] == "SCHEMA_INVALID", payload
+            assert payload["request_id"] == request_id, payload
+    finally:
+        proc.stdin.close()
+        proc.wait(timeout=10)

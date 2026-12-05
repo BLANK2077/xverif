@@ -96,13 +96,17 @@ int stdio_loop(xcov::Dispatcher& dispatcher) {
         nlohmann::json rsp;
         try {
             nlohmann::json req = xcov::parse_request(text);
+            // Recover the caller's correlation id and action before validation:
+            // a schema rejection is a normal action result and must still echo
+            // the request id, otherwise a transport that matches responses by
+            // id waits until its timeout.
+            request_id = req.value("request_id", std::string("req-unknown"));
+            action = req.value("action", std::string());
             // payload_format is a transport-level hint, not an action argument;
             // strip it before schema validation.
             payload_format = req.value("payload_format", std::string("xout"));
             req.erase("payload_format");
             xcov::SchemaCatalog::instance().validate_stdio_request(req);
-            request_id = req.value("request_id", std::string("req-unknown"));
-            action = req.value("action", std::string());
             if (action == "stdio.quit") {
                 nlohmann::json envelope = {
                     {"request_id", request_id},
