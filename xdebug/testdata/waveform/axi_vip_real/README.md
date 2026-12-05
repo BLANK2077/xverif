@@ -60,3 +60,22 @@ oracle 同时记录 AW/AR/W/R 当前 payload 的 `valid_begin_time_ps`，并用�
 - request/response pairing、latency outlier、outstanding timeline；
 - channel stall 采样；
 - session 打开、复用和清理。
+
+## 侧带属性覆盖
+
+波形同时覆盖 AXI4 侧带属性，`axi.config.load` 需要给出对应信号路径才能观测：
+
+- `awprot` / `arprot`：VIP 天然随机化，实测出现 secure 与 non-secure 两态，
+  以及 privileged/unprivileged、data/instruction 组合；
+- `awcache` / `arcache`：序列按 `id + issued` 确定性轮转 0x3/0x0/0xF/0x2；
+- `awqos` / `arqos`、`awregion` / `arregion`、`awuser` / `aruser`：在
+  `tb/env/axi_tb_env.sv` 打开对应的 port 使能后由 VIP 随机化驱动；
+- `wuser` / `buser` / `ruser`：逐 beat 与响应上采集。
+
+已知限制：
+
+- **独占访问未覆盖**。给 `atomic_type` 强制 `EXCLUSIVE` 会触发 VIP 约束冲突
+  （`Constraints inconsistency failure`），因此波形中 `awlock` 恒为 0，
+  `exclusive` 恒为 false。这是本 fixture 的显式限制，不代表 xdebug 不支持
+  该字段。
+- `security_bit` 固定为 1，符合 Arm AXI 的 `AxPROT[1]` 编码。
