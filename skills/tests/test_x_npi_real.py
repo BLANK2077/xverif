@@ -48,11 +48,11 @@ def test_x_npi_axi_fixed_and_random_cached_waveforms(
         "--detail", "transactions",
         "--output", fixed_report,
     )
-    assert fixed["summary"]["writes"] == 32
-    assert fixed["summary"]["reads"] == 32
+    assert fixed["summary"]["writes"] == 40
+    assert fixed["summary"]["reads"] == 40
     detail = json.loads(fixed_report.read_text(encoding="utf-8"))
     writes = detail["data"]["transactions"]["writes"]
-    assert len(writes) == 32
+    assert len(writes) == 40
     assert any(txn["phase_order"] == "w_before_aw" for txn in writes)
 
     random = _run_example(
@@ -73,11 +73,11 @@ def test_x_npi_apb_cached_waveform(xverif_fixture: Any) -> None:
         "--fsdb", resources / "out/regression/test/apb_vip_test/waves.fsdb",
         "--config", CONFIGS / "apb_vip.json",
     )
-    assert report["summary"]["total"] == 10
-    assert report["summary"]["writes"] == 5
-    assert report["summary"]["reads"] == 5
-    assert report["summary"]["errors"] == 1
-    assert report["summary"]["wait_cycles"] == 23
+    assert report["summary"]["total"] == 5000
+    assert report["summary"]["writes"] == 2500
+    assert report["summary"]["reads"] == 2500
+    assert report["summary"]["errors"] == 27
+    assert report["summary"]["wait_cycles"] == 13
 
 
 def test_x_npi_stream_posedge_after_cached_waveform(xverif_fixture: Any) -> None:

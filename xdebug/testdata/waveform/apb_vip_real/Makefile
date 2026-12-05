@@ -69,6 +69,7 @@ vlog_tb: check-env
 		$(SVT_VIP_INCDIR)/svt_apb.uvm.pkg \
 		$(SVT_VIP_INCDIR)/svt_apb_if.svi \
 		$(ROOT_DIR)/apb_vip_pkg.sv \
+		$(ROOT_DIR)/tb/apb_aggregate_probe.sv \
 		$(ROOT_DIR)/tb/apb_vip_fixture_top.sv \
 		-l $(BUILD_DIR)/vlog_tb.log
 

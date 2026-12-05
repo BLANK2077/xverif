@@ -24,6 +24,14 @@ module apb_vip_fixture_top;
   assign apb_if.pclk = clk;
   assign apb_if.presetn = rst_n;
 
+  // Aggregate-shape probes for the SIGNAL_NOT_LEAF contract tests.
+  logic [1:0][7:0] packed2d;
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) packed2d <= '0;
+    else packed2d <= packed2d + 1;
+  end
+  apb_aggregate_probe aggregates (.clk(clk), .rst_n(rst_n));
+
   initial begin
     uvm_config_db#(virtual svt_apb_if)::set(
         null,

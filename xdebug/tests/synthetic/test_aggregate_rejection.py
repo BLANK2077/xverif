@@ -9,7 +9,7 @@ from runner import CliRunner
 
 APB_TOP = "apb_vip_fixture_top"
 APB_CLK = APB_TOP + ".clk"
-APB_REGISTERS = APB_TOP + ".dut.registers"
+APB_REGISTERS = APB_TOP + ".aggregates.registers"
 APB_PACKED2D = APB_TOP + ".packed2d"
 XIF_TOP = "xif_event_top"
 XIF_CLK = XIF_TOP + ".clk"
@@ -151,7 +151,7 @@ def test_aggregate_roots_return_signal_not_leaf_on_apb_fixture(
             {
                 "clock": APB_CLK,
                 "valid": APB_REGISTERS,
-                "ready": APB_TOP + ".dut.pready",
+                "ready": APB_TOP + ".aggregates.pready",
                 "time_range": {"begin": "0ns", "end": "500ns"},
             },
             session_id=session_id,
@@ -164,7 +164,7 @@ def test_aggregate_roots_return_signal_not_leaf_on_apb_fixture(
             "counter.statistics",
             {
                 "clock": APB_CLK,
-                "vld": APB_TOP + ".dut.pready",
+                "vld": APB_TOP + ".aggregates.pready",
                 "cnt": APB_REGISTERS,
                 "time_range": {"begin": "0ns", "end": "500ns"},
             },
