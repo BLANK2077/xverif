@@ -200,6 +200,23 @@ tracked `args`/`limits` 合并、结构化 cache error、历史 `end` 归一化�
 - APB canonical 与 AddressIndex 的 build working set 都受 hard limit 约束；失败返回统一
   结构化 cache error，不缩小扫描范围、不切换 backend。
 
+### AHB canonical transaction reconstruction
+
+- `AhbPhaseDecoder` 是 AHB 地址相位/数据相位配对的唯一状态机，且**不调用 NPI**，因此
+  pipelining、wait state、BUSY、ERROR、reset 丢弃等语义可以在 `test_ahb_phase_decoder`
+  里脱离 FSDB 单测。analyzer 只负责逐拍喂信号值。
+- 配对规则：地址相位在 `HREADY == 1` 且 `HTRANS ∈ {NONSEQ, SEQ}` 的拍被接受；数据相位在
+  其后第一个 `HREADY == 1` 的拍完成，`time` 是完成拍，`addr_time` 是接受拍，两者都发布。
+  `HREADY` 为 X/Z 时保守地不推进，不产生半笔 transfer。
+- `AhbAnalyzer` 按 `time` 排序并合并 writes/reads，将 `AhbResult` 发布到 engine-owned
+  `AnalysisRepository`；query、statistics、cursor、export 与 transfer_window 复用同一份
+  canonical result。AHB 不发布 lazy address index：所有 AHB handler 都线性扫描 canonical
+  result，建立索引只增加内存而不减少扫描。
+- AHB 只使用 `Full` scope 缓存键；`normalized_ahb_config_semantics` 覆盖全部必选与可选
+  信号、clock edge、sample point 与 reset，接口映射变化即换键。
+- `diagnostics.dropped_pending` 记录被 reset 丢弃的 pending 地址相位，用于区分
+  reset 截断的 burst 与干净扫描。
+
 ## Design Engine 能力层
 
 主要路径：

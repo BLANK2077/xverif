@@ -20,7 +20,7 @@
           "command": {"type": "string"},
           "available": {"type": "boolean"},
           "reason": {"type": "string"},
-          "protocol": {"enum": ["apb", "axi"]},
+          "protocol": {"enum": ["ahb", "apb", "axi"]},
           "output": {"type": "string"}
         },
         "additionalProperties": false

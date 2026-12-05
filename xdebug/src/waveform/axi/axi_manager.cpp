@@ -1,8 +1,8 @@
 #include "axi_manager.h"
 
+#include "../common/protocol_config_store.h"
 #include "../common/xdebug_waveform_paths.h"
 
-#include <set>
 #include <utility>
 
 namespace xdebug_waveform {
@@ -179,129 +179,62 @@ bool json_to_axi(
     return true;
 }
 
-StoreResult parse_configs(
-    const StoreJson& items,
-    std::vector<AxiConfig>& configs) {
-    configs.clear();
-    std::set<std::string> names;
-    for (size_t index = 0; index < items.size(); ++index) {
-        AxiConfig config;
-        std::string error;
-        if (!json_to_axi(items[index], config, error)) {
-            return store_invalid(
-                "AXI configs[" + std::to_string(index) + "]: " + error);
-        }
-        if (!names.insert(config.name).second) {
-            return store_invalid("duplicate AXI config name: " + config.name);
-        }
-        configs.push_back(std::move(config));
+struct AxiConfigPolicy {
+    static const char* label() { return "AXI"; }
+
+    static std::string store_path(const std::string& session_id) {
+        return xdebug_waveform_axi_path(session_id);
     }
-    return {};
-}
 
-StoreJson serialize_configs(const std::vector<AxiConfig>& configs) {
-    StoreJson items = StoreJson::array();
-    for (const auto& config : configs) items.push_back(axi_to_json(config));
-    return items;
-}
+    static StoreJson to_json(const AxiConfig& config) {
+        return axi_to_json(config);
+    }
 
-VersionedJsonStore store_for(const std::string& session_id) {
-    return VersionedJsonStore(
-        xdebug_waveform_axi_path(session_id), "configs");
-}
+    static bool from_json(const StoreJson& value, AxiConfig& config,
+                          std::string& error) {
+        return json_to_axi(value, config, error);
+    }
+};
+
+using AxiConfigStore = ProtocolConfigStore<AxiConfig, AxiConfigPolicy>;
 
 } // namespace
 
 StoreResult AxiManager::load_session(
     const std::string& session_id,
     std::vector<AxiConfig>& configs) {
-    StoreJson items;
-    StoreResult loaded = store_for(session_id).load(items);
-    if (!loaded.ok()) return loaded;
-    return parse_configs(items, configs);
+    return AxiConfigStore().load(session_id, configs);
 }
 
 StoreResult AxiManager::create_axi(
     const std::string& session_id,
     const AxiConfig& config) {
-    AxiConfig validated;
-    std::string validation_error;
-    if (!json_to_axi(axi_to_json(config), validated, validation_error)) {
-        return store_invalid(
-            "cannot persist invalid AXI config: " + validation_error);
-    }
-    if (!xdebug_waveform_ensure_session_dir(session_id)) {
-        return {
-            StoreStatus::IoError,
-            "CONFIG_STORE_IO_ERROR",
-            "cannot create AXI session directory"
-        };
-    }
-    return store_for(session_id).update([&](StoreJson& items) {
-        std::vector<AxiConfig> configs;
-        StoreResult parsed = parse_configs(items, configs);
-        if (!parsed.ok()) return parsed;
-        for (const auto& existing : configs) {
-            if (existing.name == config.name) {
-                return store_conflict(
-                    "AXI config already exists: " + config.name);
-            }
-        }
-        configs.push_back(config);
-        items = serialize_configs(configs);
-        return StoreResult{};
-    });
+    return AxiConfigStore().create(session_id, config);
 }
 
 StoreResult AxiManager::delete_axi(
     const std::string& session_id,
     const std::string& name) {
-    return store_for(session_id).update([&](StoreJson& items) {
-        std::vector<AxiConfig> configs;
-        StoreResult parsed = parse_configs(items, configs);
-        if (!parsed.ok()) return parsed;
-        std::vector<AxiConfig> kept;
-        bool found = false;
-        for (const auto& config : configs) {
-            if (config.name == name) found = true;
-            else kept.push_back(config);
-        }
-        if (!found) return store_not_found("AXI config not found: " + name);
-        items = serialize_configs(kept);
-        return StoreResult{};
-    });
+    return AxiConfigStore().erase(session_id, name);
 }
 
 StoreResult AxiManager::get_axi(
     const std::string& session_id,
     const std::string& name,
     AxiConfig& config) {
-    std::vector<AxiConfig> configs;
-    StoreResult loaded = load_session(session_id, configs);
-    if (!loaded.ok()) return loaded;
-    for (const auto& current : configs) {
-        if (current.name != name) continue;
-        config = current;
-        return {};
-    }
-    return store_not_found("AXI config not found: " + name);
+    return AxiConfigStore().get(session_id, name, config);
 }
 
 StoreResult AxiManager::get_latest_axi(
     const std::string& session_id,
     std::string& name) {
-    std::vector<AxiConfig> configs;
-    StoreResult loaded = load_session(session_id, configs);
-    if (!loaded.ok()) return loaded;
-    if (configs.empty()) return store_not_found("no AXI configs are loaded");
-    name = configs.back().name;
-    return {};
+    return AxiConfigStore().get_latest(session_id, name);
 }
 
 StoreResult AxiManager::list_all(
     const std::string& session_id,
     std::vector<AxiConfig>& configs) {
-    return load_session(session_id, configs);
+    return AxiConfigStore().list(session_id, configs);
 }
 
 } // namespace xdebug_waveform

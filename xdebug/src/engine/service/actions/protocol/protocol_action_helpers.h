@@ -3,6 +3,8 @@
 #include "service/config_store_error.h"
 #include "service/engine_action_handler.h"
 #include "service/engine_globals.h"
+#include "waveform/ahb/ahb_analyzer.h"
+#include "waveform/ahb/ahb_manager.h"
 #include "waveform/apb/apb_analyzer.h"
 #include "waveform/apb/apb_manager.h"
 #include "waveform/axi/axi_analyzer.h"
@@ -116,6 +118,46 @@ inline ProtocolEnsureResult ensure_axi_analyzed(
     return {};
 }
 
+inline bool analyze_ahb_config(const std::string& name,
+                               const xdebug_waveform::AhbConfig& config,
+                               std::string& error) {
+    if (xdebug_waveform::g_ahb_analyzer.analyze(
+            name, xdebug_waveform::g_fsdb_file, config)) {
+        return true;
+    }
+    const auto& cache_error =
+        xdebug_waveform::g_ahb_analyzer.last_cache_error();
+    error = cache_error.message.empty()
+        ? "Failed to analyze AHB: " + name : cache_error.message;
+    return false;
+}
+
+inline ProtocolEnsureResult ensure_ahb_analyzed(
+    const std::string& name,
+    xdebug_waveform::AhbConfig& config) {
+    xdebug_waveform::AhbManager manager;
+    xdebug_waveform::StoreResult loaded =
+        manager.get_ahb(xdebug_waveform::g_session_id, name, config);
+    if (!loaded.ok()) {
+        return {
+            loaded.status == xdebug_waveform::StoreStatus::NotFound
+                ? ProtocolEnsureStatus::ConfigNotFound
+                : ProtocolEnsureStatus::StoreError,
+            loaded,
+            loaded.message
+        };
+    }
+    std::string error;
+    if (!analyze_ahb_config(name, config, error)) {
+        return {
+            ProtocolEnsureStatus::AnalysisError,
+            {},
+            error
+        };
+    }
+    return {};
+}
+
 inline Json apb_config_json(const xdebug_waveform::ApbConfig& cfg) {
     Json out = {{"name", cfg.name}, {"sampling_mode", "clock_edge"},
                 {"clock", cfg.clock_sample.clock},
@@ -127,6 +169,28 @@ inline Json apb_config_json(const xdebug_waveform::ApbConfig& cfg) {
         out["sample_point"] = xdebug_waveform::clock_sample_point_text(cfg.clock_sample.sample_point);
     if (!cfg.pready.empty()) out["pready"] = cfg.pready;
     if (!cfg.pslverr.empty()) out["pslverr"] = cfg.pslverr;
+    if (!cfg.pstrb.empty()) out["pstrb"] = cfg.pstrb;
+    if (!cfg.pprot.empty()) out["pprot"] = cfg.pprot;
+    return out;
+}
+
+inline Json ahb_config_json(const xdebug_waveform::AhbConfig& cfg) {
+    Json out = {{"name", cfg.name}, {"sampling_mode", "clock_edge"},
+                {"clock", cfg.clock_sample.clock},
+                {"edge", xdebug_waveform::clock_edge_kind_text(cfg.clock_sample.edge)},
+                {"reset", xdebug_waveform::reset_config_json(cfg.reset)},
+                {"haddr", cfg.haddr}, {"htrans", cfg.htrans},
+                {"hwrite", cfg.hwrite}, {"hready", cfg.hready},
+                {"hresp", cfg.hresp}, {"hwdata", cfg.hwdata},
+                {"hrdata", cfg.hrdata}};
+    if (cfg.clock_sample.edge != xdebug_waveform::ClockEdgeKind::Negedge)
+        out["sample_point"] = xdebug_waveform::clock_sample_point_text(cfg.clock_sample.sample_point);
+    const std::pair<const char*, const std::string*> optional[] = {
+        {"hburst", &cfg.hburst}, {"hsize", &cfg.hsize},
+        {"hprot", &cfg.hprot}, {"hnonsec", &cfg.hnonsec}};
+    for (const auto& item : optional) {
+        if (!item.second->empty()) out[item.first] = *item.second;
+    }
     return out;
 }
 
@@ -152,6 +216,16 @@ inline Json axi_config_json(const xdebug_waveform::AxiConfig& cfg) {
                {"last", cfg.rlast}, {"valid", cfg.rvalid}, {"ready", cfg.rready}}}
     };
     return out;
+}
+
+inline std::string protocol_family_of(const std::string& action) {
+    const std::size_t dot = action.find('.');
+    return dot == std::string::npos ? std::string() : action.substr(0, dot);
+}
+
+inline std::string protocol_default_name(const std::string& action) {
+    const std::string family = protocol_family_of(action);
+    return family.empty() ? std::string("if0") : family + "0";
 }
 
 inline Json protocol_example_args(const std::string& action) {
@@ -202,25 +276,41 @@ inline Json protocol_example_args(const std::string& action) {
                                 {"pwdata", "top.u.pwdata"},
                                 {"prdata", "top.u.prdata"}}}};
     }
-    if (action == "axi.export" || action == "apb.export") {
-        return Json{{"name", action == "axi.export" ? "axi0" : "apb0"},
+    if (action == "ahb.config.load") {
+        return Json{{"name", "ahb0"},
+                    {"config", {{"clock", "top.u.hclk"},
+                                {"reset", {{"signal", "top.u.hresetn"}, {"polarity", "active_low"}}},
+                                {"haddr", "top.u.haddr"},
+                                {"htrans", "top.u.htrans"},
+                                {"hwrite", "top.u.hwrite"},
+                                {"hready", "top.u.hready"},
+                                {"hresp", "top.u.hresp"},
+                                {"hwdata", "top.u.hwdata"},
+                                {"hrdata", "top.u.hrdata"}}}};
+    }
+    if (action == "axi.export" || action == "apb.export" ||
+        action == "ahb.export") {
+        return Json{{"name", protocol_default_name(action)},
                     {"time_range", {{"begin", "0ns"}, {"end", "1000ns"}}},
                     {"output", {{"path", "xdebug-axi-export"}, {"file_format", "tsv"}}}};
     }
-    if (action == "axi.transaction.cursor" || action == "apb.transaction.cursor") {
-        return Json{{"name", action.rfind("axi.", 0) == 0 ? "axi0" : "apb0"},
+    if (action == "axi.transaction.cursor" ||
+        action == "apb.transaction.cursor" ||
+        action == "ahb.transaction.cursor") {
+        return Json{{"name", protocol_default_name(action)},
                     {"op", "begin"},
                     {"direction", "all"}};
     }
-    if (action == "axi.query" || action == "apb.query") {
-        return Json{{"name", action.rfind("axi.", 0) == 0 ? "axi0" : "apb0"},
-                    {"direction", action.rfind("axi.", 0) == 0 ? "write" : "all"},
+    if (action == "axi.query" || action == "apb.query" ||
+        action == "ahb.query") {
+        return Json{{"name", protocol_default_name(action)},
+                    {"direction", protocol_family_of(action) == "axi" ? "write" : "all"},
                     {"query", {{"line_limit", 8}}}};
     }
     if (action == "axi.analysis") {
         return Json{{"name", "axi0"}, {"analysis", "latency"}, {"direction", "all"}};
     }
-    return Json{{"name", action.rfind("axi.", 0) == 0 ? "axi0" : "apb0"}};
+    return Json{{"name", protocol_default_name(action)}};
 }
 
 inline Json protocol_action_example(const std::string& action) {

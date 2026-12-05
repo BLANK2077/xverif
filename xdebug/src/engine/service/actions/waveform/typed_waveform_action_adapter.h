@@ -10,6 +10,7 @@ namespace xdebug_design {
 enum class TypedWaveformCacheError {
     None,
     Apb,
+    Ahb,
     Axi,
 };
 

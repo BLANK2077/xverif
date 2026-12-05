@@ -252,7 +252,7 @@ def _run_gate_preflight(config: pytest.Config) -> None:
 
 def _check_fixture_build_dependencies(root: Path, store: FixtureStore, fixture_id: str) -> None:
     spec = store.registry.by_id(fixture_id)
-    if {"vcs", "vcs_uvm", "npi", "vip_apb", "vip_axi"} & set(
+    if {"vcs", "vcs_uvm", "npi", "vip_ahb", "vip_apb", "vip_axi"} & set(
         spec.build_capabilities
     ) and os.environ.get("XVERIF_TEST_EXECUTION_ENV") != "host":
         raise FixtureError(

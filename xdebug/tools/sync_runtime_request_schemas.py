@@ -218,6 +218,25 @@ RUNTIME_CONSUMER_CONTRACTS_BY_ACTION: dict[
         "xdebug::catalog_actions_response(const Json&)",
         {"filter", "output"},
     ),
+    "ahb.transaction.cursor": _runtime_consumer_contract(
+        "ahb.transaction.cursor", {"direction"}
+    ),
+    "ahb.config.list": _runtime_consumer_contract("ahb.config.list", {"name"}),
+    "ahb.config.load": _runtime_consumer_contract(
+        "ahb.config.load", {"config", "config_path"}
+    ),
+    "ahb.export": _runtime_consumer_contract(
+        "ahb.export", {"direction", "address", "output", "time_range"}
+    ),
+    "ahb.query": _runtime_consumer_contract(
+        "ahb.query", {"direction", "address", "query", "last"}
+    ),
+    "ahb.statistics": _runtime_consumer_contract(
+        "ahb.statistics", {"filter"}
+    ),
+    "ahb.transfer_window": _runtime_consumer_contract(
+        "ahb.transfer_window", {"line_limit", "time_range"}
+    ),
     "apb.transaction.cursor": _runtime_consumer_contract(
         "apb.transaction.cursor", {"direction"}
     ),
@@ -534,6 +553,29 @@ OUTPUT_SCHEMAS_BY_ACTION: dict[str, dict[str, Any]] = {
         ],
         "additionalProperties": False,
     },
+    "ahb.export": {
+        "type": "object",
+        "properties": {
+            "path": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Output path prefix; omit it to return at most eight AHB transactions in data.preview.",
+            },
+            "file_format": {
+                "type": "string",
+                "enum": ["tsv", "csv"],
+                "default": "tsv",
+                "description": "AHB transaction artifact file format.",
+            },
+        },
+        "allOf": [
+            {
+                "if": {"required": ["file_format"]},
+                "then": {"required": ["path"]},
+            }
+        ],
+        "additionalProperties": False,
+    },
     "axi.query": {
         "type": "object",
         "properties": {
@@ -654,6 +696,10 @@ OUTPUT_SCHEMAS_BY_ACTION: dict[str, dict[str, Any]] = {
 # Only actions whose public response can contain canonical time values expose
 # the display-only render_time_unit selector. It is not a generic engine knob.
 TIME_RENDERING_ACTIONS = {
+    "ahb.transaction.cursor",
+    "ahb.export",
+    "ahb.query",
+    "ahb.transfer_window",
     "apb.transaction.cursor",
     "apb.export",
     "apb.query",
@@ -699,6 +745,11 @@ TIME_RENDERING_ACTIONS = {
 # same display-only selector.  Keep this list centralized so protocol, stream,
 # event and waveform actions cannot drift independently.
 VALUE_BEARING_ACTIONS = {
+    "ahb.transaction.cursor",
+    "ahb.export",
+    "ahb.query",
+    "ahb.statistics",
+    "ahb.transfer_window",
     "apb.transaction.cursor",
     "apb.export",
     "apb.query",
@@ -1301,7 +1352,8 @@ def known_unsigned_literal_schema(*, max_bits: int | None = None) -> dict[str, A
     }
 
 
-def protocol_statistics_filter_schema(allow_ids: bool) -> dict[str, Any]:
+def protocol_statistics_filter_schema(allow_ids: bool,
+                                      allow_security: bool = False) -> dict[str, Any]:
     literal = known_unsigned_literal_schema(max_bits=64)
     exact = {
         "type": "object",
@@ -1350,6 +1402,14 @@ def protocol_statistics_filter_schema(allow_ids: bool) -> dict[str, Any]:
             "x-description-zh": "地址只能选择精确值队列、闭区间或 value/mask 三种模式之一。",
         },
     }
+    if allow_security:
+        properties["security"] = {
+            "type": "string",
+            "enum": ["all", "secure", "non_secure"],
+            "default": "all",
+            "description": "Security-attribute filter derived from PPROT[0] or HNONSEC.",
+            "x-description-zh": "安全属性过滤；取值来源为 PPROT[0] 或 HNONSEC。",
+        }
     if allow_ids:
         properties["ids"] = {
             "type": "array", "minItems": 1, "uniqueItems": True,
@@ -1459,13 +1519,14 @@ def sync_schema(schema: dict[str, Any], spec: dict[str, Any], arg_schemas: dict[
         selected_props["output"] = copy.deepcopy(OUTPUT_SCHEMAS_BY_ACTION[action])
     if action == "value.at":
         selected_props.pop("format", None)
-    if action in ("apb.query", "axi.query") and "query" in selected_props:
+    if action in ("apb.query", "axi.query", "ahb.query") and "query" in selected_props:
         selected_props["query"] = copy.deepcopy(arg_schemas["protocol_query"])
         if action == "axi.query" and "direction" in selected_props:
             selected_props["direction"] = {"type": "string", "enum": ["write", "read"]}
-    if action in ("apb.statistics", "axi.statistics"):
+    if action in ("apb.statistics", "axi.statistics", "ahb.statistics"):
         selected_props["filter"] = protocol_statistics_filter_schema(
-            allow_ids=action == "axi.statistics"
+            allow_ids=action == "axi.statistics",
+            allow_security=action != "axi.statistics",
         )
     if action == "batch":
         selected_props["mode"] = {
@@ -1499,7 +1560,16 @@ def sync_schema(schema: dict[str, Any], spec: dict[str, Any], arg_schemas: dict[
                 "pwrite", "pwdata", "prdata",
             ],
             PARAM_DESCRIPTIONS["config"],
-            optional_signals=["pready", "pslverr"],
+            optional_signals=["pready", "pslverr", "pstrb", "pprot"],
+        )
+    if action == "ahb.config.load" and "config" in selected_props:
+        selected_props["config"] = protocol_config_schema(
+            [
+                "clock", "haddr", "htrans", "hwrite", "hready", "hresp",
+                "hwdata", "hrdata",
+            ],
+            PARAM_DESCRIPTIONS["config"],
+            optional_signals=["hburst", "hsize", "hprot", "hnonsec"],
         )
     if action == "axi.config.load" and "config" in selected_props:
         selected_props["config"] = protocol_config_schema(
@@ -1664,7 +1734,8 @@ def sync_schema(schema: dict[str, Any], spec: dict[str, Any], arg_schemas: dict[
             ],
             "description": "Select transactions by 1-based index/line_limit, or exactly match an AXI channel handshake time.",
         }
-    if action in {"apb.export", "apb.query", "axi.query"}:
+    if action in {"apb.export", "apb.query", "axi.query",
+                  "ahb.export", "ahb.query"}:
         protocol_filter = protocol_statistics_filter_schema(allow_ids=True)
         address_filter = copy.deepcopy(
             protocol_filter["properties"]["address"]
@@ -1690,7 +1761,7 @@ def sync_schema(schema: dict[str, Any], spec: dict[str, Any], arg_schemas: dict[
                     "transaction filters."
                 ),
             }
-    if action == "apb.export" and "time_range" in selected_props:
+    if action in {"apb.export", "ahb.export"} and "time_range" in selected_props:
         selected_props["time_range"]["required"] = ["begin", "end"]
     if action == "list.export" and "format" in selected_props:
         selected_props["format"] = {

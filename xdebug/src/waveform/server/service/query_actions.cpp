@@ -28,6 +28,21 @@ bool ensure_apb_analyzed_for_ai(const std::string& name, std::string& error) {
     return true;
 }
 
+bool ensure_ahb_analyzed_for_ai(const std::string& name, std::string& error) {
+    xdebug_waveform::AhbConfig config;
+    StoreResult loaded =
+        read_ahb_from_registry(g_session_id, name.c_str(), config);
+    if (!loaded.ok()) {
+        error = store_error_text(loaded);
+        return false;
+    }
+    if (!g_ahb_analyzer.analyze(name, g_fsdb_file, config)) {
+        error = "Failed to analyze AHB: " + name;
+        return false;
+    }
+    return true;
+}
+
 bool ensure_axi_analyzed_for_ai(const std::string& name, std::string& error) {
     xdebug_waveform::AxiConfig config;
     StoreResult loaded =
@@ -92,6 +107,54 @@ Json ai_apb_transfer_window(const Json& args, std::string& error) {
         matched_count,
         arr.size(),
         truncation_scopes);
+    out["transactions"] = arr;
+    return out;
+}
+
+Json ai_ahb_transfer_window(const Json& args, std::string& error) {
+    std::string name = args.value("name", std::string());
+    if (name.empty()) {
+        error = "ahb.transfer_window requires args.name";
+        return Json();
+    }
+    npiFsdbTime begin = 0, end = 0;
+    if (!json_time_range(args, begin, end, error)) return Json();
+    if (!ensure_ahb_analyzed_for_ai(name, error)) return Json();
+    std::vector<xdebug_waveform::AhbContextTransaction> txns;
+    int filter = direction_filter(args);
+    int limit = args.value("line_limit", 1000);
+    if (!g_ahb_analyzer.get_transactions_in_range(name, begin, end, txns, -1)) {
+        error = "AHB config not analyzed: " + name;
+        return Json();
+    }
+    Json arr = Json::array();
+    size_t matched_count = 0;
+    for (const auto& item : txns) {
+        if (!item.txn) continue;
+        if (filter == 1 && !item.txn->is_write) continue;
+        if (filter == 2 && item.txn->is_write) continue;
+        ++matched_count;
+        if (limit >= 0 && static_cast<int>(arr.size()) >= limit) continue;
+        arr.push_back(ahb_txn_to_json(item.txn, true));
+    }
+    auto range = format_time_range(begin, end);
+    Json out;
+    out["summary"] = {{"name", name},
+                      {"begin", range.first},
+                      {"end", range.second}};
+    const xdebug_waveform::AhbResult* canonical = g_ahb_analyzer.get_result(name);
+    const bool analysis_complete =
+        canonical && canonical->diagnostics.analysis_complete;
+    const bool response_truncated = arr.size() < matched_count;
+    std::vector<std::string> truncation_scopes;
+    if (!analysis_complete)
+        truncation_scopes.push_back("analysis_transactions");
+    if (response_truncated)
+        truncation_scopes.push_back("response_transactions");
+    xdebug_core::set_completeness(out["summary"], analysis_complete,
+                                  analysis_complete, response_truncated,
+                                  matched_count, arr.size(),
+                                  truncation_scopes);
     out["transactions"] = arr;
     return out;
 }

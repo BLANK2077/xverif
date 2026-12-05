@@ -5,6 +5,7 @@
 
 #include "waveform/apb/apb_manager.h"
 #include "waveform/apb/apb_analyzer.h"
+#include "waveform/apb/apb_transaction_json.h"
 #include "waveform/axi/axi_manager.h"
 #include "waveform/axi/axi_analyzer.h"
 #include "waveform/axi/axi_exporter.h"
@@ -98,6 +99,8 @@ public:
                     txn->data, 'h', txn->data_width));
             tj["is_write"] = txn->is_write;
             tj["has_error"] = txn->has_error;
+            xdebug_waveform::append_apb_attribute_json(
+                tj, xdebug_waveform::g_fsdb_file, *txn);
             out["transaction"] = tj;
         }
         return out;

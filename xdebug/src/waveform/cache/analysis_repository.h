@@ -248,6 +248,16 @@ public:
     }
 
     template <typename T, typename Builder, typename Estimator>
+    std::shared_ptr<const T> ensure_ahb(
+        const AnalysisCacheKey& key, const std::string& type_tag,
+        std::uint64_t build_estimated_bytes, Builder builder,
+        Estimator estimator, AnalysisCacheError& error,
+        std::uint64_t* generation = nullptr) {
+        return ensure_protocol<T>("ahb", key, type_tag, build_estimated_bytes,
+                                  builder, estimator, error, generation);
+    }
+
+    template <typename T, typename Builder, typename Estimator>
     std::shared_ptr<const T> ensure_axi(
         const AnalysisCacheKey& key, const std::string& type_tag,
         std::uint64_t build_estimated_bytes, Builder builder,
@@ -473,6 +483,7 @@ private:
     AnalysisCacheConfig config_;
     AnalysisCacheEventSink event_sink_;
     CanonicalStore apb_entries_;
+    CanonicalStore ahb_entries_;
     CanonicalStore axi_entries_;
     CanonicalStore stream_entries_;
     std::map<IndexKey, IndexObject> indexes_;

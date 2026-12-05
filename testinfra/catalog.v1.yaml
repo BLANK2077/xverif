@@ -825,6 +825,19 @@ suites:
     cost: {class: slow, estimate_sec: 300}
     resources: {cpu: 1, memory_mb: 2048, tokens: [verdi_npi]}
 
+  - id: xdebug.ahb_vip
+    owner: xdebug
+    level: system
+    intent: [contract, semantics]
+    domains: [waveform, ahb, vip]
+    runner: {kind: pytest, path: xdebug/tests/synthetic/test_ahb_vip_real.py}
+    fixtures: [xdebug.ahb_vip]
+    capabilities: [npi, fsdb]
+    hermetic: false
+    deterministic: true
+    cost: {class: slow, estimate_sec: 120}
+    timeouts: {execute_sec: 600, cleanup_sec: 30}
+
   - id: xdebug.apb_vip
     owner: xdebug
     level: system
@@ -898,7 +911,7 @@ suites:
       kind: pytest
       path: xdebug/tests/native_xout
       env: {XDEBUG_XOUT_PHASE: final}
-    fixtures: [xdebug.ai_complex_wave, xdebug.active_semantics, xdebug.trace_x_xprop, xdebug.apb_vip, xdebug.axi_vip, xdebug.stream_v1, xdebug.xif_event]
+    fixtures: [xdebug.ai_complex_wave, xdebug.active_semantics, xdebug.trace_x_xprop, xdebug.ahb_vip, xdebug.apb_vip, xdebug.axi_vip, xdebug.stream_v1, xdebug.xif_event]
     capabilities: [child_process, npi, fsdb, daidir]
     hermetic: false
     deterministic: true

@@ -5,6 +5,8 @@
 #include "../protocol/protocol.h"
 #include "../list/list_manager.h"
 #include "../list/signal_list.h"
+#include "../ahb/ahb_analyzer.h"
+#include "../ahb/ahb_manager.h"
 #include "../apb/apb_analyzer.h"
 #include "../apb/apb_manager.h"
 #include "../axi/axi_analyzer.h"
@@ -70,6 +72,7 @@ extern long long g_fsdb_size;
 extern unsigned long long g_fsdb_dev;
 extern unsigned long long g_fsdb_inode;
 extern ApbAnalyzer g_apb_analyzer;
+extern AhbAnalyzer g_ahb_analyzer;
 extern AxiAnalyzer g_axi_analyzer;
 extern EventAnalyzer g_event_analyzer;
 extern FILE* g_debug_log;
@@ -113,6 +116,10 @@ StoreResult read_apb_from_registry(
     const std::string& session_id,
     const char* name,
     ApbConfig& out_config);
+StoreResult read_ahb_from_registry(
+    const std::string& session_id,
+    const char* name,
+    AhbConfig& out_config);
 StoreResult read_axi_from_registry(
     const std::string& session_id,
     const char* name,
@@ -131,6 +138,7 @@ void handle_apb_prev(int client_fd, const char* name, int filter, bool json);
 void handle_apb_last(int client_fd, const char* name, int filter, bool json);
 std::string format_apb_txn_with_type(const ApbTransaction* txn);
 Json apb_txn_to_json(const ApbTransaction* txn, bool include_type);
+Json ahb_txn_to_json(const AhbTransfer* txn, bool include_type);
 bool ensure_axi_analyzed(int client_fd, const char* name);
 std::string format_axi_txn(const AxiTransaction* txn);
 Json axi_txn_to_json(const AxiTransaction* txn, bool verbose = false);

@@ -8,6 +8,7 @@
 #include "core/output/completeness.h"
 #include "core/value/logic_value.h"
 #include "waveform/apb/apb_analyzer.h"
+#include "waveform/apb/apb_transaction_json.h"
 #include "waveform/apb/apb_manager.h"
 
 #include <algorithm>
@@ -29,6 +30,8 @@ Json apb_transaction_json(const xdebug_waveform::ApbTransaction& txn) {
             txn.data, 'h', txn.data_width));
     out["is_write"] = txn.is_write;
     out["has_error"] = txn.has_error;
+    xdebug_waveform::append_apb_attribute_json(out, xdebug_waveform::g_fsdb_file,
+                                               txn);
     return out;
 }
 

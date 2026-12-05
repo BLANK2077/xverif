@@ -1548,6 +1548,14 @@
         "pslverr": {
           "type": "string",
           "minLength": 1
+        },
+        "pstrb": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pprot": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": false,

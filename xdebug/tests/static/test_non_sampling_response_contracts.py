@@ -56,6 +56,13 @@ non_sampling_success_response_variants = (
 
 
 EXPECTED_ACTIONS = {
+    "ahb.config.list",
+    "ahb.config.load",
+    "ahb.export",
+    "ahb.query",
+    "ahb.statistics",
+    "ahb.transaction.cursor",
+    "ahb.transfer_window",
     "apb.config.list",
     "apb.config.load",
     "apb.export",
@@ -272,7 +279,7 @@ def _assert_pair_invalid(
 
 def test_exact_action_and_external_definition_coverage() -> None:
     assert set(NON_SAMPLING_RESPONSE_ACTIONS) == EXPECTED_ACTIONS
-    assert len(NON_SAMPLING_RESPONSE_ACTIONS) == 54
+    assert len(NON_SAMPLING_RESPONSE_ACTIONS) == 61
     assert non_sampling_required_external_definitions() == {
         "commonBlock",
         "logicValue",
@@ -307,7 +314,7 @@ def test_all_reachable_variants_have_valid_minimal_witnesses() -> None:
             )
     # C10 adds one strictly paired internal-JSON-incomplete variant to each
     # of trace.driver and trace.load.
-    assert variant_count == 134
+    assert variant_count == 147
 
 
 def test_all_registered_success_examples_match_a_correlated_variant() -> None:
@@ -343,8 +350,8 @@ def test_all_registered_success_examples_match_a_correlated_variant() -> None:
                     f"{errors[0].message}"
                 )
     # C10 registers one canonical trace.driver incomplete-analysis witness.
-    assert response_count == 65
-    assert witness_count == 64
+    assert response_count == 73
+    assert witness_count == 72
     assert not failures, "\n".join(failures)
 
 

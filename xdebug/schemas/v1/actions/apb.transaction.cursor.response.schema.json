@@ -1705,6 +1705,21 @@
         "has_error": {
           "type": "boolean"
         },
+        "pstrb": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pprot": {
+          "type": "string",
+          "minLength": 1
+        },
+        "security": {
+          "enum": [
+            "secure",
+            "non_secure",
+            "unknown"
+          ]
+        },
         "is_write": {
           "type": "boolean"
         }

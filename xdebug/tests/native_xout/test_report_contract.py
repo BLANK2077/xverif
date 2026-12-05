@@ -31,7 +31,7 @@ def test_matrix_has_exact_runtime_action_inventory(repo_root: Path) -> None:
     )
     runtime_actions = {item["name"] for item in specs["actions"]}
     matrix_actions = {item.action for item in CASES}
-    assert len(CASES) == len(matrix_actions) == 73
+    assert len(CASES) == len(matrix_actions) == 80
     assert matrix_actions == runtime_actions
 
 
@@ -113,7 +113,7 @@ def _complete_final_report(path: Path) -> None:
         request={"action": f"action.{index:02d}"}, command=("xdebug", "-"),
         returncode=0, stdout=f"body {index}\n".encode(), stderr=b"",
         elapsed_ms=index, timed_out=False,
-    ) for index in range(73))
+    ) for index in range(80))
     write_report(path, rows)
 
 
@@ -168,14 +168,14 @@ def test_specialized_current_layout_is_a_protected_contract() -> None:
 
 
 def test_native_matrix_role_counts_are_frozen(repo_root: Path) -> None:
-    assert len(CASES) == 73
+    assert len(CASES) == 80
     assert len(ERROR_CASES) == 9
     value_format_actions = {
         item.action for item in CASES
         if _request_schema_exposes_value_format(repo_root, item.action)
     }
-    assert len(value_format_actions) == 31
-    assert len(value_format_actions) * 2 == 62
+    assert len(value_format_actions) == 36
+    assert len(value_format_actions) * 2 == 72
     assert 3 == len(("hex", "bin", "dec"))
 
     reusable_prerequisites = {
@@ -198,17 +198,17 @@ def test_native_matrix_role_counts_are_frozen(repo_root: Path) -> None:
     disposable_sessions = sum(
         item.prerequisite == "disposable_session" for item in CASES
     )
-    assert len(resource_sessions) == 7
-    assert len(reusable_prerequisites) == 14
+    assert len(resource_sessions) == 8
+    assert len(reusable_prerequisites) == 15
     assert disposable_sessions == 1
-    assert len(resource_sessions) + len(reusable_prerequisites) + disposable_sessions == 22
-    assert len(resource_sessions) + 1 == 8  # session.open primary is also torn down
+    assert len(resource_sessions) + len(reusable_prerequisites) + disposable_sessions == 24
+    assert len(resource_sessions) + 1 == 9  # session.open primary is also torn down
 
 
 def test_external_transcript_contracts_do_not_expand_primary_matrix() -> None:
     assert set(EXTERNAL_PROTECTION_CASES) == {"008", "012", "013"}
     matrix_actions = {item.action for item in CASES}
-    assert len(CASES) == len(matrix_actions) == 73
+    assert len(CASES) == len(matrix_actions) == 80
     assert {
         item["action"] for item in EXTERNAL_PROTECTION_CASES.values()
     } <= matrix_actions
@@ -244,8 +244,13 @@ def test_vip_configs_match_runtime_schema_and_real_fixture_shape(
     assert set(replacements["$AXI_CONFIG"]) == axi_channels | {
         "clock", "reset", "edge",
     }
+    assert set(replacements["$AHB_CONFIG"]) == {
+        "haddr", "htrans", "hwrite", "hburst", "hsize",
+        "hready", "hresp", "hwdata", "hrdata",
+        "clock", "reset", "edge",
+    }
     by_action = {item.action: item for item in CASES}
-    for action in ("apb.config.load", "axi.config.load"):
+    for action in ("ahb.config.load", "apb.config.load", "axi.config.load"):
         case = by_action[action]
         request = {
             "api_version": "xdebug.v1", "action": action,

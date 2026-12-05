@@ -40,7 +40,10 @@
         "addr": "32'h00001020",
         "data": "32'h00000012",
         "is_write": false,
-        "has_error": false
+        "has_error": false,
+        "pstrb": "4'h0",
+        "pprot": "3'h0",
+        "security": "secure"
       }
     ]
   },

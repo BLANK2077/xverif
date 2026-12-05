@@ -54,6 +54,7 @@ markers = [
   "waveform: legacy marker retained only during catalog migration",
   "combined: legacy marker retained only during catalog migration",
   "active_trace: legacy marker retained only during catalog migration",
+  "ahb: legacy marker retained only during catalog migration",
   "apb: legacy marker retained only during catalog migration",
   "axi: legacy marker retained only during catalog migration",
   "stream: legacy marker retained only during catalog migration",

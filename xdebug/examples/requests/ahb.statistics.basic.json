@@ -1,0 +1,20 @@
+{
+  "api_version": "xdebug.v1",
+  "action": "ahb.statistics",
+  "target": {
+    "session_id": "case_a"
+  },
+  "args": {
+    "name": "ahb0",
+    "filter": {
+      "direction": "all",
+      "address": {
+        "mode": "exact",
+        "values": [
+          "'h0",
+          "'h4"
+        ]
+      }
+    }
+  }
+}

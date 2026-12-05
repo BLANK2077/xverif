@@ -14,6 +14,7 @@
     {"id": "npi", "kind": "npi"},
     {"id": "vcs", "kind": "vcs"},
     {"id": "vcs_uvm", "kind": "vcs_uvm"},
+    {"id": "vip_ahb", "kind": "svt_vip", "protocol": "ahb"},
     {"id": "vip_apb", "kind": "svt_vip", "protocol": "apb"},
     {"id": "vip_axi", "kind": "svt_vip", "protocol": "axi"},
     {"id": "vendored_xif", "kind": "vendored_xif"},

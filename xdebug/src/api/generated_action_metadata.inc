@@ -22,6 +22,198 @@
 }
 {
     ActionSpec spec;
+    spec.name = "ahb.config.list";
+    spec.category = "waveform";
+    spec.status = action_status_from_string("stable");
+    spec.resource = resource_requirement_from_string("waveform");
+    spec.handler_kind = "engine_forward";
+    spec.request_schema = "schemas/v1/actions/ahb.config.list.request.schema.json";
+    spec.response_schema = "schemas/v1/actions/ahb.config.list.response.schema.json";
+    spec.request_examples = {"examples/requests/ahb.config.list.basic.json"};
+    spec.response_examples = {"examples/responses/ahb.config.list.basic.json"};
+    spec.args.required = {};
+    spec.description_en = "List saved AHB interface configurations.";
+    spec.description_zh = "列出 AHB 配置。";
+    spec.purposes = {"discover"};
+    spec.use_when = {"Need to discover saved AHB interface names before selecting one, without decoding transfers."};
+    spec.do_not_use_when = {"Do not use it to register a configuration or inspect AHB transfers."};
+    spec.alternatives = Json::array();
+    spec.alternatives.push_back({{"action", "ahb.config.load" }, {"when", "Register or replace an AHB interface configuration." }});
+    spec.alternatives.push_back({{"action", "ahb.query" }, {"when", "Inspect decoded AHB transfers." }});
+    registry.register_spec(spec);
+}
+{
+    ActionSpec spec;
+    spec.name = "ahb.config.load";
+    spec.category = "waveform";
+    spec.status = action_status_from_string("stable");
+    spec.resource = resource_requirement_from_string("waveform");
+    spec.handler_kind = "engine_forward";
+    spec.request_schema = "schemas/v1/actions/ahb.config.load.request.schema.json";
+    spec.response_schema = "schemas/v1/actions/ahb.config.load.response.schema.json";
+    spec.request_examples = {"examples/requests/ahb.config.load.basic.json"};
+    spec.response_examples = {"examples/responses/ahb.config.load.basic.json"};
+    spec.args.required = {"name"};
+    spec.description_en = "Load and validate an AHB interface configuration.";
+    spec.description_zh = "加载 AHB 配置。";
+    spec.purposes = {"configure"};
+    spec.use_when = {"Have an inline AHB signal mapping or config file that must be registered and validated before querying transfers."};
+    spec.do_not_use_when = {"Do not use it to enumerate saved names or query decoded AHB activity."};
+    spec.alternatives = Json::array();
+    spec.alternatives.push_back({{"action", "ahb.config.list" }, {"when", "Discover saved AHB configuration names." }});
+    spec.alternatives.push_back({{"action", "ahb.query" }, {"when", "Inspect transfers from a loaded interface." }});
+    {
+        ActionRecommendation recommendation;
+        recommendation.action = "value.at";
+        recommendation.purpose = "按一个或多个指定时间读取单信号、命名信号列表或接口配置维护的值。";
+        spec.recommended_actions.push_back(recommendation);
+    }
+    {
+        ActionRecommendation recommendation;
+        recommendation.action = "ahb.query";
+        recommendation.purpose = "按方向以及 exact、range 或 mask 地址条件查询已完成 AHB transfer。";
+        spec.recommended_actions.push_back(recommendation);
+    }
+    {
+        ActionRecommendation recommendation;
+        recommendation.action = "ahb.export";
+        recommendation.purpose = "预览或导出完整时间范围内过滤后的 AHB 事务。";
+        spec.recommended_actions.push_back(recommendation);
+    }
+    {
+        ActionRecommendation recommendation;
+        recommendation.action = "ahb.transaction.cursor";
+        recommendation.purpose = "在 AHB transfer 间移动游标。";
+        spec.recommended_actions.push_back(recommendation);
+    }
+    {
+        ActionRecommendation recommendation;
+        recommendation.action = "ahb.statistics";
+        recommendation.purpose = "按方向和地址过滤统计已完成 AHB transfer。";
+        spec.recommended_actions.push_back(recommendation);
+    }
+    {
+        ActionRecommendation recommendation;
+        recommendation.action = "ahb.transfer_window";
+        recommendation.purpose = "实验性 AHB 窗口分析。";
+        spec.recommended_actions.push_back(recommendation);
+    }
+    registry.register_spec(spec);
+}
+{
+    ActionSpec spec;
+    spec.name = "ahb.query";
+    spec.category = "waveform";
+    spec.status = action_status_from_string("stable");
+    spec.resource = resource_requirement_from_string("waveform");
+    spec.handler_kind = "engine_forward";
+    spec.request_schema = "schemas/v1/actions/ahb.query.request.schema.json";
+    spec.response_schema = "schemas/v1/actions/ahb.query.response.schema.json";
+    spec.request_examples = {"examples/requests/ahb.query.basic.json"};
+    spec.response_examples = {"examples/responses/ahb.query.basic.json"};
+    spec.args.required = {"name"};
+    spec.description_en = "Query completed AHB transfers with direction and exact, range, or mask address filters.";
+    spec.description_zh = "按方向以及 exact、range 或 mask 地址条件查询已完成 AHB transfer。";
+    spec.purposes = {"query"};
+    spec.use_when = {"Need completed AHB transfer counts or rows filtered by direction and a canonical exact/range/mask address object."};
+    spec.do_not_use_when = {"Do not use it for AXI channel semantics, custom valid-ready fields, or a focused signal window around one AHB transfer."};
+    spec.alternatives = Json::array();
+    spec.alternatives.push_back({{"action", "ahb.export" }, {"when", "Persist the complete filtered AHB transaction set as TSV or CSV." }});
+    spec.alternatives.push_back({{"action", "ahb.statistics" }, {"when", "Need aggregate AHB counts and unresolved-filter diagnostics without transaction rows." }});
+    spec.alternatives.push_back({{"action", "ahb.transfer_window" }, {"when", "Inspect signal evidence around one AHB transfer." }});
+    registry.register_spec(spec);
+}
+{
+    ActionSpec spec;
+    spec.name = "ahb.statistics";
+    spec.category = "waveform";
+    spec.status = action_status_from_string("stable");
+    spec.resource = resource_requirement_from_string("waveform");
+    spec.handler_kind = "engine_forward";
+    spec.request_schema = "schemas/v1/actions/ahb.statistics.request.schema.json";
+    spec.response_schema = "schemas/v1/actions/ahb.statistics.response.schema.json";
+    spec.request_examples = {"examples/requests/ahb.statistics.basic.json"};
+    spec.response_examples = {"examples/responses/ahb.statistics.basic.json"};
+    spec.args.required = {"name"};
+    spec.description_en = "Count completed AHB transfers with optional direction and address filters.";
+    spec.description_zh = "按方向和地址过滤统计已完成 AHB transfer。";
+    spec.purposes = {"analyze"};
+    spec.use_when = {"Count completed AHB read and write transfers after applying protocol filters."};
+    spec.do_not_use_when = {"Inspecting individual AHB transaction payloads or pending transfers."};
+    spec.alternatives = Json::array();
+    spec.alternatives.push_back({{"action", "ahb.query" }, {"when", "Inspect individual filtered AHB transactions and payloads." }});
+    spec.alternatives.push_back({{"action", "ahb.export" }, {"when", "Persist the complete filtered AHB transaction set as TSV or CSV." }});
+    spec.alternatives.push_back({{"action", "ahb.transfer_window" }, {"when", "Inspect raw signal evidence around one selected AHB transfer." }});
+    registry.register_spec(spec);
+}
+{
+    ActionSpec spec;
+    spec.name = "ahb.transaction.cursor";
+    spec.category = "waveform";
+    spec.status = action_status_from_string("stable");
+    spec.resource = resource_requirement_from_string("waveform");
+    spec.handler_kind = "engine_forward";
+    spec.request_schema = "schemas/v1/actions/ahb.transaction.cursor.request.schema.json";
+    spec.response_schema = "schemas/v1/actions/ahb.transaction.cursor.response.schema.json";
+    spec.request_examples = {"examples/requests/ahb.transaction.cursor.basic.json"};
+    spec.response_examples = {"examples/responses/ahb.transaction.cursor.basic.json"};
+    spec.args.required = {"name", "op"};
+    spec.description_en = "Move a cursor across AHB transfers.";
+    spec.description_zh = "在 AHB transfer 间移动游标。";
+    spec.purposes = {"query"};
+    spec.use_when = {"Need stateful begin/next/prev navigation through decoded AHB transfers one item at a time."};
+    spec.do_not_use_when = {"Do not use it for arbitrary waveform time bookmarks or bulk AHB filtering."};
+    spec.alternatives = Json::array();
+    spec.alternatives.push_back({{"action", "waveform.cursor.set" }, {"when", "Store an arbitrary waveform time bookmark." }});
+    spec.alternatives.push_back({{"action", "ahb.query" }, {"when", "Filter or enumerate AHB transfers." }});
+    registry.register_spec(spec);
+}
+{
+    ActionSpec spec;
+    spec.name = "ahb.export";
+    spec.category = "waveform";
+    spec.status = action_status_from_string("stable");
+    spec.resource = resource_requirement_from_string("waveform");
+    spec.handler_kind = "engine_forward";
+    spec.request_schema = "schemas/v1/actions/ahb.export.request.schema.json";
+    spec.response_schema = "schemas/v1/actions/ahb.export.response.schema.json";
+    spec.request_examples = {"examples/requests/ahb.export.basic.json", "examples/requests/ahb.export.written.json"};
+    spec.response_examples = {"examples/responses/ahb.export.basic.json", "examples/responses/ahb.export.written.json"};
+    spec.args.required = {"name", "time_range"};
+    spec.description_en = "Preview or export filtered AHB transactions from one complete time range.";
+    spec.description_zh = "预览或导出完整时间范围内过滤后的 AHB 事务。";
+    spec.purposes = {"export"};
+    spec.use_when = {"Need a bounded in-response AHB preview or one complete TSV/CSV transaction artifact plus metadata."};
+    spec.do_not_use_when = {"Do not use it for aggregate-only AHB counts, interactive transaction selection, AXI semantics, or generic valid-ready streams."};
+    spec.alternatives = Json::array();
+    spec.alternatives.push_back({{"action", "ahb.query" }, {"when", "Interactively select or inspect AHB transactions without creating an artifact." }});
+    spec.alternatives.push_back({{"action", "ahb.statistics" }, {"when", "Need only aggregate AHB counts and unresolved-filter diagnostics." }});
+    registry.register_spec(spec);
+}
+{
+    ActionSpec spec;
+    spec.name = "ahb.transfer_window";
+    spec.category = "waveform";
+    spec.status = action_status_from_string("experimental");
+    spec.resource = resource_requirement_from_string("waveform");
+    spec.handler_kind = "engine_forward";
+    spec.request_schema = "schemas/v1/actions/ahb.transfer_window.request.schema.json";
+    spec.response_schema = "schemas/v1/actions/ahb.transfer_window.response.schema.json";
+    spec.request_examples = {"examples/requests/ahb.transfer_window.basic.json"};
+    spec.response_examples = {"examples/responses/ahb.transfer_window.basic.json"};
+    spec.args.required = {"name"};
+    spec.description_en = "Inspect the waveform window around an AHB transfer.";
+    spec.description_zh = "实验性 AHB 窗口分析。";
+    spec.purposes = {"analyze"};
+    spec.use_when = {"Have one AHB transfer index and need the surrounding raw-signal timing evidence."};
+    spec.do_not_use_when = {"Do not use it to enumerate many AHB transfers or return aggregate protocol counts."};
+    spec.alternatives = Json::array();
+    spec.alternatives.push_back({{"action", "ahb.query" }, {"when", "Select AHB transfers by direction, address, or index." }});
+    spec.alternatives.push_back({{"action", "ahb.statistics" }, {"when", "Return aggregate AHB counts." }});
+    registry.register_spec(spec);
+}
+{
+    ActionSpec spec;
     spec.name = "apb.config.list";
     spec.category = "waveform";
     spec.status = action_status_from_string("stable");

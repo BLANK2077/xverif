@@ -651,6 +651,10 @@ def test_time_ranges_session_transport_and_targets_are_unambiguous() -> None:
 AUDITED_BROAD_CONSUMER_FILES = {
     "api/dispatcher.cpp": "catalog/batch/session target envelope dispatch",
     "engine/service/actions/combined/trace_x_origin.cpp": "closed limits object",
+    "engine/service/actions/protocol/ahb_config_load.cpp": "strict AHB config parser",
+    "engine/service/actions/protocol/ahb_export.cpp": "closed AHB export/filter/output parser",
+    "engine/service/actions/protocol/ahb_query.cpp": "closed AHB query and filter parser",
+    "engine/service/actions/protocol/ahb_statistics.cpp": "closed AHB statistics filter",
     "engine/service/actions/protocol/apb_config_load.cpp": "strict APB config parser",
     "engine/service/actions/protocol/apb_export.cpp": "closed APB export/filter/output parser",
     "engine/service/actions/protocol/apb_query.cpp": "closed APB query and filter parser",

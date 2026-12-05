@@ -27,6 +27,13 @@ DATA_POINTER = "/data"
 
 NON_SAMPLING_RESPONSE_ACTIONS = frozenset(
     {
+        "ahb.config.list",
+        "ahb.config.load",
+        "ahb.export",
+        "ahb.query",
+        "ahb.statistics",
+        "ahb.transaction.cursor",
+        "ahb.transfer_window",
         "apb.config.list",
         "apb.config.load",
         "apb.export",
@@ -415,6 +422,8 @@ def _apb_config_schema() -> Schema:
         "prdata": _string(),
         "pready": _string(),
         "pslverr": _string(),
+        "pstrb": _string(),
+        "pprot": _string(),
     }
     return _edge_closed(
         properties,
@@ -606,6 +615,9 @@ def _apb_transaction_schema(*, include_type: bool) -> Schema:
         "addr": _string(),
         "data": _string(),
         "has_error": {"type": "boolean"},
+        "pstrb": _string(),
+        "pprot": _string(),
+        "security": {"enum": ["secure", "non_secure", "unknown"]},
     }
     required = ["time", "addr", "data", "has_error"]
     if include_type:
@@ -614,6 +626,82 @@ def _apb_transaction_schema(*, include_type: bool) -> Schema:
     else:
         properties["is_write"] = {"type": "boolean"}
         required.append("is_write")
+    return _closed(properties, required)
+
+
+def _ahb_config_schema() -> Schema:
+    properties = {
+        "name": _string(),
+        "sampling_mode": {"const": "clock_edge"},
+        "clock": _string(),
+        "edge": {"enum": ["posedge", "negedge", "dual"]},
+        "sample_point": {"enum": ["before", "after"]},
+        "reset": _ref("reset"),
+        "haddr": _string(),
+        "htrans": _string(),
+        "hwrite": _string(),
+        "hready": _string(),
+        "hresp": _string(),
+        "hwdata": _string(),
+        "hrdata": _string(),
+        "hburst": _string(),
+        "hsize": _string(),
+        "hprot": _string(),
+        "hnonsec": _string(),
+    }
+    return _edge_closed(
+        properties,
+        (
+            "name",
+            "sampling_mode",
+            "clock",
+            "edge",
+            "reset",
+            "haddr",
+            "htrans",
+            "hwrite",
+            "hready",
+            "hresp",
+            "hwdata",
+            "hrdata",
+        ),
+    )
+
+
+def _ahb_transaction_schema(*, include_type: bool) -> Schema:
+    properties = {
+        "time": _string(),
+        "addr_time": _string(),
+        "addr": _string(),
+        "data": _string(),
+        "burst": _string(),
+        "size": _string(),
+        "beat_index": _integer(),
+        "burst_length": _integer(),
+        "wait_cycles": _integer(),
+        "has_error": {"type": "boolean"},
+        "prot": _string(),
+        "nonsec": _string(),
+        "security": {"enum": ["secure", "non_secure", "unknown"]},
+    }
+    required = [
+        "time",
+        "addr_time",
+        "addr",
+        "data",
+        "burst",
+        "size",
+        "beat_index",
+        "burst_length",
+        "wait_cycles",
+        "has_error",
+    ]
+    if include_type:
+        properties["type"] = {"enum": ["WR", "RD"]}
+        required.insert(1, "type")
+    else:
+        properties["direction"] = {"enum": ["read", "write"]}
+        required.insert(1, "direction")
     return _closed(properties, required)
 
 
@@ -1214,10 +1302,17 @@ def _definitions() -> dict[str, Schema]:
             },
             ("begin", "end"),
         ),
+        "nonSamplingAhbConfig": _ahb_config_schema(),
         "nonSamplingApbConfig": _apb_config_schema(),
         "nonSamplingEventConfig": _event_config_schema(),
         "nonSamplingAxiConfig": _axi_config_schema(),
         "nonSamplingAxiValidation": _axi_validation_schema(),
+        "nonSamplingAhbTransaction": _ahb_transaction_schema(
+            include_type=False
+        ),
+        "nonSamplingAhbWindowTransaction": _ahb_transaction_schema(
+            include_type=True
+        ),
         "nonSamplingApbTransaction": _apb_transaction_schema(
             include_type=False
         ),
@@ -1310,6 +1405,8 @@ def _protocol_statistics_filter_schema(*, axi: bool) -> Schema:
     }
     if axi:
         base["ids"] = _array(_string(), min_items=1)
+    else:
+        base["security"] = {"enum": ["all", "secure", "non_secure"]}
     absent = _closed(base, ("direction",))
     exact_props = copy.deepcopy(base)
     exact_props["address"] = _closed(
@@ -1348,31 +1445,46 @@ def _protocol_statistics_filter_schema(*, axi: bool) -> Schema:
 
 
 def _protocol_statistics_contract(action: str, *, axi: bool) -> tuple[NonSamplingSuccessVariant, ...]:
+    summary_properties = {
+        "name": _string(),
+        "scanned_transaction_count": _integer(),
+        "matched_transaction_count": _integer(),
+        "matched_read_count": _integer(),
+        "matched_write_count": _integer(),
+        "unresolved_transaction_count": _integer(),
+        "filter_applied": {"type": "boolean"},
+        "analysis_quality": {"enum": ["complete", "ambiguous"]},
+        "full_scan_count": _integer(),
+        **_value_width_properties(),
+    }
+    summary_required = [
+        "name",
+        "scanned_transaction_count",
+        "matched_transaction_count",
+        "matched_read_count",
+        "matched_write_count",
+        "unresolved_transaction_count",
+        "filter_applied",
+        "analysis_quality",
+        "full_scan_count",
+    ]
+    if not axi:
+        summary_properties.update(
+            {
+                "matched_secure_count": _integer(),
+                "matched_nonsecure_count": _integer(),
+                "unresolved_security_count": _integer(),
+            }
+        )
+        summary_required.extend(
+            [
+                "matched_secure_count",
+                "matched_nonsecure_count",
+                "unresolved_security_count",
+            ]
+        )
     summary = _summary(
-        {
-            "name": _string(),
-            "scanned_transaction_count": _integer(),
-            "matched_transaction_count": _integer(),
-            "matched_read_count": _integer(),
-            "matched_write_count": _integer(),
-            "unresolved_transaction_count": _integer(),
-            "filter_applied": {"type": "boolean"},
-            "analysis_quality": {"enum": ["complete", "ambiguous"]},
-            "full_scan_count": _integer(),
-            **_value_width_properties(),
-        },
-        (
-            "name",
-            "scanned_transaction_count",
-            "matched_transaction_count",
-            "matched_read_count",
-            "matched_write_count",
-            "unresolved_transaction_count",
-            "filter_applied",
-            "analysis_quality",
-            "full_scan_count",
-        ),
-        complete=True,
+        summary_properties, tuple(summary_required), complete=True
     )
     data = _closed(
         {
@@ -1580,6 +1692,9 @@ def _apb_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
             "addr": _string(),
             "data": _string(),
             "has_error": {"type": "boolean"},
+            "pstrb": _string(),
+            "pprot": _string(),
+            "security": {"enum": ["secure", "non_secure", "unknown"]},
         },
         ("time", "direction", "addr", "data", "has_error"),
     )
@@ -1801,7 +1916,9 @@ def _axi_query_contract() -> tuple[NonSamplingSuccessVariant, ...]:
     )
 
 
-def _transaction_cursor_contract(*, axi: bool) -> tuple[NonSamplingSuccessVariant, ...]:
+def _transaction_cursor_contract(
+    *, transaction_ref: str
+) -> tuple[NonSamplingSuccessVariant, ...]:
     common = {
         "name": _string(),
         "op": {"enum": ["begin", "next", "prev", "last"]},
@@ -1829,11 +1946,7 @@ def _transaction_cursor_contract(*, axi: bool) -> tuple[NonSamplingSuccessVarian
     missing_props = copy.deepcopy(common)
     missing_props["found"] = {"const": False}
     missing_props["index"] = {"type": "null"}
-    transaction = (
-        _ref("nonSamplingAxiTransaction")
-        if axi
-        else _ref("nonSamplingApbTransaction")
-    )
+    transaction = _ref(transaction_ref)
     return (
         _variant(
             "found",
@@ -2146,6 +2259,268 @@ def _apb_transfer_window_contract() -> tuple[NonSamplingSuccessVariant, ...]:
                 {
                     "transactions": _array(
                         _ref("nonSamplingApbWindowTransaction")
+                    )
+                },
+                ("transactions",),
+            ),
+        ),
+    )
+
+
+def _ahb_config_list_contract() -> tuple[NonSamplingSuccessVariant, ...]:
+    return (
+        _variant(
+            "list",
+            _summary({"count": _integer()}, ("count",)),
+            _closed(
+                {"configs": _array(_ref("nonSamplingAhbConfig"))},
+                ("configs",),
+            ),
+        ),
+        _variant(
+            "named",
+            _summary(
+                {"name": _string(), "status": {"const": "found"}},
+                ("name", "status"),
+            ),
+            _closed(
+                {"config": _ref("nonSamplingAhbConfig")},
+                ("config",),
+            ),
+        ),
+    )
+
+
+def _ahb_config_load_contract() -> tuple[NonSamplingSuccessVariant, ...]:
+    return (
+        _variant(
+            "loaded",
+            _summary(
+                {"name": _string(), "status": {"const": "loaded"}},
+                ("name", "status"),
+            ),
+            _closed(
+                {
+                    "config": _ref("nonSamplingAhbConfig"),
+                    "recommended_actions": _recommended_actions(),
+                },
+                ("config", "recommended_actions"),
+            ),
+        ),
+    )
+
+
+def _ahb_query_contract() -> tuple[NonSamplingSuccessVariant, ...]:
+    filter_schema = _protocol_query_echo_filter(axi=False)
+    common = {
+        "name": _string(),
+        "direction": {"enum": ["all", "read", "write"]},
+        # The engine injects these when a rendered AHB literal is unsized.
+        **_value_width_properties(),
+    }
+    count = _variant(
+        "count",
+        _summary(
+            {**common, "query_mode": {"const": "count"}},
+            ("name", "direction", "query_mode"),
+            complete=True,
+        ),
+        _closed({"filter": filter_schema}, ("filter",)),
+    )
+    listed = _variant(
+        "list",
+        _summary(
+            {**common, "query_mode": {"const": "list"}},
+            ("name", "direction", "query_mode"),
+            complete=True,
+        ),
+        _closed(
+            {
+                "filter": filter_schema,
+                "transactions": _array(
+                    _ref("nonSamplingAhbTransaction")
+                )
+            },
+            ("filter", "transactions"),
+        ),
+    )
+    single_found = _variant(
+        "single_found",
+        _summary(
+            {
+                **common,
+                "query_mode": {"enum": ["index", "last"]},
+                "found": {"const": True},
+            },
+            ("name", "direction", "query_mode", "found"),
+            complete=True,
+        ),
+        _closed(
+            {
+                "filter": filter_schema,
+                "transaction": _ref("nonSamplingAhbTransaction"),
+            },
+            ("filter", "transaction"),
+        ),
+    )
+    single_not_found = _variant(
+        "single_not_found",
+        _summary(
+            {
+                **common,
+                "query_mode": {"enum": ["index", "last"]},
+                "found": {"const": False},
+            },
+            ("name", "direction", "query_mode", "found"),
+            complete=True,
+        ),
+        _closed({"filter": filter_schema}, ("filter",)),
+    )
+    return count, listed, single_found, single_not_found
+
+
+def _ahb_statistics_contract() -> tuple[NonSamplingSuccessVariant, ...]:
+    summary = _summary(
+        {
+            "name": _string(),
+            "scanned_transaction_count": _integer(),
+            "matched_transaction_count": _integer(),
+            "matched_read_count": _integer(),
+            "matched_write_count": _integer(),
+            "unresolved_transaction_count": _integer(),
+            "error_transaction_count": _integer(),
+            "dropped_pending_count": _integer(),
+            "total_wait_cycles": _integer(),
+            "filter_applied": {"type": "boolean"},
+            "analysis_quality": {"enum": ["complete", "ambiguous"]},
+            "full_scan_count": _integer(),
+            "matched_secure_count": _integer(),
+            "matched_nonsecure_count": _integer(),
+            "unresolved_security_count": _integer(),
+            **_value_width_properties(),
+        },
+        (
+            "name",
+            "scanned_transaction_count",
+            "matched_transaction_count",
+            "matched_read_count",
+            "matched_write_count",
+            "unresolved_transaction_count",
+            "error_transaction_count",
+            "dropped_pending_count",
+            "total_wait_cycles",
+            "filter_applied",
+            "analysis_quality",
+            "full_scan_count",
+            "matched_secure_count",
+            "matched_nonsecure_count",
+            "unresolved_security_count",
+        ),
+        complete=True,
+    )
+    data = _closed(
+        {
+            "filter": _protocol_statistics_filter_schema(axi=False),
+            "notes": _closed(
+                {"unresolved_transaction_count": _string()},
+                ("unresolved_transaction_count",),
+            ),
+        },
+        ("filter", "notes"),
+    )
+    return (_variant("statistics", summary, data),)
+
+
+def _ahb_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
+    export_row = _ref("nonSamplingAhbTransaction")
+    common = {
+        "name": _string(),
+        "direction": {"enum": ["all", "read", "write"]},
+        "scanned_transaction_count": _integer(),
+        "in_range_transaction_count": _integer(),
+        "matched_transaction_count": _integer(),
+        "matched_write_count": _integer(),
+        "matched_read_count": _integer(),
+        "unresolved_filter_count": _integer(),
+        "preview_row_count": _integer(),
+        "sample_count": _integer(),
+        "full_scan_count": _integer(),
+        "requested_range": _ref("nonSamplingTimeRange"),
+        "scanned_range": _ref("nonSamplingTimeRange"),
+        **_value_width_properties(),
+    }
+    common_required = tuple(common)
+    preview = _variant(
+        "preview",
+        _summary(
+            {
+                **common,
+                "status": {"const": "preview"},
+                "output_written": {"const": False},
+            },
+            (*common_required, "status", "output_written"),
+            complete=True,
+        ),
+        _closed(
+            {
+                "preview": _array(
+                    export_row,
+                    max_items=8,
+                )
+            },
+            ("preview",),
+        ),
+    )
+    written = _variant(
+        "written",
+        _summary(
+            {
+                **common,
+                "status": {"const": "written"},
+                "output_written": {"const": True},
+                "artifact_bytes": _integer(),
+                "output": _closed(
+                    {
+                        "path": _string(),
+                        "data_path": _string(),
+                        "meta_path": _string(),
+                        "file_format": {"enum": ["tsv", "csv"]},
+                    },
+                    ("path", "data_path", "meta_path", "file_format"),
+                ),
+            },
+            (
+                *common_required,
+                "status",
+                "output_written",
+                "artifact_bytes",
+                "output",
+            ),
+            complete=True,
+        ),
+        _closed({}),
+    )
+    return preview, written
+
+
+def _ahb_transfer_window_contract() -> tuple[NonSamplingSuccessVariant, ...]:
+    return (
+        _variant(
+            "window",
+            _summary(
+                {
+                    "name": _string(),
+                    "begin": _string(),
+                    "end": _string(),
+                    **_value_width_properties(),
+                },
+                ("name", "begin", "end"),
+                complete=True,
+            ),
+            _closed(
+                {
+                    "transactions": _array(
+                        _ref("nonSamplingAhbWindowTransaction")
                     )
                 },
                 ("transactions",),
@@ -4809,6 +5184,15 @@ NON_SAMPLING_EXTERNAL_DEFINITIONS = frozenset(
 
 
 _CONTRACT_BUILDERS = {
+    "ahb.config.list": _ahb_config_list_contract,
+    "ahb.config.load": _ahb_config_load_contract,
+    "ahb.export": _ahb_export_contract,
+    "ahb.query": _ahb_query_contract,
+    "ahb.statistics": _ahb_statistics_contract,
+    "ahb.transaction.cursor": lambda: _transaction_cursor_contract(
+        transaction_ref="nonSamplingAhbTransaction"
+    ),
+    "ahb.transfer_window": _ahb_transfer_window_contract,
     "apb.config.list": _apb_config_list_contract,
     "apb.config.load": _apb_config_load_contract,
     "apb.export": _apb_export_contract,
@@ -4818,7 +5202,7 @@ _CONTRACT_BUILDERS = {
         axi=False,
     ),
     "apb.transaction.cursor": lambda: _transaction_cursor_contract(
-        axi=False
+        transaction_ref="nonSamplingApbTransaction"
     ),
     "apb.transfer_window": _apb_transfer_window_contract,
     "axi.analysis": _axi_analysis_contract,
@@ -4835,7 +5219,7 @@ _CONTRACT_BUILDERS = {
         axi=True,
     ),
     "axi.transaction.cursor": lambda: _transaction_cursor_contract(
-        axi=True
+        transaction_ref="nonSamplingAxiTransaction"
     ),
     "event.config.list": _event_config_list_contract,
     "event.config.load": _event_config_load_contract,

@@ -118,7 +118,7 @@ bool parse_apb_config(const Json& j, ApbConfig& c, std::string& err) {
             "APB",
             {"clock", "edge", "sample_point", "reset", "paddr",
              "psel", "penable", "pwrite", "pwdata", "prdata",
-             "pready", "pslverr"},
+             "pready", "pslverr", "pstrb", "pprot"},
             err)) {
         return false;
     }
@@ -128,6 +128,7 @@ bool parse_apb_config(const Json& j, ApbConfig& c, std::string& err) {
         {"prdata", &c.prdata}, {"pwrite", &c.pwrite},
         {"penable", &c.penable}, {"psel", &c.psel},
         {"pready", &c.pready}, {"pslverr", &c.pslverr},
+        {"pstrb", &c.pstrb}, {"pprot", &c.pprot},
     };
     for (const auto& field : apb_fields) {
         if (!read_optional_nonempty_string(
@@ -147,6 +148,50 @@ bool parse_apb_config(const Json& j, ApbConfig& c, std::string& err) {
     if (c.paddr.empty() || c.pwdata.empty() || c.prdata.empty() || c.pwrite.empty() ||
         c.penable.empty() || c.psel.empty() || c.clock_sample.clock.empty()) {
         err = "missing required APB config field";
+        return false;
+    }
+    return true;
+}
+
+bool parse_ahb_config(const Json& j, AhbConfig& c, std::string& err) {
+    if (!reject_unknown_fields(
+            j,
+            "AHB",
+            {"clock", "edge", "sample_point", "reset", "haddr", "htrans",
+             "hwrite", "hready", "hresp", "hwdata", "hrdata", "hburst",
+             "hsize", "hprot", "hnonsec"},
+            err)) {
+        return false;
+    }
+    c = AhbConfig{};
+    const std::pair<const char*, std::string*> ahb_fields[] = {
+        {"haddr", &c.haddr},     {"htrans", &c.htrans},
+        {"hwrite", &c.hwrite},   {"hready", &c.hready},
+        {"hresp", &c.hresp},     {"hwdata", &c.hwdata},
+        {"hrdata", &c.hrdata},   {"hburst", &c.hburst},
+        {"hsize", &c.hsize},     {"hprot", &c.hprot},
+        {"hnonsec", &c.hnonsec},
+    };
+    for (const auto& field : ahb_fields) {
+        if (!read_optional_nonempty_string(
+                j, "AHB", field.first, *field.second, err)) {
+            return false;
+        }
+    }
+    if (!j.contains("reset") || !parse_reset_config(j["reset"], c.reset, err))
+        return false;
+    if (!parse_clock_sample_config(
+            j,
+            "AHB",
+            ClockSamplePointPolicy::RejectForNegedge,
+            c.clock_sample,
+            err)) {
+        return false;
+    }
+    if (c.haddr.empty() || c.htrans.empty() || c.hwrite.empty() ||
+        c.hready.empty() || c.hresp.empty() || c.hwdata.empty() ||
+        c.hrdata.empty() || c.clock_sample.clock.empty()) {
+        err = "missing required AHB config field";
         return false;
     }
     return true;

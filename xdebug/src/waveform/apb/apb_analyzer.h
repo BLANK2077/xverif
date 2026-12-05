@@ -22,6 +22,14 @@ struct ApbTransaction {
     int data_width = 0;
     std::string addr_signal;
     std::string data_signal;
+    std::string pstrb;
+    std::string pprot;
+    int pstrb_width = 0;
+    int pprot_width = 0;
+    std::string pstrb_signal;
+    std::string pprot_signal;
+    bool has_pstrb = false;
+    bool has_pprot = false;
 };
 
 struct ApbContextTransaction {

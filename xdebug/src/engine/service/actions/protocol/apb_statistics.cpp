@@ -36,7 +36,7 @@ public:
                 "apb_statistics_filter_parser");
         }
         if (!parse_statistics_filter(
-                filter_args, false, filter, filter_error))
+                filter_args, false, filter, filter_error, true))
             return protocol_invalid_arg_error(
                 action_name(), filter_error.invalid_arg, filter_error.message,
                 filter_error.expected);
@@ -67,16 +67,30 @@ public:
 
         size_t matched_read = 0;
         size_t matched_write = 0;
+        size_t matched_secure = 0;
+        size_t matched_nonsecure = 0;
         size_t unresolved = 0;
+        size_t unresolved_security = 0;
         for (const ApbTransaction* transaction : result->all) {
             if (!transaction) continue;
+            const auto security = xdebug_waveform::security_from_lsb(
+                transaction->pprot, transaction->has_pprot);
+            if (filter.has_security &&
+                security == xdebug_waveform::SecurityState::Unknown) {
+                ++unresolved_security;
+            }
             const StatisticsMatch match = match_statistics_transaction(
-                filter, {transaction->is_write, transaction->addr, std::string()});
+                filter, {transaction->is_write, transaction->addr,
+                         std::string(), security});
             if (match == StatisticsMatch::Unresolved) {
                 ++unresolved;
             } else if (match == StatisticsMatch::Yes) {
                 if (transaction->is_write) ++matched_write;
                 else ++matched_read;
+                if (security == xdebug_waveform::SecurityState::Secure)
+                    ++matched_secure;
+                else if (security == xdebug_waveform::SecurityState::NonSecure)
+                    ++matched_nonsecure;
             }
         }
 
@@ -91,6 +105,9 @@ public:
             {"matched_read_count", matched_read},
             {"matched_write_count", matched_write},
             {"unresolved_transaction_count", unresolved},
+            {"matched_secure_count", matched_secure},
+            {"matched_nonsecure_count", matched_nonsecure},
+            {"unresolved_security_count", unresolved_security},
             {"filter_applied", filter.filter_applied},
             {"analysis_quality", ambiguous ? "ambiguous" : "complete"},
             {"full_scan_count", diagnostics.full_scan_count},

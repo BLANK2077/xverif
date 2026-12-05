@@ -23,6 +23,7 @@ long long g_fsdb_size = 0;
 unsigned long long g_fsdb_dev = 0;
 unsigned long long g_fsdb_inode = 0;
 xdebug_waveform::ApbAnalyzer g_apb_analyzer;
+xdebug_waveform::AhbAnalyzer g_ahb_analyzer;
 xdebug_waveform::AxiAnalyzer g_axi_analyzer;
 xdebug_waveform::EventAnalyzer g_event_analyzer;
 FILE* g_debug_log = nullptr;

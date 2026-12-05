@@ -1,0 +1,259 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "xdebug.ahb.config.load.request.v1",
+  "title": "ahb.config.load request",
+  "type": "object",
+  "required": [
+    "api_version",
+    "action",
+    "args",
+    "target"
+  ],
+  "properties": {
+    "api_version": {
+      "type": "string",
+      "enum": [
+        "xdebug.v1"
+      ]
+    },
+    "request_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "ahb.config.load"
+      ]
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fsdb": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "session_id"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "fsdb"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "session_id"
+            ]
+          },
+          "required": [
+            "fsdb"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "args": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "config": {
+          "type": "object",
+          "description": "内联配置对象。",
+          "properties": {
+            "clock": {
+              "type": "string",
+              "minLength": 1,
+              "description": "采样、统计或协议检查使用的 clock 信号路径。"
+            },
+            "haddr": {
+              "type": "string",
+              "minLength": 1,
+              "description": "AHB HADDR 地址总线信号路径。"
+            },
+            "htrans": {
+              "type": "string",
+              "minLength": 1,
+              "description": "AHB HTRANS 传输类型信号路径（IDLE/BUSY/NONSEQ/SEQ）。"
+            },
+            "hwrite": {
+              "type": "string",
+              "minLength": 1,
+              "description": "AHB HWRITE 方向信号路径。"
+            },
+            "hready": {
+              "type": "string",
+              "minLength": 1,
+              "description": "AHB HREADY 传输完成/等待信号路径。"
+            },
+            "hresp": {
+              "type": "string",
+              "minLength": 1,
+              "description": "AHB HRESP 响应状态信号路径。"
+            },
+            "hwdata": {
+              "type": "string",
+              "minLength": 1,
+              "description": "AHB HWDATA 写数据总线信号路径。"
+            },
+            "hrdata": {
+              "type": "string",
+              "minLength": 1,
+              "description": "AHB HRDATA 读数据总线信号路径。"
+            },
+            "hburst": {
+              "type": "string",
+              "minLength": 1,
+              "description": "可选 AHB HBURST burst 类型信号路径。"
+            },
+            "hsize": {
+              "type": "string",
+              "minLength": 1,
+              "description": "可选 AHB HSIZE 传输大小信号路径。"
+            },
+            "hprot": {
+              "type": "string",
+              "minLength": 1,
+              "description": "可选 AHB HPROT 保护属性信号路径。"
+            },
+            "hnonsec": {
+              "type": "string",
+              "minLength": 1,
+              "description": "可选 AHB HNONSEC 安全属性信号路径；1 表示 non-secure、0 表示 secure。"
+            },
+            "edge": {
+              "type": "string",
+              "enum": [
+                "posedge",
+                "negedge",
+                "dual"
+              ],
+              "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
+            },
+            "sample_point": {
+              "type": "string",
+              "enum": [
+                "before",
+                "after"
+              ],
+              "description": "Before/after observation point for posedge or dual sampling; it does not change the raw waveform range."
+            },
+            "reset": {
+              "type": "object",
+              "required": [
+                "signal",
+                "polarity"
+              ],
+              "properties": {
+                "signal": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "One-bit final waveform signal path used as reset."
+                },
+                "polarity": {
+                  "type": "string",
+                  "enum": [
+                    "active_low",
+                    "active_high"
+                  ],
+                  "description": "Level that asserts reset. X, Z, and unavailable samples are conservatively treated as asserted."
+                }
+              },
+              "additionalProperties": false,
+              "description": "Reset definition. Both signal and polarity are required when reset is supplied."
+            }
+          },
+          "required": [
+            "clock",
+            "haddr",
+            "htrans",
+            "hwrite",
+            "hready",
+            "hresp",
+            "hwdata",
+            "hrdata",
+            "reset"
+          ],
+          "additionalProperties": false
+        },
+        "config_path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "输入配置文件路径。"
+        },
+        "name": {
+          "type": "string",
+          "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+        }
+      },
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "config"
+          ]
+        },
+        {
+          "required": [
+            "config_path"
+          ]
+        }
+      ]
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Positive public frontend-to-engine request timeout in milliseconds. Omit limits.timeout_ms to disable the public watchdog."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "description": "Load and validate an AHB interface configuration.",
+  "x-purpose": "加载 AHB 配置。",
+  "x-how_it_works": "保存 AHB interface 信号映射；haddr/htrans/hwrite/hready/hresp/hwdata/hrdata 必选，hburst/hsize 可选；其它 AHB5 属性信号暂不接受。",
+  "x-when_to_use": "定义后续 AHB 查询对象。",
+  "x-arg_contract_notes": "required: name; also one of: config / config_path",
+  "x-description-zh": "加载 AHB 配置。",
+  "x-agent": {
+    "use_when": [
+      "Have an inline AHB signal mapping or config file that must be registered and validated before querying transfers."
+    ],
+    "do_not_use_when": [
+      "Do not use it to enumerate saved names or query decoded AHB activity."
+    ],
+    "alternatives": [
+      {
+        "action": "ahb.config.list",
+        "when": "Discover saved AHB configuration names."
+      },
+      {
+        "action": "ahb.query",
+        "when": "Inspect transfers from a loaded interface."
+      }
+    ],
+    "constraints": [
+      "required: name; also one of: config / config_path"
+    ]
+  }
+}

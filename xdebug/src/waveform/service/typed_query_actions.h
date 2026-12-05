@@ -32,6 +32,8 @@ nlohmann::ordered_json ai_protocol_handshake_inspect(
     const nlohmann::ordered_json& args, std::string& error);
 nlohmann::ordered_json ai_apb_transfer_window(
     const nlohmann::ordered_json& args, std::string& error);
+nlohmann::ordered_json ai_ahb_transfer_window(
+    const nlohmann::ordered_json& args, std::string& error);
 nlohmann::ordered_json ai_axi_transactions_window(
     const nlohmann::ordered_json& args, std::string& error);
 nlohmann::ordered_json ai_axi_latency_outlier(

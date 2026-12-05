@@ -31,6 +31,8 @@ std::string normalized_apb_config_semantics(const ApbConfig& config) {
     value["prdata"] = config.prdata;
     value["pready"] = config.pready;
     value["pslverr"] = config.pslverr;
+    value["pstrb"] = config.pstrb;
+    value["pprot"] = config.pprot;
     value["clock"] = config.clock_sample.clock;
     value["edge"] = clock_edge_kind_text(config.clock_sample.edge);
     if (config.clock_sample.edge != ClockEdgeKind::Negedge)
@@ -138,6 +140,17 @@ bool ApbAnalyzer::analyze(const std::string& name, npiFsdbFileHandle file,
         pslverr_index = static_cast<int>(signals.size());
         signals.push_back(config.pslverr);
     }
+    int pstrb_index = -1;
+    int pprot_index = -1;
+    // APB4/APB5 attributes are only observable when the interface names them.
+    if (!config.pstrb.empty()) {
+        pstrb_index = static_cast<int>(signals.size());
+        signals.push_back(config.pstrb);
+    }
+    if (!config.pprot.empty()) {
+        pprot_index = static_cast<int>(signals.size());
+        signals.push_back(config.pprot);
+    }
     std::vector<npiFsdbSigHandle> sig_handles;
     sig_handles.reserve(signals.size());
     for (const auto& signal : signals) {
@@ -158,6 +171,14 @@ bool ApbAnalyzer::analyze(const std::string& name, npiFsdbFileHandle file,
     const int paddr_width = fsdb_signal_width(sig_handles[4]).width;
     const int pwdata_width = fsdb_signal_width(sig_handles[5]).width;
     const int prdata_width = fsdb_signal_width(sig_handles[6]).width;
+    const int pstrb_width =
+        pstrb_index >= 0
+            ? fsdb_signal_width(sig_handles[static_cast<size_t>(pstrb_index)]).width
+            : 0;
+    const int pprot_width =
+        pprot_index >= 0
+            ? fsdb_signal_width(sig_handles[static_cast<size_t>(pprot_index)]).width
+            : 0;
 
     auto process_edge = [&](npiFsdbTime t, const std::vector<std::string>& values) {
         if (values.size() < signals.size()) return;
@@ -214,6 +235,19 @@ bool ApbAnalyzer::analyze(const std::string& name, npiFsdbFileHandle file,
             txn.has_error =
                 !(pslverr_val.empty() || pslverr_val == "0" ||
                   pslverr_val == "X" || pslverr_val == "Z");
+        }
+
+        if (pstrb_index >= 0) {
+            txn.has_pstrb = true;
+            txn.pstrb = values[static_cast<size_t>(pstrb_index)];
+            txn.pstrb_width = pstrb_width;
+            txn.pstrb_signal = config.pstrb;
+        }
+        if (pprot_index >= 0) {
+            txn.has_pprot = true;
+            txn.pprot = values[static_cast<size_t>(pprot_index)];
+            txn.pprot_width = pprot_width;
+            txn.pprot_signal = config.pprot;
         }
 
         if (is_write) {

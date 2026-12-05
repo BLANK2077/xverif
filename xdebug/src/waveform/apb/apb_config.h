@@ -17,6 +17,10 @@ struct ApbConfig {
     std::string psel;
     std::string pready;
     std::string pslverr;
+    // Optional APB4/APB5 attributes. Only consumed when the interface names
+    // them; a missing signal means the attribute is not observable.
+    std::string pstrb;
+    std::string pprot;
     ClockSampleSpec clock_sample;
     ResetConfig reset;
 };

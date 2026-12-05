@@ -1,0 +1,20 @@
+{
+  "api_version": "xdebug.v1",
+  "action": "ahb.export",
+  "target": {
+    "session_id": "case_a"
+  },
+  "args": {
+    "name": "ahb0",
+    "time_range": {
+      "begin": "0ns",
+      "end": "1us"
+    },
+    "direction": "write",
+    "value_format": "hex",
+    "output": {
+      "path": "artifacts/ahb0",
+      "file_format": "tsv"
+    }
+  }
+}

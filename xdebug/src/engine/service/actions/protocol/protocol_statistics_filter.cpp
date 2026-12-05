@@ -51,7 +51,8 @@ bool populate_uint64_values(const std::vector<std::string>& bits,
 
 bool parse_statistics_filter(const Json& args, bool allow_ids,
                              StatisticsFilter& out,
-                             StatisticsFilterError& error) {
+                             StatisticsFilterError& error,
+                             bool allow_security) {
     out = StatisticsFilter();
     if (!args.contains("filter")) return true;
 
@@ -61,6 +62,30 @@ bool parse_statistics_filter(const Json& args, bool allow_ids,
     if (direction == "read") out.direction = StatisticsDirection::Read;
     else if (direction == "write") out.direction = StatisticsDirection::Write;
     else out.direction = StatisticsDirection::All;
+
+    if (filter.contains("security")) {
+        if (!allow_security) {
+            error = {"args.filter.security",
+                     "this statistics action does not model a security attribute",
+                     "omit security for this action"};
+            return false;
+        }
+        const std::string security =
+            filter.value("security", std::string("all"));
+        if (security == "secure") {
+            out.security = StatisticsSecurity::Secure;
+        } else if (security == "non_secure") {
+            out.security = StatisticsSecurity::NonSecure;
+        } else if (security == "all") {
+            out.security = StatisticsSecurity::All;
+        } else {
+            error = {"args.filter.security",
+                     "security must be all, secure, or non_secure",
+                     "one of all, secure, non_secure"};
+            return false;
+        }
+        out.has_security = true;
+    }
 
     if (filter.contains("ids")) {
         if (!allow_ids) {
@@ -128,6 +153,27 @@ StatisticsMatch match_statistics_transaction(
         result = tri_and(result, address_match);
     }
 
+    if (filter.has_security) {
+        StatisticsMatch security_match = StatisticsMatch::Yes;
+        if (transaction.security ==
+            xdebug_waveform::SecurityState::Unknown) {
+            security_match = StatisticsMatch::Unresolved;
+        } else {
+            const bool is_secure =
+                transaction.security == xdebug_waveform::SecurityState::Secure;
+            const bool want_secure =
+                filter.security == StatisticsSecurity::Secure;
+            const bool want_nonsecure =
+                filter.security == StatisticsSecurity::NonSecure;
+            security_match =
+                (want_secure && is_secure) ||
+                        (want_nonsecure && !is_secure)
+                    ? StatisticsMatch::Yes
+                    : StatisticsMatch::No;
+        }
+        result = tri_and(result, security_match);
+    }
+
     if (filter.has_ids) {
         const xdebug_core::LogicValue id =
             xdebug_core::logic_value_from_fsdb_raw(transaction.id, 'h');
@@ -144,6 +190,13 @@ Json statistics_filter_json(const StatisticsFilter& filter, bool include_ids,
     out["direction"] = filter.direction == StatisticsDirection::Read
                            ? "read"
                            : filter.direction == StatisticsDirection::Write ? "write" : "all";
+    if (filter.has_security) {
+        out["security"] = filter.security == StatisticsSecurity::Secure
+                              ? "secure"
+                              : filter.security == StatisticsSecurity::NonSecure
+                                    ? "non_secure"
+                                    : "all";
+    }
     if (include_ids && filter.has_ids) {
         out["ids"] = Json::array();
         for (uint64_t id : filter.ids)

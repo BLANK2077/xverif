@@ -22,6 +22,7 @@ extern std::string g_session_id;
 namespace xdebug_waveform {
 class EventAnalyzer;
 class ApbAnalyzer;
+class AhbAnalyzer;
 class AxiAnalyzer;
 class StreamAnalyzer;
 class AnalysisRepository;
@@ -32,6 +33,7 @@ extern std::string g_fsdb_file_path;
 extern npiFsdbFileHandle g_fsdb_file;
 extern EventAnalyzer g_event_analyzer;
 extern ApbAnalyzer g_apb_analyzer;
+extern AhbAnalyzer g_ahb_analyzer;
 extern AxiAnalyzer g_axi_analyzer;
 extern StreamAnalyzer g_stream_analyzer;
 extern std::unique_ptr<AnalysisRepository> g_analysis_repository;

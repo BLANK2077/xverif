@@ -48,7 +48,9 @@
         "pwdata": "apb_vip_fixture_top.apb_if.pwdata",
         "prdata": "apb_vip_fixture_top.apb_if.prdata[0]",
         "pready": "apb_vip_fixture_top.apb_if.pready[0]",
-        "pslverr": "apb_vip_fixture_top.apb_if.pslverr[0]"
+        "pslverr": "apb_vip_fixture_top.apb_if.pslverr[0]",
+        "pstrb": "apb_vip_fixture_top.apb_if.pstrb",
+        "pprot": "apb_vip_fixture_top.apb_if.pprot"
       },
       "recommended_actions": [
         {

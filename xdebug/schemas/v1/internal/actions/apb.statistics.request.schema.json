@@ -317,6 +317,16 @@
                     }
                   ],
                   "description": "Exactly one address filtering mode: exact queue, inclusive range, or value/mask."
+                },
+                "security": {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "secure",
+                    "non_secure"
+                  ],
+                  "default": "all",
+                  "description": "Security-attribute filter derived from PPROT[0] or HNONSEC."
                 }
               },
               "additionalProperties": false,

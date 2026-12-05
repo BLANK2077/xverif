@@ -269,6 +269,22 @@ fixtures:
       - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --executable-glob, "out/bin/npi_daidir_fsdb_sva_probe"]
     tool_env: [VERDI_HOME]
 
+  - id: xdebug.ahb_vip
+    build_capabilities: [make, vcs, npi, vip_ahb]
+    source_dir: xdebug/testdata/waveform/ahb_vip_real
+    inputs: [Makefile, manifest.json, "config/*.json", README.md]
+    builder:
+      argv: [make, run, "OUT_DIR={resources}/out"]
+      cwd: "{source}"
+      timeout_sec: 1800
+    outputs:
+      - {name: fsdb, path: out/design/examples/sverilog/amba_svt/tb_ahb_svt_uvm_basic_sys/test_top.fsdb, kind: file, min_bytes: 1024}
+      - {name: simulation_log, path: out/design/examples/sverilog/amba_svt/tb_ahb_svt_uvm_basic_sys/logs/simulate__directed_test.log, kind: file, min_bytes: 1}
+      - {name: daidir, path: out/design/examples/sverilog/amba_svt/tb_ahb_svt_uvm_basic_sys/output/simvcssvlog.daidir, kind: dir}
+    probes:
+      - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --xdebug, "{repo}/tools/xdebug", --fsdb-glob, out/design/examples/sverilog/amba_svt/tb_ahb_svt_uvm_basic_sys/test_top.fsdb, --text-glob, out/design/examples/sverilog/amba_svt/tb_ahb_svt_uvm_basic_sys/logs/simulate__directed_test.log, --uvm-zero]
+    tool_env: [VERDI_HOME, DESIGNWARE_HOME, SVT_AMBA_VIP_HOME, SVT_COMMON_HOME]
+
   - id: xdebug.apb_vip
     build_capabilities: [make, vcs, npi, vip_apb]
     source_dir: xdebug/testdata/waveform/apb_vip_real

@@ -25,6 +25,7 @@ RESOURCE_PATHS = {
     "W": ("xdebug.ai_complex_wave", "out/waves.fsdb", "out/simv.daidir"),
     "C": ("xdebug.active_semantics", "out/waves.fsdb", "out/simv.daidir"),
     "X": ("xdebug.trace_x_xprop", "out/waves.fsdb", "out/simv.daidir"),
+    "H": ("xdebug.ahb_vip", "out/design/examples/sverilog/amba_svt/tb_ahb_svt_uvm_basic_sys/test_top.fsdb", "out/design/examples/sverilog/amba_svt/tb_ahb_svt_uvm_basic_sys/output/simvcssvlog.daidir"),
     "P": ("xdebug.apb_vip", "out/regression/test/apb_vip_test/waves.fsdb", "out/regression/build/simv.daidir"),
     "A": ("xdebug.axi_vip", "out/regression/test/axi_multi_id_test/waves.fsdb", "out/regression/build/simv.daidir"),
     "S": ("xdebug.stream_v1", "out/waves.fsdb", "out/simv.daidir"),
@@ -139,7 +140,23 @@ class MatrixRuntime:
             stream_config_path.read_text(encoding="utf-8")
         )["streams"][0]
         primary_stream["name"] = "native_primary_stream"
+        ahb_prefix = "test_top.ahb_if"
+        ahb = {
+            "haddr": ahb_prefix + ".master_if[0].haddr",
+            "htrans": ahb_prefix + ".master_if[0].htrans",
+            "hwrite": ahb_prefix + ".master_if[0].hwrite",
+            "hburst": ahb_prefix + ".master_if[0].hburst",
+            "hsize": ahb_prefix + ".master_if[0].hsize",
+            "hready": ahb_prefix + ".slave_if[0].hready",
+            "hresp": ahb_prefix + ".slave_if[0].hresp",
+            "hwdata": ahb_prefix + ".master_if[0].hwdata",
+            "hrdata": ahb_prefix + ".slave_if[0].hrdata",
+            "clock": "test_top.SystemClock",
+            "reset": {"signal": "test_top.ahb_reset_if.resetn", "polarity": "active_low"},
+            "edge": "posedge",
+        }
         return {
+            "$AHB_CONFIG": ahb,
             "$APB_CONFIG": apb,
             "$AXI_CONFIG": axi,
             "$TMP": str(self.tmp_path),
@@ -177,7 +194,10 @@ class MatrixRuntime:
         if key in self.setup_done:
             return
         target = {"session_id": self.session(code)}
-        if prerequisite == "apb":
+        if prerequisite == "ahb":
+            args = {"name": "ahb0", "config": self.replacements()["$AHB_CONFIG"]}
+            action = "ahb.config.load"
+        elif prerequisite == "apb":
             args = {"name": "apb0", "config": self.replacements()["$APB_CONFIG"]}
             action = "apb.config.load"
         elif prerequisite == "axi":
@@ -282,8 +302,8 @@ def test_all_runtime_actions_emit_native_xout(
     semantic_failures: list[str] = []
     matrix_complete = False
     try:
-        assert len(CASES) == 73
-        assert len({item.action for item in CASES}) == 73
+        assert len(CASES) == 80
+        assert len({item.action for item in CASES}) == 80
         assert set(FIRST_SECTION_REQUIRED) == {item.action for item in CASES}
         for case in CASES:
             runtime.ensure(case)
@@ -475,7 +495,7 @@ def test_all_runtime_actions_emit_native_xout(
                 staged_report, runner.history,
                 semantic_failures=semantic_failures,
             )
-            expected = {runner.phase: 73}
+            expected = {runner.phase: 80}
             verify_report(staged_report, expected_primary_by_phase=expected)
             os.replace(staged_report, report_path)
     if runner.phase == "final":

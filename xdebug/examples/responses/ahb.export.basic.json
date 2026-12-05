@@ -1,0 +1,87 @@
+{
+  "api_version": "xdebug.v1",
+  "ok": true,
+  "action": "ahb.export",
+  "tool": {
+    "name": "xdebug",
+    "version": "1.0.2"
+  },
+  "session": {
+    "session_id": "case_a",
+    "mode": "waveform",
+    "fsdb": "waves.fsdb",
+    "socket_path": "session-endpoints/case_a.sock",
+    "transport": "uds",
+    "server_host": "localhost"
+  },
+  "summary": {
+    "scan_complete": true,
+    "analysis_complete": true,
+    "response_truncated": true,
+    "total_count": 10,
+    "returned_count": 2,
+    "truncation_scopes": [
+      "response_preview"
+    ],
+    "name": "ahb0",
+    "direction": "all",
+    "status": "preview",
+    "output_written": false,
+    "scanned_transaction_count": 10,
+    "in_range_transaction_count": 10,
+    "matched_transaction_count": 10,
+    "matched_write_count": 5,
+    "matched_read_count": 5,
+    "unresolved_filter_count": 0,
+    "preview_row_count": 2,
+    "sample_count": 200,
+    "full_scan_count": 1,
+    "requested_range": {
+      "begin": "0ns",
+      "end": "1000ns"
+    },
+    "scanned_range": {
+      "begin": "5ns",
+      "end": "995ns"
+    },
+    "value_width_complete": true,
+    "width_diagnostics": []
+  },
+  "data": {
+    "preview": [
+      {
+        "time": "105ns",
+        "addr_time": "95ns",
+        "addr": "32'h00001000",
+        "data": "32'h00000012",
+        "burst": "3'h3",
+        "size": "3'h2",
+        "beat_index": 0,
+        "burst_length": 4,
+        "wait_cycles": 0,
+        "has_error": false,
+        "direction": "write",
+        "prot": "4'h2",
+        "nonsec": "1'h0",
+        "security": "secure"
+      },
+      {
+        "time": "125ns",
+        "addr_time": "115ns",
+        "addr": "32'h00001004",
+        "data": "32'h00000034",
+        "burst": "3'h3",
+        "size": "3'h2",
+        "beat_index": 0,
+        "burst_length": 4,
+        "wait_cycles": 2,
+        "has_error": true,
+        "direction": "read",
+        "prot": "4'h2",
+        "nonsec": "1'h0",
+        "security": "secure"
+      }
+    ]
+  },
+  "error": null
+}

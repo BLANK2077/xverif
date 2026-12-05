@@ -29,14 +29,20 @@
     "returned_count": 4,
     "truncation_scopes": [],
     "analysis_quality": "complete",
-    "full_scan_count": 1
+    "full_scan_count": 1,
+    "matched_secure_count": 4,
+    "matched_nonsecure_count": 0,
+    "unresolved_security_count": 0
   },
   "data": {
     "filter": {
       "direction": "all",
       "address": {
         "mode": "exact",
-        "values": ["0x0", "0x4"]
+        "values": [
+          "0x0",
+          "0x4"
+        ]
       }
     },
     "notes": {

@@ -403,6 +403,55 @@ void test_metadata_churn_is_bounded_and_recomputable() {
     assert_incremental_stats(repository);
 }
 
+void test_ahb_protocol_store_is_isolated_and_cached() {
+    AnalysisCacheConfig config;
+    config.soft_max_bytes = 1 << 20;
+    config.hard_max_bytes = 1 << 21;
+    config.estimator_safety_factor = 1.0;
+    AnalysisRepository repository(config);
+    AnalysisCacheError error;
+
+    // AHB must not accept another protocol's key.
+    auto mismatch = repository.ensure_ahb<FakeEntry>(
+        key("axi", "ahb-wrong-typed-store"), "fake", 1,
+        []() { return fake(4); },
+        [](const FakeEntry&) -> std::uint64_t { return 1; }, error);
+    assert(!mismatch && error.code == "ANALYSIS_CACHE_PROTOCOL_MISMATCH");
+
+    // First analysis builds, second reuses the same canonical object.
+    std::uint64_t generation_one = 0;
+    int builds = 0;
+    auto first = repository.ensure_ahb<FakeEntry>(
+        key("ahb", "ahb0"), "fake", 16,
+        [&]() { ++builds; return fake(7); },
+        [](const FakeEntry&) -> std::uint64_t { return 16; }, error,
+        &generation_one);
+    assert(first && first->value == 7);
+    assert(builds == 1);
+    std::uint64_t generation_two = 0;
+    auto second = repository.ensure_ahb<FakeEntry>(
+        key("ahb", "ahb0"), "fake", 16,
+        [&]() { ++builds; return fake(9); },
+        [](const FakeEntry&) -> std::uint64_t { return 16; }, error,
+        &generation_two);
+    assert(second && second->value == 7);
+    assert(builds == 1);
+    assert(generation_one == generation_two);
+
+    // AHB coexists with APB/AXI/stream without sharing a store.
+    publish(repository, key("apb", "apb0"), 1, 16);
+    publish(repository, key("axi", "axi0"), 2, 16);
+    publish(repository, key("stream", "stream0"), 3, 16);
+    assert(repository.stats().canonical_entry_count == 4);
+    assert_incremental_stats(repository);
+
+    // clear() must erase the AHB store as well.
+    repository.clear("test_clear");
+    assert(repository.stats().canonical_entry_count == 0);
+    assert(!repository.peek_canonical<FakeEntry>(key("ahb", "ahb0"), "fake"));
+    assert_incremental_stats(repository);
+}
+
 }  // namespace
 
 int main() {
@@ -413,5 +462,6 @@ int main() {
     test_generation_cursor_and_config_invalidation();
     test_stream_full_range_replacement_is_transactional();
     test_metadata_churn_is_bounded_and_recomputable();
+    test_ahb_protocol_store_is_isolated_and_cached();
     return 0;
 }

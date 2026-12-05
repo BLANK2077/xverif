@@ -1,6 +1,7 @@
 #pragma once
 
 #include "json.hpp"
+#include "waveform/common/security_state.h"
 #include "waveform/filter/value_filter.h"
 
 #include <cstdint>
@@ -13,6 +14,7 @@ namespace xdebug_design {
 using Json = nlohmann::ordered_json;
 
 enum class StatisticsDirection { All, Read, Write };
+enum class StatisticsSecurity { All, Secure, NonSecure };
 enum class StatisticsAddressMode { None, Exact, Range, Mask };
 enum class StatisticsMatch { No, Yes, Unresolved };
 
@@ -24,6 +26,7 @@ struct StatisticsFilterError {
 
 struct StatisticsFilter {
     StatisticsDirection direction = StatisticsDirection::All;
+    StatisticsSecurity security = StatisticsSecurity::All;
     StatisticsAddressMode address_mode = StatisticsAddressMode::None;
     std::vector<uint64_t> ids;
     std::vector<uint64_t> address_values;
@@ -32,6 +35,7 @@ struct StatisticsFilter {
     uint64_t address_value = 0;
     uint64_t address_mask = 0;
     bool has_ids = false;
+    bool has_security = false;
     bool filter_applied = false;
     xdebug_waveform::ValueFilter id_filter;
     xdebug_waveform::ValueFilter address_filter;
@@ -41,15 +45,20 @@ struct StatisticsTransactionView {
     bool is_write = false;
     std::string address;
     std::string id;
-    StatisticsTransactionView(bool write, std::string transaction_address,
-                              std::string transaction_id)
+    xdebug_waveform::SecurityState security =
+        xdebug_waveform::SecurityState::Unknown;
+    StatisticsTransactionView(
+        bool write, std::string transaction_address, std::string transaction_id,
+        xdebug_waveform::SecurityState transaction_security =
+            xdebug_waveform::SecurityState::Unknown)
         : is_write(write), address(std::move(transaction_address)),
-          id(std::move(transaction_id)) {}
+          id(std::move(transaction_id)), security(transaction_security) {}
 };
 
 bool parse_statistics_filter(const Json& args, bool allow_ids,
                              StatisticsFilter& out,
-                             StatisticsFilterError& error);
+                             StatisticsFilterError& error,
+                             bool allow_security = false);
 StatisticsMatch match_statistics_transaction(
     const StatisticsFilter& filter,
     const StatisticsTransactionView& transaction);
