@@ -1,15 +1,16 @@
 {
-  "clock": "test_top.SystemClock",
-  "reset": {"signal": "test_top.ahb_reset_if.resetn", "polarity": "active_low"},
+  "clock": "ahb_vip_fixture_top.clk",
+  "reset": {"signal": "ahb_vip_fixture_top.rst_n", "polarity": "active_low"},
   "edge": "posedge",
-  "sample_point": "before",
-  "haddr": "test_top.ahb_if.master_if[0].haddr",
-  "htrans": "test_top.ahb_if.master_if[0].htrans",
-  "hwrite": "test_top.ahb_if.master_if[0].hwrite",
-  "hready": "test_top.ahb_if.slave_if[0].hready",
-  "hresp": "test_top.ahb_if.slave_if[0].hresp",
-  "hwdata": "test_top.ahb_if.master_if[0].hwdata",
-  "hrdata": "test_top.ahb_if.slave_if[0].hrdata",
-  "hburst": "test_top.ahb_if.master_if[0].hburst",
-  "hsize": "test_top.ahb_if.master_if[0].hsize"
+  "haddr": "ahb_vip_fixture_top.ahb_if.master_if[0].haddr",
+  "htrans": "ahb_vip_fixture_top.ahb_if.master_if[0].htrans",
+  "hwrite": "ahb_vip_fixture_top.ahb_if.master_if[0].hwrite",
+  "hburst": "ahb_vip_fixture_top.ahb_if.master_if[0].hburst",
+  "hsize": "ahb_vip_fixture_top.ahb_if.master_if[0].hsize",
+  "hprot": "ahb_vip_fixture_top.ahb_if.master_if[0].hprot",
+  "hnonsec": "ahb_vip_fixture_top.ahb_if.master_if[0].hnonsec",
+  "hwdata": "ahb_vip_fixture_top.ahb_if.master_if[0].hwdata",
+  "hready": "ahb_vip_fixture_top.ahb_if.slave_if[0].hready",
+  "hresp": "ahb_vip_fixture_top.ahb_if.slave_if[0].hresp",
+  "hrdata": "ahb_vip_fixture_top.ahb_if.slave_if[0].hrdata"
 }

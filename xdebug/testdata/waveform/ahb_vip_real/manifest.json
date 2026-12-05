@@ -1,26 +1,30 @@
 {
   "name": "ahb_vip_real",
   "kind": "synthetic-vip",
-  "environment_reference": "$SVT_AMBA_VIP_HOME/examples/sverilog/tb_ahb_svt_uvm_basic_sys",
-  "setup_reference": "$DESIGNWARE_HOME/bin/dw_vip_setup -e amba_svt/tb_ahb_svt_uvm_basic_sys -svtb",
-  "top": "test_top",
-  "interface": "test_top.ahb_if",
-  "testcase": "directed_test",
+  "top": "ahb_vip_fixture_top",
+  "interface": "ahb_vip_fixture_top.ahb_if",
+  "testcase": "ahb_vip_test",
   "seed": 11,
   "resources": {
-    "fsdb": "out/design/examples/sverilog/amba_svt/tb_ahb_svt_uvm_basic_sys/test_top.fsdb",
-    "simulation_log": "out/design/examples/sverilog/amba_svt/tb_ahb_svt_uvm_basic_sys/logs/simulate__directed_test.log"
+    "fsdb": "out/regression/test/ahb_vip_test/waves.fsdb",
+    "daidir": "out/regression/build/simv.daidir",
+    "simulation_log": "out/regression/test/ahb_vip_test/sim.log"
   },
   "expected": {
-    "total_transfers": 400,
-    "writes": 200,
-    "reads": 200,
-    "errors": 0,
-    "wait_cycles": 0
+    "transactions": 5000,
+    "writes": 2501,
+    "reads": 2499,
+    "errors": 27,
+    "wait_cycles": [
+      0,
+      1,
+      2,
+      3
+    ]
   },
   "required_env": [
-    "DESIGNWARE_HOME",
     "SVT_AMBA_VIP_HOME",
-    "SVT_COMMON_HOME"
+    "SVT_COMMON_HOME",
+    "DESIGNWARE_HOME"
   ]
 }
