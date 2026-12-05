@@ -1,6 +1,6 @@
 {
   "schema": "xdebug.analysis-cache-thresholds.v1",
-  "measurement_date": "2026-12-05",
+  "measurement_date": "2026-12-06",
   "sample_count": 3,
   "rss_measurement_tolerance_bytes": 65536,
   "phase0_baseline": {
@@ -32,24 +32,24 @@
     },
     "axi": {
       "cold_ms": [
-        6368,
-        6688,
-        6997
+        5558,
+        6311,
+        7074
       ],
-      "cold_p50_ms": 6688,
-      "cold_p95_ms": 6997,
+      "cold_p50_ms": 6311,
+      "cold_p95_ms": 7074,
       "hot_ms": [
-        312,
-        306,
-        333,
-        349,
-        359,
-        347
+        63,
+        63,
+        52,
+        51,
+        63,
+        57
       ],
-      "hot_p50_ms": 340,
-      "hot_p95_ms": 359,
-      "max_rss_delta_bytes": 725323776,
-      "max_estimated_bytes": 828131739,
+      "hot_p50_ms": 60,
+      "hot_p95_ms": 63,
+      "max_rss_delta_bytes": 556130304,
+      "max_estimated_bytes": 645707180,
       "scanner_invocations": [
         1,
         1,

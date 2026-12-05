@@ -241,8 +241,13 @@ def test_vip_configs_match_runtime_schema_and_real_fixture_shape(
         "bvalid", "bready", "araddr", "arid", "arlen", "arsize", "arburst",
         "arvalid", "arready", "rid", "rdata", "rresp", "rlast", "rvalid", "rready",
     }
-    assert set(replacements["$AXI_CONFIG"]) == axi_channels | {
-        "clock", "reset", "edge",
+    axi_attributes = {
+        "awprot", "awcache", "awlock", "awqos", "awregion", "awuser",
+        "arprot", "arcache", "arlock", "arqos", "arregion", "aruser",
+        "wuser", "buser", "ruser",
+    }
+    assert set(replacements["$AXI_CONFIG"]) == axi_channels | axi_attributes | {
+        "clock", "reset", "edge", "security_bit",
     }
     assert set(replacements["$AHB_CONFIG"]) == {
         "haddr", "htrans", "hwrite", "hburst", "hsize",

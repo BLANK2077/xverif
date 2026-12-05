@@ -128,8 +128,12 @@ class MatrixRuntime:
             "wdata", "wstrb", "wlast", "wvalid", "wready", "bid", "bresp",
             "bvalid", "bready", "araddr", "arid", "arlen", "arsize", "arburst",
             "arvalid", "arready", "rid", "rdata", "rresp", "rlast", "rvalid", "rready",
+            "awprot", "awcache", "awlock", "awqos", "awregion", "awuser",
+            "arprot", "arcache", "arlock", "arqos", "arregion", "aruser",
+            "wuser", "buser", "ruser",
         )}
-        axi.update({"clock": "axi_vip_fixture_top.clk",
+        axi.update({"security_bit": 1,
+                    "clock": "axi_vip_fixture_top.clk",
                     "reset": {"signal": "axi_vip_fixture_top.rst_n", "polarity": "active_low"},
                     "edge": "posedge"})
         stream_config_path = (

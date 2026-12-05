@@ -6,10 +6,10 @@
 
 ## 结论
 
-当前实现覆盖"地址 + 长度 + 大小 + burst + ID + 数据 + 写选通 + 响应"这条
-主数据通路，足以支撑传输重建、乱序判定、outstanding 统计、延迟与通道
-停顿分析。**侧带属性（PROT/CACHE/LOCK/QOS/REGION/USER）与 AXI3 写交织
-未建模**，属已知缺口，列为后续项。
+当前实现覆盖"地址 + 长度 + 大小 + burst + ID + 数据 + 写选通 + 响应"主数据通路，
+以及 AXI4 侧带属性（AxPROT/AxCACHE/AxLOCK/AxQOS/AxREGION/AxUSER 与
+WUSER/BUSER/RUSER），足以支撑传输重建、乱序判定、outstanding 统计、延迟、
+通道停顿与安全/缓存/独占维度分析。**仅 AXI3 WID 写交织与 AXI5/ACE5 扩展未建模**。
 
 ## 已覆盖字段
 
@@ -43,19 +43,13 @@
 
 | 协议字段 | 影响 |
 |---|---|
-| AWPROT / ARPROT | 无法区分 secure/non-secure、privileged、instruction 访问 |
-| AWCACHE / ARCACHE | 无法判定 cacheable/bufferable/allocate 语义 |
-| AWLOCK / ARLOCK | 无法识别 exclusive/locked 访问序列 |
-| AWQOS / ARQOS | 无 QoS 维度统计 |
-| AWREGION / ARREGION | 无 region 维度统计 |
-| AWUSER / WUSER / BUSER / ARUSER / RUSER | 无 user sideband 投影 |
 | WID（AXI3） | 不支持 AXI3 写数据交织，`wid` 未采集 |
+| AxNSE / MECID / PBHA / SUBSYSID / AxIDUNQ / AxATOP | AXI5 特性未建模 |
 | AxSNOOP 等 ACE/CHI 侧带 | 不在本 action 家族范围内 |
 
 ## 后续建议
 
-1. 先补 `AWPROT/ARPROT` 与 `AWCACHE/ARCACHE`：它们是安全与缓存语义的最小集，
-   且与 APB/AHB 已有的 `security` 维度可以统一表述。
-2. 再补 `AWLOCK/ARLOCK` 与 `WID`：需要引入"锁序列"和"写交织"的分析模型，
-   改动面比单纯增加字段大。
-3. `QOS/REGION/USER` 按需增加，主要影响过滤与分组统计，不影响事务重建。
+1. AXI3 `WID` 与写交织：需要引入"写交织"分析模型，改动面比单纯增加字段大。
+2. AXI5 特性按需增加。
+3. 行级属性过滤目前只在 `axi.statistics` 提供，若需在 `axi.query`/`axi.export`
+   按属性筛选，需要新增基于扫描的过滤通道。

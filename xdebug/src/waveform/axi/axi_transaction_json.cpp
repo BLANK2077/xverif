@@ -1,5 +1,6 @@
 #include "axi_transaction_json.h"
 
+#include "axi_attribute_facts.h"
 #include "../common/security_state.h"
 #include "core/npi/time_contract.h"
 #include "core/value/logic_value.h"
@@ -45,19 +46,11 @@ void add_protocol_facts(AxiJson& out, const AxiTransaction& txn) {
     add_attribute(out, "exclusive",
                   attribute_from_bit(txn.lock, txn.has_lock, 0));
 
-    uint64_t addr = 0, len = 0, size = 0;
-    if (raw_hex_to_uint64(txn.addr, addr) && raw_hex_to_uint64(txn.len, len) &&
-        raw_hex_to_uint64(txn.size, size) && size < 7 && len < (1ULL << 20)) {
-        const uint64_t bytes = (len + 1ULL) << size;
-        const uint64_t start_line = addr & ~static_cast<uint64_t>(0xFFF);
-        const uint64_t end_line = (addr + bytes - 1ULL) & ~static_cast<uint64_t>(0xFFF);
-        out["crosses_4kb"] = start_line != end_line;
-        out["is_unaligned"] = (addr & ((1ULL << size) - 1ULL)) != 0;
-        if (txn.data_width > 0) {
-            uint64_t bus_bytes = static_cast<uint64_t>(txn.data_width) / 8ULL;
-            out["is_narrow"] = (1ULL << size) < bus_bytes;
-        }
-    }
+    const AxiProtocolFacts facts = axi_protocol_facts(
+        txn.addr, txn.len, txn.size, txn.data_width);
+    if (facts.has_crosses_4kb) out["crosses_4kb"] = facts.crosses_4kb;
+    if (facts.has_is_unaligned) out["is_unaligned"] = facts.is_unaligned;
+    if (facts.has_is_narrow) out["is_narrow"] = facts.is_narrow;
 }
 
 } // namespace

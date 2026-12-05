@@ -118,6 +118,27 @@ class axi_tb_env extends uvm_env;
     cfg.slave_cfg[0].id_width = 4;
     cfg.slave_cfg[0].num_outstanding_xact = max_outstanding;
 
+    // Enable the optional sideband attributes so the waveform carries
+    // QoS, region and user signals instead of X.
+    cfg.master_cfg[0].awqos_enable = 1;
+    cfg.master_cfg[0].arqos_enable = 1;
+    cfg.master_cfg[0].awregion_enable = 1;
+    cfg.master_cfg[0].arregion_enable = 1;
+    cfg.master_cfg[0].awuser_enable = 1;
+    cfg.master_cfg[0].aruser_enable = 1;
+    cfg.master_cfg[0].wuser_enable = 1;
+    cfg.master_cfg[0].ruser_enable = 1;
+    cfg.master_cfg[0].buser_enable = 1;
+    cfg.slave_cfg[0].awqos_enable = 1;
+    cfg.slave_cfg[0].arqos_enable = 1;
+    cfg.slave_cfg[0].awregion_enable = 1;
+    cfg.slave_cfg[0].arregion_enable = 1;
+    cfg.slave_cfg[0].awuser_enable = 1;
+    cfg.slave_cfg[0].aruser_enable = 1;
+    cfg.slave_cfg[0].wuser_enable = 1;
+    cfg.slave_cfg[0].ruser_enable = 1;
+    cfg.slave_cfg[0].buser_enable = 1;
+
     // Set address range for slave
     cfg.set_addr_range(0, 64'h0000_0000, 64'h0001_FFFF);
 

@@ -40,6 +40,7 @@ BINARIES = (
     "test_stream_manager",
     "test_apb_manager",
     "test_axi_manager",
+    "test_axi_attributes",
     "test_ahb_phase_decoder",
     "test_ahb_manager",
     "test_cursor_manager",

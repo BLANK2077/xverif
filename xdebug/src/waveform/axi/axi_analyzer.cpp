@@ -106,6 +106,12 @@ std::string normalized_axi_config_semantics(const AxiConfig& c) {
     j["arvalid"] = c.arvalid; j["arready"] = c.arready;
     j["rid"] = c.rid; j["rdata"] = c.rdata; j["rresp"] = c.rresp;
     j["rlast"] = c.rlast; j["rvalid"] = c.rvalid; j["rready"] = c.rready;
+    j["awprot"] = c.awprot; j["awcache"] = c.awcache; j["awlock"] = c.awlock;
+    j["awqos"] = c.awqos; j["awregion"] = c.awregion; j["awuser"] = c.awuser;
+    j["arprot"] = c.arprot; j["arcache"] = c.arcache; j["arlock"] = c.arlock;
+    j["arqos"] = c.arqos; j["arregion"] = c.arregion; j["aruser"] = c.aruser;
+    j["wuser"] = c.wuser; j["buser"] = c.buser; j["ruser"] = c.ruser;
+    j["security_bit"] = c.security_bit;
     j["clock"] = c.clock_sample.clock;
     j["edge"] = clock_edge_kind_text(c.clock_sample.edge);
     if (c.clock_sample.edge != ClockEdgeKind::Negedge)

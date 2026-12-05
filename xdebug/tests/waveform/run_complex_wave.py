@@ -680,11 +680,20 @@ def make_axi_config(prefix, top="axi_vip_fixture_top", edge="posedge", sample_po
         "awburst": prefix + ".awburst",
         "awvalid": prefix + ".awvalid",
         "awready": prefix + ".awready",
+        "awprot": prefix + ".awprot",
+        "awcache": prefix + ".awcache",
+        "awlock": prefix + ".awlock",
+        "awqos": prefix + ".awqos",
+        "awregion": prefix + ".awregion",
+        "awuser": prefix + ".awuser",
         "wdata": prefix + ".wdata",
         "wstrb": prefix + ".wstrb",
         "wlast": prefix + ".wlast",
         "wvalid": prefix + ".wvalid",
         "wready": prefix + ".wready",
+        "wuser": prefix + ".wuser",
+        "buser": prefix + ".buser",
+        "ruser": prefix + ".ruser",
         "bid": prefix + ".bid",
         "bresp": prefix + ".bresp",
         "bvalid": prefix + ".bvalid",
@@ -696,6 +705,12 @@ def make_axi_config(prefix, top="axi_vip_fixture_top", edge="posedge", sample_po
         "arburst": prefix + ".arburst",
         "arvalid": prefix + ".arvalid",
         "arready": prefix + ".arready",
+        "arprot": prefix + ".arprot",
+        "arcache": prefix + ".arcache",
+        "arlock": prefix + ".arlock",
+        "arqos": prefix + ".arqos",
+        "arregion": prefix + ".arregion",
+        "aruser": prefix + ".aruser",
         "rid": prefix + ".rid",
         "rdata": prefix + ".rdata",
         "rresp": prefix + ".rresp",
@@ -1601,6 +1616,40 @@ def run_axi(xdebug, fsdb, sim_log=AXI_SIM_LOG, handshake_oracle_path=AXI_HANDSHA
                 all_statistics["summary"]["unresolved_transaction_count"] == 0 and
                 all_statistics["summary"]["full_scan_count"] == 1,
                 "AXI unfiltered statistics mismatch")
+
+        attribute_summary = all_statistics["summary"]
+        require(
+            attribute_summary["matched_secure_count"] > 0 and
+            attribute_summary["matched_nonsecure_count"] > 0 and
+            attribute_summary["unresolved_security_count"] == 0 and
+            attribute_summary["matched_secure_count"] +
+            attribute_summary["matched_nonsecure_count"] ==
+            attribute_summary["matched_transaction_count"],
+            "AXI security grouping mismatch: {}".format(attribute_summary))
+        require(attribute_summary["matched_cacheable_count"] > 0,
+                "AXI cacheable count must be non-zero")
+        secure_only = r.query("axi.statistics", args={
+            "name": "axi0", "filter": {"security": "secure"}})
+        require(secure_only["summary"]["matched_transaction_count"] ==
+                attribute_summary["matched_secure_count"],
+                "AXI security filter disagrees with the grouping count")
+        cacheable_only = r.query("axi.statistics", args={
+            "name": "axi0", "filter": {"cacheable": "yes"}})
+        require(cacheable_only["summary"]["matched_transaction_count"] ==
+                attribute_summary["matched_cacheable_count"],
+                "AXI cacheable filter disagrees with the grouping count")
+        attribute_sample = r.query("axi.query", args={
+            "name": "axi0", "query": {"line_limit": 8}})
+        sample_transactions = attribute_sample["data"]["transactions"]
+        require(all("prot" in item["address"] and "security" in item
+                    for item in sample_transactions),
+                "AXI sample transactions lost sideband attributes")
+        require(len({item["address"]["prot"] for item in sample_transactions}) >= 2,
+                "AXI PROT did not vary across sampled transactions")
+        require(len({item["address"]["cache"] for item in sample_transactions}) >= 2,
+                "AXI CACHE did not vary across sampled transactions")
+        require(len({item["address"]["qos"] for item in sample_transactions}) >= 2,
+                "AXI QOS did not vary across sampled transactions")
 
         selected_ids = list(range(min(num_ids, 2)))
         selected_addresses = sorted({numeric_value(row["addr"]) for row in expected_records})[:2]
