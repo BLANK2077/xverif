@@ -178,6 +178,21 @@ FIELD_DESCRIPTIONS = {
     "pstrb": "可选 APB4/APB5 PSTRB 写字节选通信号路径。",
     "pprot": "可选 APB4/APB5 PPROT 保护属性信号路径；bit0 为 0 表示 secure、1 表示 non-secure。",
     "security": "由 PPROT[0] 或 HNONSEC 推导的安全属性。",
+    "awprot": "可选 AXI AWPROT 保护属性信号路径。",
+    "awcache": "可选 AXI AWCACHE 缓存属性信号路径。",
+    "awlock": "可选 AXI AWLOCK 锁定/独占属性信号路径。",
+    "awqos": "可选 AXI AWQOS 服务质量信号路径。",
+    "awregion": "可选 AXI AWREGION 区域信号路径。",
+    "awuser": "可选 AXI AWUSER 地址用户信号路径。",
+    "arprot": "可选 AXI ARPROT 保护属性信号路径。",
+    "arcache": "可选 AXI ARCACHE 缓存属性信号路径。",
+    "arlock": "可选 AXI ARLOCK 锁定/独占属性信号路径。",
+    "arqos": "可选 AXI ARQOS 服务质量信号路径。",
+    "arregion": "可选 AXI ARREGION 区域信号路径。",
+    "aruser": "可选 AXI ARUSER 地址用户信号路径。",
+    "wuser": "可选 AXI WUSER 写数据用户信号路径。",
+    "buser": "可选 AXI BUSER 写响应用户信号路径。",
+    "ruser": "可选 AXI RUSER 读数据用户信号路径。",
 }
 
 

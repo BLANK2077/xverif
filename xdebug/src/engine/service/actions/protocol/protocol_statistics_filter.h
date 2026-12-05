@@ -15,6 +15,7 @@ using Json = nlohmann::ordered_json;
 
 enum class StatisticsDirection { All, Read, Write };
 enum class StatisticsSecurity { All, Secure, NonSecure };
+enum class StatisticsAttribute { All, Yes, No };
 enum class StatisticsAddressMode { None, Exact, Range, Mask };
 enum class StatisticsMatch { No, Yes, Unresolved };
 
@@ -27,6 +28,8 @@ struct StatisticsFilterError {
 struct StatisticsFilter {
     StatisticsDirection direction = StatisticsDirection::All;
     StatisticsSecurity security = StatisticsSecurity::All;
+    StatisticsAttribute exclusive = StatisticsAttribute::All;
+    StatisticsAttribute cacheable = StatisticsAttribute::All;
     StatisticsAddressMode address_mode = StatisticsAddressMode::None;
     std::vector<uint64_t> ids;
     std::vector<uint64_t> address_values;
@@ -36,6 +39,8 @@ struct StatisticsFilter {
     uint64_t address_mask = 0;
     bool has_ids = false;
     bool has_security = false;
+    bool has_exclusive = false;
+    bool has_cacheable = false;
     bool filter_applied = false;
     xdebug_waveform::ValueFilter id_filter;
     xdebug_waveform::ValueFilter address_filter;
@@ -47,18 +52,28 @@ struct StatisticsTransactionView {
     std::string id;
     xdebug_waveform::SecurityState security =
         xdebug_waveform::SecurityState::Unknown;
+    xdebug_waveform::AttributeState exclusive =
+        xdebug_waveform::AttributeState::Unknown;
+    xdebug_waveform::AttributeState cacheable =
+        xdebug_waveform::AttributeState::Unknown;
     StatisticsTransactionView(
         bool write, std::string transaction_address, std::string transaction_id,
         xdebug_waveform::SecurityState transaction_security =
-            xdebug_waveform::SecurityState::Unknown)
+            xdebug_waveform::SecurityState::Unknown,
+        xdebug_waveform::AttributeState transaction_exclusive =
+            xdebug_waveform::AttributeState::Unknown,
+        xdebug_waveform::AttributeState transaction_cacheable =
+            xdebug_waveform::AttributeState::Unknown)
         : is_write(write), address(std::move(transaction_address)),
-          id(std::move(transaction_id)), security(transaction_security) {}
+          id(std::move(transaction_id)), security(transaction_security),
+          exclusive(transaction_exclusive), cacheable(transaction_cacheable) {}
 };
 
 bool parse_statistics_filter(const Json& args, bool allow_ids,
                              StatisticsFilter& out,
                              StatisticsFilterError& error,
-                             bool allow_security = false);
+                             bool allow_security = false,
+                             bool allow_axi_attributes = false);
 StatisticsMatch match_statistics_transaction(
     const StatisticsFilter& filter,
     const StatisticsTransactionView& transaction);

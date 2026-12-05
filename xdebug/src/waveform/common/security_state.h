@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 namespace xdebug_waveform {
@@ -51,6 +52,63 @@ inline SecurityState security_from_bit(const std::string& raw, bool present,
     if (unknown) return SecurityState::Unknown;
     return ((value >> bit) & 1ULL) != 0 ? SecurityState::NonSecure
                                        : SecurityState::Secure;
+}
+
+// Three-valued attribute answer. Unknown means the attribute could not be
+// determined (signal absent, X/Z, or an out-of-range bit).
+enum class AttributeState { Unknown, No, Yes };
+
+inline std::string raw_hex_to_value(const std::string& raw) {
+    // Normalise an FSDB raw hex string to a lowercase hex digit string without
+    // leading zeros, or return an empty string when it contains X/Z.
+    std::string digits;
+    for (char ch : raw) {
+        if (hex_digit_value(ch) < 0) return std::string();
+        digits.push_back(ch);
+    }
+    while (digits.size() > 1 && digits.front() == '0') digits.erase(digits.begin());
+    return digits;
+}
+
+inline AttributeState attribute_from_bit(const std::string& raw, bool present,
+                                         int bit) {
+    if (!present || bit < 0) return AttributeState::Unknown;
+    const std::string digits = raw_hex_to_value(raw);
+    if (digits.empty()) return AttributeState::Unknown;
+    const int last_index = static_cast<int>(digits.size()) - 1;
+    const int nibble_index = last_index - bit / 4;
+    if (nibble_index < 0) return AttributeState::No;
+    const int value = hex_digit_value(digits[static_cast<size_t>(nibble_index)]);
+    if (value < 0) return AttributeState::Unknown;
+    return ((value >> (bit % 4)) & 1) != 0 ? AttributeState::Yes
+                                           : AttributeState::No;
+}
+
+// Parse a hex raw string into an unsigned value. Returns false on X/Z or
+// overflow beyond 64 bits.
+inline bool raw_hex_to_uint64(const std::string& raw, uint64_t& out) {
+    const std::string digits = raw_hex_to_value(raw);
+    if (digits.empty()) return false;
+    uint64_t value = 0;
+    for (char ch : digits) {
+        const int digit = hex_digit_value(ch);
+        if (digit < 0) return false;
+        if (value > (UINT64_MAX >> 4)) return false;
+        value = (value << 4) | static_cast<uint64_t>(digit);
+    }
+    out = value;
+    return true;
+}
+
+inline const char* attribute_state_text(AttributeState state) {
+    switch (state) {
+        case AttributeState::No:
+            return "false";
+        case AttributeState::Yes:
+            return "true";
+        default:
+            return "unknown";
+    }
 }
 
 inline const char* security_state_text(SecurityState state) {

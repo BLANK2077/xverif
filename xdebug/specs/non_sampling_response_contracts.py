@@ -458,6 +458,12 @@ def _axi_config_schema() -> Schema:
                         "burst",
                         "valid",
                         "ready",
+                        "prot",
+                        "cache",
+                        "lock",
+                        "qos",
+                        "region",
+                        "user",
                     )
                 },
                 ("addr", "id", "len", "size", "burst", "valid", "ready"),
@@ -465,14 +471,14 @@ def _axi_config_schema() -> Schema:
             "w": _closed(
                 {
                     name: _string()
-                    for name in ("data", "strb", "last", "valid", "ready")
+                    for name in ("data", "strb", "last", "valid", "ready", "user")
                 },
                 ("data", "strb", "last", "valid", "ready"),
             ),
             "b": _closed(
                 {
                     name: _string()
-                    for name in ("id", "resp", "valid", "ready")
+                    for name in ("id", "resp", "valid", "ready", "user")
                 },
                 ("id", "resp", "valid", "ready"),
             ),
@@ -487,6 +493,12 @@ def _axi_config_schema() -> Schema:
                         "burst",
                         "valid",
                         "ready",
+                        "prot",
+                        "cache",
+                        "lock",
+                        "qos",
+                        "region",
+                        "user",
                     )
                 },
                 ("addr", "id", "len", "size", "burst", "valid", "ready"),
@@ -501,6 +513,7 @@ def _axi_config_schema() -> Schema:
                         "last",
                         "valid",
                         "ready",
+                        "user",
                     )
                 },
                 ("id", "data", "resp", "last", "valid", "ready"),
@@ -517,6 +530,7 @@ def _axi_config_schema() -> Schema:
             "sample_point": {"enum": ["before", "after"]},
             "reset": _ref("reset"),
             "channels": channels,
+            "security_bit": _integer(),
         },
         (
             "name",
@@ -717,6 +731,7 @@ def _axi_beat_schema(*, write: bool) -> Schema:
         properties["wstrb"] = _string()
     else:
         properties["resp"] = _string()
+    properties["user"] = _string()
     return _closed(
         properties,
         ("index", "handshake_time", "data", "last"),
@@ -738,6 +753,12 @@ def _axi_transaction_direction_schema(
             "len": _string(),
             "size": _string(),
             "burst": _string(),
+            "prot": _string(),
+            "cache": _string(),
+            "lock": _string(),
+            "qos": _string(),
+            "region": _string(),
+            "user": _string(),
         },
         ("channel", "handshake_time", "addr", "id", "len", "size", "burst"),
     )
@@ -765,6 +786,7 @@ def _axi_transaction_direction_schema(
             "channel": {"const": "b" if write else "r"},
             "handshake_time": _string(),
             "resp": _string(),
+            "user": _string(),
         },
         ("channel", "handshake_time", "resp"),
     )
@@ -775,6 +797,17 @@ def _axi_transaction_direction_schema(
         "address": address,
         "data": data,
         "response": response,
+        "security": {"enum": ["secure", "non_secure", "unknown"]},
+        "privileged": {"enum": ["privileged", "unprivileged", "unknown"]},
+        "instruction": {"enum": ["data", "instruction", "unknown"]},
+        "bufferable": {"type": "boolean"},
+        "cacheable": {"type": "boolean"},
+        "read_allocate": {"type": "boolean"},
+        "write_allocate": {"type": "boolean"},
+        "exclusive": {"type": "boolean"},
+        "crosses_4kb": {"type": "boolean"},
+        "is_narrow": {"type": "boolean"},
+        "is_unaligned": {"type": "boolean"},
     }
     required = [
         "direction",
@@ -782,6 +815,9 @@ def _axi_transaction_direction_schema(
         "response_dependency_violation",
         "address",
         "response",
+        "security",
+        "privileged",
+        "instruction",
     ]
     if write:
         properties["phase_order"] = {
@@ -1406,8 +1442,10 @@ def _protocol_statistics_filter_schema(*, axi: bool) -> Schema:
     }
     if axi:
         base["ids"] = _array(_string(), min_items=1)
-    else:
-        base["security"] = {"enum": ["all", "secure", "non_secure"]}
+    base["security"] = {"enum": ["all", "secure", "non_secure"]}
+    if axi:
+        base["exclusive"] = {"enum": ["all", "yes", "no"]}
+        base["cacheable"] = {"enum": ["all", "yes", "no"]}
     absent = _closed(base, ("direction",))
     exact_props = copy.deepcopy(base)
     exact_props["address"] = _closed(
@@ -1469,20 +1507,29 @@ def _protocol_statistics_contract(action: str, *, axi: bool) -> tuple[NonSamplin
         "analysis_quality",
         "full_scan_count",
     ]
-    if not axi:
+    summary_properties.update(
+        {
+            "matched_secure_count": _integer(),
+            "matched_nonsecure_count": _integer(),
+            "unresolved_security_count": _integer(),
+        }
+    )
+    summary_required.extend(
+        [
+            "matched_secure_count",
+            "matched_nonsecure_count",
+            "unresolved_security_count",
+        ]
+    )
+    if axi:
         summary_properties.update(
             {
-                "matched_secure_count": _integer(),
-                "matched_nonsecure_count": _integer(),
-                "unresolved_security_count": _integer(),
+                "matched_exclusive_count": _integer(),
+                "matched_cacheable_count": _integer(),
             }
         )
         summary_required.extend(
-            [
-                "matched_secure_count",
-                "matched_nonsecure_count",
-                "unresolved_security_count",
-            ]
+            ["matched_exclusive_count", "matched_cacheable_count"]
         )
     summary = _summary(
         summary_properties, tuple(summary_required), complete=True

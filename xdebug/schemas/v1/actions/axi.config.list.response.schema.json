@@ -1563,6 +1563,30 @@
                 "ready": {
                   "type": "string",
                   "minLength": 1
+                },
+                "prot": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "cache": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "lock": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "qos": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "region": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "user": {
+                  "type": "string",
+                  "minLength": 1
                 }
               },
               "additionalProperties": false,
@@ -1598,6 +1622,10 @@
                 "ready": {
                   "type": "string",
                   "minLength": 1
+                },
+                "user": {
+                  "type": "string",
+                  "minLength": 1
                 }
               },
               "additionalProperties": false,
@@ -1625,6 +1653,10 @@
                   "minLength": 1
                 },
                 "ready": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "user": {
                   "type": "string",
                   "minLength": 1
                 }
@@ -1667,6 +1699,30 @@
                 "ready": {
                   "type": "string",
                   "minLength": 1
+                },
+                "prot": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "cache": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "lock": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "qos": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "region": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "user": {
+                  "type": "string",
+                  "minLength": 1
                 }
               },
               "additionalProperties": false,
@@ -1706,6 +1762,10 @@
                 "ready": {
                   "type": "string",
                   "minLength": 1
+                },
+                "user": {
+                  "type": "string",
+                  "minLength": 1
                 }
               },
               "additionalProperties": false,
@@ -1727,6 +1787,10 @@
             "r",
             "w"
           ]
+        },
+        "security_bit": {
+          "type": "integer",
+          "minimum": 0
         }
       },
       "additionalProperties": false,

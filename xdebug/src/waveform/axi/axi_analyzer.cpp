@@ -42,6 +42,23 @@ void decorate_transaction_widths(npiFsdbFileHandle file,
     txn.data_signal = txn.is_write ? config.wdata : config.rdata;
     txn.wstrb_signal = txn.is_write ? config.wstrb : std::string();
     txn.resp_signal = txn.is_write ? config.bresp : config.rresp;
+    txn.prot_signal = txn.is_write ? config.awprot : config.arprot;
+    txn.cache_signal = txn.is_write ? config.awcache : config.arcache;
+    txn.lock_signal = txn.is_write ? config.awlock : config.arlock;
+    txn.qos_signal = txn.is_write ? config.awqos : config.arqos;
+    txn.region_signal = txn.is_write ? config.awregion : config.arregion;
+    txn.addr_user_signal = txn.is_write ? config.awuser : config.aruser;
+    txn.data_user_signal = txn.is_write ? config.wuser : config.ruser;
+    txn.resp_user_signal = txn.is_write ? config.buser : std::string();
+    txn.has_prot = !txn.prot_signal.empty();
+    txn.has_cache = !txn.cache_signal.empty();
+    txn.has_lock = !txn.lock_signal.empty();
+    txn.has_qos = !txn.qos_signal.empty();
+    txn.has_region = !txn.region_signal.empty();
+    txn.has_addr_user = !txn.addr_user_signal.empty();
+    txn.has_data_user = !txn.data_user_signal.empty();
+    txn.has_resp_user = !txn.resp_user_signal.empty();
+    txn.security_bit = config.security_bit;
     txn.addr_width = declared_width(file, txn.addr_signal);
     txn.id_width = declared_width(file, txn.id_signal);
     txn.len_width = declared_width(file, txn.len_signal);
@@ -51,6 +68,14 @@ void decorate_transaction_widths(npiFsdbFileHandle file,
     txn.wstrb_width = txn.wstrb_signal.empty()
         ? 0 : declared_width(file, txn.wstrb_signal);
     txn.resp_width = declared_width(file, txn.resp_signal);
+    txn.prot_width = declared_width(file, txn.prot_signal);
+    txn.cache_width = declared_width(file, txn.cache_signal);
+    txn.lock_width = declared_width(file, txn.lock_signal);
+    txn.qos_width = declared_width(file, txn.qos_signal);
+    txn.region_width = declared_width(file, txn.region_signal);
+    txn.addr_user_width = declared_width(file, txn.addr_user_signal);
+    txn.data_user_width = declared_width(file, txn.data_user_signal);
+    txn.resp_user_width = declared_width(file, txn.resp_user_signal);
 }
 
 void decorate_result_widths(npiFsdbFileHandle file,
@@ -148,6 +173,9 @@ struct SigIdx {
     int bid = -1, bresp = -1, bvalid = -1, bready = -1;
     int araddr = -1, arid = -1, arlen = -1, arsize = -1, arburst = -1, arvalid = -1, arready = -1;
     int rid = -1, rdata = -1, rresp = -1, rlast = -1, rvalid = -1, rready = -1;
+    int awprot = -1, awcache = -1, awlock = -1, awqos = -1, awregion = -1, awuser = -1;
+    int arprot = -1, arcache = -1, arlock = -1, arqos = -1, arregion = -1, aruser = -1;
+    int wuser = -1, buser = -1, ruser = -1;
 };
 
 static void add_sig(const std::string& path, int& idx, std::vector<std::string>& signals) {
@@ -233,6 +261,21 @@ bool AxiAnalyzer::analyze(const std::string& name, npiFsdbFileHandle file,
     add_sig(config.arburst, idx.arburst, signals);
     add_sig(config.arvalid, idx.arvalid, signals);
     add_sig(config.arready, idx.arready, signals);
+    add_sig(config.awprot,   idx.awprot,   signals);
+    add_sig(config.awcache,  idx.awcache,  signals);
+    add_sig(config.awlock,   idx.awlock,   signals);
+    add_sig(config.awqos,    idx.awqos,    signals);
+    add_sig(config.awregion, idx.awregion, signals);
+    add_sig(config.awuser,   idx.awuser,   signals);
+    add_sig(config.arprot,   idx.arprot,   signals);
+    add_sig(config.arcache,  idx.arcache,  signals);
+    add_sig(config.arlock,   idx.arlock,   signals);
+    add_sig(config.arqos,    idx.arqos,    signals);
+    add_sig(config.arregion, idx.arregion, signals);
+    add_sig(config.aruser,   idx.aruser,   signals);
+    add_sig(config.wuser,    idx.wuser,    signals);
+    add_sig(config.buser,    idx.buser,    signals);
+    add_sig(config.ruser,    idx.ruser,    signals);
     add_sig(config.rid,     idx.rid,     signals);
     add_sig(config.rdata,   idx.rdata,   signals);
     add_sig(config.rresp,   idx.rresp,   signals);
@@ -296,6 +339,21 @@ bool AxiAnalyzer::analyze(const std::string& name, npiFsdbFileHandle file,
         sample.rid = idx.rid >= 0 ? values[idx.rid] : "0";
         sample.rdata = idx.rdata >= 0 ? values[idx.rdata] : "";
         sample.rresp = idx.rresp >= 0 ? values[idx.rresp] : "";
+        sample.awprot = idx.awprot >= 0 ? values[idx.awprot] : "";
+        sample.awcache = idx.awcache >= 0 ? values[idx.awcache] : "";
+        sample.awlock = idx.awlock >= 0 ? values[idx.awlock] : "";
+        sample.awqos = idx.awqos >= 0 ? values[idx.awqos] : "";
+        sample.awregion = idx.awregion >= 0 ? values[idx.awregion] : "";
+        sample.awuser = idx.awuser >= 0 ? values[idx.awuser] : "";
+        sample.arprot = idx.arprot >= 0 ? values[idx.arprot] : "";
+        sample.arcache = idx.arcache >= 0 ? values[idx.arcache] : "";
+        sample.arlock = idx.arlock >= 0 ? values[idx.arlock] : "";
+        sample.arqos = idx.arqos >= 0 ? values[idx.arqos] : "";
+        sample.arregion = idx.arregion >= 0 ? values[idx.arregion] : "";
+        sample.aruser = idx.aruser >= 0 ? values[idx.aruser] : "";
+        sample.wuser = idx.wuser >= 0 ? values[idx.wuser] : "";
+        sample.buser = idx.buser >= 0 ? values[idx.buser] : "";
+        sample.ruser = idx.ruser >= 0 ? values[idx.ruser] : "";
         tracker.consume(sample);
     };
 

@@ -21,6 +21,29 @@ const std::vector<std::string>& axi_signal_fields() {
     return fields;
 }
 
+const std::vector<std::string>& axi_optional_signal_fields() {
+    static const std::vector<std::string> fields = {
+        "awprot", "awcache", "awlock", "awqos", "awregion", "awuser",
+        "arprot", "arcache", "arlock", "arqos", "arregion", "aruser",
+        "wuser", "buser", "ruser"
+    };
+    return fields;
+}
+
+std::vector<std::string*> axi_optional_targets(AxiConfig& config) {
+    return {&config.awprot, &config.awcache, &config.awlock, &config.awqos,
+            &config.awregion, &config.awuser, &config.arprot, &config.arcache,
+            &config.arlock, &config.arqos, &config.arregion, &config.aruser,
+            &config.wuser, &config.buser, &config.ruser};
+}
+
+std::vector<const std::string*> axi_optional_values(const AxiConfig& config) {
+    return {&config.awprot, &config.awcache, &config.awlock, &config.awqos,
+            &config.awregion, &config.awuser, &config.arprot, &config.arcache,
+            &config.arlock, &config.arqos, &config.arregion, &config.aruser,
+            &config.wuser, &config.buser, &config.ruser};
+}
+
 StoreJson axi_to_json(const AxiConfig& config) {
     StoreJson value = {
         {"name", config.name},
@@ -61,6 +84,12 @@ StoreJson axi_to_json(const AxiConfig& config) {
         value["sample_point"] =
             clock_sample_point_text(config.clock_sample.sample_point);
     }
+    const auto& names = axi_optional_signal_fields();
+    const auto values = axi_optional_values(config);
+    for (size_t i = 0; i < names.size(); ++i) {
+        if (!values[i]->empty()) value[names[i]] = *values[i];
+    }
+    value["security_bit"] = config.security_bit;
     return value;
 }
 
@@ -74,9 +103,23 @@ bool json_to_axi(
     }
 
     const bool has_sample_point = value.contains("sample_point");
+    const bool has_security_bit = value.contains("security_bit");
+    size_t optional_present = 0;
+    for (const auto& field : axi_optional_signal_fields()) {
+        if (!value.contains(field)) continue;
+        if (!value[field].is_string() || value[field].get<std::string>().empty()) {
+            error =
+                std::string(
+                    "AXI optional config field must be a non-empty string: ") +
+                field;
+            return false;
+        }
+        ++optional_present;
+    }
     const size_t expected_fields =
         1U + axi_signal_fields().size() + 3U +
-        (has_sample_point ? 1U : 0U);
+        (has_sample_point ? 1U : 0U) + optional_present +
+        (has_security_bit ? 1U : 0U);
     if (value.size() != expected_fields) {
         error = "AXI config contains unknown or missing fields";
         return false;
@@ -141,6 +184,17 @@ bool json_to_axi(
     config.rlast = value["rlast"].get<std::string>();
     config.rvalid = value["rvalid"].get<std::string>();
     config.rready = value["rready"].get<std::string>();
+    {
+        const auto& names = axi_optional_signal_fields();
+        auto targets = axi_optional_targets(config);
+        for (size_t i = 0; i < names.size(); ++i) {
+            *targets[i] = value.contains(names[i])
+                ? value[names[i]].get<std::string>()
+                : std::string();
+        }
+    }
+    config.security_bit = has_security_bit
+        ? value["security_bit"].get<int>() : 1;
     config.clock_sample.clock = value["clock"].get<std::string>();
 
     std::string parse_error;

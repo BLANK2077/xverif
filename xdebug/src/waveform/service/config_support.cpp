@@ -219,7 +219,10 @@ bool parse_axi_config(const Json& j, AxiConfig& c, std::string& err) {
              "wstrb", "wlast", "bvalid", "bready", "bid", "bresp",
              "arvalid", "arready", "araddr", "arid", "arlen",
              "arsize", "arburst", "rvalid", "rready", "rdata",
-             "rid", "rresp", "rlast"},
+             "rid", "rresp", "rlast", "awprot", "awcache", "awlock",
+             "awqos", "awregion", "awuser", "arprot", "arcache",
+             "arlock", "arqos", "arregion", "aruser", "wuser",
+             "buser", "ruser", "security_bit"},
             err)) {
         return false;
     }
@@ -240,7 +243,27 @@ bool parse_axi_config(const Json& j, AxiConfig& c, std::string& err) {
         {"rdata", &c.rdata}, {"rresp", &c.rresp},
         {"rlast", &c.rlast}, {"rvalid", &c.rvalid},
         {"rready", &c.rready},
+        {"awprot", &c.awprot}, {"awcache", &c.awcache},
+        {"awlock", &c.awlock}, {"awqos", &c.awqos},
+        {"awregion", &c.awregion}, {"awuser", &c.awuser},
+        {"arprot", &c.arprot}, {"arcache", &c.arcache},
+        {"arlock", &c.arlock}, {"arqos", &c.arqos},
+        {"arregion", &c.arregion}, {"aruser", &c.aruser},
+        {"wuser", &c.wuser}, {"buser", &c.buser},
+        {"ruser", &c.ruser},
     };
+    if (j.contains("security_bit")) {
+        if (!j["security_bit"].is_number_integer()) {
+            err = "AXI config security_bit must be an integer";
+            return false;
+        }
+        const int bit = j["security_bit"].get<int>();
+        if (bit < 0 || bit > 2) {
+            err = "AXI config security_bit must be 0, 1, or 2";
+            return false;
+        }
+        c.security_bit = bit;
+    }
     for (const auto& field : axi_fields) {
         if (!read_optional_nonempty_string(
                 j, "AXI", field.first, *field.second, err)) {

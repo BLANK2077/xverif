@@ -34,11 +34,12 @@ std::size_t axi_transaction_bytes_impl(const AxiTransaction& txn) {
     std::size_t bytes = sizeof(AxiTransaction);
     const std::string* strings[] = {
         &txn.addr, &txn.id, &txn.len, &txn.size, &txn.burst, &txn.resp,
-        &txn.phase_order,
+        &txn.phase_order, &txn.prot, &txn.cache, &txn.lock, &txn.qos,
+        &txn.region, &txn.addr_user, &txn.resp_user,
     };
     for (const std::string* value : strings) bytes += value->capacity();
     const std::vector<std::string>* string_vectors[] = {
-        &txn.data, &txn.wstrb, &txn.data_resp,
+        &txn.data, &txn.wstrb, &txn.data_resp, &txn.data_user,
     };
     for (const std::vector<std::string>* values : string_vectors) {
         bytes += values->capacity() * sizeof(std::string);

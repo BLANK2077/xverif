@@ -65,7 +65,10 @@
             "channel": "b",
             "handshake_time": "140ns",
             "resp": "2'h0"
-          }
+          },
+          "security": "secure",
+          "privileged": "privileged",
+          "instruction": "data"
         }
       ]
     },

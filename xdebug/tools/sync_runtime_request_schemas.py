@@ -1353,7 +1353,8 @@ def known_unsigned_literal_schema(*, max_bits: int | None = None) -> dict[str, A
 
 
 def protocol_statistics_filter_schema(allow_ids: bool,
-                                      allow_security: bool = False) -> dict[str, Any]:
+                                      allow_security: bool = False,
+                                      allow_axi_attributes: bool = False) -> dict[str, Any]:
     literal = known_unsigned_literal_schema(max_bits=64)
     exact = {
         "type": "object",
@@ -1410,6 +1411,20 @@ def protocol_statistics_filter_schema(allow_ids: bool,
             "description": "Security-attribute filter derived from PPROT[0] or HNONSEC.",
             "x-description-zh": "安全属性过滤；取值来源为 PPROT[0] 或 HNONSEC。",
         }
+    if allow_axi_attributes:
+        for name, description, description_zh in (
+            ("exclusive", "AXI exclusive access (AxLOCK[0]).",
+             "AXI 独占访问（AxLOCK[0]）。"),
+            ("cacheable", "AXI cacheable attribute (AxCACHE[1]).",
+             "AXI 可缓存属性（AxCACHE[1]）。"),
+        ):
+            properties[name] = {
+                "type": "string",
+                "enum": ["all", "yes", "no"],
+                "default": "all",
+                "description": description,
+                "x-description-zh": description_zh,
+            }
     if allow_ids:
         properties["ids"] = {
             "type": "array", "minItems": 1, "uniqueItems": True,
@@ -1526,7 +1541,8 @@ def sync_schema(schema: dict[str, Any], spec: dict[str, Any], arg_schemas: dict[
     if action in ("apb.statistics", "axi.statistics", "ahb.statistics"):
         selected_props["filter"] = protocol_statistics_filter_schema(
             allow_ids=action == "axi.statistics",
-            allow_security=action != "axi.statistics",
+            allow_security=True,
+            allow_axi_attributes=action == "axi.statistics",
         )
     if action == "batch":
         selected_props["mode"] = {
@@ -1595,7 +1611,24 @@ def sync_schema(schema: dict[str, Any], spec: dict[str, Any], arg_schemas: dict[
                 "rvalid", "rready", "rdata", "rid", "rresp", "rlast",
             ],
             PARAM_DESCRIPTIONS["config"],
+            optional_signals=[
+                "awprot", "awcache", "awlock", "awqos", "awregion", "awuser",
+                "arprot", "arcache", "arlock", "arqos", "arregion", "aruser",
+                "wuser", "buser", "ruser",
+            ],
         )
+        selected_props["config"]["properties"]["security_bit"] = {
+            "type": "integer",
+            "enum": [0, 1, 2],
+            "default": 1,
+            "description": (
+                "Which AxPROT bit carries the secure/non-secure attribute. "
+                "Arm AXI uses bit 1."
+            ),
+            "x-description-zh": (
+                "AxPROT 中承载 secure/non-secure 的 bit 下标；Arm AXI 为 bit1。"
+            ),
+        }
     if action == "stream.config.load":
         field_map = {
             "type": "object",

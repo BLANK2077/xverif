@@ -216,6 +216,24 @@ inline Json axi_config_json(const xdebug_waveform::AxiConfig& cfg) {
         {"r", {{"id", cfg.rid}, {"data", cfg.rdata}, {"resp", cfg.rresp},
                {"last", cfg.rlast}, {"valid", cfg.rvalid}, {"ready", cfg.rready}}}
     };
+    const std::pair<const char*, const std::string*> write_attrs[] = {
+        {"prot", &cfg.awprot}, {"cache", &cfg.awcache},
+        {"lock", &cfg.awlock}, {"qos", &cfg.awqos},
+        {"region", &cfg.awregion}, {"user", &cfg.awuser}};
+    const std::pair<const char*, const std::string*> read_attrs[] = {
+        {"prot", &cfg.arprot}, {"cache", &cfg.arcache},
+        {"lock", &cfg.arlock}, {"qos", &cfg.arqos},
+        {"region", &cfg.arregion}, {"user", &cfg.aruser}};
+    for (const auto& attr : write_attrs) {
+        if (!attr.second->empty()) out["channels"]["aw"][attr.first] = *attr.second;
+    }
+    for (const auto& attr : read_attrs) {
+        if (!attr.second->empty()) out["channels"]["ar"][attr.first] = *attr.second;
+    }
+    if (!cfg.wuser.empty()) out["channels"]["w"]["user"] = cfg.wuser;
+    if (!cfg.buser.empty()) out["channels"]["b"]["user"] = cfg.buser;
+    if (!cfg.ruser.empty()) out["channels"]["r"]["user"] = cfg.ruser;
+    out["security_bit"] = cfg.security_bit;
     return out;
 }
 

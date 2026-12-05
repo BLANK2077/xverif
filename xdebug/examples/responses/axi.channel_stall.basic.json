@@ -26,7 +26,10 @@
     "max_stall_cycles": 4,
     "ready_without_valid_cycles": 0,
     "first_activity_time": "100ns",
-    "scanned_range": {"begin": "0ns", "end": "200ns"},
+    "scanned_range": {
+      "begin": "0ns",
+      "end": "200ns"
+    },
     "scan_complete": true,
     "analysis_complete": true,
     "response_truncated": false,

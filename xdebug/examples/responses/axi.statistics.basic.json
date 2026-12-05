@@ -29,12 +29,20 @@
     "returned_count": 6,
     "truncation_scopes": [],
     "analysis_quality": "complete",
-    "full_scan_count": 1
+    "full_scan_count": 1,
+    "matched_secure_count": 6,
+    "matched_nonsecure_count": 0,
+    "unresolved_security_count": 0,
+    "matched_exclusive_count": 0,
+    "matched_cacheable_count": 6
   },
   "data": {
     "filter": {
       "direction": "all",
-      "ids": ["1", "3"],
+      "ids": [
+        "1",
+        "3"
+      ],
       "address": {
         "mode": "range",
         "begin": "0x1000",

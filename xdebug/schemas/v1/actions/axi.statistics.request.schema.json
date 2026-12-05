@@ -215,6 +215,36 @@
               ],
               "description": "Exactly one address filtering mode: exact queue, inclusive range, or value/mask."
             },
+            "security": {
+              "type": "string",
+              "enum": [
+                "all",
+                "secure",
+                "non_secure"
+              ],
+              "default": "all",
+              "description": "Security-attribute filter derived from PPROT[0] or HNONSEC."
+            },
+            "exclusive": {
+              "type": "string",
+              "enum": [
+                "all",
+                "yes",
+                "no"
+              ],
+              "default": "all",
+              "description": "AXI exclusive access (AxLOCK[0])."
+            },
+            "cacheable": {
+              "type": "string",
+              "enum": [
+                "all",
+                "yes",
+                "no"
+              ],
+              "default": "all",
+              "description": "AXI cacheable attribute (AxCACHE[1])."
+            },
             "ids": {
               "type": "array",
               "minItems": 1,

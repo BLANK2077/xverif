@@ -4,7 +4,7 @@
   "title": "axi.statistics response",
   "description": "Count completed AXI transactions with optional direction, ID, and address filters.",
   "x-description-zh": "按方向、ID 和地址过滤统计已完成 AXI 事务。",
-  "x-output_notes": "axi.statistics 成功响应的 summary 字段为 summary.analysis_complete, summary.analysis_quality, summary.filter_applied, summary.full_scan_count, summary.matched_read_count, summary.matched_transaction_count, summary.matched_write_count, summary.name, summary.response_truncated, summary.returned_count, summary.scan_complete, summary.scanned_transaction_count, summary.total_count, summary.truncation_scopes, summary.unresolved_transaction_count, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.filter, data.notes。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+  "x-output_notes": "axi.statistics 成功响应的 summary 字段为 summary.analysis_complete, summary.analysis_quality, summary.filter_applied, summary.full_scan_count, summary.matched_cacheable_count, summary.matched_exclusive_count, summary.matched_nonsecure_count, summary.matched_read_count, summary.matched_secure_count, summary.matched_transaction_count, summary.matched_write_count, summary.name, summary.response_truncated, summary.returned_count, summary.scan_complete, summary.scanned_transaction_count, summary.total_count, summary.truncation_scopes, summary.unresolved_security_count, summary.unresolved_transaction_count, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.filter, data.notes。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -112,6 +112,26 @@
             ]
           }
         },
+        "matched_secure_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "matched_nonsecure_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unresolved_security_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "matched_exclusive_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "matched_cacheable_count": {
+          "type": "integer",
+          "minimum": 0
+        },
         "scan_complete": {
           "type": "boolean"
         },
@@ -143,7 +163,11 @@
         "analysis_quality",
         "filter_applied",
         "full_scan_count",
+        "matched_cacheable_count",
+        "matched_exclusive_count",
+        "matched_nonsecure_count",
         "matched_read_count",
+        "matched_secure_count",
         "matched_transaction_count",
         "matched_write_count",
         "name",
@@ -153,6 +177,7 @@
         "scanned_transaction_count",
         "total_count",
         "truncation_scopes",
+        "unresolved_security_count",
         "unresolved_transaction_count"
       ]
     },
@@ -178,6 +203,27 @@
                     "minLength": 1
                   },
                   "minItems": 1
+                },
+                "security": {
+                  "enum": [
+                    "all",
+                    "secure",
+                    "non_secure"
+                  ]
+                },
+                "exclusive": {
+                  "enum": [
+                    "all",
+                    "yes",
+                    "no"
+                  ]
+                },
+                "cacheable": {
+                  "enum": [
+                    "all",
+                    "yes",
+                    "no"
+                  ]
                 }
               },
               "additionalProperties": false,
@@ -202,6 +248,27 @@
                     "minLength": 1
                   },
                   "minItems": 1
+                },
+                "security": {
+                  "enum": [
+                    "all",
+                    "secure",
+                    "non_secure"
+                  ]
+                },
+                "exclusive": {
+                  "enum": [
+                    "all",
+                    "yes",
+                    "no"
+                  ]
+                },
+                "cacheable": {
+                  "enum": [
+                    "all",
+                    "yes",
+                    "no"
+                  ]
                 },
                 "address": {
                   "type": "object",
@@ -249,6 +316,27 @@
                   },
                   "minItems": 1
                 },
+                "security": {
+                  "enum": [
+                    "all",
+                    "secure",
+                    "non_secure"
+                  ]
+                },
+                "exclusive": {
+                  "enum": [
+                    "all",
+                    "yes",
+                    "no"
+                  ]
+                },
+                "cacheable": {
+                  "enum": [
+                    "all",
+                    "yes",
+                    "no"
+                  ]
+                },
                 "address": {
                   "type": "object",
                   "properties": {
@@ -295,6 +383,27 @@
                     "minLength": 1
                   },
                   "minItems": 1
+                },
+                "security": {
+                  "enum": [
+                    "all",
+                    "secure",
+                    "non_secure"
+                  ]
+                },
+                "exclusive": {
+                  "enum": [
+                    "all",
+                    "yes",
+                    "no"
+                  ]
+                },
+                "cacheable": {
+                  "enum": [
+                    "all",
+                    "yes",
+                    "no"
+                  ]
                 },
                 "address": {
                   "type": "object",
@@ -1816,6 +1925,26 @@
             ]
           }
         },
+        "matched_secure_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "matched_nonsecure_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unresolved_security_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "matched_exclusive_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "matched_cacheable_count": {
+          "type": "integer",
+          "minimum": 0
+        },
         "scan_complete": {
           "type": "boolean"
         },
@@ -1847,7 +1976,11 @@
         "analysis_quality",
         "filter_applied",
         "full_scan_count",
+        "matched_cacheable_count",
+        "matched_exclusive_count",
+        "matched_nonsecure_count",
         "matched_read_count",
+        "matched_secure_count",
         "matched_transaction_count",
         "matched_write_count",
         "name",
@@ -1857,6 +1990,7 @@
         "scanned_transaction_count",
         "total_count",
         "truncation_scopes",
+        "unresolved_security_count",
         "unresolved_transaction_count"
       ]
     },
@@ -1882,6 +2016,27 @@
                     "minLength": 1
                   },
                   "minItems": 1
+                },
+                "security": {
+                  "enum": [
+                    "all",
+                    "secure",
+                    "non_secure"
+                  ]
+                },
+                "exclusive": {
+                  "enum": [
+                    "all",
+                    "yes",
+                    "no"
+                  ]
+                },
+                "cacheable": {
+                  "enum": [
+                    "all",
+                    "yes",
+                    "no"
+                  ]
                 }
               },
               "additionalProperties": false,
@@ -1906,6 +2061,27 @@
                     "minLength": 1
                   },
                   "minItems": 1
+                },
+                "security": {
+                  "enum": [
+                    "all",
+                    "secure",
+                    "non_secure"
+                  ]
+                },
+                "exclusive": {
+                  "enum": [
+                    "all",
+                    "yes",
+                    "no"
+                  ]
+                },
+                "cacheable": {
+                  "enum": [
+                    "all",
+                    "yes",
+                    "no"
+                  ]
                 },
                 "address": {
                   "type": "object",
@@ -1953,6 +2129,27 @@
                   },
                   "minItems": 1
                 },
+                "security": {
+                  "enum": [
+                    "all",
+                    "secure",
+                    "non_secure"
+                  ]
+                },
+                "exclusive": {
+                  "enum": [
+                    "all",
+                    "yes",
+                    "no"
+                  ]
+                },
+                "cacheable": {
+                  "enum": [
+                    "all",
+                    "yes",
+                    "no"
+                  ]
+                },
                 "address": {
                   "type": "object",
                   "properties": {
@@ -1999,6 +2196,27 @@
                     "minLength": 1
                   },
                   "minItems": 1
+                },
+                "security": {
+                  "enum": [
+                    "all",
+                    "secure",
+                    "non_secure"
+                  ]
+                },
+                "exclusive": {
+                  "enum": [
+                    "all",
+                    "yes",
+                    "no"
+                  ]
+                },
+                "cacheable": {
+                  "enum": [
+                    "all",
+                    "yes",
+                    "no"
+                  ]
                 },
                 "address": {
                   "type": "object",
