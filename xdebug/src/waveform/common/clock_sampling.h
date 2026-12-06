@@ -51,6 +51,7 @@ struct ClockSampleSignal {
     std::string alias;
     std::string path;
     npiFsdbSigHandle handle = nullptr;
+    Offset offset;
 };
 
 struct ClockSample {
@@ -65,9 +66,15 @@ struct ClockPointSignal {
                      const std::string& path_,
                      npiFsdbSigHandle handle_)
         : label(label_), path(path_), handle(handle_) {}
+    ClockPointSignal(const std::string& label_,
+                     const std::string& path_,
+                     npiFsdbSigHandle handle_,
+                     const Offset& offset_)
+        : label(label_), path(path_), handle(handle_), offset(offset_) {}
     std::string label;
     std::string path;
     npiFsdbSigHandle handle = nullptr;
+    Offset offset;
 };
 
 struct ClockPointCell {
@@ -75,6 +82,9 @@ struct ClockPointCell {
     std::string raw_value;
     npiFsdbTime value_time = 0;
     bool has_value_time = false;
+    npiFsdbTime origin_time = 0;
+    bool has_origin_time = false;
+    bool clamped = false;
 };
 
 struct ClockPointRow {

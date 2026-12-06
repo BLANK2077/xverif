@@ -50,6 +50,13 @@ Request / output contract
   The first column is the signal or semantic alias; subsequent columns follow
   requested time order. Request JSON only when its structured fields are needed.
 
+  value.at and the other point reads accept args.offset (structured, optional):
+  unit=cycle counts clock+edge ranks and is recommended; unit=time adds an
+  absolute duration and is clamped to the FSDB range.  Multi-entry sources also
+  accept args.entry_offsets keyed by entry alias/path.  An offset changes only
+  the read time r, never the reported anchor time; when it is provided the
+  response adds origin_time (cells) or origin_times (expression dependencies).
+
   Use --json to obtain the JSON object for the structured use cases above.
 
   Machine-readable help remains available through JSON actions:

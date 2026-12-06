@@ -4,7 +4,7 @@
   "title": "trace.active_driver response",
   "description": "Find active driver evidence at a specific waveform time.",
   "x-description-zh": "在指定时间找 active driver。",
-  "x-output_notes": "trace.active_driver 成功响应的 summary 字段为 summary.active_time, summary.analysis_complete, summary.limit_hint, summary.response_truncated, summary.returned_count, summary.scan_complete, summary.signal, summary.termination, summary.termination_detail, summary.time, summary.total_count, summary.truncation_scopes；data 字段为 data.common_blocks, data.paths。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+  "x-output_notes": "trace.active_driver 成功响应的 summary 字段为 summary.active_time, summary.analysis_complete, summary.limit_hint, summary.offset, summary.origin_time, summary.response_truncated, summary.returned_count, summary.scan_complete, summary.signal, summary.termination, summary.termination_detail, summary.time, summary.total_count, summary.truncation_scopes；data 字段为 data.common_blocks, data.paths。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -88,6 +88,13 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/nonSamplingOffset"
+        },
+        "origin_time": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": false,
@@ -1522,6 +1529,46 @@
         "signal"
       ]
     },
+    "nonSamplingOffset": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "enum": [
+            "cycle",
+            "time"
+          ]
+        },
+        "cycles": {
+          "type": "integer"
+        },
+        "clock": {
+          "type": "string",
+          "minLength": 1
+        },
+        "edge": {
+          "enum": [
+            "posedge",
+            "negedge",
+            "dual"
+          ]
+        },
+        "duration": {
+          "type": "string",
+          "minLength": 1
+        },
+        "discouraged": {
+          "type": "boolean"
+        },
+        "suggestion": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit"
+      ]
+    },
     "nonSamplingSourceLine": {
       "type": "object",
       "properties": {
@@ -1577,6 +1624,46 @@
         "source_context"
       ]
     },
+    "offsetEcho": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "enum": [
+            "cycle",
+            "time"
+          ]
+        },
+        "cycles": {
+          "type": "integer"
+        },
+        "clock": {
+          "type": "string",
+          "minLength": 1
+        },
+        "edge": {
+          "enum": [
+            "posedge",
+            "negedge",
+            "dual"
+          ]
+        },
+        "duration": {
+          "type": "string",
+          "minLength": 1
+        },
+        "discouraged": {
+          "type": "boolean"
+        },
+        "suggestion": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit"
+      ]
+    },
     "successSummary0": {
       "type": "object",
       "properties": {
@@ -1626,6 +1713,13 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/nonSamplingOffset"
+        },
+        "origin_time": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": false,

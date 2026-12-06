@@ -1326,8 +1326,24 @@ def _stream_summary_schema(
     return _edge_closed(properties, required)
 
 
+def _offset_echo_schema() -> Schema:
+    return _closed(
+        {
+            "unit": {"enum": ["cycle", "time"]},
+            "cycles": {"type": "integer"},
+            "clock": _string(),
+            "edge": {"enum": ["posedge", "negedge", "dual"]},
+            "duration": _string(),
+            "discouraged": {"type": "boolean"},
+            "suggestion": _string(),
+        },
+        ("unit",),
+    )
+
+
 def _definitions() -> dict[str, Schema]:
     return {
+        "nonSamplingOffset": _offset_echo_schema(),
         "nonSamplingTimeRange": _closed(
             {"begin": _string(), "end": _string()},
             ("begin", "end"),

@@ -82,7 +82,10 @@ clock、一个 `0→1→x→1→0` clock 和一个 t0 即高的 clock，用于�
 NPI level1 电平语义。`xdebug.value_reader` 消费该 fixture 与 `xdebug.ai_complex_wave`，
 校验 `value.at` 的 `edge_semantics`（strict 忽略 x→1，level1 计入初始高电平与 x→1）、
 before/middle/after 三列锚点来自同一边沿集合，以及 gated clock 上按沿 rank 而非周期
-换算取相邻沿。
+换算取相邻沿；同时覆盖点查时间偏移：cycle/time 偏移的 `origin_time`、time 偏移夹取
+与 `clamped`、cycle 越界 `OFFSET_OUT_OF_RANGE`、`entry_offsets` 逐信号偏移、
+`verify.conditions`/`expr.eval_at` 的 `origin_times`、`trace.active_driver` 的
+`summary.origin_time`，以及非法偏移组合的 schema/handler 拒绝。
 
 `xdebug.apb_vip` 除 wait-state、PSLVERR、statistics filter 和 cursor 既有语义外，
 还必须通过 test-only probe 证明 query/export/statistics/transfer_window/cursor 全流程只发布一次

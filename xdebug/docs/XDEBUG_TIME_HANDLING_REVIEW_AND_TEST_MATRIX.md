@@ -38,6 +38,26 @@ canonical 时间字符串必须来自解析后的 FSDB 整数时间，而不是�
 
 参考文档中的 P2 建议推广 `time_text` 人类可读字段；本阶段不采纳双字段形态。原因是用户已明确要求同一个时间只输出一份时间，不能再输出一个专门 ps 数字字段或第二份可读字段。可读性应通过唯一 canonical 字符串解决，而不是 `time` + `time_text` 并存。
 
+## 三层时间语义（取值中间件）
+
+点查类 action 引入 per-signal 时间偏移后，公共响应里出现三类时间，必须分开理解：
+
+| 字段 | 含义 | 是否新增 |
+|---|---|---|
+| `time` | 逻辑时间/锚点：用户请求时刻、事件时刻或时钟沿时刻，永远是锚点 | 否 |
+| `origin_time` | 取值时刻 `r = R(t, δ)`，即中间件实际读波形的时刻；`origin_times` 是同一条目下逐 alias 的 `r` | 是 |
+| `value_time` | 值变化时刻 `c ≤ r`，只在 trace 证据对象里出现 | 否 |
+
+规则：
+
+- 偏移只改 `r`，不改 `time`、边沿时间、事务时间或 `events[].time`。
+- `unit=cycle` 的 `r` 按 `clock` + `edge` 的**沿 rank** 计算，不使用 `(t - t0) / period`；
+  gated clock 上两种算法可以相差任意多拍。
+- `unit=time` 的 `r` 按 FSDB tick 做有符号加法，越界时夹取到 `[file_min, file_max]`
+  并置 `clamped:true`；cycle 偏移越界返回 `OFFSET_OUT_OF_RANGE`，不静默 clamp。
+- 默认（无 `offset`）响应字段与偏移引入前逐字节一致；只有 δ≠0 时才输出
+  `origin_time`/`origin_times`/`clamped` 和 `summary.offset`。
+
 ## 当前实现地图
 
 当前公共输出已经收敛到唯一 canonical 字符串；时间值解析、FSDB tick 转换和格式化入口集中在公共层：

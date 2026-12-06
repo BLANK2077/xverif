@@ -612,6 +612,15 @@ FSDB 最终值并返回 `sampling_mode:"raw_time"`；传入时保持原有 clock
 `sample_point` 会返回 `INVALID_ARGUMENT`。默认显示为十六进制，hex/bin/decimal 值
 分别使用带真实位宽的 `'h` / `'b` / `'d` literal。
 
+点查类 action（`value.at`、`verify.conditions`、`expr.eval_at`、
+`trace.active_driver`、`trace.active_driver_chain`、`trace.x_origin`）支持可选的
+`args.offset`：`unit:"cycle"` 按 `clock` + `edge` 的**沿 rank** 计数（推荐，
+`|cycles|<=512`）；`unit:"time"` 用 `duration` 绝对时间并夹取到 FSDB 范围。多条目来源
+`value.at`/`verify.conditions`/`expr.eval_at` 还支持 `args.entry_offsets`，按条目
+alias 或信号路径覆盖默认偏移。偏移只改变实际读取时刻，不改变响应里的 `time` 锚点；
+偏移生效时 ok cell 增加 `origin_time`，表达式条目增加 `origin_times`。绝对时间偏移
+不可移植且可能不落在采样点，响应会给 `discouraged` 提示。
+
 查询点已经出现 X 时，可在 combined session 里一键反向追踪：
 
 ```json

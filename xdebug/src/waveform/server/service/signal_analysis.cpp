@@ -2,6 +2,7 @@
 #include "../../common/expression.h"
 #include "../../common/clock_sampling_response.h"
 #include "../../io/value_reader.h"
+#include "../../common/offset_args.h"
 #include "core/value/logic_value.h"
 
 #include <algorithm>
@@ -676,9 +677,51 @@ Json ai_expr_eval_at(const Json& args, std::string& error) {
     fsdbSigVec_t handles;
     if (!build_signal_alias_handles(args["signals"], aliases, paths, handles, error)) return Json();
 
+    Offset default_offset;
+    bool has_offset = false;
+    if (args.contains("offset")) {
+        std::string offset_error;
+        if (!parse_offset_object(g_fsdb_file, args["offset"], default_offset,
+                                 offset_error)) {
+            error = "INVALID_ARGUMENT: " + offset_error;
+            return Json();
+        }
+        has_offset = true;
+    }
+    std::map<std::string, Offset> entry_offsets;
+    bool has_entry_offsets = false;
+    if (args.contains("entry_offsets")) {
+        const Json& raw = args["entry_offsets"];
+        if (!raw.is_object() || raw.empty()) {
+            error = "INVALID_ARGUMENT: args.entry_offsets must be a non-empty object";
+            return Json();
+        }
+        std::set<std::string> alias_set(aliases.begin(), aliases.end());
+        for (auto it = raw.begin(); it != raw.end(); ++it) {
+            if (alias_set.count(it.key()) == 0) {
+                error = "INVALID_ARGUMENT: unknown entry_offsets alias: " + it.key();
+                return Json();
+            }
+            Offset parsed;
+            std::string offset_error;
+            if (!parse_offset_object(g_fsdb_file, it.value(), parsed,
+                                     offset_error)) {
+                error = "INVALID_ARGUMENT: " + offset_error;
+                return Json();
+            }
+            entry_offsets[it.key()] = parsed;
+        }
+        has_entry_offsets = true;
+    }
+    auto offset_for = [&](const std::string& alias) {
+        auto found = entry_offsets.find(alias);
+        return found == entry_offsets.end() ? default_offset : found->second;
+    };
+
     std::vector<ClockPointSignal> point_signals;
     for (size_t i = 0; i < aliases.size(); ++i) {
-        point_signals.push_back({aliases[i], paths[i], handles[i]});
+        point_signals.push_back(
+            {aliases[i], paths[i], handles[i], offset_for(aliases[i])});
     }
     ClockPointResult point_result;
     SignalValueReader value_reader(g_fsdb_file, npiFsdbBinStrVal);
@@ -737,6 +780,22 @@ Json ai_expr_eval_at(const Json& args, std::string& error) {
         {"middle", expr_tri_text(result)},
         {"after", have_after_result ? Json(expr_tri_text(after_result)) : Json("missing_edge")}
     };
+    Json origin_times = Json::object();
+    for (size_t i = 0; i < point_result.rows.size(); ++i) {
+        const ClockPointCell& cell = point_result.rows[i].middle;
+        if (cell.status == "ok" && cell.has_origin_time) {
+            origin_times[aliases[i]] = format_time(cell.origin_time);
+        }
+    }
+    if (!origin_times.empty()) data["origin_times"] = origin_times;
+    if (has_offset) {
+        data["summary"]["offset"] = offset_echo_json(
+            default_offset, !clock_sample.clock.empty());
+    }
+    if (has_entry_offsets) {
+        data["summary"]["entry_offset_count"] =
+            static_cast<int>(entry_offsets.size());
+    }
     return data;
 }
 

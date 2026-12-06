@@ -42,6 +42,23 @@ canonical value 对象中区分 requested/effective format。不要用 `args.for
 同时读取 `summary.value_width_complete` 和 `summary.width_diagnostics[]` 判断
 缺失来自 NPI range、冲突信号宽度还是派生表达式。
 
+## 2b. 相对时钟沿读取数据
+
+需要看“某个锚点之后/之前第 K 拍”的值时，用点查的 `args.offset`，不要自己把拍数
+换算成绝对时间：
+
+```json
+{"action":"value.at","target":{"session_id":"case_a"},
+ "args":{"signal":"top.u.data","time":"100ns",
+         "offset":{"unit":"cycle","cycles":2,"clock":"top.u.clk","edge":"posedge"}}}
+```
+
+- cycle 偏移按沿 rank 计数，gated clock 下与按周期换算不等价。
+- 多信号可用 `entry_offsets` 给每个 alias/path 不同偏移。
+- 响应的 `time` 仍是锚点，`origin_time` 才是实际读取时刻；写结论时两个都要保留。
+- 绝对时间偏移（`unit:"time"`）只在没有 clock 上下文时使用；响应会标
+  `discouraged`。
+
 ## 3. 解释异常、采样和握手
 
 - `signal.anomaly.inspect`：X/Z、glitch、异常短脉冲和 stuck 的 raw waveform smoke。合法 idle/backpressure 不能仅凭 stuck 判为 bug。

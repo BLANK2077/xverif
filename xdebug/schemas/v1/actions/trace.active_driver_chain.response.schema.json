@@ -4,7 +4,7 @@
   "title": "trace.active_driver_chain response",
   "description": "Trace an active-driver chain across multiple levels.",
   "x-description-zh": "展开 active driver 链。",
-  "x-output_notes": "trace.active_driver_chain 成功响应的 summary 字段为 summary.analysis_complete, summary.limit_hint, summary.response_truncated, summary.returned_count, summary.scan_complete, summary.signal, summary.termination, summary.termination_detail, summary.time, summary.total_count, summary.truncation_scopes, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.ambiguity_evidence, data.common_blocks, data.depth_frontiers, data.hops, data.suggested_next_actions。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+  "x-output_notes": "trace.active_driver_chain 成功响应的 summary 字段为 summary.analysis_complete, summary.limit_hint, summary.offset, summary.origin_time, summary.response_truncated, summary.returned_count, summary.scan_complete, summary.signal, summary.termination, summary.termination_detail, summary.time, summary.total_count, summary.truncation_scopes, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.ambiguity_evidence, data.common_blocks, data.depth_frontiers, data.hops, data.suggested_next_actions。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -120,6 +120,13 @@
                   "signal"
                 ]
               }
+            },
+            "offset": {
+              "$ref": "#/$defs/nonSamplingOffset"
+            },
+            "origin_time": {
+              "type": "string",
+              "minLength": 1
             }
           },
           "additionalProperties": false,
@@ -213,6 +220,13 @@
                   "signal"
                 ]
               }
+            },
+            "offset": {
+              "$ref": "#/$defs/nonSamplingOffset"
+            },
+            "origin_time": {
+              "type": "string",
+              "minLength": 1
             }
           },
           "additionalProperties": false,
@@ -307,6 +321,13 @@
                   "signal"
                 ]
               }
+            },
+            "offset": {
+              "$ref": "#/$defs/nonSamplingOffset"
+            },
+            "origin_time": {
+              "type": "string",
+              "minLength": 1
             }
           },
           "additionalProperties": false,
@@ -2095,6 +2116,46 @@
         "value"
       ]
     },
+    "nonSamplingOffset": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "enum": [
+            "cycle",
+            "time"
+          ]
+        },
+        "cycles": {
+          "type": "integer"
+        },
+        "clock": {
+          "type": "string",
+          "minLength": 1
+        },
+        "edge": {
+          "enum": [
+            "posedge",
+            "negedge",
+            "dual"
+          ]
+        },
+        "duration": {
+          "type": "string",
+          "minLength": 1
+        },
+        "discouraged": {
+          "type": "boolean"
+        },
+        "suggestion": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit"
+      ]
+    },
     "nonSamplingSourceLine": {
       "type": "object",
       "properties": {
@@ -2182,6 +2243,46 @@
         "value"
       ]
     },
+    "offsetEcho": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "enum": [
+            "cycle",
+            "time"
+          ]
+        },
+        "cycles": {
+          "type": "integer"
+        },
+        "clock": {
+          "type": "string",
+          "minLength": 1
+        },
+        "edge": {
+          "enum": [
+            "posedge",
+            "negedge",
+            "dual"
+          ]
+        },
+        "duration": {
+          "type": "string",
+          "minLength": 1
+        },
+        "discouraged": {
+          "type": "boolean"
+        },
+        "suggestion": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit"
+      ]
+    },
     "successSummary0": {
       "type": "object",
       "properties": {
@@ -2261,6 +2362,13 @@
               "signal"
             ]
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/nonSamplingOffset"
+        },
+        "origin_time": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": false,
@@ -2375,6 +2483,13 @@
               "signal"
             ]
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/nonSamplingOffset"
+        },
+        "origin_time": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": false,
@@ -2506,6 +2621,13 @@
               "signal"
             ]
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/nonSamplingOffset"
+        },
+        "origin_time": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": false,

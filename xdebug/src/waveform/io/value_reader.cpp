@@ -82,6 +82,7 @@ bool SignalValueReader::resolve_read_time(const Offset& offset,
                 static_cast<unsigned long long>(delta);
             if (anchor > kMaxTime - step) {
                 resolved = kMaxTime;
+                clamped = true;
             } else {
                 resolved = anchor + step;
             }
@@ -90,6 +91,7 @@ bool SignalValueReader::resolve_read_time(const Offset& offset,
                 static_cast<unsigned long long>(-(delta + 1)) + 1ULL;
             if (anchor < step) {
                 resolved = 0;
+                clamped = true;
             } else {
                 resolved = anchor - step;
             }

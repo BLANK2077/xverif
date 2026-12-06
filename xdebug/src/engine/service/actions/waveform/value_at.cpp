@@ -3,6 +3,7 @@
 #include "service/engine_action_registry.h"
 #include "service/engine_globals.h"
 #include "service/config_store_error.h"
+#include "service/offset_args.h"
 #include "clock_point_query.h"
 #include "waveform_action_error_helpers.h"
 
@@ -20,9 +21,11 @@
 #include "npi_fsdb.h"
 #include "npi_L1.h"
 
+#include <algorithm>
 #include <cctype>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <set>
 #include <string>
 #include <utility>
@@ -35,6 +38,8 @@ using xdebug_waveform::ValueCollectionDependency;
 using xdebug_waveform::ValueCollectionEntry;
 using xdebug_waveform::ValueCollectionEntryKind;
 using xdebug_waveform::ValueCollectionProvider;
+
+constexpr char kLookupSeparator = '\x1f';
 
 struct SliceHintOptions {
     bool present = false;
@@ -60,7 +65,37 @@ struct ObservedValue {
     std::string status;
     Json value;
     xdebug_waveform::StreamValue expression_value;
+    Json origin_time;
+    bool clamped = false;
 };
+
+struct OffsetPlan {
+    bool has_offset = false;
+    xdebug_waveform::Offset default_offset;
+    bool has_entry_offsets = false;
+    std::map<std::string, xdebug_waveform::Offset> entry_offsets;
+    std::set<std::string> valid_keys;
+
+    xdebug_waveform::Offset offset_for(const std::string& key) const {
+        auto found = entry_offsets.find(key);
+        if (found != entry_offsets.end()) return found->second;
+        return default_offset;
+    }
+};
+
+struct ReadTarget {
+    std::string lookup;
+    std::string path;
+    xdebug_waveform::Offset offset;
+};
+
+std::string lookup_key(const std::string& path,
+                       const xdebug_waveform::Offset& offset) {
+    std::string key = path;
+    key.push_back(kLookupSeparator);
+    key += xdebug_waveform::offset_key(offset);
+    return key;
+}
 
 std::string trim_copy(const std::string& text) {
     size_t begin = 0;
@@ -88,7 +123,8 @@ SliceHintOptions parse_slice_hint(const ContractJsonView& args) {
 
 Json point_clock_args_json(const ContractJsonView& args) {
     Json clock_args = Json::object();
-    for (const char* key : {"clock", "edge", "sample_point", "edge_semantics"}) {
+    for (const char* key :
+         {"clock", "edge", "sample_point", "edge_semantics"}) {
         ContractJsonView value = args[key];
         if (value.exists()) {
             clock_args[key] = value.get<std::string>();
@@ -281,27 +317,105 @@ bool parse_times(
     return true;
 }
 
-std::vector<std::string> dependency_paths(
-    const ValueCollectionProvider& collection) {
-    std::vector<std::string> paths;
-    std::set<std::string> seen;
+bool parse_value_at_offsets(
+    ContractJsonView& args,
+    const ValueCollectionProvider& collection,
+    OffsetPlan& plan,
+    Json& error) {
     for (const ValueCollectionEntry& entry : collection.entries()) {
+        if (entry.kind == ValueCollectionEntryKind::Signal) {
+            plan.valid_keys.insert(entry.key);
+        }
         for (const ValueCollectionDependency& dependency :
              entry.dependencies) {
-            if (seen.insert(dependency.path).second) {
-                paths.push_back(dependency.path);
-            }
+            plan.valid_keys.insert(dependency.alias);
         }
     }
-    return paths;
+
+    ContractJsonView offset_view = args["offset"];
+    if (offset_view.exists()) {
+        Json raw = offset_view.consume_subtree("value_at_offset_parser");
+        if (!parse_offset_object(xdebug_waveform::g_fsdb_file, raw,
+                                 "args.offset", plan.default_offset, error)) {
+            return false;
+        }
+        plan.has_offset = true;
+    }
+
+    ContractJsonView entries_view = args["entry_offsets"];
+    if (entries_view.exists()) {
+        Json raw =
+            entries_view.consume_subtree("value_at_entry_offsets_parser");
+        if (!raw.is_object() || raw.empty()) {
+            error = waveform_invalid_arg_error(
+                "value.at", "args.entry_offsets",
+                "entry_offsets must be a non-empty object",
+                "map entry key to a structured offset object");
+            return false;
+        }
+        for (auto it = raw.begin(); it != raw.end(); ++it) {
+            if (plan.valid_keys.count(it.key()) == 0) {
+                Json known = Json::array();
+                for (const std::string& key : plan.valid_keys) {
+                    known.push_back(key);
+                }
+                error = make_handler_error(
+                    "INVALID_ARGUMENT",
+                    "unknown entry_offsets key: " + it.key(),
+                    {{"invalid_arg", "args.entry_offsets." + it.key()},
+                     {"expected", "one of the returned entry keys"},
+                     {"available_values", known}});
+                return false;
+            }
+            xdebug_waveform::Offset parsed;
+            if (!parse_offset_object(
+                    xdebug_waveform::g_fsdb_file, it.value(),
+                    "args.entry_offsets." + it.key(), parsed, error)) {
+                return false;
+            }
+            plan.entry_offsets[it.key()] = parsed;
+        }
+        plan.has_entry_offsets = true;
+    }
+    return true;
+}
+
+std::vector<ReadTarget> build_targets(
+    const ValueCollectionProvider& collection,
+    const OffsetPlan& plan) {
+    std::vector<ReadTarget> targets;
+    std::set<std::string> seen;
+    auto add = [&](const std::string& key, const std::string& path) {
+        xdebug_waveform::Offset offset = plan.offset_for(key);
+        std::string lookup = lookup_key(path, offset);
+        if (!seen.insert(lookup).second) return;
+        ReadTarget target;
+        target.lookup = lookup;
+        target.path = path;
+        target.offset = offset;
+        targets.push_back(target);
+    };
+    for (const ValueCollectionEntry& entry : collection.entries()) {
+        if (entry.kind == ValueCollectionEntryKind::Signal) {
+            add(entry.key, entry.path);
+        }
+        for (const ValueCollectionDependency& dependency :
+             entry.dependencies) {
+            add(dependency.alias, dependency.path);
+        }
+    }
+    return targets;
 }
 
 ObservedValue observed_from_logic(
     npiFsdbSigHandle handle,
-    const std::string& raw) {
+    const std::string& raw,
+    char radix,
+    const Json& origin_time,
+    bool clamped) {
     const xdebug_core::LogicValue logic =
         xdebug_waveform::logic_value_from_fsdb_signal(
-            handle, raw, 'b');
+            handle, raw, radix);
     ObservedValue observed;
     observed.status = "ok";
     observed.value = xdebug_core::logic_value_json(logic);
@@ -309,6 +423,8 @@ ObservedValue observed_from_logic(
         logic.bits.empty() ? "x" : logic.bits,
         !xdebug_core::logic_value_has_xz(logic),
         logic.width_reliable);
+    observed.origin_time = origin_time;
+    observed.clamped = clamped;
     return observed;
 }
 
@@ -318,6 +434,10 @@ ObservedValue observed_from_json(const Json& cell) {
         cell.value("status", std::string("missing_value"));
     if (observed.status != "ok") return observed;
     observed.value = cell.value("value", Json());
+    if (cell.contains("origin_time") && cell["origin_time"].is_string()) {
+        observed.origin_time = cell["origin_time"];
+    }
+    observed.clamped = cell.value("clamped", false);
     const std::string bits =
         observed.value.value("bits", std::string("x"));
     observed.expression_value = xdebug_waveform::StreamValue(
@@ -328,7 +448,7 @@ ObservedValue observed_from_json(const Json& cell) {
 }
 
 bool sample_dependencies(
-    const std::vector<std::string>& paths,
+    const std::vector<ReadTarget>& targets,
     const RequestedTime& requested,
     bool clock_sampled,
     const xdebug_waveform::ClockSampleSpec& clock_spec,
@@ -340,8 +460,9 @@ bool sample_dependencies(
     observed.clear();
     if (clock_sampled) {
         std::vector<PointSignalSpec> specs;
-        for (const std::string& path : paths) {
-            specs.push_back({path, path});
+        specs.reserve(targets.size());
+        for (const ReadTarget& target : targets) {
+            specs.push_back({target.lookup, target.path, target.offset});
         }
         ClockPointQueryResult point;
         if (!build_clock_point_query(
@@ -359,42 +480,75 @@ bool sample_dependencies(
                 error)) {
             return false;
         }
-        for (size_t index = 0; index < paths.size(); ++index) {
+        for (size_t index = 0; index < targets.size(); ++index) {
             Json middle =
                 index < point.rows.size()
                     ? point.rows[index].value(
                           "middle", Json::object())
                     : Json{{"status", "missing_value"}};
-            observed[paths[index]] = observed_from_json(middle);
+            observed[targets[index].lookup] = observed_from_json(middle);
         }
         clock_context = point.clock_context;
         return true;
     }
-    for (const std::string& path : paths) {
-        npiFsdbSigHandle handle =
-            npi_fsdb_sig_by_name(
-                xdebug_waveform::g_fsdb_file,
-                path.c_str(),
-                nullptr);
-        if (!handle) {
-            observed[path].status = "signal_not_found";
+
+    for (const ReadTarget& target : targets) {
+        const xdebug_waveform::SignalHandleInfo& info =
+            reader->handles().get(target.path);
+        if (!info.handle) {
+            observed[target.lookup].status = "signal_not_found";
             continue;
         }
-        if (xdebug_waveform::fsdb_signal_is_aggregate_root(handle)) {
+        if (info.aggregate_root) {
             error = waveform_aggregate_signal_error(
-                "value.at", source_arg, path);
+                "value.at", source_arg, target.path);
             return false;
         }
-        std::string raw;
-        if (!npi_fsdb_sig_hdl_value_at(
-                handle,
-                requested.value,
-                raw,
-                npiFsdbBinStrVal)) {
-            observed[path].status = "missing_value";
-            continue;
+        xdebug_waveform::ReaderEntry entry;
+        entry.key = target.lookup;
+        entry.path = target.path;
+        entry.offset = target.offset;
+        xdebug_waveform::ReaderCell cell;
+        std::string read_error;
+        if (!reader->read_one(entry, requested.value,
+                              xdebug_waveform::ReadMode::Current, cell,
+                              read_error)) {
+            error = make_handler_error(
+                "ACTION_FAILED", read_error,
+                {{"entry", target.lookup}, {"signal", target.path}});
+            return false;
         }
-        observed[path] = observed_from_logic(handle, raw);
+        switch (cell.status) {
+        case xdebug_waveform::CellStatus::Ok: {
+            Json origin =
+                !xdebug_waveform::offset_is_identity(target.offset)
+                    ? Json(xdebug_core::format_time(
+                          xdebug_waveform::g_fsdb_file, cell.origin_time))
+                    : Json();
+            observed[target.lookup] = observed_from_logic(
+                info.handle, cell.raw, cell.radix, origin,
+                cell.clamped);
+            break;
+        }
+        case xdebug_waveform::CellStatus::SignalNotFound:
+            observed[target.lookup].status = "signal_not_found";
+            break;
+        case xdebug_waveform::CellStatus::AggregateRoot:
+            error = waveform_aggregate_signal_error(
+                "value.at", source_arg, target.path);
+            return false;
+        case xdebug_waveform::CellStatus::CycleOutOfRange:
+            error = make_handler_error(
+                "OFFSET_OUT_OF_RANGE",
+                "cycle offset resolves beyond the clock edge range",
+                {{"invalid_arg", source_arg},
+                 {"received", target.lookup},
+                 {"expected", "cycle offset inside the waveform clock edge range"}});
+            return false;
+        default:
+            observed[target.lookup].status = "missing_value";
+            break;
+        }
     }
     return true;
 }
@@ -402,18 +556,25 @@ bool sample_dependencies(
 Json entry_cell(
     const ValueCollectionEntry& entry,
     const std::map<std::string, ObservedValue>& observed,
+    const OffsetPlan& plan,
     const SliceHintOptions& slice_hint,
     bool direct_signal,
     Json& error) {
     Json cell = {{"key", entry.key}};
     if (entry.kind == ValueCollectionEntryKind::Signal) {
-        const auto found = observed.find(entry.path);
+        const std::string lookup =
+            lookup_key(entry.path, plan.offset_for(entry.key));
+        const auto found = observed.find(lookup);
         const std::string status =
             found == observed.end()
                 ? "missing_value" : found->second.status;
         cell["status"] = status;
         if (status == "ok") {
             cell["value"] = found->second.value;
+            if (!found->second.origin_time.is_null()) {
+                cell["origin_time"] = found->second.origin_time;
+            }
+            if (found->second.clamped) cell["clamped"] = true;
             if (direct_signal &&
                 found->second.value.contains("value") &&
                 found->second.value["value"].is_string()) {
@@ -429,9 +590,14 @@ Json entry_cell(
 
     std::map<std::string, xdebug_waveform::StreamValue> operands;
     Json missing = Json::array();
+    Json origin_times = Json::object();
     for (const ValueCollectionDependency& dependency :
          entry.dependencies) {
-        const auto found = observed.find(dependency.path);
+        const xdebug_waveform::Offset offset =
+            plan.offset_for(dependency.alias);
+        const std::string lookup =
+            lookup_key(dependency.path, offset);
+        const auto found = observed.find(lookup);
         if (found == observed.end() ||
             found->second.status != "ok") {
             missing.push_back(dependency.alias);
@@ -439,6 +605,11 @@ Json entry_cell(
         }
         operands[dependency.alias] =
             found->second.expression_value;
+        if (!xdebug_waveform::offset_is_identity(offset) &&
+            !found->second.origin_time.is_null()) {
+            origin_times[dependency.alias] =
+                found->second.origin_time;
+        }
     }
     if (!missing.empty()) {
         cell["status"] = "missing_dependency";
@@ -461,6 +632,7 @@ Json entry_cell(
     }
     cell["status"] = "ok";
     cell["value"] = xdebug_waveform::stream_value_json(value);
+    if (!origin_times.empty()) cell["origin_times"] = origin_times;
     return cell;
 }
 
@@ -513,13 +685,17 @@ public:
         const bool clock_sampled = args.contains("clock");
         if (!clock_sampled &&
             (args.contains("edge") ||
-             args.contains("sample_point"))) {
+             args.contains("sample_point") ||
+             args.contains("edge_semantics"))) {
             return waveform_invalid_arg_error(
                 action_name(),
                 args.contains("edge")
-                    ? "args.edge" : "args.sample_point",
-                "edge and sample_point require args.clock",
-                "omit edge/sample_point for raw-time reads, or provide args.clock");
+                    ? "args.edge"
+                    : (args.contains("sample_point")
+                           ? "args.sample_point"
+                           : "args.edge_semantics"),
+                "edge, sample_point, and edge_semantics require args.clock",
+                "omit them for raw-time reads, or provide args.clock");
         }
         xdebug_waveform::ClockSampleSpec clock_spec;
         if (clock_sampled) {
@@ -530,10 +706,15 @@ public:
             }
         }
 
+        OffsetPlan plan;
+        if (!parse_value_at_offsets(args, *collection, plan, error)) {
+            return error;
+        }
+
         const SliceHintOptions slice_hint =
             parse_slice_hint(args);
-        const std::vector<std::string> paths =
-            dependency_paths(*collection);
+        const std::vector<ReadTarget> targets =
+            build_targets(*collection, plan);
         Json entries = Json::array();
         for (const ValueCollectionEntry& entry :
              collection->entries()) {
@@ -543,12 +724,20 @@ public:
 
         xdebug_waveform::SignalValueReader value_reader(
             xdebug_waveform::g_fsdb_file, npiFsdbBinStrVal);
-        Json samples = Json::array();
-        for (const RequestedTime& time : times) {
+        std::vector<size_t> order(times.size());
+        std::iota(order.begin(), order.end(), static_cast<size_t>(0));
+        std::stable_sort(
+            order.begin(), order.end(),
+            [&times](size_t left, size_t right) {
+                return times[left].value < times[right].value;
+            });
+        std::vector<Json> sample_slots(times.size());
+        for (size_t slot : order) {
+            const RequestedTime& time = times[slot];
             std::map<std::string, ObservedValue> observed;
             Json clock_context;
             if (!sample_dependencies(
-                    paths,
+                    targets,
                     time,
                     clock_sampled,
                     clock_spec,
@@ -565,6 +754,7 @@ public:
                 Json cell = entry_cell(
                     entry,
                     observed,
+                    plan,
                     slice_hint,
                     source_kind == "signal",
                     error);
@@ -580,20 +770,31 @@ public:
             if (clock_sampled) {
                 sample["clock_context"] = clock_context;
             }
-            samples.push_back(sample);
+            sample_slots[slot] = sample;
+        }
+        Json samples = Json::array();
+        for (const Json& sample : sample_slots) samples.push_back(sample);
+
+        Json summary = {
+            {"source_kind", collection->kind()},
+            {"source_name", collection->name()},
+            {"sampling_mode",
+             clock_sampled ? "clock_sampled" : "raw_time"},
+            {"time_count", static_cast<int>(times.size())},
+            {"entry_count",
+             static_cast<int>(collection->entries().size())},
+        };
+        if (plan.has_offset) {
+            summary["offset"] = offset_echo_json(
+                plan.default_offset, clock_sampled);
+        }
+        if (plan.has_entry_offsets) {
+            summary["entry_offset_count"] =
+                static_cast<int>(plan.entry_offsets.size());
         }
 
         return Json{
-            {"summary",
-             {
-                 {"source_kind", collection->kind()},
-                 {"source_name", collection->name()},
-                 {"sampling_mode",
-                  clock_sampled ? "clock_sampled" : "raw_time"},
-                 {"time_count", static_cast<int>(times.size())},
-                 {"entry_count",
-                  static_cast<int>(collection->entries().size())},
-             }},
+            {"summary", summary},
             {"entries", entries},
             {"samples", samples},
         };

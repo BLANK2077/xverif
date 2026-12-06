@@ -31,6 +31,65 @@ SPEC_PATH = XDEBUG_ROOT / "specs" / "actions" / "actions.yaml"
 REQUEST_EXAMPLES = XDEBUG_ROOT / "examples" / "requests"
 
 
+OFFSET_ARG_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "description": (
+        "逐信号时间偏移。unit=cycle 按 clock+edge 的沿 rank 计数（推荐，"
+        "|cycles|<=512）；unit=time 用 duration 绝对时间并按 FSDB 范围夹取。"
+        "偏移只改取值时刻，不改锚点时间。"
+    ),
+    "properties": {
+        "unit": {
+            "type": "string",
+            "enum": ["cycle", "time"],
+            "default": "cycle",
+            "description": "偏移单位：cycle 按参考时钟沿 rank 计数，time 使用绝对时间。",
+        },
+        "cycles": {
+            "type": "integer",
+            "minimum": -512,
+            "maximum": 512,
+            "description": "cycle 偏移拍数，可负；绝对值不超过 512。",
+        },
+        "duration": {
+            "type": "string",
+            "minLength": 1,
+            "description": "time 偏移的绝对时间字符串，例如 5ns 或 -2ns。",
+        },
+        "clock": {
+            "type": "string",
+            "minLength": 1,
+            "description": "cycle 偏移使用的参考时钟信号路径。",
+        },
+        "edge": {
+            "type": "string",
+            "enum": ["posedge", "negedge", "dual"],
+            "default": "posedge",
+            "description": "cycle 偏移的参考沿：posedge、negedge 或 dual。",
+        },
+    },
+    "additionalProperties": False,
+    "oneOf": [
+        {
+            "description": "cycle offset: cycles + clock, optional edge",
+            "properties": {"unit": {"enum": ["cycle"], "description": "cycle offset unit"}},
+            "required": ["cycles", "clock"],
+            "not": {"required": ["duration"]},
+        },
+        {
+            "description": "absolute time offset: duration only",
+            "properties": {"unit": {"const": "time", "description": "absolute time offset unit"}},
+            "required": ["duration"],
+            "allOf": [
+                {"not": {"required": ["cycles"]}},
+                {"not": {"required": ["clock"]}},
+                {"not": {"required": ["edge"]}},
+            ],
+        },
+    ],
+}
+
+
 ADDITIONAL_ARG_SCHEMAS: dict[str, dict[str, Any]] = {
     "action": {"type": "string"},
     "analysis": {"type": "string", "enum": ["latency", "osd", "pending"]},
@@ -56,6 +115,12 @@ ADDITIONAL_ARG_SCHEMAS: dict[str, dict[str, Any]] = {
     "dynamic": {"type": "boolean"},
     "edge": {"type": "string", "enum": ["posedge", "negedge", "dual"]},
     "edge_semantics": {"type": "string", "enum": ["strict", "level1"]},
+    "entry_offsets": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": OFFSET_ARG_SCHEMA,
+    },
+    "offset": OFFSET_ARG_SCHEMA,
     "expected_state": {
         "type": "string",
         "enum": ["x", "z"],
@@ -340,7 +405,8 @@ RUNTIME_CONSUMER_CONTRACTS_BY_ACTION: dict[
         },
     ),
     "expr.eval_at": _runtime_consumer_contract(
-        "expr.eval_at", {"edge", "edge_semantics", "sample_point", "time_range"}
+        "expr.eval_at",
+        {"edge", "edge_semantics", "entry_offsets", "offset", "sample_point", "time_range"},
     ),
     "expr.normalize": _runtime_consumer_contract(
         "expr.normalize", {"expr", "line_limit", "no_statement_only", "role", "signal"}
@@ -448,12 +514,14 @@ RUNTIME_CONSUMER_CONTRACTS_BY_ACTION: dict[
         "stream.validate",
         {"cache_scope", "channel", "dynamic", "line_limit", "time_range"},
     ),
-    "trace.active_driver": _runtime_consumer_contract("trace.active_driver"),
+    "trace.active_driver": _runtime_consumer_contract(
+        "trace.active_driver", {"offset"}
+    ),
     "trace.active_driver_chain": _runtime_consumer_contract(
-        "trace.active_driver_chain"
+        "trace.active_driver_chain", {"offset"}
     ),
     "trace.x_origin": _runtime_consumer_contract(
-        "trace.x_origin"
+        "trace.x_origin", {"offset"}
     ),
     "trace.driver": _runtime_consumer_contract(
         "trace.driver", {"no_statement_only", "role"}
@@ -466,11 +534,12 @@ RUNTIME_CONSUMER_CONTRACTS_BY_ACTION: dict[
         {
             "signal", "list", "apb", "stream", "axi",
             "time", "times", "clock", "edge", "edge_semantics", "sample_point",
-            "slice_hint",
+            "slice_hint", "offset", "entry_offsets",
         },
     ),
     "verify.conditions": _runtime_consumer_contract(
-        "verify.conditions", {"edge", "edge_semantics", "sample_point", "signals"}
+        "verify.conditions",
+        {"edge", "edge_semantics", "entry_offsets", "offset", "sample_point", "signals"},
     ),
     "waveform.cursor.delete": _runtime_consumer_contract(
         "waveform.cursor.delete"

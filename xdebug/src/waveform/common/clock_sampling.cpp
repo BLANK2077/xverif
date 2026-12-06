@@ -559,39 +559,64 @@ bool ClockPointSampler::sample(npiFsdbTime requested_time,
     result.context.has_next_sample_time = have_next;
     result.context.bracket_complete = have_prev && have_next;
 
+    auto read_cell = [&](const ClockPointSignal& signal, npiFsdbTime time,
+                         bool before, ClockPointCell& cell) {
+        if (!reader_) {
+            if (before) {
+                ClockValueReader::read_before(fsdb_, signal.handle, signal.path,
+                                              time, format, prefix, cell);
+            } else {
+                ClockValueReader::read_current(fsdb_, signal.handle, signal.path,
+                                               time, format, prefix, cell);
+            }
+            return;
+        }
+        ReaderEntry entry;
+        entry.key = signal.label;
+        entry.path = signal.path;
+        entry.offset = signal.offset;
+        ReaderCell value;
+        std::string error;
+        if (!reader_->read_one(
+                entry, time,
+                before ? ReadMode::Before : ReadMode::Current, value, error)) {
+            cell.status = "missing_value";
+            cell.raw_value.clear();
+            return;
+        }
+        if (value.status != CellStatus::Ok) {
+            cell.status = value.status == CellStatus::SignalNotFound
+                              ? "signal_not_found"
+                              : "missing_value";
+            cell.raw_value.clear();
+            return;
+        }
+        cell.status = "ok";
+        cell.raw_value = value_with_prefix(value.raw, prefix);
+        cell.value_time = before ? value.value_time : time;
+        cell.has_value_time = before;
+        cell.origin_time = value.origin_time;
+        cell.has_origin_time = !offset_is_identity(signal.offset);
+        cell.clamped = value.clamped;
+    };
+
     for (const auto& signal : signals) {
         ClockPointRow row;
         row.label = signal.label.empty() ? signal.path : signal.label;
         row.path = signal.path;
         if (have_prev) {
-            if (edge_sample_before) {
-                ClockValueReader::read_before(fsdb_, signal.handle, signal.path,
-                                              prev_point.sample_time, format, prefix, row.before);
-            } else {
-                ClockValueReader::read_current(fsdb_, signal.handle, signal.path,
-                                               prev_point.sample_time, format, prefix, row.before);
-            }
+            read_cell(signal, prev_point.sample_time, edge_sample_before,
+                      row.before);
         } else {
             row.before.status = "missing_edge";
         }
 
         bool middle_before = target_edge_hit && edge_sample_before;
-        if (middle_before) {
-            ClockValueReader::read_before(fsdb_, signal.handle, signal.path,
-                                          requested_time, format, prefix, row.middle);
-        } else {
-            ClockValueReader::read_current(fsdb_, signal.handle, signal.path,
-                                           requested_time, format, prefix, row.middle);
-        }
+        read_cell(signal, requested_time, middle_before, row.middle);
 
         if (have_next) {
-            if (edge_sample_before) {
-                ClockValueReader::read_before(fsdb_, signal.handle, signal.path,
-                                              next_point.sample_time, format, prefix, row.after);
-            } else {
-                ClockValueReader::read_current(fsdb_, signal.handle, signal.path,
-                                               next_point.sample_time, format, prefix, row.after);
-            }
+            read_cell(signal, next_point.sample_time, edge_sample_before,
+                      row.after);
         } else {
             row.after.status = "missing_edge";
         }

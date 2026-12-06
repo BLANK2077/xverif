@@ -4,6 +4,8 @@
 
 - signal、hierarchy path、scope；
 - time、time range、clock edge；
+- 使用时间偏移时同时保留锚点 `time` 与读取时刻 `origin_time`（或逐 alias
+  `origin_times`）；只引用 `origin_time` 而丢掉锚点会失去可比性；
 - sampled value 和 known/unknown；
 - driver/load、file:line、source context；
 - action/tool 和 finding/error code；

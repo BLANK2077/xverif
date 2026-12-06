@@ -88,6 +88,10 @@ ClockSamplingJson clock_point_context_json(
         output["sample_point_not_applied_reason"] =
             sampling["sample_point_not_applied_reason"];
     }
+    if (spec.has_edge_semantics) {
+        output["edge_semantics"] =
+            edge_semantics_text(spec.edge_semantics);
+    }
     return output;
 }
 

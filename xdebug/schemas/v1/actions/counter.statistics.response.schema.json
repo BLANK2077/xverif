@@ -1989,6 +1989,12 @@
         },
         "bracket_complete": {
           "type": "boolean"
+        },
+        "edge_semantics": {
+          "enum": [
+            "strict",
+            "level1"
+          ]
         }
       },
       "additionalProperties": false,

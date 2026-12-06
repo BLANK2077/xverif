@@ -4,7 +4,7 @@
   "title": "expr.eval_at response",
   "description": "Evaluate an expression at a sampled waveform time.",
   "x-description-zh": "在指定时间求布尔/表达式值。",
-  "x-output_notes": "expr.eval_at 成功响应的 summary 字段为 summary.expr, summary.known, summary.status, summary.time, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.clock_context, data.expr_samples, data.expr_value, data.operands。未知字段会被拒绝。",
+  "x-output_notes": "expr.eval_at 成功响应的 summary 字段为 summary.entry_offset_count, summary.expr, summary.known, summary.offset, summary.status, summary.time, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.clock_context, data.expr_samples, data.expr_value, data.operands, data.origin_times。未知字段会被拒绝。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -86,6 +86,12 @@
               "signal"
             ]
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/offsetEcho"
+        },
+        "entry_offset_count": {
+          "type": "integer"
         }
       },
       "additionalProperties": false,
@@ -165,6 +171,16 @@
               "signal",
               "value"
             ]
+          }
+        },
+        "origin_times": {
+          "type": "object",
+          "minProperties": 1,
+          "x-dynamic-map": true,
+          "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
           }
         }
       },
@@ -1913,6 +1929,12 @@
         },
         "bracket_complete": {
           "type": "boolean"
+        },
+        "edge_semantics": {
+          "enum": [
+            "strict",
+            "level1"
+          ]
         }
       },
       "additionalProperties": false,
@@ -2549,6 +2571,46 @@
         }
       ]
     },
+    "offsetEcho": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "enum": [
+            "cycle",
+            "time"
+          ]
+        },
+        "cycles": {
+          "type": "integer"
+        },
+        "clock": {
+          "type": "string",
+          "minLength": 1
+        },
+        "edge": {
+          "enum": [
+            "posedge",
+            "negedge",
+            "dual"
+          ]
+        },
+        "duration": {
+          "type": "string",
+          "minLength": 1
+        },
+        "discouraged": {
+          "type": "boolean"
+        },
+        "suggestion": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit"
+      ]
+    },
     "successSummary0": {
       "type": "object",
       "properties": {
@@ -2596,6 +2658,12 @@
               "signal"
             ]
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/offsetEcho"
+        },
+        "entry_offset_count": {
+          "type": "integer"
         }
       },
       "additionalProperties": false,
@@ -2675,6 +2743,16 @@
               "signal",
               "value"
             ]
+          }
+        },
+        "origin_times": {
+          "type": "object",
+          "minProperties": 1,
+          "x-dynamic-map": true,
+          "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
           }
         }
       },

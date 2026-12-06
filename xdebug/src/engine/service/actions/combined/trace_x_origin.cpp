@@ -1,6 +1,7 @@
 #include "service/engine_action_handler.h"
 #include "service/engine_globals.h"
 #include "service/trace_source_path_formatter.h"
+#include "service/offset_args.h"
 
 #include "combined/active_trace_common.h"
 #include "combined/trace_x_origin_chain_identity.h"
@@ -409,6 +410,31 @@ public:
             return make_handler_error("INVALID_TIME", time_error, {{"invalid_arg", "args.time"}});
         }
 
+        xdebug_waveform::Offset offset;
+        bool has_offset = false;
+        std::string origin_time;
+        ContractJsonView offset_view = args["offset"];
+        if (offset_view.exists()) {
+            Json raw = offset_view.consume_subtree(
+                "trace_x_origin_offset_parser");
+            Json offset_error;
+            if (!parse_offset_object(g_fsdb_file, raw, "args.offset",
+                                     offset, offset_error)) {
+                return offset_error;
+            }
+            npiFsdbTime read_tick = 0;
+            std::string resolve_error;
+            if (!resolve_offset_read_time(g_fsdb_file, offset, requested_tick,
+                                          read_tick, origin_time,
+                                          resolve_error)) {
+                return make_handler_error(
+                    "OFFSET_OUT_OF_RANGE", resolve_error,
+                    {{"invalid_arg", "args.offset"}});
+            }
+            requested_tick = read_tick;
+            has_offset = true;
+        }
+
         XPoint query_point;
         if (!read_point(g_fsdb_file, signal, requested_tick, query_point)) {
             npiFsdbSigHandle handle = npi_fsdb_sig_by_name(g_fsdb_file, signal.c_str(), nullptr);
@@ -431,6 +457,11 @@ public:
             };
             xdebug_core::set_completeness(
                 result["summary"], true, true, false, 0, 0, {});
+            if (has_offset) {
+                result["summary"]["origin_time"] = origin_time;
+                result["summary"]["offset"] =
+                    offset_echo_json(offset, false);
+            }
             return result;
         }
 
@@ -811,6 +842,11 @@ public:
             analysis_complete
                 ? std::vector<std::string>{}
                 : std::vector<std::string>{"analysis_trace"});
+        if (has_offset) {
+            result["summary"]["origin_time"] = origin_time;
+            result["summary"]["offset"] =
+                offset_echo_json(offset, false);
+        }
         if (!depth_frontiers.empty()) result["depth_frontiers"] = depth_frontiers;
         if (!suggested_next_actions.empty()) {
             result["suggested_next_actions"] = suggested_next_actions;

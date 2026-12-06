@@ -88,6 +88,7 @@ ENGINE_SRCS = src/engine/main.cpp \
               src/engine/session/client.cpp \
               src/engine/service/engine_action_registry.cpp \
               src/engine/service/engine_action_handler.cpp \
+              src/engine/service/offset_args.cpp \
               src/engine/service/trace_source_path_formatter.cpp \
               src/engine/service/actions/combined/register_combined_handlers.cpp \
               src/engine/service/actions/combined/trace_active_driver.cpp \
@@ -216,6 +217,7 @@ WAVEFORM_SRCS = src/waveform/service/action_support.cpp \
                 src/waveform/common/time_spec.cpp \
                 src/waveform/common/clock_sampling.cpp \
                 src/waveform/common/clock_sampling_response.cpp \
+                src/waveform/common/offset_args.cpp \
                 src/waveform/common/reset_config.cpp \
                 src/waveform/common/expression.cpp \
                 src/waveform/cache/analysis_probe.cpp \

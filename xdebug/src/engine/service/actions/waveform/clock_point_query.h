@@ -15,6 +15,7 @@ using Json = xdebug::Json;
 struct PointSignalSpec {
     std::string label;
     std::string path;
+    xdebug_waveform::Offset offset;
 };
 
 struct ClockPointQueryResult {

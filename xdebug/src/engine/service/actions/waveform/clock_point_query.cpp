@@ -47,6 +47,10 @@ Json cell_json(npiFsdbFileHandle fsdb,
     Json out = {{"status", cell.status.empty() ? "missing_value" : cell.status}};
     if (cell.status == "ok") {
         if (cell.has_value_time) out["time"] = xdebug_core::format_time(fsdb, cell.value_time);
+        if (cell.has_origin_time) {
+            out["origin_time"] = xdebug_core::format_time(fsdb, cell.origin_time);
+        }
+        if (cell.clamped) out["clamped"] = true;
         out["value"] = value_object(signal, cell.raw_value, prefix);
     } else {
         out["value"] = nullptr;
@@ -171,7 +175,7 @@ bool build_clock_point_query(npiFsdbFileHandle fsdb,
                 action, invalid_arg, sig.path);
             return false;
         }
-        point_signals.push_back({sig.label, sig.path, handle});
+        point_signals.push_back({sig.label, sig.path, handle, sig.offset});
     }
 
     xdebug_waveform::ClockPointResult point_result;

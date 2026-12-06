@@ -68649,6 +68649,12 @@
         },
         "bracket_complete": {
           "type": "boolean"
+        },
+        "edge_semantics": {
+          "enum": [
+            "strict",
+            "level1"
+          ]
         }
       },
       "additionalProperties": false,
@@ -75564,6 +75570,12 @@
         },
         "bracket_complete": {
           "type": "boolean"
+        },
+        "edge_semantics": {
+          "enum": [
+            "strict",
+            "level1"
+          ]
         }
       },
       "additionalProperties": false,
@@ -78740,6 +78752,12 @@
         },
         "bracket_complete": {
           "type": "boolean"
+        },
+        "edge_semantics": {
+          "enum": [
+            "strict",
+            "level1"
+          ]
         }
       },
       "additionalProperties": false,
@@ -79851,6 +79869,12 @@
               "signal"
             ]
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/batchChild_expr_eval_at_c9b098b2b4__offsetEcho"
+        },
+        "entry_offset_count": {
+          "type": "integer"
         }
       },
       "additionalProperties": false,
@@ -79930,6 +79954,16 @@
               "signal",
               "value"
             ]
+          }
+        },
+        "origin_times": {
+          "type": "object",
+          "minProperties": 1,
+          "x-dynamic-map": true,
+          "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
           }
         }
       },
@@ -81678,6 +81712,12 @@
         },
         "bracket_complete": {
           "type": "boolean"
+        },
+        "edge_semantics": {
+          "enum": [
+            "strict",
+            "level1"
+          ]
         }
       },
       "additionalProperties": false,
@@ -82314,6 +82354,46 @@
         }
       ]
     },
+    "batchChild_expr_eval_at_c9b098b2b4__offsetEcho": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "enum": [
+            "cycle",
+            "time"
+          ]
+        },
+        "cycles": {
+          "type": "integer"
+        },
+        "clock": {
+          "type": "string",
+          "minLength": 1
+        },
+        "edge": {
+          "enum": [
+            "posedge",
+            "negedge",
+            "dual"
+          ]
+        },
+        "duration": {
+          "type": "string",
+          "minLength": 1
+        },
+        "discouraged": {
+          "type": "boolean"
+        },
+        "suggestion": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit"
+      ]
+    },
     "batchChild_expr_eval_at_c9b098b2b4__successSummary0": {
       "type": "object",
       "properties": {
@@ -82361,6 +82441,12 @@
               "signal"
             ]
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/batchChild_expr_eval_at_c9b098b2b4__offsetEcho"
+        },
+        "entry_offset_count": {
+          "type": "integer"
         }
       },
       "additionalProperties": false,
@@ -82441,6 +82527,16 @@
               "value"
             ]
           }
+        },
+        "origin_times": {
+          "type": "object",
+          "minProperties": 1,
+          "x-dynamic-map": true,
+          "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
       "additionalProperties": false,
@@ -82455,7 +82551,7 @@
       "title": "expr.eval_at response",
       "description": "Evaluate an expression at a sampled waveform time.",
       "x-description-zh": "在指定时间求布尔/表达式值。",
-      "x-output_notes": "expr.eval_at 成功响应的 summary 字段为 summary.expr, summary.known, summary.status, summary.time, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.clock_context, data.expr_samples, data.expr_value, data.operands。未知字段会被拒绝。",
+      "x-output_notes": "expr.eval_at 成功响应的 summary 字段为 summary.entry_offset_count, summary.expr, summary.known, summary.offset, summary.status, summary.time, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.clock_context, data.expr_samples, data.expr_value, data.operands, data.origin_times。未知字段会被拒绝。",
       "type": "object",
       "properties": {
         "api_version": {
@@ -103115,6 +103211,12 @@
         },
         "bracket_complete": {
           "type": "boolean"
+        },
+        "edge_semantics": {
+          "enum": [
+            "strict",
+            "level1"
+          ]
         }
       },
       "additionalProperties": false,
@@ -131441,6 +131543,12 @@
         },
         "bracket_complete": {
           "type": "boolean"
+        },
+        "edge_semantics": {
+          "enum": [
+            "strict",
+            "level1"
+          ]
         }
       },
       "additionalProperties": false,
@@ -137202,6 +137310,12 @@
         },
         "bracket_complete": {
           "type": "boolean"
+        },
+        "edge_semantics": {
+          "enum": [
+            "strict",
+            "level1"
+          ]
         }
       },
       "additionalProperties": false,
@@ -179030,6 +179144,13 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/batchChild_trace_active_driver_546fb6a6d0__nonSamplingOffset"
+        },
+        "origin_time": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": false,
@@ -180464,6 +180585,46 @@
         "signal"
       ]
     },
+    "batchChild_trace_active_driver_546fb6a6d0__nonSamplingOffset": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "enum": [
+            "cycle",
+            "time"
+          ]
+        },
+        "cycles": {
+          "type": "integer"
+        },
+        "clock": {
+          "type": "string",
+          "minLength": 1
+        },
+        "edge": {
+          "enum": [
+            "posedge",
+            "negedge",
+            "dual"
+          ]
+        },
+        "duration": {
+          "type": "string",
+          "minLength": 1
+        },
+        "discouraged": {
+          "type": "boolean"
+        },
+        "suggestion": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit"
+      ]
+    },
     "batchChild_trace_active_driver_546fb6a6d0__nonSamplingSourceLine": {
       "type": "object",
       "properties": {
@@ -180519,6 +180680,46 @@
         "source_context"
       ]
     },
+    "batchChild_trace_active_driver_546fb6a6d0__offsetEcho": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "enum": [
+            "cycle",
+            "time"
+          ]
+        },
+        "cycles": {
+          "type": "integer"
+        },
+        "clock": {
+          "type": "string",
+          "minLength": 1
+        },
+        "edge": {
+          "enum": [
+            "posedge",
+            "negedge",
+            "dual"
+          ]
+        },
+        "duration": {
+          "type": "string",
+          "minLength": 1
+        },
+        "discouraged": {
+          "type": "boolean"
+        },
+        "suggestion": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit"
+      ]
+    },
     "batchChild_trace_active_driver_546fb6a6d0__successSummary0": {
       "type": "object",
       "properties": {
@@ -180568,6 +180769,13 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/batchChild_trace_active_driver_546fb6a6d0__nonSamplingOffset"
+        },
+        "origin_time": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": false,
@@ -180610,7 +180818,7 @@
       "title": "trace.active_driver response",
       "description": "Find active driver evidence at a specific waveform time.",
       "x-description-zh": "在指定时间找 active driver。",
-      "x-output_notes": "trace.active_driver 成功响应的 summary 字段为 summary.active_time, summary.analysis_complete, summary.limit_hint, summary.response_truncated, summary.returned_count, summary.scan_complete, summary.signal, summary.termination, summary.termination_detail, summary.time, summary.total_count, summary.truncation_scopes；data 字段为 data.common_blocks, data.paths。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+      "x-output_notes": "trace.active_driver 成功响应的 summary 字段为 summary.active_time, summary.analysis_complete, summary.limit_hint, summary.offset, summary.origin_time, summary.response_truncated, summary.returned_count, summary.scan_complete, summary.signal, summary.termination, summary.termination_detail, summary.time, summary.total_count, summary.truncation_scopes；data 字段为 data.common_blocks, data.paths。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
       "type": "object",
       "properties": {
         "api_version": {
@@ -180873,6 +181081,13 @@
                   "signal"
                 ]
               }
+            },
+            "offset": {
+              "$ref": "#/$defs/batchChild_trace_active_driver_chain_56021c16c6__nonSamplingOffset"
+            },
+            "origin_time": {
+              "type": "string",
+              "minLength": 1
             }
           },
           "additionalProperties": false,
@@ -180966,6 +181181,13 @@
                   "signal"
                 ]
               }
+            },
+            "offset": {
+              "$ref": "#/$defs/batchChild_trace_active_driver_chain_56021c16c6__nonSamplingOffset"
+            },
+            "origin_time": {
+              "type": "string",
+              "minLength": 1
             }
           },
           "additionalProperties": false,
@@ -181060,6 +181282,13 @@
                   "signal"
                 ]
               }
+            },
+            "offset": {
+              "$ref": "#/$defs/batchChild_trace_active_driver_chain_56021c16c6__nonSamplingOffset"
+            },
+            "origin_time": {
+              "type": "string",
+              "minLength": 1
             }
           },
           "additionalProperties": false,
@@ -182848,6 +183077,46 @@
         "value"
       ]
     },
+    "batchChild_trace_active_driver_chain_56021c16c6__nonSamplingOffset": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "enum": [
+            "cycle",
+            "time"
+          ]
+        },
+        "cycles": {
+          "type": "integer"
+        },
+        "clock": {
+          "type": "string",
+          "minLength": 1
+        },
+        "edge": {
+          "enum": [
+            "posedge",
+            "negedge",
+            "dual"
+          ]
+        },
+        "duration": {
+          "type": "string",
+          "minLength": 1
+        },
+        "discouraged": {
+          "type": "boolean"
+        },
+        "suggestion": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit"
+      ]
+    },
     "batchChild_trace_active_driver_chain_56021c16c6__nonSamplingSourceLine": {
       "type": "object",
       "properties": {
@@ -182935,6 +183204,46 @@
         "value"
       ]
     },
+    "batchChild_trace_active_driver_chain_56021c16c6__offsetEcho": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "enum": [
+            "cycle",
+            "time"
+          ]
+        },
+        "cycles": {
+          "type": "integer"
+        },
+        "clock": {
+          "type": "string",
+          "minLength": 1
+        },
+        "edge": {
+          "enum": [
+            "posedge",
+            "negedge",
+            "dual"
+          ]
+        },
+        "duration": {
+          "type": "string",
+          "minLength": 1
+        },
+        "discouraged": {
+          "type": "boolean"
+        },
+        "suggestion": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit"
+      ]
+    },
     "batchChild_trace_active_driver_chain_56021c16c6__successSummary0": {
       "type": "object",
       "properties": {
@@ -183014,6 +183323,13 @@
               "signal"
             ]
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/batchChild_trace_active_driver_chain_56021c16c6__nonSamplingOffset"
+        },
+        "origin_time": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": false,
@@ -183128,6 +183444,13 @@
               "signal"
             ]
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/batchChild_trace_active_driver_chain_56021c16c6__nonSamplingOffset"
+        },
+        "origin_time": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": false,
@@ -183259,6 +183582,13 @@
               "signal"
             ]
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/batchChild_trace_active_driver_chain_56021c16c6__nonSamplingOffset"
+        },
+        "origin_time": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": false,
@@ -183304,7 +183634,7 @@
       "title": "trace.active_driver_chain response",
       "description": "Trace an active-driver chain across multiple levels.",
       "x-description-zh": "展开 active driver 链。",
-      "x-output_notes": "trace.active_driver_chain 成功响应的 summary 字段为 summary.analysis_complete, summary.limit_hint, summary.response_truncated, summary.returned_count, summary.scan_complete, summary.signal, summary.termination, summary.termination_detail, summary.time, summary.total_count, summary.truncation_scopes, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.ambiguity_evidence, data.common_blocks, data.depth_frontiers, data.hops, data.suggested_next_actions。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+      "x-output_notes": "trace.active_driver_chain 成功响应的 summary 字段为 summary.analysis_complete, summary.limit_hint, summary.offset, summary.origin_time, summary.response_truncated, summary.returned_count, summary.scan_complete, summary.signal, summary.termination, summary.termination_detail, summary.time, summary.total_count, summary.truncation_scopes, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.ambiguity_evidence, data.common_blocks, data.depth_frontiers, data.hops, data.suggested_next_actions。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
       "type": "object",
       "properties": {
         "api_version": {
@@ -187738,6 +188068,13 @@
                 "type": "string",
                 "minLength": 1
               }
+            },
+            "offset": {
+              "$ref": "#/$defs/batchChild_trace_x_origin_b1551f2e54__nonSamplingOffset"
+            },
+            "origin_time": {
+              "type": "string",
+              "minLength": 1
             }
           },
           "additionalProperties": false,
@@ -187863,6 +188200,13 @@
                 "type": "string",
                 "minLength": 1
               }
+            },
+            "offset": {
+              "$ref": "#/$defs/batchChild_trace_x_origin_b1551f2e54__nonSamplingOffset"
+            },
+            "origin_time": {
+              "type": "string",
+              "minLength": 1
             }
           },
           "additionalProperties": false,
@@ -189362,6 +189706,46 @@
         "signal"
       ]
     },
+    "batchChild_trace_x_origin_b1551f2e54__nonSamplingOffset": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "enum": [
+            "cycle",
+            "time"
+          ]
+        },
+        "cycles": {
+          "type": "integer"
+        },
+        "clock": {
+          "type": "string",
+          "minLength": 1
+        },
+        "edge": {
+          "enum": [
+            "posedge",
+            "negedge",
+            "dual"
+          ]
+        },
+        "duration": {
+          "type": "string",
+          "minLength": 1
+        },
+        "discouraged": {
+          "type": "boolean"
+        },
+        "suggestion": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit"
+      ]
+    },
     "batchChild_trace_x_origin_b1551f2e54__nonSamplingXOriginChain": {
       "type": "object",
       "properties": {
@@ -189708,6 +190092,46 @@
         "x_mask"
       ]
     },
+    "batchChild_trace_x_origin_b1551f2e54__offsetEcho": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "enum": [
+            "cycle",
+            "time"
+          ]
+        },
+        "cycles": {
+          "type": "integer"
+        },
+        "clock": {
+          "type": "string",
+          "minLength": 1
+        },
+        "edge": {
+          "enum": [
+            "posedge",
+            "negedge",
+            "dual"
+          ]
+        },
+        "duration": {
+          "type": "string",
+          "minLength": 1
+        },
+        "discouraged": {
+          "type": "boolean"
+        },
+        "suggestion": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit"
+      ]
+    },
     "batchChild_trace_x_origin_b1551f2e54__successSummary0": {
       "type": "object",
       "properties": {
@@ -189796,6 +190220,13 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/batchChild_trace_x_origin_b1551f2e54__nonSamplingOffset"
+        },
+        "origin_time": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": false,
@@ -189950,6 +190381,13 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/batchChild_trace_x_origin_b1551f2e54__nonSamplingOffset"
+        },
+        "origin_time": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": false,
@@ -190016,7 +190454,7 @@
       "title": "trace.x_origin response",
       "description": "Trace an X value backward through effective semantic DFS branches to its sources or observability boundaries.",
       "x-description-zh": "从指定信号和时间按有效语义 DFS 多分支追溯 X 的产生位置或不可见边界。",
-      "x-output_notes": "trace.x_origin 成功响应的 summary 字段为 summary.analysis_complete, summary.chain_count, summary.completed_chain_count, summary.evidence_status, summary.hop_count, summary.limited_chain_count, summary.origin_count, summary.query_time, summary.response_truncated, summary.returned_count, summary.scan_complete, summary.signal, summary.termination, summary.total_count, summary.truncation_scopes, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.chains, data.depth_frontiers, data.limitations, data.query, data.suggested_next_actions。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+      "x-output_notes": "trace.x_origin 成功响应的 summary 字段为 summary.analysis_complete, summary.chain_count, summary.completed_chain_count, summary.evidence_status, summary.hop_count, summary.limited_chain_count, summary.offset, summary.origin_count, summary.origin_time, summary.query_time, summary.response_truncated, summary.returned_count, summary.scan_complete, summary.signal, summary.termination, summary.total_count, summary.truncation_scopes, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.chains, data.depth_frontiers, data.limitations, data.query, data.suggested_next_actions。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
       "type": "object",
       "properties": {
         "api_version": {
@@ -190274,6 +190712,12 @@
                   "signal"
                 ]
               }
+            },
+            "offset": {
+              "$ref": "#/$defs/batchChild_value_at_fbf429f075__offsetEcho"
+            },
+            "entry_offset_count": {
+              "type": "integer"
             }
           },
           "additionalProperties": false,
@@ -190335,6 +190779,12 @@
                   "signal"
                 ]
               }
+            },
+            "offset": {
+              "$ref": "#/$defs/batchChild_value_at_fbf429f075__offsetEcho"
+            },
+            "entry_offset_count": {
+              "type": "integer"
             }
           },
           "additionalProperties": false,
@@ -190447,6 +190897,23 @@
                                 },
                                 "xbit_hints": {
                                   "$ref": "#/$defs/batchChild_value_at_fbf429f075__xbitHints"
+                                },
+                                "origin_time": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "origin_times": {
+                                  "type": "object",
+                                  "minProperties": 1,
+                                  "x-dynamic-map": true,
+                                  "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+                                  "additionalProperties": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "clamped": {
+                                  "type": "boolean"
                                 }
                               },
                               "additionalProperties": false,
@@ -190556,6 +191023,23 @@
                                 },
                                 "xbit_hints": {
                                   "$ref": "#/$defs/batchChild_value_at_fbf429f075__xbitHints"
+                                },
+                                "origin_time": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "origin_times": {
+                                  "type": "object",
+                                  "minProperties": 1,
+                                  "x-dynamic-map": true,
+                                  "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+                                  "additionalProperties": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "clamped": {
+                                  "type": "boolean"
                                 }
                               },
                               "additionalProperties": false,
@@ -190736,6 +191220,23 @@
                                 },
                                 "xbit_hints": {
                                   "$ref": "#/$defs/batchChild_value_at_fbf429f075__xbitHints"
+                                },
+                                "origin_time": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "origin_times": {
+                                  "type": "object",
+                                  "minProperties": 1,
+                                  "x-dynamic-map": true,
+                                  "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+                                  "additionalProperties": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "clamped": {
+                                  "type": "boolean"
                                 }
                               },
                               "additionalProperties": false,
@@ -190845,6 +191346,23 @@
                                 },
                                 "xbit_hints": {
                                   "$ref": "#/$defs/batchChild_value_at_fbf429f075__xbitHints"
+                                },
+                                "origin_time": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "origin_times": {
+                                  "type": "object",
+                                  "minProperties": 1,
+                                  "x-dynamic-map": true,
+                                  "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+                                  "additionalProperties": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "clamped": {
+                                  "type": "boolean"
                                 }
                               },
                               "additionalProperties": false,
@@ -192673,6 +193191,12 @@
         },
         "bracket_complete": {
           "type": "boolean"
+        },
+        "edge_semantics": {
+          "enum": [
+            "strict",
+            "level1"
+          ]
         }
       },
       "additionalProperties": false,
@@ -193309,6 +193833,46 @@
         }
       ]
     },
+    "batchChild_value_at_fbf429f075__offsetEcho": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "enum": [
+            "cycle",
+            "time"
+          ]
+        },
+        "cycles": {
+          "type": "integer"
+        },
+        "clock": {
+          "type": "string",
+          "minLength": 1
+        },
+        "edge": {
+          "enum": [
+            "posedge",
+            "negedge",
+            "dual"
+          ]
+        },
+        "duration": {
+          "type": "string",
+          "minLength": 1
+        },
+        "discouraged": {
+          "type": "boolean"
+        },
+        "suggestion": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit"
+      ]
+    },
     "batchChild_value_at_fbf429f075__xbitHints": {
       "type": "object",
       "properties": {
@@ -193423,6 +193987,12 @@
               "signal"
             ]
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/batchChild_value_at_fbf429f075__offsetEcho"
+        },
+        "entry_offset_count": {
+          "type": "integer"
         }
       },
       "additionalProperties": false,
@@ -193531,6 +194101,23 @@
                             },
                             "xbit_hints": {
                               "$ref": "#/$defs/batchChild_value_at_fbf429f075__xbitHints"
+                            },
+                            "origin_time": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "origin_times": {
+                              "type": "object",
+                              "minProperties": 1,
+                              "x-dynamic-map": true,
+                              "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+                              "additionalProperties": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "clamped": {
+                              "type": "boolean"
                             }
                           },
                           "additionalProperties": false,
@@ -193640,6 +194227,23 @@
                             },
                             "xbit_hints": {
                               "$ref": "#/$defs/batchChild_value_at_fbf429f075__xbitHints"
+                            },
+                            "origin_time": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "origin_times": {
+                              "type": "object",
+                              "minProperties": 1,
+                              "x-dynamic-map": true,
+                              "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+                              "additionalProperties": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "clamped": {
+                              "type": "boolean"
                             }
                           },
                           "additionalProperties": false,
@@ -193773,6 +194377,12 @@
               "signal"
             ]
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/batchChild_value_at_fbf429f075__offsetEcho"
+        },
+        "entry_offset_count": {
+          "type": "integer"
         }
       },
       "additionalProperties": false,
@@ -193881,6 +194491,23 @@
                             },
                             "xbit_hints": {
                               "$ref": "#/$defs/batchChild_value_at_fbf429f075__xbitHints"
+                            },
+                            "origin_time": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "origin_times": {
+                              "type": "object",
+                              "minProperties": 1,
+                              "x-dynamic-map": true,
+                              "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+                              "additionalProperties": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "clamped": {
+                              "type": "boolean"
                             }
                           },
                           "additionalProperties": false,
@@ -193990,6 +194617,23 @@
                             },
                             "xbit_hints": {
                               "$ref": "#/$defs/batchChild_value_at_fbf429f075__xbitHints"
+                            },
+                            "origin_time": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "origin_times": {
+                              "type": "object",
+                              "minProperties": 1,
+                              "x-dynamic-map": true,
+                              "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+                              "additionalProperties": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "clamped": {
+                              "type": "boolean"
                             }
                           },
                           "additionalProperties": false,
@@ -194077,7 +194721,7 @@
       "title": "value.at response",
       "description": "Read a signal or every value maintained by a named list, APB, stream, or AXI configuration at one or more exact waveform times.",
       "x-description-zh": "按一个或多个指定时间读取单信号、命名信号列表或接口配置维护的值。",
-      "x-output_notes": "value.at 成功响应的 summary 字段为 summary.entry_count, summary.sampling_mode, summary.source_kind, summary.source_name, summary.time_count, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.entries, data.samples。未知字段会被拒绝。",
+      "x-output_notes": "value.at 成功响应的 summary 字段为 summary.entry_count, summary.entry_offset_count, summary.offset, summary.sampling_mode, summary.source_kind, summary.source_name, summary.time_count, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.entries, data.samples。未知字段会被拒绝。",
       "type": "object",
       "properties": {
         "api_version": {
@@ -194432,6 +195076,12 @@
               "signal"
             ]
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/batchChild_verify_conditions_6f6c8ba573__offsetEcho"
+        },
+        "entry_offset_count": {
+          "type": "integer"
         }
       },
       "additionalProperties": false,
@@ -194457,6 +195107,16 @@
         },
         "clock_context": {
           "$ref": "#/$defs/batchChild_verify_conditions_6f6c8ba573__clockContext"
+        },
+        "origin_times": {
+          "type": "object",
+          "minProperties": 1,
+          "x-dynamic-map": true,
+          "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
       "additionalProperties": false,
@@ -196202,6 +196862,12 @@
         },
         "bracket_complete": {
           "type": "boolean"
+        },
+        "edge_semantics": {
+          "enum": [
+            "strict",
+            "level1"
+          ]
         }
       },
       "additionalProperties": false,
@@ -196838,6 +197504,46 @@
         }
       ]
     },
+    "batchChild_verify_conditions_6f6c8ba573__offsetEcho": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "enum": [
+            "cycle",
+            "time"
+          ]
+        },
+        "cycles": {
+          "type": "integer"
+        },
+        "clock": {
+          "type": "string",
+          "minLength": 1
+        },
+        "edge": {
+          "enum": [
+            "posedge",
+            "negedge",
+            "dual"
+          ]
+        },
+        "duration": {
+          "type": "string",
+          "minLength": 1
+        },
+        "discouraged": {
+          "type": "boolean"
+        },
+        "suggestion": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit"
+      ]
+    },
     "batchChild_verify_conditions_6f6c8ba573__verifyCheck": {
       "oneOf": [
         {
@@ -197080,6 +197786,12 @@
               "signal"
             ]
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/batchChild_verify_conditions_6f6c8ba573__offsetEcho"
+        },
+        "entry_offset_count": {
+          "type": "integer"
         }
       },
       "additionalProperties": false,
@@ -197105,6 +197817,16 @@
         },
         "clock_context": {
           "$ref": "#/$defs/batchChild_verify_conditions_6f6c8ba573__clockContext"
+        },
+        "origin_times": {
+          "type": "object",
+          "minProperties": 1,
+          "x-dynamic-map": true,
+          "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
       "additionalProperties": false,
@@ -197117,7 +197839,7 @@
       "title": "verify.conditions response",
       "description": "Verify multiple conditions at one sampled time.",
       "x-description-zh": "在单个时间验证条件集合。",
-      "x-output_notes": "verify.conditions 成功响应的 summary 字段为 summary.all_passed, summary.condition_count, summary.execution_ok, summary.failed, summary.passed, summary.time, summary.unknown, summary.value_width_complete, summary.verdict, summary.width_diagnostics；data 字段为 data.checks, data.clock_context。未知字段会被拒绝。",
+      "x-output_notes": "verify.conditions 成功响应的 summary 字段为 summary.all_passed, summary.condition_count, summary.entry_offset_count, summary.execution_ok, summary.failed, summary.offset, summary.passed, summary.time, summary.unknown, summary.value_width_complete, summary.verdict, summary.width_diagnostics；data 字段为 data.checks, data.clock_context, data.origin_times。未知字段会被拒绝。",
       "type": "object",
       "properties": {
         "api_version": {
@@ -207767,6 +208489,12 @@
         },
         "bracket_complete": {
           "type": "boolean"
+        },
+        "edge_semantics": {
+          "enum": [
+            "strict",
+            "level1"
+          ]
         }
       },
       "additionalProperties": false,

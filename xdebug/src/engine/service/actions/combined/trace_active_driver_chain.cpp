@@ -1,6 +1,9 @@
 #include "service/engine_action_handler.h"
 #include "service/engine_globals.h"
 #include "service/trace_source_path_formatter.h"
+#include "service/offset_args.h"
+
+#include "core/npi/time_contract.h"
 
 #include "combined/active_trace_service.h"
 #include "combined/active_trace_chain.h"
@@ -46,10 +49,45 @@ public:
         auto args = request.args();
         std::string signal = args.value("signal", std::string());
         std::string requested_time = args.value("time", std::string());
+        xdebug_waveform::Offset offset;
+        bool has_offset = false;
+        std::string read_time = requested_time;
+        std::string origin_time;
+        ContractJsonView offset_view = args["offset"];
+        if (offset_view.exists()) {
+            Json raw = offset_view.consume_subtree(
+                "trace_active_driver_chain_offset_parser");
+            Json offset_error;
+            if (!parse_offset_object(g_fsdb_file, raw, "args.offset",
+                                     offset, offset_error)) {
+                return offset_error;
+            }
+            npiFsdbTime anchor = 0;
+            std::string time_error;
+            xdebug_core::TimeParseOptions options;
+            options.default_unit = "ns";
+            if (!xdebug_core::parse_time(g_fsdb_file, requested_time, options,
+                                         anchor, time_error)) {
+                return make_handler_error(
+                    "INVALID_TIME", time_error,
+                    {{"invalid_arg", "args.time"}});
+            }
+            npiFsdbTime read_tick = 0;
+            std::string resolve_error;
+            if (!resolve_offset_read_time(g_fsdb_file, offset, anchor,
+                                          read_tick, origin_time,
+                                          resolve_error)) {
+                return make_handler_error(
+                    "OFFSET_OUT_OF_RANGE", resolve_error,
+                    {{"invalid_arg", "args.offset"}});
+            }
+            read_time = xdebug_core::format_time(g_fsdb_file, read_tick);
+            has_offset = true;
+        }
         Json domain_request = active_driver_chain_domain_request(
             request,
             signal,
-            requested_time);
+            read_time);
         Json raw = xdebug::build_active_driver_chain_payload(
             domain_request,
             g_daidir_path,
@@ -60,6 +98,11 @@ public:
                                                        signal,
                                                        requested_time,
                                                        trace_result_limit_from_request(request));
+        if (has_offset) {
+            out["summary"]["origin_time"] = origin_time;
+            out["summary"]["offset"] =
+                offset_echo_json(offset, false);
+        }
         xdebug::append_common_blocks_to_payload(out);
         return out;
     }
