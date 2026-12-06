@@ -51,17 +51,6 @@ struct ReaderRow {
     std::vector<ReaderCell> cells;
 };
 
-// One FSDB time-step group emitted by scan_changes(): `before` holds the
-// values at the start of the group, `after` the values after every change at
-// that timestamp.  Scanners use both to preserve before/after sample points.
-struct ReaderScanRow {
-    npiFsdbTime time = 0;
-    std::vector<ReaderCell> before;
-    std::vector<ReaderCell> after;
-    // Entry indices whose value changed at this timestamp, in FSDB emission
-    // order.  Duplicate entries sharing one handle contribute their first slot.
-    std::vector<std::size_t> changed_indices;
-};
 
 // Facade over FSDB value reading.  Owns one signal-handle cache, one cursor
 // pool keyed by (path, offset) and one edge-index cache.  A reader is scoped to
@@ -97,13 +86,19 @@ public:
                 std::string& error);
 
     // Single-pass change scanner over the union of `entries`.  Uses one
-    // TimeBasedVcIter and emits one row per FSDB time-step group with both the
-    // group-start (`before`) and group-end (`after`) values.  This keeps range
-    // scanners O(groups) NPI calls instead of O(groups * signals).
+    // TimeBasedVcIter and invokes the callback once per FSDB time-step group.
+    // `values` is the live per-entry value vector (including every change at
+    // that timestamp) and `changed_indices` lists the entries that changed, in
+    // FSDB emission order.  The references are only valid during the callback;
+    // callers that need group-start values snapshot what they need themselves.
+    // This keeps range scanners O(groups) NPI calls with zero per-group vector
+    // copies.
+    using ScanCallback = std::function<bool(
+        npiFsdbTime time, const std::vector<ReaderCell>& values,
+        const std::vector<std::size_t>& changed_indices)>;
     bool scan_changes(
         const std::vector<ReaderEntry>& entries, npiFsdbTime begin,
-        npiFsdbTime end, npiFsdbValType format,
-        const std::function<bool(const ReaderScanRow&)>& on_row,
+        npiFsdbTime end, npiFsdbValType format, const ScanCallback& on_row,
         std::string& error,
         const std::vector<ReaderCell>* initial = nullptr);
 

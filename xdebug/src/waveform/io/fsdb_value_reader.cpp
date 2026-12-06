@@ -106,15 +106,16 @@ bool find_list_first_changes(npiFsdbFileHandle file,
     std::string scan_error;
     reader.scan_changes(
         entries, begin_time, end_time, npiFsdbHexStrVal,
-        [&](const ReaderScanRow& row) -> bool {
-            if (found && row.time != first_change_time) return false;
-            for (std::size_t i : row.changed_indices) {
-                const ReaderCell& cell = row.after[i];
+        [&](npiFsdbTime time, const std::vector<ReaderCell>& values,
+            const std::vector<std::size_t>& changed) -> bool {
+            if (found && time != first_change_time) return false;
+            for (std::size_t i : changed) {
+                const ReaderCell& cell = values[i];
                 if (cell.status != CellStatus::Ok) continue;
                 if (cell.raw == current[i].raw) continue;
                 if (!found) {
                     found = true;
-                    first_change_time = row.time;
+                    first_change_time = time;
                 }
                 auto existing = std::find_if(
                     changes.begin(), changes.end(),

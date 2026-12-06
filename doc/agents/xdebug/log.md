@@ -11,6 +11,9 @@
   `SignalChangeCursor`。
 - `list.first_change`/`list.export`/sampled pulse 初值改走 reader；删除无调用者的
   `value_scope` handler、`stream_signal_values.cpp` 与 `read_sig_*` 遗留 helper。
+- 性能修复：`scan_changes` 改为零拷贝回调（`time, values, changed_indices`），
+  scanner 只维护上一 group 的 clock raw 与按 changed 增量更新的字符串快照；
+  消除长波形首扫的每-group `ReaderCell` 向量拷贝（AXI VIP 6.1s→19.1s 退化恢复为 6.2s）。
 
 ## 2026-12-06 取值中间件与点查时间偏移
 

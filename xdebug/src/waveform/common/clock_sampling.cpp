@@ -281,41 +281,70 @@ bool ClockSampleScanner::scan(const std::vector<ClockSampleSignal>& signals,
             : (spec.edge == ClockEdgeKind::Posedge ? WaveEdge::Posedge
                                                    : WaveEdge::Negedge);
 
+    std::vector<std::size_t> value_pos(entries.size(), value_indices.size());
+    for (std::size_t pos = 0; pos < value_indices.size(); ++pos) {
+        value_pos[value_indices[pos]] = pos;
+    }
+    std::string previous_clock_raw = initial[clock_index].raw;
+    std::vector<std::string> previous_values;
+    if (sample_before_edge) {
+        previous_values.reserve(value_indices.size());
+        for (std::size_t index : value_indices) {
+            const ReaderCell& cell = initial[index];
+            previous_values.push_back(
+                cell.status == CellStatus::Ok
+                    ? value_with_prefix(cell.raw, prefix)
+                    : std::string());
+        }
+    }
+
     const bool ok = reader.scan_changes(
         entries, begin, end, format,
-        [&](const ReaderScanRow& row) -> bool {
-            const ReaderCell& previous = row.before[clock_index];
-            const ReaderCell& current = row.after[clock_index];
-            if (previous.status != CellStatus::Ok ||
-                current.status != CellStatus::Ok) {
-                return true;
-            }
+        [&](npiFsdbTime time, const std::vector<ReaderCell>& values,
+            const std::vector<std::size_t>& changed) -> bool {
+            const ReaderCell& current = values[clock_index];
+            if (current.status != CellStatus::Ok) return true;
             WaveEdge actual_kind = WaveEdge::Posedge;
-            if (!edge_transition_matches(previous.raw, current.raw, requested,
-                                         EdgeSemantics::Strict,
-                                         &actual_kind)) {
-                return true;
+            if (edge_transition_matches(previous_clock_raw, current.raw,
+                                        requested, EdgeSemantics::Strict,
+                                        &actual_kind)) {
+                ++sample_count;
+                if (max_samples >= 0 && sample_count > max_samples) {
+                    truncated = true;
+                    return false;
+                }
+                ClockSample sample;
+                sample.time = time;
+                sample.edge_kind = actual_kind == WaveEdge::Posedge
+                                       ? ClockEdgeKind::Posedge
+                                       : ClockEdgeKind::Negedge;
+                sample.values.reserve(value_indices.size());
+                for (std::size_t pos = 0; pos < value_indices.size(); ++pos) {
+                    if (sample_before_edge) {
+                        sample.values.push_back(previous_values[pos]);
+                    } else {
+                        const ReaderCell& cell = values[value_indices[pos]];
+                        sample.values.push_back(
+                            cell.status == CellStatus::Ok
+                                ? value_with_prefix(cell.raw, prefix)
+                                : std::string());
+                    }
+                }
+                if (!callback(sample)) return false;
             }
-            ++sample_count;
-            if (max_samples >= 0 && sample_count > max_samples) {
-                truncated = true;
-                return false;
+            if (sample_before_edge) {
+                for (std::size_t index : changed) {
+                    const std::size_t pos = value_pos[index];
+                    if (pos >= value_indices.size()) continue;
+                    const ReaderCell& cell = values[index];
+                    previous_values[pos] =
+                        cell.status == CellStatus::Ok
+                            ? value_with_prefix(cell.raw, prefix)
+                            : std::string();
+                }
             }
-            ClockSample sample;
-            sample.time = row.time;
-            sample.edge_kind = actual_kind == WaveEdge::Posedge
-                                   ? ClockEdgeKind::Posedge
-                                   : ClockEdgeKind::Negedge;
-            sample.values.reserve(value_indices.size());
-            for (std::size_t index : value_indices) {
-                const ReaderCell& cell =
-                    sample_before_edge ? row.before[index] : row.after[index];
-                sample.values.push_back(
-                    cell.status == CellStatus::Ok
-                        ? value_with_prefix(cell.raw, prefix)
-                        : std::string());
-            }
-            return callback(sample);
+            previous_clock_raw = current.raw;
+            return true;
         },
         error, &initial);
     return ok;
@@ -406,50 +435,71 @@ bool ClockExpressionSampleScanner::scan(
         }
     };
 
+    std::map<std::string, std::string> previous_aliases;
+    std::map<std::string, std::string> previous_clocks;
+    build_values(initial, previous_aliases, previous_clocks);
+    bool previous_known = false;
+    bool previous_one = false;
+    if (!clock_eval(previous_clocks, previous_known, previous_one, error)) {
+        return false;
+    }
+
     bool eval_failed = false;
     const bool ok = reader.scan_changes(
         entries, begin, end, format,
-        [&](const ReaderScanRow& row) -> bool {
-            std::map<std::string, std::string> before_aliases;
-            std::map<std::string, std::string> before_clocks;
-            std::map<std::string, std::string> after_aliases;
-            std::map<std::string, std::string> after_clocks;
-            build_values(row.before, before_aliases, before_clocks);
-            build_values(row.after, after_aliases, after_clocks);
+        [&](npiFsdbTime time, const std::vector<ReaderCell>& values,
+            const std::vector<std::size_t>& changed) -> bool {
+            std::map<std::string, std::string> current_aliases;
+            std::map<std::string, std::string> current_clocks;
+            build_values(values, current_aliases, current_clocks);
 
-            bool previous_known = false;
-            bool previous_one = false;
             bool current_known = false;
             bool current_one = false;
-            if (!clock_eval(before_clocks, previous_known, previous_one,
-                            error) ||
-                !clock_eval(after_clocks, current_known, current_one, error)) {
+            if (!clock_eval(current_clocks, current_known, current_one,
+                            error)) {
                 eval_failed = true;
                 return false;
             }
-            if (!previous_known || !current_known) return true;
-            ClockEdgeKind actual_kind = ClockEdgeKind::Posedge;
-            if (!clock_edge_transition_matches(edge_, previous_one,
-                                               current_one, &actual_kind)) {
-                return true;
+            bool matched = false;
+            ClockEdgeKind actual_kind = ClockEdgeKind::Negedge;
+            if (previous_known && current_known) {
+                matched = clock_edge_transition_matches(
+                    edge_, previous_one, current_one, &actual_kind);
             }
-            ++sample_count;
-            if (max_samples >= 0 && sample_count > max_samples) {
-                truncated = true;
-                return false;
+            if (matched) {
+                ++sample_count;
+                if (max_samples >= 0 && sample_count > max_samples) {
+                    truncated = true;
+                    return false;
+                }
+                ClockSample sample;
+                sample.time = time;
+                sample.edge_kind = actual_kind;
+                const auto& source =
+                    sample_before_edge ? previous_aliases : current_aliases;
+                sample.values.reserve(sample_signals.size());
+                for (const auto& signal : sample_signals) {
+                    auto it = source.find(signal.alias);
+                    sample.values.push_back(
+                        it == source.end() ? std::string() : it->second);
+                }
+                if (!callback(sample)) return false;
             }
-            ClockSample sample;
-            sample.time = row.time;
-            sample.edge_kind = actual_kind;
-            const auto& source =
-                sample_before_edge ? before_aliases : after_aliases;
-            sample.values.reserve(sample_signals.size());
-            for (const auto& signal : sample_signals) {
-                auto it = source.find(signal.alias);
-                sample.values.push_back(it == source.end() ? std::string()
-                                                           : it->second);
+            for (std::size_t index : changed) {
+                const std::string value =
+                    values[index].status == CellStatus::Ok
+                        ? value_with_prefix(values[index].raw, prefix)
+                        : std::string();
+                for (const auto& item : sample_aliases) {
+                    if (item.second == index) previous_aliases[item.first] = value;
+                }
+                for (const auto& item : clock_aliases) {
+                    if (item.second == index) previous_clocks[item.first] = value;
+                }
             }
-            return callback(sample);
+            previous_known = current_known;
+            previous_one = current_one;
+            return true;
         },
         error, &initial);
     if (!ok && !eval_failed) return false;

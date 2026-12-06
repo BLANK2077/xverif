@@ -253,8 +253,8 @@ bool SignalValueReader::read_initial_values(
 bool SignalValueReader::scan_changes(
     const std::vector<ReaderEntry>& entries, npiFsdbTime begin,
     npiFsdbTime end, npiFsdbValType format,
-    const std::function<bool(const ReaderScanRow&)>& on_row,
-    std::string& error, const std::vector<ReaderCell>* initial) {
+    const ScanCallback& on_row, std::string& error,
+    const std::vector<ReaderCell>* initial) {
     if (entries.empty()) return true;
 
     std::vector<ReaderCell> current;
@@ -293,7 +293,6 @@ bool SignalValueReader::scan_changes(
     npiFsdbTime group_time = 0;
     npiFsdbTime curr_time = 0;
     npiFsdbSigHandle changed = nullptr;
-    std::vector<ReaderCell> before;
     std::vector<std::size_t> group_changed;
     bool keep = true;
     while (keep && iter.iter_next(curr_time, changed) > 0) {
@@ -301,18 +300,11 @@ bool SignalValueReader::scan_changes(
         if (!have_group) {
             have_group = true;
             group_time = curr_time;
-            before = current;
         } else if (curr_time != group_time) {
-            ReaderScanRow row;
-            row.time = group_time;
-            row.before = before;
-            row.after = current;
-            row.changed_indices = group_changed;
-            keep = on_row(row);
+            keep = on_row(group_time, current, group_changed);
+            group_changed.clear();
             if (!keep) break;
             group_time = curr_time;
-            before = current;
-            group_changed.clear();
         }
 
         npiFsdbValue val;
@@ -335,14 +327,8 @@ bool SignalValueReader::scan_changes(
     }
     guard.stop();
     if (keep && have_group) {
-        ReaderScanRow row;
-        row.time = group_time;
-        row.before = before;
-        row.after = current;
-        row.changed_indices = group_changed;
-        keep = on_row(row);
+        on_row(group_time, current, group_changed);
     }
-    (void)keep;
     return true;
 }
 

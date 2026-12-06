@@ -56,15 +56,16 @@ bool read_signal_changes(const std::string& signal,
     std::string scan_error;
     const bool ok = reader.scan_changes(
         {entry}, begin, end, fmt,
-        [&](const ReaderScanRow& row) -> bool {
-            const ReaderCell& cell = row.after[0];
+        [&](npiFsdbTime time, const std::vector<ReaderCell>& values,
+            const std::vector<std::size_t>&) -> bool {
+            const ReaderCell& cell = values[0];
             if (cell.status != CellStatus::Ok) return true;
             if (max_changes >= 0 &&
                 static_cast<int>(changes.size()) >= max_changes) {
                 if (truncated) *truncated = true;
                 return false;
             }
-            changes.push_back(std::make_pair(row.time, cell.raw));
+            changes.push_back(std::make_pair(time, cell.raw));
             return true;
         },
         scan_error);
@@ -496,13 +497,14 @@ Json ai_signal_stability(const Json& args, std::string& error) {
     std::string scan_error;
     const bool ok = reader.scan_changes(
         {entry}, begin, end, fmt,
-        [&](const ReaderScanRow& row) -> bool {
-            const ReaderCell& cell = row.after[0];
+        [&](npiFsdbTime time, const std::vector<ReaderCell>& values,
+            const std::vector<std::size_t>&) -> bool {
+            const ReaderCell& cell = values[0];
             if (cell.status != CellStatus::Ok) return true;
             std::string text =
                 value_with_prefix(cell.raw, json_value_prefix(fmt));
             Json item;
-            item["time"] = format_time(row.time);
+            item["time"] = format_time(time);
             item["value"] = wave_value_json(cell.raw, json_value_prefix(fmt),
                                             signal);
             arr.push_back(item);
@@ -593,8 +595,9 @@ Json ai_signal_xz_verify(const Json& args, std::string& error) {
     std::string scan_error;
     const bool ok = reader.scan_changes(
         {entry}, begin, end, npiFsdbBinStrVal,
-        [&](const ReaderScanRow& row) -> bool {
-            const ReaderCell& cell = row.after[0];
+        [&](npiFsdbTime time, const std::vector<ReaderCell>& values,
+            const std::vector<std::size_t>&) -> bool {
+            const ReaderCell& cell = values[0];
             if (cell.status != CellStatus::Ok) return true;
             xdebug_core::LogicValue value =
                 logic_value_from_fsdb_signal(sig, cell.raw, 'b');
@@ -614,7 +617,7 @@ Json ai_signal_xz_verify(const Json& args, std::string& error) {
             if (!matched) {
                 always_matched = false;
                 first_mismatch = {
-                    {"sample_time", format_time(row.time)},
+                    {"sample_time", format_time(time)},
                     {"value", value_json}
                 };
                 return false;
