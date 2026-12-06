@@ -625,3 +625,56 @@ def test_cursor_cycle_offset_out_of_range(
     assert not result.ok
     assert result.response["error"]["code"] == "INVALID_TIME"
     assert "TIME_OUT_OF_RANGE" in result.response["error"]["message"]
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_range_scanner_uses_strict_edges(
+    cli_runner: CliRunner, edge_session: str
+) -> None:
+    strict = _run(
+        cli_runner,
+        {
+            "api_version": "xdebug.v1",
+            "action": "signal.statistics",
+            "target": {"session_id": edge_session},
+            "args": {
+                "signal": "edge_semantics_tb.data_a",
+                "clock": "edge_semantics_tb.clk_x",
+                "edge": "posedge",
+                "time_range": {"begin": "80ns", "end": "100ns"},
+            },
+        },
+    )
+    # clk_x only has x->1 at 90ns in this window; strict must ignore it.
+    assert strict["summary"]["sample_count"] == 0
+    clean = _run(
+        cli_runner,
+        {
+            "api_version": "xdebug.v1",
+            "action": "signal.statistics",
+            "target": {"session_id": edge_session},
+            "args": {
+                "signal": "edge_semantics_tb.data_a",
+                "clock": "edge_semantics_tb.clk_x",
+                "edge": "posedge",
+                "time_range": {"begin": "40ns", "end": "60ns"},
+            },
+        },
+    )
+    assert clean["summary"]["sample_count"] == 1
+    point = _run(
+        cli_runner,
+        {
+            "api_version": "xdebug.v1",
+            "action": "value.at",
+            "target": {"session_id": edge_session},
+            "args": {
+                "signal": "edge_semantics_tb.data_a",
+                "time": "90ns",
+                "clock": "edge_semantics_tb.clk_x",
+                "edge": "posedge",
+            },
+        },
+    )
+    assert point["data"]["samples"][0]["clock_context"]["requested_target_edge_hit"] is False

@@ -31,6 +31,41 @@ bool is_zero_value(const std::string& value) {
 
 } // namespace
 
+bool edge_transition_matches(const std::string& previous,
+                             const std::string& current, WaveEdge requested,
+                             EdgeSemantics semantics, WaveEdge* actual) {
+    if (semantics == EdgeSemantics::Level1) {
+        if (requested == WaveEdge::Posedge || requested == WaveEdge::Dual) {
+            if (is_one_value(current) && !is_one_value(previous)) {
+                if (actual) *actual = WaveEdge::Posedge;
+                return requested == WaveEdge::Posedge ||
+                       requested == WaveEdge::Dual;
+            }
+        }
+        if (requested == WaveEdge::Negedge || requested == WaveEdge::Dual) {
+            if (is_zero_value(current) && !is_zero_value(previous)) {
+                if (actual) *actual = WaveEdge::Negedge;
+                return requested == WaveEdge::Negedge ||
+                       requested == WaveEdge::Dual;
+            }
+        }
+        return false;
+    }
+    if (requested == WaveEdge::Posedge || requested == WaveEdge::Dual) {
+        if (is_zero_value(previous) && is_one_value(current)) {
+            if (actual) *actual = WaveEdge::Posedge;
+            return true;
+        }
+    }
+    if (requested == WaveEdge::Negedge || requested == WaveEdge::Dual) {
+        if (is_one_value(previous) && is_zero_value(current)) {
+            if (actual) *actual = WaveEdge::Negedge;
+            return true;
+        }
+    }
+    return false;
+}
+
 const char* edge_semantics_text(EdgeSemantics semantics) {
     switch (semantics) {
     case EdgeSemantics::Strict: return "strict";
@@ -179,16 +214,7 @@ bool EdgeIndexSource::read_node(npiFsdbVctHandle vct, npiFsdbTime& time,
 
 bool EdgeIndexSource::node_is_edge(const std::string& previous,
                                    const std::string& current) const {
-    if (semantics_ == EdgeSemantics::Level1) {
-        if (edge_ == WaveEdge::Posedge) {
-            return is_one_value(current) && !is_one_value(previous);
-        }
-        return is_zero_value(current) && !is_zero_value(previous);
-    }
-    if (edge_ == WaveEdge::Posedge) {
-        return is_zero_value(previous) && is_one_value(current);
-    }
-    return is_one_value(previous) && is_zero_value(current);
+    return edge_transition_matches(previous, current, edge_, semantics_);
 }
 
 bool EdgeIndexSource::ensure_started(npiFsdbTime anchor, std::string& error) {

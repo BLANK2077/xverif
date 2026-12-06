@@ -31,14 +31,6 @@ std::string lower_copy(std::string text) {
     return text;
 }
 
-bool truthy_one(const std::string& value) {
-    for (char c : value) {
-        if (c == 'x' || c == 'X' || c == 'z' || c == 'Z') return false;
-        if (c == '1') return true;
-    }
-    return false;
-}
-
 } // namespace
 
 const char* clock_edge_kind_text(ClockEdgeKind edge) {
@@ -245,109 +237,88 @@ bool ClockSampleScanner::scan(const std::vector<ClockSampleSignal>& signals,
     truncated = false;
     ClockSampleSpec spec = spec_;
     if (!normalize_clock_sample_spec(fsdb_, spec, error)) return false;
-    npiFsdbSigHandle clk = npi_fsdb_sig_by_name(fsdb_, spec.clock.c_str(), nullptr);
-    if (!clk) {
+
+    SignalValueReader reader(fsdb_, format);
+    if (!reader.handles().get(spec.clock).handle) {
         error = "Clock signal not found: " + spec.clock;
         return false;
     }
 
-    fsdbSigVec_t all_handles;
-    all_handles.push_back(clk);
+    std::vector<ReaderEntry> entries;
+    std::map<std::string, std::size_t> entry_by_path;
+    auto entry_for = [&](const std::string& path) {
+        auto it = entry_by_path.find(path);
+        if (it != entry_by_path.end()) return it->second;
+        ReaderEntry entry;
+        entry.key = path;
+        entry.path = path;
+        const std::size_t index = entries.size();
+        entries.push_back(entry);
+        entry_by_path[path] = index;
+        return index;
+    };
+    const std::size_t clock_index = entry_for(spec.clock);
+    std::vector<std::size_t> value_indices;
+    value_indices.reserve(signals.size());
     for (const auto& signal : signals) {
-        if (!signal.handle) {
-            error = "Signal handle not resolved: " + signal.path;
-            return false;
-        }
-        all_handles.push_back(signal.handle);
+        value_indices.push_back(entry_for(signal.path));
     }
 
-    fsdbValVec_t init_values;
-    npiFsdbTime init_time = begin > 0 ? begin - 1 : begin;
-    if (!npi_fsdb_sig_hdl_vec_value_at(all_handles, init_time, init_values, format) ||
-        init_values.size() != all_handles.size()) {
+    std::vector<ReaderCell> initial;
+    const npiFsdbTime init_time = begin > 0 ? begin - 1 : begin;
+    if (!reader.read_initial_values(entries, init_time, format, initial,
+                                    error)) {
         error = "Failed to read initial sampled values";
         return false;
     }
-    std::string prev_clk = value_with_prefix(init_values[0], prefix);
-    std::vector<std::string> values(signals.size());
-    for (size_t i = 0; i < signals.size(); ++i) {
-        values[i] = value_with_prefix(init_values[i + 1], prefix);
-    }
 
-    bool sample_before_edge =
+    const bool sample_before_edge =
         spec.edge != ClockEdgeKind::Negedge &&
         spec.sample_point == ClockSamplePointKind::Before;
+    const WaveEdge requested =
+        spec.edge == ClockEdgeKind::Dual
+            ? WaveEdge::Dual
+            : (spec.edge == ClockEdgeKind::Posedge ? WaveEdge::Posedge
+                                                   : WaveEdge::Negedge);
 
-    TimeBasedVcIterGuard guard;
-    npiFsdbTimeBasedVcIter& iter = guard.iter();
-    iter.add(clk);
-    for (const auto& signal : signals) iter.add(signal.handle);
-    guard.start(begin, end);
-
-    bool have_group = false;
-    bool clk_changed = false;
-    bool target_edge = false;
-    ClockEdgeKind edge_kind = ClockEdgeKind::Negedge;
-    npiFsdbTime group_time = 0;
-    std::vector<std::string> group_start_values;
-
-    auto finish_group = [&]() -> bool {
-        if (!have_group || !clk_changed || !target_edge) return true;
-        ++sample_count;
-        if (max_samples >= 0 && sample_count > max_samples) {
-            truncated = true;
-            return false;
-        }
-        ClockSample sample;
-        sample.time = group_time;
-        sample.edge_kind = edge_kind;
-        sample.values = sample_before_edge ? group_start_values : values;
-        return callback(sample);
-    };
-
-    npiFsdbTime curr_time = 0;
-    npiFsdbSigHandle changed_sig = nullptr;
-    bool keep = true;
-    while (keep && iter.iter_next(curr_time, changed_sig) > 0) {
-        xdebug_core::request_deadline_checkpoint();
-        if (!have_group) {
-            have_group = true;
-            group_time = curr_time;
-            if (sample_before_edge) group_start_values = values;
-        } else if (curr_time != group_time) {
-            keep = finish_group();
-            if (!keep) break;
-            group_time = curr_time;
-            clk_changed = false;
-            target_edge = false;
-            if (sample_before_edge) group_start_values = values;
-        }
-
-        npiFsdbValue val;
-        val.format = format;
-        if (!iter.get_value(val) || !val.value.str) continue;
-        std::string v = value_with_prefix(val.value.str, prefix);
-        if (changed_sig == clk) {
-            ClockEdgeKind actual = ClockEdgeKind::Negedge;
-            target_edge = clock_edge_transition_matches(
-                spec.edge,
-                truthy_one(prev_clk),
-                truthy_one(v),
-                &actual);
-            edge_kind = actual;
-            prev_clk = v;
-            clk_changed = true;
-        } else {
-            for (size_t i = 0; i < signals.size(); ++i) {
-                if (signals[i].handle == changed_sig) {
-                    values[i] = v;
-                    break;
-                }
+    const bool ok = reader.scan_changes(
+        entries, begin, end, format,
+        [&](const ReaderScanRow& row) -> bool {
+            const ReaderCell& previous = row.before[clock_index];
+            const ReaderCell& current = row.after[clock_index];
+            if (previous.status != CellStatus::Ok ||
+                current.status != CellStatus::Ok) {
+                return true;
             }
-        }
-    }
-    if (keep) finish_group();
-    return error.empty();
+            WaveEdge actual_kind = WaveEdge::Posedge;
+            if (!edge_transition_matches(previous.raw, current.raw, requested,
+                                         EdgeSemantics::Strict,
+                                         &actual_kind)) {
+                return true;
+            }
+            ++sample_count;
+            if (max_samples >= 0 && sample_count > max_samples) {
+                truncated = true;
+                return false;
+            }
+            ClockSample sample;
+            sample.time = row.time;
+            sample.edge_kind = actual_kind == WaveEdge::Posedge
+                                   ? ClockEdgeKind::Posedge
+                                   : ClockEdgeKind::Negedge;
+            sample.values.reserve(value_indices.size());
+            for (std::size_t index : value_indices) {
+                const ReaderCell& cell =
+                    sample_before_edge ? row.before[index] : row.after[index];
+                sample.values.push_back(
+                    cell.status == CellStatus::Ok
+                        ? value_with_prefix(cell.raw, prefix)
+                        : std::string());
+            }
+            return callback(sample);
+        },
+        error, &initial);
+    return ok;
 }
 
 ClockExpressionSampleScanner::ClockExpressionSampleScanner(
@@ -375,145 +346,114 @@ bool ClockExpressionSampleScanner::scan(
     xdebug_core::request_deadline_checkpoint();
     sample_count = 0;
     truncated = false;
-    if (edge_ == ClockEdgeKind::Negedge && sample_point_ == ClockSamplePointKind::Before) {
-        // Negedge uses the current-value fast path; before/after is intentionally ignored.
-    }
     if (clock_signals.empty()) {
         error = "clock expression has no signal dependency";
         return false;
     }
 
-    std::vector<ClockSampleSignal> all_signals;
-    std::set<npiFsdbSigHandle> clock_handles;
-    auto add_unique = [&](const ClockSampleSignal& signal) {
-        if (!signal.handle) {
-            error = "Signal handle not resolved: " + signal.path;
-            return false;
-        }
-        for (const auto& existing : all_signals) {
-            if (existing.handle == signal.handle) return true;
-        }
-        all_signals.push_back(signal);
-        return true;
+    SignalValueReader reader(fsdb_, format);
+    std::vector<ReaderEntry> entries;
+    std::map<std::string, std::size_t> entry_by_path;
+    auto entry_for = [&](const std::string& path) {
+        auto it = entry_by_path.find(path);
+        if (it != entry_by_path.end()) return it->second;
+        ReaderEntry entry;
+        entry.key = path;
+        entry.path = path;
+        const std::size_t index = entries.size();
+        entries.push_back(entry);
+        entry_by_path[path] = index;
+        return index;
     };
+    std::vector<std::pair<std::string, std::size_t>> clock_aliases;
     for (const auto& signal : clock_signals) {
-        clock_handles.insert(signal.handle);
-        if (!add_unique(signal)) return false;
+        clock_aliases.emplace_back(signal.alias, entry_for(signal.path));
     }
-    for (const auto& signal : sample_signals) if (!add_unique(signal)) return false;
+    std::vector<std::pair<std::string, std::size_t>> sample_aliases;
+    sample_aliases.reserve(sample_signals.size());
+    for (const auto& signal : sample_signals) {
+        sample_aliases.emplace_back(signal.alias, entry_for(signal.path));
+    }
 
-    fsdbSigVec_t all_handles;
-    for (const auto& signal : all_signals) all_handles.push_back(signal.handle);
-
-    fsdbValVec_t init_values;
-    npiFsdbTime init_time = begin > 0 ? begin - 1 : begin;
-    if (!npi_fsdb_sig_hdl_vec_value_at(all_handles, init_time, init_values, format) ||
-        init_values.size() != all_handles.size()) {
+    std::vector<ReaderCell> initial;
+    const npiFsdbTime init_time = begin > 0 ? begin - 1 : begin;
+    if (!reader.read_initial_values(entries, init_time, format, initial,
+                                    error)) {
         error = "Failed to read initial expression clock values";
         return false;
     }
 
-    std::map<npiFsdbSigHandle, std::string> current_by_handle;
-    std::map<std::string, std::string> current_by_alias;
-    for (size_t i = 0; i < all_signals.size(); ++i) {
-        std::string value = value_with_prefix(init_values[i], prefix);
-        current_by_handle[all_signals[i].handle] = value;
-        current_by_alias[all_signals[i].alias] = value;
-    }
-
-    bool prev_known = false;
-    bool prev_one = false;
-    if (!clock_eval(current_by_alias, prev_known, prev_one, error)) return false;
-
-    bool sample_before_edge =
+    const bool sample_before_edge =
         edge_ != ClockEdgeKind::Negedge &&
         sample_point_ == ClockSamplePointKind::Before;
 
-    TimeBasedVcIterGuard guard;
-    npiFsdbTimeBasedVcIter& iter = guard.iter();
-    for (auto handle : all_handles) iter.add(handle);
-    guard.start(begin, end);
-
-    bool have_group = false;
-    bool clock_changed = false;
-    bool target_edge = false;
-    ClockEdgeKind edge_kind = ClockEdgeKind::Negedge;
-    npiFsdbTime group_time = 0;
-    std::map<npiFsdbSigHandle, std::string> group_start_by_handle;
-
-    auto make_sample_values = [&](const std::map<npiFsdbSigHandle, std::string>& source) {
-        std::vector<std::string> out;
-        out.reserve(sample_signals.size());
-        for (const auto& signal : sample_signals) {
-            auto it = source.find(signal.handle);
-            out.push_back(it == source.end() ? std::string() : it->second);
+    auto build_values = [&](const std::vector<ReaderCell>& cells,
+                            std::map<std::string, std::string>& aliases,
+                            std::map<std::string, std::string>& clocks) {
+        aliases.clear();
+        clocks.clear();
+        for (const auto& item : sample_aliases) {
+            const ReaderCell& cell = cells[item.second];
+            aliases[item.first] = cell.status == CellStatus::Ok
+                                      ? value_with_prefix(cell.raw, prefix)
+                                      : std::string();
         }
-        return out;
+        for (const auto& item : clock_aliases) {
+            const ReaderCell& cell = cells[item.second];
+            clocks[item.first] = cell.status == CellStatus::Ok
+                                     ? value_with_prefix(cell.raw, prefix)
+                                     : std::string();
+        }
     };
 
-    auto finish_group = [&]() -> bool {
-        if (!have_group || !clock_changed || !target_edge) return true;
-        ++sample_count;
-        if (max_samples >= 0 && sample_count > max_samples) {
-            truncated = true;
-            return false;
-        }
-        ClockSample sample;
-        sample.time = group_time;
-        sample.edge_kind = edge_kind;
-        sample.values = make_sample_values(sample_before_edge ? group_start_by_handle : current_by_handle);
-        return callback(sample);
-    };
+    bool eval_failed = false;
+    const bool ok = reader.scan_changes(
+        entries, begin, end, format,
+        [&](const ReaderScanRow& row) -> bool {
+            std::map<std::string, std::string> before_aliases;
+            std::map<std::string, std::string> before_clocks;
+            std::map<std::string, std::string> after_aliases;
+            std::map<std::string, std::string> after_clocks;
+            build_values(row.before, before_aliases, before_clocks);
+            build_values(row.after, after_aliases, after_clocks);
 
-    npiFsdbTime curr_time = 0;
-    npiFsdbSigHandle changed_sig = nullptr;
-    bool keep = true;
-    while (keep && iter.iter_next(curr_time, changed_sig) > 0) {
-        xdebug_core::request_deadline_checkpoint();
-        if (!have_group) {
-            have_group = true;
-            group_time = curr_time;
-            if (sample_before_edge) group_start_by_handle = current_by_handle;
-        } else if (curr_time != group_time) {
-            keep = finish_group();
-            if (!keep) break;
-            group_time = curr_time;
-            clock_changed = false;
-            target_edge = false;
-            if (sample_before_edge) group_start_by_handle = current_by_handle;
-        }
-
-        npiFsdbValue val;
-        val.format = format;
-        if (!iter.get_value(val) || !val.value.str) continue;
-        std::string value = value_with_prefix(val.value.str, prefix);
-        current_by_handle[changed_sig] = value;
-        for (const auto& signal : all_signals) {
-            if (signal.handle == changed_sig) {
-                current_by_alias[signal.alias] = value;
-                break;
+            bool previous_known = false;
+            bool previous_one = false;
+            bool current_known = false;
+            bool current_one = false;
+            if (!clock_eval(before_clocks, previous_known, previous_one,
+                            error) ||
+                !clock_eval(after_clocks, current_known, current_one, error)) {
+                eval_failed = true;
+                return false;
             }
-        }
-
-        if (clock_handles.find(changed_sig) != clock_handles.end()) {
-            bool cur_known = false;
-            bool cur_one = false;
-            if (!clock_eval(current_by_alias, cur_known, cur_one, error)) return false;
-            if (prev_known && cur_known) {
-                ClockEdgeKind actual = ClockEdgeKind::Negedge;
-                bool matched = clock_edge_transition_matches(edge_, prev_one, cur_one, &actual);
-                if (matched) {
-                    target_edge = true;
-                    edge_kind = actual;
-                }
-                clock_changed = true;
+            if (!previous_known || !current_known) return true;
+            ClockEdgeKind actual_kind = ClockEdgeKind::Posedge;
+            if (!clock_edge_transition_matches(edge_, previous_one,
+                                               current_one, &actual_kind)) {
+                return true;
             }
-            prev_known = cur_known;
-            prev_one = cur_one;
-        }
-    }
-    if (keep) finish_group();
-    return error.empty();
+            ++sample_count;
+            if (max_samples >= 0 && sample_count > max_samples) {
+                truncated = true;
+                return false;
+            }
+            ClockSample sample;
+            sample.time = row.time;
+            sample.edge_kind = actual_kind;
+            const auto& source =
+                sample_before_edge ? before_aliases : after_aliases;
+            sample.values.reserve(sample_signals.size());
+            for (const auto& signal : sample_signals) {
+                auto it = source.find(signal.alias);
+                sample.values.push_back(it == source.end() ? std::string()
+                                                           : it->second);
+            }
+            return callback(sample);
+        },
+        error, &initial);
+    if (!ok && !eval_failed) return false;
+    return !eval_failed && error.empty();
 }
 
 ClockPointSampler::ClockPointSampler(npiFsdbFileHandle fsdb, const ClockSampleSpec& spec)

@@ -51,6 +51,15 @@ struct ReaderRow {
     std::vector<ReaderCell> cells;
 };
 
+// One FSDB time-step group emitted by scan_changes(): `before` holds the
+// values at the start of the group, `after` the values after every change at
+// that timestamp.  Scanners use both to preserve before/after sample points.
+struct ReaderScanRow {
+    npiFsdbTime time = 0;
+    std::vector<ReaderCell> before;
+    std::vector<ReaderCell> after;
+};
+
 // Facade over FSDB value reading.  Owns one signal-handle cache, one cursor
 // pool keyed by (path, offset) and one edge-index cache.  A reader is scoped to
 // a single request; it never caches values and never crosses sessions.
@@ -69,12 +78,31 @@ public:
                   ReaderCell& out, std::string& error);
     bool read_row(npiFsdbTime anchor, const std::vector<ReaderEntry>& entries,
                   ReadMode mode, ReaderRow& out, std::string& error);
+
+    // Single-shot initial values for range scanners.  Uses the NPI vector read
+    // so it stays reliable even after another VCT walked the same signal to the
+    // end of the file (goto_time(0) can then fail).  Cells carry raw values and
+    // a radix; status is Ok when the vector read succeeded.
+    bool read_initial_values(const std::vector<ReaderEntry>& entries,
+                             npiFsdbTime time, npiFsdbValType format,
+                             std::vector<ReaderCell>& out, std::string& error);
     // Emit one row per union value-change anchor in [begin, end].  Offsets move
     // the read time; the anchor grid itself stays unshifted.
     bool stream(const std::vector<ReaderEntry>& entries, npiFsdbTime begin,
                 npiFsdbTime end,
                 const std::function<bool(const ReaderRow&)>& on_row,
                 std::string& error);
+
+    // Single-pass change scanner over the union of `entries`.  Uses one
+    // TimeBasedVcIter and emits one row per FSDB time-step group with both the
+    // group-start (`before`) and group-end (`after`) values.  This keeps range
+    // scanners O(groups) NPI calls instead of O(groups * signals).
+    bool scan_changes(
+        const std::vector<ReaderEntry>& entries, npiFsdbTime begin,
+        npiFsdbTime end, npiFsdbValType format,
+        const std::function<bool(const ReaderScanRow&)>& on_row,
+        std::string& error,
+        const std::vector<ReaderCell>* initial = nullptr);
 
     // Shared edge materializers for the clock-sampling columns and @+/-Kcycle.
     bool edge_view(const std::string& clock, WaveEdge edge,

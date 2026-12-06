@@ -23,6 +23,13 @@ enum class EdgeSemantics {
 };
 
 const char* edge_semantics_text(EdgeSemantics semantics);
+
+// Shared transition classifier for point queries, cursor offsets and range
+// scanners.  Returns true when `previous` -> `current` matches `requested`.
+bool edge_transition_matches(const std::string& previous,
+                             const std::string& current, WaveEdge requested,
+                             EdgeSemantics semantics,
+                             WaveEdge* actual = nullptr);
 bool parse_edge_semantics(const std::string& text, EdgeSemantics& semantics,
                           std::string& error);
 

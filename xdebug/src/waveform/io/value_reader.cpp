@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <utility>
 
 namespace xdebug_waveform {
@@ -213,6 +214,130 @@ bool SignalValueReader::read_row(npiFsdbTime anchor,
         if (!read_one(entry, anchor, mode, cell, error)) return false;
         out.cells.push_back(std::move(cell));
     }
+    return true;
+}
+
+bool SignalValueReader::read_initial_values(
+    const std::vector<ReaderEntry>& entries, npiFsdbTime time,
+    npiFsdbValType format, std::vector<ReaderCell>& out,
+    std::string& error) {
+    out.clear();
+    out.resize(entries.size());
+    fsdbSigVec_t handles;
+    handles.reserve(entries.size());
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        const SignalHandleInfo& info = handles_.get(entries[i].path);
+        if (!info.handle) {
+            error = "Signal handle not resolved: " + entries[i].path;
+            return false;
+        }
+        out[i].key = entries[i].key;
+        handles.push_back(info.handle);
+    }
+    fsdbValVec_t values;
+    if (!npi_fsdb_sig_hdl_vec_value_at(handles, time, values, format) ||
+        values.size() != handles.size()) {
+        return false;
+    }
+    const char radix = format == npiFsdbHexStrVal
+                           ? 'h'
+                           : (format == npiFsdbDecStrVal ? 'd' : 'b');
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        out[i].raw = values[i];
+        out[i].radix = radix;
+        out[i].status = CellStatus::Ok;
+    }
+    return true;
+}
+
+bool SignalValueReader::scan_changes(
+    const std::vector<ReaderEntry>& entries, npiFsdbTime begin,
+    npiFsdbTime end, npiFsdbValType format,
+    const std::function<bool(const ReaderScanRow&)>& on_row,
+    std::string& error, const std::vector<ReaderCell>* initial) {
+    if (entries.empty()) return true;
+
+    std::vector<ReaderCell> current;
+    if (initial && initial->size() == entries.size()) {
+        current = *initial;
+    } else {
+        current.resize(entries.size());
+        const npiFsdbTime init_time = begin > 0 ? begin - 1 : begin;
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            if (!read_at(entries[i], init_time, ReadMode::Current, current[i],
+                         error)) {
+                return false;
+            }
+        }
+    }
+
+    fsdbSigVec_t handles;
+    std::map<npiFsdbSigHandle, std::vector<std::size_t>> indices;
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        const SignalHandleInfo& info = handles_.get(entries[i].path);
+        if (!info.handle) {
+            error = "Signal handle not resolved: " + entries[i].path;
+            return false;
+        }
+        std::vector<std::size_t>& slots = indices[info.handle];
+        slots.push_back(i);
+        if (slots.size() == 1) handles.push_back(info.handle);
+    }
+
+    TimeBasedVcIterGuard guard;
+    npiFsdbTimeBasedVcIter& iter = guard.iter();
+    for (auto handle : handles) iter.add(handle);
+    guard.start(begin, end);
+
+    bool have_group = false;
+    npiFsdbTime group_time = 0;
+    npiFsdbTime curr_time = 0;
+    npiFsdbSigHandle changed = nullptr;
+    std::vector<ReaderCell> before;
+    bool keep = true;
+    while (keep && iter.iter_next(curr_time, changed) > 0) {
+        xdebug_core::request_deadline_checkpoint();
+        if (!have_group) {
+            have_group = true;
+            group_time = curr_time;
+            before = current;
+        } else if (curr_time != group_time) {
+            ReaderScanRow row;
+            row.time = group_time;
+            row.before = before;
+            row.after = current;
+            keep = on_row(row);
+            if (!keep) break;
+            group_time = curr_time;
+            before = current;
+        }
+
+        npiFsdbValue val;
+        val.format = format;
+        if (!iter.get_value(val) || !val.value.str) continue;
+        auto it = indices.find(changed);
+        if (it == indices.end()) continue;
+        const char radix = format == npiFsdbHexStrVal
+                               ? 'h'
+                               : (format == npiFsdbDecStrVal ? 'd' : 'b');
+        for (std::size_t slot : it->second) {
+            ReaderCell& cell = current[slot];
+            cell.raw = val.value.str;
+            cell.radix = radix;
+            cell.status = CellStatus::Ok;
+            cell.value_time = curr_time;
+            cell.has_value_time = true;
+        }
+    }
+    guard.stop();
+    if (keep && have_group) {
+        ReaderScanRow row;
+        row.time = group_time;
+        row.before = before;
+        row.after = current;
+        keep = on_row(row);
+    }
+    (void)keep;
     return true;
 }
 
