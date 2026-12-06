@@ -1,5 +1,6 @@
 #include "../server_internal.h"
 #include "../../common/expression.h"
+#include "../../common/clock_sample_parse.h"
 #include "../../common/clock_sampling_response.h"
 #include "../../io/value_reader.h"
 #include "../../common/offset_args.h"
@@ -10,41 +11,18 @@
 namespace xdebug_waveform {
 
 bool clock_sample_from_args(const Json& args, ClockSampleSpec& spec, std::string& error) {
-    static const char* legacy[] = {"clk", "sampling", "clock_edge", "posedge", "sample_offset", nullptr};
-    for (int i = 0; legacy[i]; ++i) {
-        if (args.contains(legacy[i])) {
-            error = std::string("invalid legacy clock sampling field args.") + legacy[i] +
-                    "; use args.clock, args.edge, and args.sample_point";
-            return false;
+    ClockSampleParseOptions options;
+    options.require_clock = false;
+    options.allow_edge_semantics = true;
+    std::string failed_field;
+    std::string parse_error;
+    if (!parse_clock_sample_fields(args, options, spec, failed_field,
+                                   parse_error)) {
+        error = parse_error;
+        if (!failed_field.empty() && failed_field != "clock") {
+            error = "args." + failed_field + ": " + error;
         }
-    }
-    spec = ClockSampleSpec();
-    spec.clock = args.value("clock", std::string());
-    if (!parse_clock_edge_kind(args.value("edge", std::string("negedge")), spec.edge, error)) {
         return false;
-    }
-    if (args.contains("sample_point")) {
-        if (!args["sample_point"].is_string()) {
-            error = "args.sample_point must be a string: before or after";
-            return false;
-        }
-        spec.has_sample_point = true;
-        if (!parse_clock_sample_point_kind(args["sample_point"].get<std::string>(),
-                                           spec.sample_point,
-                                           error)) {
-            return false;
-        }
-    }
-    if (args.contains("edge_semantics")) {
-        if (!args["edge_semantics"].is_string()) {
-            error = "args.edge_semantics must be a string: strict or level1";
-            return false;
-        }
-        spec.has_edge_semantics = true;
-        if (!parse_edge_semantics(args["edge_semantics"].get<std::string>(),
-                                  spec.edge_semantics, error)) {
-            return false;
-        }
     }
     if (!normalize_clock_sample_spec(g_fsdb_file, spec, error)) {
         return false;

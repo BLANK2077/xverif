@@ -1,4 +1,5 @@
 #include "action_support.h"
+#include "../common/clock_sample_parse.h"
 #include "../protocol/protocol.h"
 #include <cctype>
 #include <climits>
@@ -62,49 +63,13 @@ bool parse_clock_sample_config(const Json& j,
                                ClockSamplePointPolicy sample_point_policy,
                                ClockSampleSpec& spec,
                                std::string& err) {
-    static const char* legacy[] = {"clk", "sampling", "clock_edge", "posedge", "sample_offset", nullptr};
-    for (int i = 0; legacy[i]; ++i) {
-        if (j.contains(legacy[i])) {
-            err = std::string(owner) + " config uses legacy clock sampling field: " +
-                  legacy[i] + "; use clock, edge, and sample_point";
-            return false;
-        }
-    }
-    spec = ClockSampleSpec{};
-    if (!get_string(j, "clock", spec.clock) ||
-        spec.clock.empty()) {
-        err = std::string(owner) +
-              " config requires a non-empty clock string";
-        return false;
-    }
-    if (j.contains("edge") &&
-        (!j["edge"].is_string() ||
-         j["edge"].get<std::string>().empty())) {
-        err = std::string(owner) +
-              " config edge must be a non-empty string when present";
-        return false;
-    }
-    if (!parse_clock_edge_kind(string_or(j, "edge", "negedge"), spec.edge, err)) {
-        err = std::string("invalid ") + owner + " edge: " + err;
-        return false;
-    }
-    if (j.contains("sample_point")) {
-        if (!j["sample_point"].is_string()) {
-            err = std::string(owner) + " config sample_point must be before or after";
-            return false;
-        }
-        spec.has_sample_point = true;
-        if (!parse_clock_sample_point_kind(j["sample_point"].get<std::string>(),
-                                           spec.sample_point,
-                                           err)) {
-            err = std::string("invalid ") + owner + " sample_point: " + err;
-            return false;
-        }
-    }
-    if (sample_point_policy == ClockSamplePointPolicy::RejectForNegedge &&
-        spec.edge == ClockEdgeKind::Negedge &&
-        spec.has_sample_point) {
-        err = std::string(owner) + " config sample_point is only valid with edge:posedge or edge:dual";
+    ClockSampleParseOptions options;
+    options.owner = std::string(owner) + " config";
+    options.require_clock = true;
+    options.reject_sample_point_for_negedge =
+        sample_point_policy == ClockSamplePointPolicy::RejectForNegedge;
+    std::string failed_field;
+    if (!parse_clock_sample_fields(j, options, spec, failed_field, err)) {
         return false;
     }
     return true;

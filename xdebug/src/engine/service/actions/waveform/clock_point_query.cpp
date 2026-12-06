@@ -5,6 +5,7 @@
 
 #include "core/npi/time_contract.h"
 #include "waveform/io/fsdb_value_reader.h"
+#include "waveform/common/clock_sample_parse.h"
 #include "waveform/common/clock_sampling_response.h"
 #include "core/value/logic_value.h"
 
@@ -88,67 +89,46 @@ Json sample_rows_json(npiFsdbFileHandle fsdb,
 bool parse_point_clock_args(const Json& args,
                             xdebug_waveform::ClockSampleSpec& spec,
                             Json& error) {
-    static const char* legacy[] = {"clk", "sampling", "clock_edge", "posedge", "sample_offset", nullptr};
-    for (int i = 0; legacy[i]; ++i) {
-        if (args.contains(legacy[i])) {
-            error = invalid_arg(std::string("args.") + legacy[i],
-                                "use args.clock, args.edge, and args.sample_point");
+    xdebug_waveform::ClockSampleParseOptions options;
+    options.require_clock = true;
+    options.allow_edge_semantics = true;
+    std::string failed_field;
+    std::string parse_error;
+    if (!xdebug_waveform::parse_clock_sample_fields(
+            args, options, spec, failed_field, parse_error)) {
+        if (failed_field == "clock") {
+            error = make_handler_error(
+                "MISSING_FIELD",
+                "args.clock is required",
+                {{"invalid_arg", "args.clock"},
+                 {"expected", "existing clock signal path"},
+                 {"correct_example",
+                  {{"api_version", "xdebug.v1"},
+                   {"action", "value.at"},
+                   {"target", {{"session_id", "case_a"}}},
+                   {"args", {{"signal", "top.u.valid"},
+                             {"time", "10ns"},
+                             {"clock", "top.u.clk"}}}}}});
             return false;
         }
-    }
-    spec = xdebug_waveform::ClockSampleSpec();
-    if (!args.contains("clock") || !args["clock"].is_string() || args["clock"].get<std::string>().empty()) {
-        error = make_handler_error(
-            "MISSING_FIELD",
-            "args.clock is required",
-            {{"invalid_arg", "args.clock"},
-             {"expected", "existing clock signal path"},
-             {"correct_example", {{"api_version", "xdebug.v1"},
-                                  {"action", "value.at"},
-                                  {"target", {{"session_id", "case_a"}}},
-                                  {"args", {{"signal", "top.u.valid"},
-                                            {"time", "10ns"},
-                                            {"clock", "top.u.clk"}}}}}});
-        return false;
-    }
-    spec.clock = args["clock"].get<std::string>();
-    std::string parse_error;
-    if (!xdebug_waveform::parse_clock_edge_kind(args.value("edge", std::string("negedge")),
-                                                spec.edge,
-                                                parse_error)) {
-        error = invalid_arg("args.edge", "posedge, negedge, or dual");
+        const std::string arg =
+            failed_field.empty() ? "args.clock" : "args." + failed_field;
+        std::string expected = "use args.clock, args.edge, and args.sample_point";
+        if (failed_field == "edge") {
+            expected = "posedge, negedge, or dual";
+        } else if (failed_field == "sample_point") {
+            expected = "before or after";
+        } else if (failed_field == "edge_semantics") {
+            expected = "strict or level1";
+        }
+        error = invalid_arg(arg, expected);
         error["message"] = parse_error;
         return false;
     }
-    if (args.contains("sample_point")) {
-        if (!args["sample_point"].is_string()) {
-            error = invalid_arg("args.sample_point", "before or after");
-            return false;
-        }
-        spec.has_sample_point = true;
-        if (!xdebug_waveform::parse_clock_sample_point_kind(args["sample_point"].get<std::string>(),
-                                                            spec.sample_point,
-                                                            parse_error)) {
-            error = invalid_arg("args.sample_point", "before or after");
-            error["message"] = parse_error;
-            return false;
-        }
+    if (!xdebug_waveform::normalize_clock_sample_spec(nullptr, spec,
+                                                      parse_error)) {
+        return false;
     }
-    if (args.contains("edge_semantics")) {
-        if (!args["edge_semantics"].is_string()) {
-            error = invalid_arg("args.edge_semantics", "strict or level1");
-            return false;
-        }
-        spec.has_edge_semantics = true;
-        if (!xdebug_waveform::parse_edge_semantics(
-                args["edge_semantics"].get<std::string>(),
-                spec.edge_semantics, parse_error)) {
-            error = invalid_arg("args.edge_semantics", "strict or level1");
-            error["message"] = parse_error;
-            return false;
-        }
-    }
-    if (!xdebug_waveform::normalize_clock_sample_spec(nullptr, spec, parse_error)) return false;
     return true;
 }
 
