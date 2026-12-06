@@ -95,8 +95,17 @@ bool read_point(npiFsdbFileHandle fsdb,
                 XPoint& point) {
     npiFsdbSigHandle handle = npi_fsdb_sig_by_name(fsdb, signal.c_str(), nullptr);
     if (!handle) return false;
-    std::string raw;
-    if (!npi_fsdb_sig_hdl_value_at(handle, tick, raw, npiFsdbBinStrVal)) return false;
+    xdebug_waveform::SignalValueReader reader(fsdb, npiFsdbBinStrVal);
+    xdebug_waveform::ReaderEntry entry;
+    entry.key = signal;
+    entry.path = signal;
+    xdebug_waveform::ReaderCell cell;
+    std::string error;
+    if (!reader.read_one(entry, tick, xdebug_waveform::ReadMode::Current, cell,
+                         error) ||
+        cell.status != xdebug_waveform::CellStatus::Ok) {
+        return false;
+    }
     point.signal = signal;
     point.tick = tick;
     point.time = xdebug_core::format_time(fsdb, tick);
@@ -104,7 +113,7 @@ bool read_point(npiFsdbFileHandle fsdb,
         xdebug_waveform::fsdb_signal_width(handle);
     point.value =
         xdebug_core::logic_value_from_fsdb_raw(
-            raw, 'b', width.reliable ? width.width : 0);
+            cell.raw, 'b', width.reliable ? width.width : 0);
     return point.value.valid;
 }
 
@@ -117,29 +126,27 @@ bool find_x_onset(npiFsdbFileHandle fsdb,
 
     npiFsdbSigHandle handle = npi_fsdb_sig_by_name(fsdb, signal.c_str(), nullptr);
     if (!handle) return false;
-    xdebug_waveform::SignalChangeCursor cursor(handle, npiFsdbBinStrVal);
-    if (!cursor.valid()) {
-        point = anchor;
-        return true;
-    }
+    xdebug_waveform::SignalValueReader reader(fsdb, npiFsdbBinStrVal);
+    xdebug_waveform::ReaderEntry entry;
+    entry.key = signal;
+    entry.path = signal;
 
     npiFsdbTime onset_tick = anchor_tick;
-    npiFsdbTime current_tick = 0;
-    std::string current_raw;
-    if (cursor.first_at_or_after(anchor_tick, current_tick, current_raw) &&
-        current_tick <= anchor_tick && has_x_bit(current_raw)) {
-        onset_tick = current_tick;
-    }
-
     bool found_previous = false;
     while (onset_tick > 0) {
-        npiFsdbTime previous_tick = 0;
-        std::string previous_raw;
-        if (!cursor.prev_before(onset_tick, previous_tick, previous_raw)) break;
+        xdebug_waveform::ReaderCell previous;
+        std::string error;
+        if (!reader.read_one(entry, onset_tick,
+                             xdebug_waveform::ReadMode::Before, previous,
+                             error) ||
+            previous.status != xdebug_waveform::CellStatus::Ok ||
+            !previous.has_value_time) {
+            break;
+        }
         found_previous = true;
-        if (!has_x_bit(previous_raw)) break;
-        if (previous_tick >= onset_tick) break;
-        onset_tick = previous_tick;
+        if (!has_x_bit(previous.raw)) break;
+        if (previous.value_time >= onset_tick) break;
+        onset_tick = previous.value_time;
     }
 
     if (!read_point(fsdb, signal, onset_tick, point)) point = anchor;

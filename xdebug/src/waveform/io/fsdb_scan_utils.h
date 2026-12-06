@@ -23,22 +23,6 @@ private:
     npiFsdbVctHandle vct_ = nullptr;
 };
 
-class SignalChangeCursor {
-public:
-    SignalChangeCursor(npiFsdbSigHandle sig, npiFsdbValType format);
-
-    bool valid() const { return vct_.valid(); }
-    bool first_at_or_after(npiFsdbTime time, npiFsdbTime& out_time, std::string& out_value);
-    bool next(npiFsdbTime& out_time, std::string& out_value);
-    bool prev_before(npiFsdbTime time, npiFsdbTime& out_time, std::string& out_value);
-
-private:
-    bool read_current(npiFsdbTime& out_time, std::string& out_value);
-
-    VctHandle vct_;
-    npiFsdbValType format_;
-};
-
 class TimeBasedVcIterGuard {
 public:
     TimeBasedVcIterGuard() = default;
