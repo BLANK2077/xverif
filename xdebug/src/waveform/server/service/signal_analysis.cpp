@@ -49,23 +49,29 @@ bool read_signal_changes(const std::string& signal,
         error = aggregate_signal_error_message(signal);
         return false;
     }
-    TimeBasedVcIterGuard guard;
-    npiFsdbTimeBasedVcIter& iter = guard.iter();
-    iter.add(sig);
-    guard.start(begin, end);
-    npiFsdbTime t = 0;
-    npiFsdbSigHandle changed_sig = nullptr;
-    while (iter.iter_next(t, changed_sig) > 0) {
-        if (max_changes >= 0 && static_cast<int>(changes.size()) >= max_changes) {
-            if (truncated) *truncated = true;
-            break;
-        }
-        npiFsdbValue val;
-        val.format = fmt;
-        std::string value;
-        if (!iter.get_value(val) || !val.value.str) continue;
-        value = val.value.str;
-        changes.push_back(std::make_pair(t, value));
+    SignalValueReader reader(g_fsdb_file, fmt);
+    ReaderEntry entry;
+    entry.key = signal;
+    entry.path = signal;
+    std::string scan_error;
+    const bool ok = reader.scan_changes(
+        {entry}, begin, end, fmt,
+        [&](const ReaderScanRow& row) -> bool {
+            const ReaderCell& cell = row.after[0];
+            if (cell.status != CellStatus::Ok) return true;
+            if (max_changes >= 0 &&
+                static_cast<int>(changes.size()) >= max_changes) {
+                if (truncated) *truncated = true;
+                return false;
+            }
+            changes.push_back(std::make_pair(row.time, cell.raw));
+            return true;
+        },
+        scan_error);
+    if (!ok) {
+        error = scan_error.empty() ? "Failed to scan signal changes"
+                                   : scan_error;
+        return false;
     }
     return true;
 }
@@ -483,28 +489,36 @@ Json ai_signal_stability(const Json& args, std::string& error) {
     Json arr = Json::array();
     bool stable = true;
     std::string first;
-    TimeBasedVcIterGuard guard;
-    npiFsdbTimeBasedVcIter& iter = guard.iter();
-    iter.add(sig);
-    guard.start(begin, end);
-    npiFsdbTime change_time = 0;
-    npiFsdbSigHandle changed_sig = nullptr;
-    while (iter.iter_next(change_time, changed_sig) > 0) {
-        npiFsdbValue val;
-        val.format = fmt;
-        if (!iter.get_value(val) || !val.value.str) continue;
-        std::string text = value_with_prefix(val.value.str, json_value_prefix(fmt));
-        Json item;
-        item["time"] = format_time(change_time);
-        item["value"] = wave_value_json(
-            val.value.str, json_value_prefix(fmt), signal);
-        arr.push_back(item);
-        if (first.empty()) {
-            first = text;
-        } else if (text != first) {
-            stable = false;
-            break;
-        }
+    SignalValueReader reader(g_fsdb_file, fmt);
+    ReaderEntry entry;
+    entry.key = signal;
+    entry.path = signal;
+    std::string scan_error;
+    const bool ok = reader.scan_changes(
+        {entry}, begin, end, fmt,
+        [&](const ReaderScanRow& row) -> bool {
+            const ReaderCell& cell = row.after[0];
+            if (cell.status != CellStatus::Ok) return true;
+            std::string text =
+                value_with_prefix(cell.raw, json_value_prefix(fmt));
+            Json item;
+            item["time"] = format_time(row.time);
+            item["value"] = wave_value_json(cell.raw, json_value_prefix(fmt),
+                                            signal);
+            arr.push_back(item);
+            if (first.empty()) {
+                first = text;
+            } else if (text != first) {
+                stable = false;
+                return false;
+            }
+            return true;
+        },
+        scan_error);
+    if (!ok) {
+        error = scan_error.empty() ? "Failed to scan signal stability"
+                                   : scan_error;
+        return Json();
     }
 
     Json data;
@@ -572,37 +586,46 @@ Json ai_signal_xz_verify(const Json& args, std::string& error) {
     int checked_value_count = 0;
     Json initial_value = nullptr;
     Json first_mismatch = nullptr;
-    TimeBasedVcIterGuard guard;
-    npiFsdbTimeBasedVcIter& iter = guard.iter();
-    iter.add(sig);
-    guard.start(begin, end);
-    npiFsdbTime sample_time = 0;
-    npiFsdbSigHandle changed_sig = nullptr;
-    while (iter.iter_next(sample_time, changed_sig) > 0) {
-        npiFsdbValue raw;
-        raw.format = npiFsdbBinStrVal;
-        if (!iter.get_value(raw) || !raw.value.str) continue;
-        xdebug_core::LogicValue value =
-            logic_value_from_fsdb_signal(sig, raw.value.str, 'b');
-        if (!value.valid || value.bits.empty()) continue;
-        Json value_json = xdebug_core::logic_value_json(value);
-        if (!have_value) {
-            initial_value = value_json;
-            have_value = true;
-        }
-        ++checked_value_count;
-        const bool matched = match_mode == "exact"
-            ? std::all_of(value.bits.begin(), value.bits.end(),
-                          [expected_bit](char bit) { return bit == expected_bit; })
-            : value.bits.find(expected_bit) != std::string::npos;
-        if (!matched) {
-            always_matched = false;
-            first_mismatch = {
-                {"sample_time", format_time(sample_time)},
-                {"value", value_json}
-            };
-            break;
-        }
+    SignalValueReader reader(g_fsdb_file, npiFsdbBinStrVal);
+    ReaderEntry entry;
+    entry.key = signal;
+    entry.path = signal;
+    std::string scan_error;
+    const bool ok = reader.scan_changes(
+        {entry}, begin, end, npiFsdbBinStrVal,
+        [&](const ReaderScanRow& row) -> bool {
+            const ReaderCell& cell = row.after[0];
+            if (cell.status != CellStatus::Ok) return true;
+            xdebug_core::LogicValue value =
+                logic_value_from_fsdb_signal(sig, cell.raw, 'b');
+            if (!value.valid || value.bits.empty()) return true;
+            Json value_json = xdebug_core::logic_value_json(value);
+            if (!have_value) {
+                initial_value = value_json;
+                have_value = true;
+            }
+            ++checked_value_count;
+            const bool matched = match_mode == "exact"
+                ? std::all_of(value.bits.begin(), value.bits.end(),
+                              [expected_bit](char bit) {
+                                  return bit == expected_bit;
+                              })
+                : value.bits.find(expected_bit) != std::string::npos;
+            if (!matched) {
+                always_matched = false;
+                first_mismatch = {
+                    {"sample_time", format_time(row.time)},
+                    {"value", value_json}
+                };
+                return false;
+            }
+            return true;
+        },
+        scan_error);
+    if (!ok) {
+        error = scan_error.empty() ? "Failed to scan signal values"
+                                   : scan_error;
+        return Json();
     }
     if (!have_value) {
         error = "VALUE_NOT_AVAILABLE: no waveform value is available for signal " +
