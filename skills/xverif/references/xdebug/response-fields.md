@@ -49,6 +49,9 @@ summary/entries/samples 留在 JSON。
   （alias→r）、`clamped:true`、`summary.offset`。默认响应字段不变。
 - `summary.offset.discouraged=true` 表示 `unit=time` 且请求带 clock 上下文；
   应改用 cycle 偏移。
+- 区间扫描（`signal.statistics` clock 模式、`counter.statistics`、协议、`event.*`、
+  `stream.*`、`window.verify`）也使用 strict 判沿，与点查一致：x/z 时钟上的
+  `x→1` 不计 posedge。
 - cycle 偏移越界返回 `OFFSET_OUT_OF_RANGE`，不会静默 clamp；`before_first`
   表示读取时刻早于该信号首个值变。
 

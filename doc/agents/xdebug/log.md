@@ -1,5 +1,17 @@
 # xdebug 架构说明书维护日志
 
+## 2026-12-06 取值中间件 S5：区间扫描与 trace/list 收口
+
+- `ClockSampleScanner`/`ClockExpressionSampleScanner` 改为
+  `SignalValueReader::scan_changes` 单次变更流；点查、游标、扫描共用
+  `edge_transition_matches` 的 strict 判沿，x/z 时钟上 `x→1` 在扫描类 action 中
+  也不再计沿（与点查一致）。
+- `signal.changes`/`signal.statistics(raw)`/`signal.stability`/`signal.xz_verify`
+  改用 reader 变更流；combined trace 值读取与 X onset 回溯改走 reader，删除
+  `SignalChangeCursor`。
+- `list.first_change`/`list.export`/sampled pulse 初值改走 reader；删除无调用者的
+  `value_scope` handler、`stream_signal_values.cpp` 与 `read_sig_*` 遗留 helper。
+
 ## 2026-12-06 取值中间件与点查时间偏移
 
 - 新增 `src/waveform/io/` 取值中间件（Offset/EdgeIndex/CursorPool/SignalHandles/
