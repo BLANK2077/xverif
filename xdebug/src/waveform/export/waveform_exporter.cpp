@@ -1,7 +1,7 @@
 #include "waveform_exporter.h"
 
-#include "../server/fsdb_value_reader.h"
-#include "../server/fsdb_scan_utils.h"
+#include "../io/fsdb_value_reader.h"
+#include "../io/fsdb_scan_utils.h"
 #include "../server/server_internal.h"
 
 #include <cerrno>

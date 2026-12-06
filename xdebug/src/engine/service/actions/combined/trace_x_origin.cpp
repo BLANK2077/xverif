@@ -6,8 +6,8 @@
 #include "combined/trace_x_origin_chain_identity.h"
 #include "core/output/completeness.h"
 #include "core/npi/time_contract.h"
-#include "waveform/server/fsdb_scan_utils.h"
-#include "waveform/server/fsdb_value_reader.h"
+#include "waveform/io/fsdb_scan_utils.h"
+#include "waveform/io/fsdb_value_reader.h"
 #include "core/value/logic_value.h"
 
 #include "npi.h"

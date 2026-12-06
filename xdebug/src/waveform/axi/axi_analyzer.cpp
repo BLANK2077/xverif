@@ -3,8 +3,8 @@
 #include "../cache/analysis_size_estimator.h"
 #include "../common/clock_sampling.h"
 #include "../common/reset_config.h"
-#include "../server/fsdb_value_reader.h"
-#include "../server/fsdb_scan_utils.h"
+#include "../io/fsdb_value_reader.h"
+#include "../io/fsdb_scan_utils.h"
 #include "npi_fsdb.h"
 #include "npi_L1.h"
 #include <cstdio>

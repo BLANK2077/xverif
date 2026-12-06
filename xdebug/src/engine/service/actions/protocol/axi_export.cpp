@@ -10,7 +10,7 @@
 #include "waveform/axi/axi_analyzer.h"
 #include "waveform/axi/axi_exporter.h"
 #include "waveform/common/xdebug_waveform_paths.h"
-#include "waveform/server/fsdb_value_reader.h"
+#include "waveform/io/fsdb_value_reader.h"
 #include "core/value/logic_value.h"
 #include "core/output/completeness.h"
 

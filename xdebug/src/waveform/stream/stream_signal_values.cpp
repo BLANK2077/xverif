@@ -1,6 +1,6 @@
 #include "stream_expr.h"
 
-#include "../server/fsdb_value_reader.h"
+#include "../io/fsdb_value_reader.h"
 
 #include <cctype>
 

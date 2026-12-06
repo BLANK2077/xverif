@@ -7,7 +7,7 @@
 
 #include "waveform/list/list_manager.h"
 #include "waveform/list/signal_list.h"
-#include "waveform/server/fsdb_value_reader.h"
+#include "waveform/io/fsdb_value_reader.h"
 
 #include "npi_fsdb.h"
 

@@ -4,7 +4,7 @@
 #include "waveform_action_error_helpers.h"
 
 #include "core/npi/time_contract.h"
-#include "waveform/server/fsdb_value_reader.h"
+#include "waveform/io/fsdb_value_reader.h"
 #include "waveform/common/clock_sampling_response.h"
 #include "core/value/logic_value.h"
 

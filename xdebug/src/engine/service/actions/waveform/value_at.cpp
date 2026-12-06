@@ -12,7 +12,7 @@
 #include "waveform/stream/stream_expr.h"
 #include "waveform/stream/stream_manager.h"
 #include "waveform/value/value_collection.h"
-#include "waveform/server/fsdb_value_reader.h"
+#include "waveform/io/fsdb_value_reader.h"
 #include "core/value/logic_value.h"
 #include "core/npi/time_contract.h"
 

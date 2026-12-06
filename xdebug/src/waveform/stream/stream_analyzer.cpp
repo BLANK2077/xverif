@@ -3,8 +3,8 @@
 
 #include "../cache/analysis_probe.h"
 #include "../cache/analysis_size_estimator.h"
-#include "../server/fsdb_scan_utils.h"
-#include "../server/fsdb_value_reader.h"
+#include "../io/fsdb_scan_utils.h"
+#include "../io/fsdb_value_reader.h"
 #include "core/value/logic_value.h"
 
 #include "npi_fsdb.h"

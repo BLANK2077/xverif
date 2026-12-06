@@ -3,7 +3,7 @@
 #include "core/session/request_deadline.h"
 
 #include "core/npi/time_contract.h"
-#include "waveform/server/fsdb_scan_utils.h"
+#include "waveform/io/fsdb_scan_utils.h"
 
 #include "npi_L1.h"
 

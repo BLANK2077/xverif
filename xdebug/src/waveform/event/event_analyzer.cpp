@@ -1,7 +1,7 @@
 #include "event_analyzer.h"
 #include "../common/clock_sampling.h"
-#include "../server/fsdb_value_reader.h"
-#include "../server/fsdb_scan_utils.h"
+#include "../io/fsdb_value_reader.h"
+#include "../io/fsdb_scan_utils.h"
 
 #include "npi_L1.h"
 #include <algorithm>

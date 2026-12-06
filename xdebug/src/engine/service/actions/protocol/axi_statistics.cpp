@@ -3,7 +3,7 @@
 #include "service/engine_globals.h"
 #include "protocol_action_helpers.h"
 #include "protocol_statistics_filter.h"
-#include "waveform/server/fsdb_value_reader.h"
+#include "waveform/io/fsdb_value_reader.h"
 #include "core/output/completeness.h"
 
 #include "waveform/axi/axi_analyzer.h"

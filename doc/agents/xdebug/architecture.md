@@ -243,8 +243,8 @@ tracked `args`/`limits` 合并、结构化 cache error、历史 `end` 归一化�
 
 主要路径：
 
+- `src/waveform/io/`
 - `src/waveform/server/service/`
-- `src/waveform/server/fsdb_value_reader.*`
 - `src/waveform/common/`
 - `src/waveform/value/`
 - `src/waveform/event/`
@@ -263,6 +263,9 @@ tracked `args`/`limits` 合并、结构化 cache error、历史 `end` 归一化�
 
 修改要求：
 
+- `src/waveform/io/` 是 FSDB 取值原语层（VCT/边沿/游标/句柄/取值中间件），只允许依赖
+  `core/` 与 NPI；`waveform/common/`、`waveform/server/`、协议分析器与 action handler
+  可以依赖它，反向 include 禁止。该层不解析 JSON，也不接受 action 层对象。
 - clock/time/sample_point 语义必须集中复用统一 helper。
 - value/logic 四态处理必须复用 `LogicValue` 相关组件。
 - signal value 显示使用 `args.value_format`（`hex`、`bin`、`dec`）；decimal 遇 X/Z

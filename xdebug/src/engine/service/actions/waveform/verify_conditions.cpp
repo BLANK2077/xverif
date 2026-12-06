@@ -5,7 +5,7 @@
 #include "waveform_action_error_helpers.h"
 
 #include "design/protocol/protocol.h"
-#include "waveform/server/fsdb_value_reader.h"
+#include "waveform/io/fsdb_value_reader.h"
 #include "waveform/event/event_manager.h"
 #include "waveform/event/event_analyzer.h"
 #include "waveform/list/list_manager.h"

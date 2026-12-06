@@ -1,7 +1,7 @@
 #pragma once
 
-#include "fsdb_value_reader.h"
-#include "fsdb_scan_utils.h"
+#include "waveform/io/fsdb_value_reader.h"
+#include "waveform/io/fsdb_scan_utils.h"
 #include "../protocol/protocol.h"
 #include "../list/list_manager.h"
 #include "../list/signal_list.h"

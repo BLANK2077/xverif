@@ -4,7 +4,7 @@
 #include "../cache/analysis_size_estimator.h"
 #include "../common/clock_sampling.h"
 #include "../common/reset_config.h"
-#include "../server/fsdb_value_reader.h"
+#include "../io/fsdb_value_reader.h"
 
 #include "json.hpp"
 

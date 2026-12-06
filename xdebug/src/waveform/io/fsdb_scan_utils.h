@@ -3,7 +3,6 @@
 #include "npi_fsdb.h"
 #include "npi_L1.h"
 
-#include <map>
 #include <string>
 #include <vector>
 
@@ -69,18 +68,6 @@ public:
 private:
     npiFsdbTimeBasedVcIter iter_;
     bool started_ = false;
-};
-
-class SampleCache {
-public:
-    bool read(const std::vector<npiFsdbSigHandle>& handles,
-              npiFsdbTime time,
-              npiFsdbValType format,
-              std::vector<std::string>& out_values);
-    void clear();
-
-private:
-    std::map<std::string, std::vector<std::string>> cache_;
 };
 
 std::string value_with_prefix(const std::string& value, char prefix);

@@ -4,7 +4,6 @@
 #include "npi_L1.h"
 
 #include <cctype>
-#include <sstream>
 
 namespace xdebug_waveform {
 
@@ -116,33 +115,6 @@ void TimeBasedVcIterGuard::stop() {
         iter_.iter_stop();
         started_ = false;
     }
-}
-
-bool SampleCache::read(const std::vector<npiFsdbSigHandle>& handles,
-                       npiFsdbTime time,
-                       npiFsdbValType format,
-                       std::vector<std::string>& out_values) {
-    xdebug_core::request_deadline_checkpoint();
-    std::ostringstream key;
-    key << time << ':' << static_cast<int>(format);
-    for (auto h : handles) key << ':' << h;
-    const std::string key_s = key.str();
-    auto it = cache_.find(key_s);
-    if (it != cache_.end()) {
-        out_values = it->second;
-        return true;
-    }
-    fsdbValVec_t raw;
-    if (!npi_fsdb_sig_hdl_vec_value_at(handles, time, raw, format) || raw.size() != handles.size()) {
-        return false;
-    }
-    out_values.assign(raw.begin(), raw.end());
-    cache_[key_s] = out_values;
-    return true;
-}
-
-void SampleCache::clear() {
-    cache_.clear();
 }
 
 } // namespace xdebug_waveform
