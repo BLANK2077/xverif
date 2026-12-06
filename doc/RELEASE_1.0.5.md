@@ -43,6 +43,12 @@
 
 ## 验证
 
-- `pytest --xverif-gate fast`
-- `XVERIF_TEST_EXECUTION_ENV=host pytest --xverif-gate regression -n auto`
-- 真实 Slurm 26.05.6 单节点冒烟（`salloc`/`scancel`/`squeue`）。
+- 干净 release 工作树（`b3f4d4f4` + 本测试修复）：
+  `XVERIF_TEST_EXECUTION_ENV=host pytest --xverif-gate regression -n auto`
+  → **1751 passed, 0 failed, 0 skipped**。
+- `pytest --xverif-gate fast`：734 passed；唯一失败为工作树中未跟踪文档触发的既有本地路径检查。
+- `xverif_mcp.process`：238 passed；`xcov.unit`：183 passed。
+- `xverif_mcp.sdk_free_lsf_real_data`、`xverif_mcp.sdk_free_slurm_real_data`：通过。
+- 真实 Slurm 26.05.6 单节点：`xdebug_slurm` 的 `actions`、
+  `session.open → value.at → session.close` 通过，`squeue` 清空且
+  `slurm.ndjson` 记录 `confirmed_gone`。

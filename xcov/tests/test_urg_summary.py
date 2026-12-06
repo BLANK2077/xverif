@@ -272,7 +272,7 @@ def _fake_slurm_commands() -> tuple[str, str, str]:
     )
 
 
-def test_urg_runner_slurm_builds_salloc_argv(monkeypatch):
+def test_urg_runner_slurm_builds_salloc_argv(monkeypatch, tmp_path):
     from xcov.urg_runner import UrgRunner
 
     salloc, scancel, squeue = _fake_slurm_commands()
@@ -284,13 +284,14 @@ def test_urg_runner_slurm_builds_salloc_argv(monkeypatch):
         queue="debug",
         wall_time_sec=90,
     )
-    argv = runner.build_argv(["urg", "-dir", "/tmp/vdb"])
+    vdb = str(tmp_path / "vdb")
+    argv = runner.build_argv(["urg", "-dir", vdb])
     assert argv[0] == sys.executable
     assert "--job-name" in argv
     assert argv[argv.index("--partition") + 1] == "debug"
     assert argv[argv.index("--time") + 1] == "2"
     assert "--" in argv
-    assert argv[-2:] == ["-dir", "/tmp/vdb"]
+    assert argv[-2:] == ["-dir", vdb]
 
 
 def test_urg_runner_slurm_rejects_resource(monkeypatch):
