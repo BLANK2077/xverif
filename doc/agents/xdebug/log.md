@@ -1,5 +1,16 @@
 # xdebug 架构说明书维护日志
 
+## 2026-12-06 取值中间件与点查时间偏移
+
+- 新增 `src/waveform/io/` 取值中间件（Offset/EdgeIndex/CursorPool/SignalHandles/
+  SignalValueReader）；FSDB 取值原语迁移到该层，删除死代码 `SampleCache`，
+  点查三列共用同一边沿索引。
+- `value.at`/`verify.conditions`/`expr.eval_at` 与 trace 点查支持
+  `offset`/`entry_offsets`；δ≠0 才输出 `origin_time`/`origin_times`/`clamped`，
+  δ=0 响应逐字节不变；cycle 偏移按 clock+edge 的沿 rank 计数，strict 为默认沿语义。
+- `@name±Kcycle(clock)` 游标偏移共用 EdgeIndex 单次定位；5 处 clock sample 解析
+  统一到 `clock_sample_parse.*`。
+
 ## 2026-09-07 MCP 环境配置清理
 
 - MCP 始终注册全部工具并提供状态修改、通用输出和 batch；移除工具权限判断与输出根目录限制。
