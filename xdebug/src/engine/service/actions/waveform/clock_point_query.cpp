@@ -130,6 +130,20 @@ bool parse_point_clock_args(const Json& args,
             return false;
         }
     }
+    if (args.contains("edge_semantics")) {
+        if (!args["edge_semantics"].is_string()) {
+            error = invalid_arg("args.edge_semantics", "strict or level1");
+            return false;
+        }
+        spec.has_edge_semantics = true;
+        if (!xdebug_waveform::parse_edge_semantics(
+                args["edge_semantics"].get<std::string>(),
+                spec.edge_semantics, parse_error)) {
+            error = invalid_arg("args.edge_semantics", "strict or level1");
+            error["message"] = parse_error;
+            return false;
+        }
+    }
     if (!xdebug_waveform::normalize_clock_sample_spec(nullptr, spec, parse_error)) return false;
     return true;
 }
@@ -143,6 +157,7 @@ bool build_clock_point_query(npiFsdbFileHandle fsdb,
                              char value_prefix,
                              const std::string& action,
                              const std::string& invalid_arg,
+                             xdebug_waveform::SignalValueReader* reader,
                              ClockPointQueryResult& out,
                              Json& error) {
     (void)formatted_requested_time;
@@ -161,7 +176,7 @@ bool build_clock_point_query(npiFsdbFileHandle fsdb,
 
     xdebug_waveform::ClockPointResult point_result;
     std::string sampler_error;
-    xdebug_waveform::ClockPointSampler sampler(fsdb, spec);
+    xdebug_waveform::ClockPointSampler sampler(fsdb, spec, reader);
     if (!sampler.sample(requested_time, point_signals, value_type, value_prefix,
                         point_result, sampler_error)) {
         error = make_handler_error_from_message(sampler_error);

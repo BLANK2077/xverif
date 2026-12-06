@@ -222,6 +222,21 @@ fixtures:
       - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --xdebug, "{repo}/tools/xdebug", --fsdb-glob, out/waves.vf, --daidir-glob, out/simv.daidir]
     tool_env: [VERDI_HOME]
 
+  - id: xdebug.edge_semantics
+    build_capabilities: [make, vcs, npi]
+    source_dir: xdebug/testdata/waveform/edge_semantics
+    inputs: [Makefile, "tb/**/*.sv"]
+    builder:
+      argv: [make, run, "RUN_DIR={resources}/out"]
+      cwd: "{source}"
+      timeout_sec: 600
+    outputs:
+      - {name: fsdb, path: out/waves.fsdb, kind: file, min_bytes: 1024}
+      - {name: daidir, path: out/simv.daidir, kind: dir}
+    probes:
+      - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --xdebug, "{repo}/tools/xdebug", --fsdb-glob, out/waves.fsdb, --daidir-glob, out/simv.daidir]
+    tool_env: [VERDI_HOME]
+
   - id: xdebug.stream_v1
     build_capabilities: [make, vcs, npi]
     source_dir: xdebug/testdata/waveform/stream_v1

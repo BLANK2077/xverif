@@ -1,6 +1,7 @@
 #include "../server_internal.h"
 #include "../../common/expression.h"
 #include "../../common/clock_sampling_response.h"
+#include "../../io/value_reader.h"
 #include "core/value/logic_value.h"
 
 #include <algorithm>
@@ -30,6 +31,17 @@ bool clock_sample_from_args(const Json& args, ClockSampleSpec& spec, std::string
         if (!parse_clock_sample_point_kind(args["sample_point"].get<std::string>(),
                                            spec.sample_point,
                                            error)) {
+            return false;
+        }
+    }
+    if (args.contains("edge_semantics")) {
+        if (!args["edge_semantics"].is_string()) {
+            error = "args.edge_semantics must be a string: strict or level1";
+            return false;
+        }
+        spec.has_edge_semantics = true;
+        if (!parse_edge_semantics(args["edge_semantics"].get<std::string>(),
+                                  spec.edge_semantics, error)) {
             return false;
         }
     }
@@ -669,7 +681,8 @@ Json ai_expr_eval_at(const Json& args, std::string& error) {
         point_signals.push_back({aliases[i], paths[i], handles[i]});
     }
     ClockPointResult point_result;
-    ClockPointSampler sampler(g_fsdb_file, clock_sample);
+    SignalValueReader value_reader(g_fsdb_file, npiFsdbBinStrVal);
+    ClockPointSampler sampler(g_fsdb_file, clock_sample, &value_reader);
     std::string sampler_error;
     if (!sampler.sample(t, point_signals, npiFsdbBinStrVal, 'b', point_result, sampler_error)) {
         error = sampler_error;

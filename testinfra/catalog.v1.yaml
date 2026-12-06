@@ -684,6 +684,22 @@ suites:
     deterministic: true
     cost: {class: medium, estimate_sec: 20}
 
+  - id: xdebug.value_reader
+    owner: xdebug
+    level: integration
+    intent: [contract, semantics]
+    domains: [waveform, value, edge]
+    runner:
+      kind: pytest
+      paths:
+        - xdebug/tests/synthetic/test_value_reader.py
+    fixtures: [xdebug.ai_complex_wave, xdebug.edge_semantics, xdebug.active_driver]
+    capabilities: [child_process, npi, fsdb]
+    hermetic: false
+    deterministic: true
+    cost: {class: medium, estimate_sec: 20}
+    timeouts: {execute_sec: 180, cleanup_sec: 20}
+
   - id: xdebug.stream_differential
     owner: xdebug
     level: integration

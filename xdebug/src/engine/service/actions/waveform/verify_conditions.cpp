@@ -6,6 +6,7 @@
 
 #include "design/protocol/protocol.h"
 #include "waveform/io/fsdb_value_reader.h"
+#include "waveform/io/value_reader.h"
 #include "waveform/event/event_manager.h"
 #include "waveform/event/event_analyzer.h"
 #include "waveform/list/list_manager.h"
@@ -36,7 +37,7 @@ namespace {
 
 Json point_clock_args_json(const ContractJsonView& args) {
     Json clock_args = Json::object();
-    for (const char* key : {"clock", "edge", "sample_point"}) {
+    for (const char* key : {"clock", "edge", "sample_point", "edge_semantics"}) {
         ContractJsonView value = args[key];
         if (value.exists()) {
             clock_args[key] = value.get<std::string>();
@@ -160,6 +161,8 @@ public:
                     "only aliases referenced by conditions[].expr");
             }
         }
+        xdebug_waveform::SignalValueReader value_reader(
+            g_fsdb_file, npiFsdbBinStrVal);
         ClockPointQueryResult point;
         Json point_error;
         if (!build_clock_point_query(g_fsdb_file,
@@ -171,6 +174,7 @@ public:
                                      'b',
                                      action_name(),
                                      "args.signals",
+                                     &value_reader,
                                      point,
                                      point_error)) {
             return point_error;

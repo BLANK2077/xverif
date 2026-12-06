@@ -13,6 +13,7 @@
 #include "waveform/stream/stream_manager.h"
 #include "waveform/value/value_collection.h"
 #include "waveform/io/fsdb_value_reader.h"
+#include "waveform/io/value_reader.h"
 #include "core/value/logic_value.h"
 #include "core/npi/time_contract.h"
 
@@ -87,7 +88,7 @@ SliceHintOptions parse_slice_hint(const ContractJsonView& args) {
 
 Json point_clock_args_json(const ContractJsonView& args) {
     Json clock_args = Json::object();
-    for (const char* key : {"clock", "edge", "sample_point"}) {
+    for (const char* key : {"clock", "edge", "sample_point", "edge_semantics"}) {
         ContractJsonView value = args[key];
         if (value.exists()) {
             clock_args[key] = value.get<std::string>();
@@ -331,6 +332,7 @@ bool sample_dependencies(
     const RequestedTime& requested,
     bool clock_sampled,
     const xdebug_waveform::ClockSampleSpec& clock_spec,
+    xdebug_waveform::SignalValueReader* reader,
     const std::string& source_arg,
     std::map<std::string, ObservedValue>& observed,
     Json& clock_context,
@@ -352,6 +354,7 @@ bool sample_dependencies(
                 'b',
                 "value.at",
                 source_arg,
+                reader,
                 point,
                 error)) {
             return false;
@@ -538,6 +541,8 @@ public:
                 xdebug_waveform::value_collection_entry_json(entry));
         }
 
+        xdebug_waveform::SignalValueReader value_reader(
+            xdebug_waveform::g_fsdb_file, npiFsdbBinStrVal);
         Json samples = Json::array();
         for (const RequestedTime& time : times) {
             std::map<std::string, ObservedValue> observed;
@@ -547,6 +552,7 @@ public:
                     time,
                     clock_sampled,
                     clock_spec,
+                    &value_reader,
                     "args." + source_kind,
                     observed,
                     clock_context,

@@ -55,6 +55,7 @@ ADDITIONAL_ARG_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "dynamic": {"type": "boolean"},
     "edge": {"type": "string", "enum": ["posedge", "negedge", "dual"]},
+    "edge_semantics": {"type": "string", "enum": ["strict", "level1"]},
     "expected_state": {
         "type": "string",
         "enum": ["x", "z"],
@@ -339,7 +340,7 @@ RUNTIME_CONSUMER_CONTRACTS_BY_ACTION: dict[
         },
     ),
     "expr.eval_at": _runtime_consumer_contract(
-        "expr.eval_at", {"edge", "sample_point", "time_range"}
+        "expr.eval_at", {"edge", "edge_semantics", "sample_point", "time_range"}
     ),
     "expr.normalize": _runtime_consumer_contract(
         "expr.normalize", {"expr", "line_limit", "no_statement_only", "role", "signal"}
@@ -464,12 +465,12 @@ RUNTIME_CONSUMER_CONTRACTS_BY_ACTION: dict[
         "value.at",
         {
             "signal", "list", "apb", "stream", "axi",
-            "time", "times", "clock", "edge", "sample_point",
+            "time", "times", "clock", "edge", "edge_semantics", "sample_point",
             "slice_hint",
         },
     ),
     "verify.conditions": _runtime_consumer_contract(
-        "verify.conditions", {"edge", "sample_point", "signals"}
+        "verify.conditions", {"edge", "edge_semantics", "sample_point", "signals"}
     ),
     "waveform.cursor.delete": _runtime_consumer_contract(
         "waveform.cursor.delete"

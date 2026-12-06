@@ -36,6 +36,7 @@ bool build_clock_point_query(npiFsdbFileHandle fsdb,
                              char value_prefix,
                              const std::string& action,
                              const std::string& invalid_arg,
+                             xdebug_waveform::SignalValueReader* reader,
                              ClockPointQueryResult& out,
                              Json& error);
 

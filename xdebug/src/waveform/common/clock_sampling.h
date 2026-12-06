@@ -1,13 +1,17 @@
 #pragma once
 
 #include "npi_fsdb.h"
+#include "waveform/io/edge_index.h"
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace xdebug_waveform {
+
+class SignalValueReader;
 
 enum class ClockEdgeKind {
     Posedge,
@@ -25,6 +29,11 @@ struct ClockSampleSpec {
     ClockEdgeKind edge = ClockEdgeKind::Negedge;
     ClockSamplePointKind sample_point = ClockSamplePointKind::Before;
     bool has_sample_point = false;
+    // Detection axis: the three ClockPointSampler columns share this setting.
+    // Strict is the repository default; Level1 preserves the legacy
+    // ClockEdgeCursor semantics for callers that opt in.
+    EdgeSemantics edge_semantics = EdgeSemantics::Strict;
+    bool has_edge_semantics = false;
 };
 
 struct ClockSamplePoint {
@@ -192,6 +201,8 @@ private:
 class ClockPointSampler {
 public:
     ClockPointSampler(npiFsdbFileHandle fsdb, const ClockSampleSpec& spec);
+    ClockPointSampler(npiFsdbFileHandle fsdb, const ClockSampleSpec& spec,
+                      SignalValueReader* reader);
 
     bool sample(npiFsdbTime requested_time,
                 const std::vector<ClockPointSignal>& signals,
@@ -203,11 +214,14 @@ public:
 private:
     npiFsdbFileHandle fsdb_ = nullptr;
     ClockSampleSpec spec_;
+    SignalValueReader* reader_ = nullptr;
 };
 
 class ClockSampleTimeResolver {
 public:
     ClockSampleTimeResolver(npiFsdbFileHandle fsdb, const ClockSampleSpec& spec);
+    ClockSampleTimeResolver(npiFsdbFileHandle fsdb, const ClockSampleSpec& spec,
+                            SignalValueReader* reader);
 
     bool valid(std::string& error) const;
     bool is_clock_edge_at(npiFsdbTime time, ClockEdgeKind* edge_kind = nullptr) const;
@@ -232,10 +246,13 @@ private:
                                  npiFsdbTime anchor_time,
                                  ClockSamplePoint& point,
                                  std::string& error) const;
+    EdgeIndexSource* edge_source(ClockEdgeKind edge, std::string& error) const;
 
     npiFsdbFileHandle fsdb_ = nullptr;
     ClockSampleSpec spec_;
     npiFsdbSigHandle clock_handle_ = nullptr;
+    SignalValueReader* reader_ = nullptr;
+    std::unique_ptr<SignalValueReader> owned_reader_;
 };
 
 } // namespace xdebug_waveform

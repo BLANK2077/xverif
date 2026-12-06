@@ -20,6 +20,7 @@ BINARIES = (
     "test_request_contract",
     "test_text_response_builder",
     "test_value_collection",
+    "test_value_reader",
     "test_protocol_query_filter",
     "test_protocol_statistics_filter",
     "test_trace_source_path_formatter",

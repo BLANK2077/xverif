@@ -30,6 +30,7 @@ PARAM_DESCRIPTIONS = {
     "config": "内联配置对象。",
     "config_path": "输入配置文件路径。",
     "edge": "clock sampling 使用的边沿：posedge、negedge 或 dual。",
+    "edge_semantics": "时钟沿检测语义：strict 只认 0/1 跳变（默认，扫描类 action 一致），level1 使用 NPI 电平语义并计初始值为沿（仅 point-query 可选）。",
     "expr": "需要求值或匹配的布尔表达式。",
     "expected_state": "窗口内要求持续满足的四态逻辑值：x 或 z。",
     "file": "源码文件路径。",

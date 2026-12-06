@@ -77,6 +77,13 @@ address、ID 和 handshake lazy index；1-byte hard budget 必须稳定返回
 `FileType=switch` 与分段清单、跨段 `value.at` 连续性、分段边界无伪变化，以及
 combined session 的 design/wave 双源发现。
 
+`xdebug.edge_semantics` 是受控边沿 fixture：一个 clean clock、一个长 gap gated
+clock、一个 `0→1→x→1→0` clock 和一个 t0 即高的 clock，用于区分 strict 跳变语义与
+NPI level1 电平语义。`xdebug.value_reader` 消费该 fixture 与 `xdebug.ai_complex_wave`，
+校验 `value.at` 的 `edge_semantics`（strict 忽略 x→1，level1 计入初始高电平与 x→1）、
+before/middle/after 三列锚点来自同一边沿集合，以及 gated clock 上按沿 rank 而非周期
+换算取相邻沿。
+
 `xdebug.apb_vip` 除 wait-state、PSLVERR、statistics filter 和 cursor 既有语义外，
 还必须通过 test-only probe 证明 query/export/statistics/transfer_window/cursor 全流程只发布一次
 APB canonical build、只扫描一次 FSDB，并触发独立 AddressIndex。1-byte soft budget
