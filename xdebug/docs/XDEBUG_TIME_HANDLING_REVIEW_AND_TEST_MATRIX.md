@@ -55,6 +55,10 @@ canonical 时间字符串必须来自解析后的 FSDB 整数时间，而不是�
   gated clock 上两种算法可以相差任意多拍。
 - `unit=time` 的 `r` 按 FSDB tick 做有符号加法，越界时夹取到 `[file_min, file_max]`
   并置 `clamped:true`；cycle 偏移越界返回 `OFFSET_OUT_OF_RANGE`，不静默 clamp。
+- 游标书签 `@name±Kcycle(clock)` 与 `args.offset` 的 cycle 解析共用同一份 EdgeIndex：
+  按沿 rank 计数，且使用 strict 跳变语义（`0→1`/`1→0`）。因此 x/z 时钟上
+  `x→1` 不再被当成 posedge；这是相对旧的 NPI level 语义的唯一有意行为变更，
+  普通 0/1 时钟上结果与旧实现逐值一致。
 - 默认（无 `offset`）响应字段与偏移引入前逐字节一致；只有 δ≠0 时才输出
   `origin_time`/`origin_times`/`clamped` 和 `summary.offset`。
 

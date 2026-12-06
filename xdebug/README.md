@@ -527,7 +527,7 @@ action 默认返回 compact summary/evidence。需要 action schema 明确定义
 @deadlock+5posedge(top.clk)
 ```
 
-绝对时间支持 `us`、`ns`、`ps`、`fs`。使用 cursor 时，优先让 xdebug 解析 `@name` 和 cycle offset，不要在 agent 里自己重算波形时间。
+绝对时间支持 `us`、`ns`、`ps`、`fs`。使用 cursor 时，优先让 xdebug 解析 `@name` 和 cycle offset，不要在 agent 里自己重算波形时间。`@name±Kcycle(clock)` 按 clock 的沿 rank 计数并使用 strict 跳变语义：只有 `0→1`/`1→0` 算沿，x/z 过渡不算；普通 0/1 时钟上结果与旧实现一致。
 
 ## Main Workflows
 

@@ -23,20 +23,6 @@ private:
     npiFsdbVctHandle vct_ = nullptr;
 };
 
-class ClockEdgeCursor {
-public:
-    ClockEdgeCursor(npiFsdbSigHandle clk, bool posedge);
-
-    bool valid() const { return vct_.valid(); }
-    bool first_at_or_after(npiFsdbTime time, npiFsdbTime& out_time);
-    bool next(npiFsdbTime& out_time);
-    bool prev_before(npiFsdbTime time, npiFsdbTime& out_time);
-
-private:
-    VctHandle vct_;
-    npiFsdbL1Edge_e edge_;
-};
-
 class SignalChangeCursor {
 public:
     SignalChangeCursor(npiFsdbSigHandle sig, npiFsdbValType format);

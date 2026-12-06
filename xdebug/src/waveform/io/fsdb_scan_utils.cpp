@@ -25,38 +25,6 @@ VctHandle::~VctHandle() {
     }
 }
 
-ClockEdgeCursor::ClockEdgeCursor(npiFsdbSigHandle clk, bool posedge)
-    : vct_(clk),
-      edge_(posedge ? npiFsdbL1PositiveEdge : npiFsdbL1NegativeEdge) {}
-
-bool ClockEdgeCursor::first_at_or_after(npiFsdbTime time, npiFsdbTime& out_time) {
-    xdebug_core::request_deadline_checkpoint();
-    if (!vct_.valid()) return false;
-    if (!npi_fsdb_goto_time_edge(vct_.get(), time, edge_)) return false;
-    return npi_fsdb_vct_time(vct_.get(), &out_time) != 0;
-}
-
-bool ClockEdgeCursor::next(npiFsdbTime& out_time) {
-    xdebug_core::request_deadline_checkpoint();
-    if (!vct_.valid()) return false;
-    if (!npi_fsdb_goto_next_edge(vct_.get(), edge_)) return false;
-    return npi_fsdb_vct_time(vct_.get(), &out_time) != 0;
-}
-
-bool ClockEdgeCursor::prev_before(npiFsdbTime time, npiFsdbTime& out_time) {
-    xdebug_core::request_deadline_checkpoint();
-    if (!vct_.valid()) return false;
-    if (!npi_fsdb_goto_time_edge(vct_.get(), time, edge_)) return false;
-    npiFsdbTime current = 0;
-    if (!npi_fsdb_vct_time(vct_.get(), &current)) return false;
-    if (current < time) {
-        out_time = current;
-        return true;
-    }
-    if (!npi_fsdb_goto_prev_edge(vct_.get(), edge_)) return false;
-    return npi_fsdb_vct_time(vct_.get(), &out_time) != 0;
-}
-
 SignalChangeCursor::SignalChangeCursor(npiFsdbSigHandle sig, npiFsdbValType format)
     : vct_(sig), format_(format) {}
 

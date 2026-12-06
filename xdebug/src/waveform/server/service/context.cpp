@@ -1,4 +1,5 @@
 #include "../server_internal.h"
+#include "../../io/value_reader.h"
 #include "core/npi/time_contract.h"
 #include "session/session_types.h"
 #include "core/value/logic_value.h"
@@ -179,41 +180,35 @@ bool resolve_cycle_offset(npiFsdbTime base,
         error = "SIGNAL_NOT_FOUND: Clock signal not found: " + offset.clock;
         return false;
     }
-    ClockEdgeCursor cursor(clk, offset.posedge);
-    if (!cursor.valid()) {
-        error = "WAVE_QUERY_FAILED: failed to create clock edge cursor for " + offset.clock;
+    SignalValueReader reader(g_fsdb_file, npiFsdbBinStrVal);
+    EdgeCursorView* view = nullptr;
+    if (!reader.edge_view(offset.clock,
+                          offset.posedge ? WaveEdge::Posedge
+                                         : WaveEdge::Negedge,
+                          EdgeSemantics::Strict, view, error)) {
+        error = "WAVE_QUERY_FAILED: failed to create clock edge cursor for " +
+                offset.clock;
         return false;
     }
-
-    npiFsdbTime edge_time = 0;
-    if (cycles > 0) {
-        if (!cursor.first_at_or_after(base, edge_time)) {
-            error = "TIME_OUT_OF_RANGE: no clock edge after cursor time";
-            return false;
-        }
-        if (edge_time <= base && !cursor.next(edge_time)) {
-            error = "TIME_OUT_OF_RANGE: no clock edge after cursor time";
-            return false;
-        }
-        for (long long i = 1; i < cycles; ++i) {
-            if (!cursor.next(edge_time)) {
-                error = "TIME_OUT_OF_RANGE: cycle offset exceeds waveform end";
-                return false;
-            }
-        }
-    } else {
-        if (!cursor.prev_before(base, edge_time)) {
-            error = "TIME_OUT_OF_RANGE: no clock edge before cursor time";
-            return false;
-        }
-        for (long long i = -1; i > cycles; --i) {
-            if (!cursor.prev_before(edge_time, edge_time)) {
-                error = "TIME_OUT_OF_RANGE: cycle offset is before waveform start";
-                return false;
-            }
-        }
+    EdgeIndexSource* source = view ? view->single() : nullptr;
+    if (!source) {
+        error = "WAVE_QUERY_FAILED: failed to create clock edge cursor for " +
+                offset.clock;
+        return false;
     }
-    out_time = edge_time;
+    bool out_of_range = false;
+    std::string resolve_error;
+    if (!source->resolve_cycle(base, cycles, out_time, out_of_range,
+                               resolve_error)) {
+        error = "WAVE_QUERY_FAILED: " + resolve_error;
+        return false;
+    }
+    if (out_of_range) {
+        error = cycles > 0
+                    ? "TIME_OUT_OF_RANGE: no clock edge after cursor time"
+                    : "TIME_OUT_OF_RANGE: no clock edge before cursor time";
+        return false;
+    }
     return true;
 }
 

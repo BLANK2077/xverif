@@ -531,3 +531,97 @@ def test_invalid_offset_combinations_are_rejected(
             }, (offset, result.response)
     finally:
         _close_session(cli_runner, session_id)
+
+
+def _set_cursor(
+    cli_runner: CliRunner, session_id: str, name: str, time: str
+) -> None:
+    _run(
+        cli_runner,
+        {
+            "api_version": "xdebug.v1",
+            "action": "waveform.cursor.set",
+            "target": {"session_id": session_id},
+            "args": {"name": name, "time": time},
+        },
+    )
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_cursor_cycle_offset_uses_edge_rank(
+    cli_runner: CliRunner, edge_session: str
+) -> None:
+    _set_cursor(cli_runner, edge_session, "c100", "100ns")
+    plus = _run(
+        cli_runner,
+        {
+            "api_version": "xdebug.v1",
+            "action": "value.at",
+            "target": {"session_id": edge_session},
+            "args": {
+                "signal": "edge_semantics_tb.data_a",
+                "time": "@c100+1cycle(edge_semantics_tb.clk_gated)",
+            },
+        },
+    )
+    assert plus["data"]["samples"][0]["time"] == "375ns"
+    minus = _run(
+        cli_runner,
+        {
+            "api_version": "xdebug.v1",
+            "action": "value.at",
+            "target": {"session_id": edge_session},
+            "args": {
+                "signal": "edge_semantics_tb.data_a",
+                "time": "@c100-1cycle(edge_semantics_tb.clk_gated)",
+            },
+        },
+    )
+    assert minus["data"]["samples"][0]["time"] == "65ns"
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_cursor_cycle_offset_uses_strict_edges(
+    cli_runner: CliRunner, edge_session: str
+) -> None:
+    _set_cursor(cli_runner, edge_session, "cx", "90ns")
+    response = _run(
+        cli_runner,
+        {
+            "api_version": "xdebug.v1",
+            "action": "value.at",
+            "target": {"session_id": edge_session},
+            "args": {
+                "signal": "edge_semantics_tb.data_a",
+                "time": "@cx+1cycle(edge_semantics_tb.clk_x)",
+            },
+        },
+    )
+    # strict ignores x->1 at 90ns, so the next posedge after the 50ns edge is
+    # 120ns; the legacy level1 semantics would have resolved 90ns.
+    assert response["data"]["samples"][0]["time"] == "120ns"
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_cursor_cycle_offset_out_of_range(
+    cli_runner: CliRunner, edge_session: str
+) -> None:
+    _set_cursor(cli_runner, edge_session, "c0", "5ns")
+    result = cli_runner.run(
+        {
+            "api_version": "xdebug.v1",
+            "action": "value.at",
+            "target": {"session_id": edge_session},
+            "args": {
+                "signal": "edge_semantics_tb.data_a",
+                "time": "@c0-1cycle(edge_semantics_tb.clk_gated)",
+            },
+        },
+        output_format="json",
+    )
+    assert not result.ok
+    assert result.response["error"]["code"] == "INVALID_TIME"
+    assert "TIME_OUT_OF_RANGE" in result.response["error"]["message"]
