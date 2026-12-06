@@ -205,6 +205,23 @@ fixtures:
       - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --xdebug, "{repo}/tools/xdebug", --fsdb-glob, out/waves.fsdb, --daidir-glob, out/simv.daidir]
     tool_env: [VERDI_HOME]
 
+  - id: xdebug.ai_complex_wave_vf
+    build_capabilities: [make, vcs, npi]
+    source_dir: xdebug/testdata/waveform/ai_complex_wave
+    inputs: [Makefile, "tb/**/*.sv", "*.tcl"]
+    builder:
+      argv: [make, run, "RUN_DIR={resources}/out", "VF=1"]
+      cwd: "{source}"
+      timeout_sec: 600
+    outputs:
+      - {name: vf, path: out/waves.vf, kind: file, min_bytes: 1}
+      - {name: first_segment, path: out/waves_000.fsdb, kind: file, min_bytes: 1024}
+      - {name: switch_log, path: out/waves.log, kind: file, min_bytes: 1}
+      - {name: daidir, path: out/simv.daidir, kind: dir}
+    probes:
+      - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --xdebug, "{repo}/tools/xdebug", --fsdb-glob, out/waves.vf, --daidir-glob, out/simv.daidir]
+    tool_env: [VERDI_HOME]
+
   - id: xdebug.stream_v1
     build_capabilities: [make, vcs, npi]
     source_dir: xdebug/testdata/waveform/stream_v1
@@ -348,6 +365,9 @@ fixtures:
       - {name: seed73_fsdb, path: out/regression/test/axi_random_seed_73/waves.fsdb, kind: file, min_bytes: 1024}
       - {name: seed73_log, path: out/regression/test/axi_random_seed_73/sim.log, kind: file, min_bytes: 1}
       - {name: seed73_oracle, path: out/regression/test/axi_random_seed_73/axi_handshake.jsonl, kind: file, min_bytes: 1}
+      - {name: vf, path: out/regression/test/axi_vf_switch/waves.vf, kind: file, min_bytes: 1}
+      - {name: vf_log, path: out/regression/test/axi_vf_switch/sim.log, kind: file, min_bytes: 1}
+      - {name: vf_oracle, path: out/regression/test/axi_vf_switch/axi_handshake.jsonl, kind: file, min_bytes: 1}
     probes:
       - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --xdebug, "{repo}/tools/xdebug", --fsdb-glob, out/regression/test/axi_multi_id_test/waves.fsdb, --daidir-glob, out/regression/build/simv.daidir, --text-glob, out/regression/test/axi_multi_id_test/sim.log, --uvm-zero]
     tool_env: [VERDI_HOME]

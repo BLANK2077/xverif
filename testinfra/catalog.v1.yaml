@@ -896,6 +896,19 @@ suites:
     cost: {class: slow, estimate_sec: 120}
     timeouts: {execute_sec: 600, cleanup_sec: 30}
 
+  - id: xdebug.vf_switch
+    owner: xdebug
+    level: integration
+    intent: [contract, semantics]
+    domains: [waveform, fsdb, session]
+    runner: {kind: pytest, path: xdebug/tests/synthetic/test_vf_switch.py}
+    fixtures: [xdebug.ai_complex_wave_vf]
+    capabilities: [child_process, npi, fsdb, daidir]
+    hermetic: false
+    deterministic: true
+    cost: {class: fast, estimate_sec: 20}
+    timeouts: {execute_sec: 180, cleanup_sec: 20}
+
   - id: xdebug.axi_vip
     owner: xdebug
     level: system

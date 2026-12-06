@@ -61,14 +61,21 @@ fingerprint、lock、builder、output validation、probe、publish 分阶段时�
 stdout/stderr 捕获证据；产品或 EDA 子进程继续由 runner 的 `capture_output`、stdout/stderr log 文件
 负责，不依赖 pytest fd capture。`progress.jsonl` 仍作为独立、持续 flush 的机器可读观察入口。
 
-`xdebug.axi_vip` 一次编译后运行 stress、固定 delay，以及 seed 7/19/73 三组固定
-seed 随机 delay。每组必须发布 FSDB、simulation log 和独立 pin-handshake oracle；
-测试比较 VIP scoreboard、pin oracle 与 xdebug canonical transaction，并检查三种
-AW/W phase order、最终 outstanding、dependency violation 和 `full_scan_count=1`。
+`xdebug.axi_vip` 一次编译后运行 stress、固定 delay 和 seed 7/19/73 三组固定
+seed 随机 delay，并额外运行一组按仿真时间自动切段的 vf（`waves.vf` 引用
+`waves_000.fsdb` 起的多个分段）。每组必须发布 FSDB（vf 组发布 vf 与分段）、
+simulation log 和独立 pin-handshake oracle；测试比较 VIP scoreboard、
+pin oracle 与 xdebug canonical transaction，并检查三种 AW/W phase order、
+最终 outstanding、dependency violation 和 `full_scan_count=1`。
 同一 engine 的 query/analysis/pair/timeline/outlier/cursor/export 全流程还必须通过
 test-only probe 证明只发布一次 AXI canonical build、只扫描一次 FSDB，并分别触发
 address、ID 和 handshake lazy index；1-byte hard budget 必须稳定返回
 `ANALYSIS_MEMORY_LIMIT_EXCEEDED`，不得改用 range、offline 或其它 backend。
+
+`xdebug.vf_switch` 消费 `xdebug.ai_complex_wave_vf`：同一 RTL 以 `+fsdb_vf` 运行，
+按 100ns 仿真时间自动切出多个 FSDB 并生成 `waves.vf`。测试校验 vf 的
+`FileType=switch` 与分段清单、跨段 `value.at` 连续性、分段边界无伪变化，以及
+combined session 的 design/wave 双源发现。
 
 `xdebug.apb_vip` 除 wait-state、PSLVERR、statistics filter 和 cursor 既有语义外，
 还必须通过 test-only probe 证明 query/export/statistics/transfer_window/cursor 全流程只发布一次

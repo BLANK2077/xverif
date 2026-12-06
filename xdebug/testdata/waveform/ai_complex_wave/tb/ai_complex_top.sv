@@ -36,7 +36,11 @@ module ai_complex_top;
   end
 
   initial begin
-    $fsdbDumpfile("waves.fsdb");
+    if ($test$plusargs("fsdb_vf")) begin
+      $fsdbAutoSwitchDumpfile(100, "waves.fsdb", 20, "+by_sim_period+ns");
+    end else begin
+      $fsdbDumpfile("waves.fsdb");
+    end
     $fsdbDumpvars(0, ai_complex_top);
     $fsdbDumpMDA(0, ai_complex_top);
   end
