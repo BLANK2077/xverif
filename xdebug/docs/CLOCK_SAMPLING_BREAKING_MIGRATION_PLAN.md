@@ -1,5 +1,7 @@
 # xdebug Clock Sampling and Point Query Migration Plan
 
+> 状态：历史迁移计划（已实施）。当前公开参数以 action-reference/schema 为准：`value.at` 的 `clock` 可选（无 clock 为 `raw_time`），`value.batch_at`/`list.value_at` 已不在 catalog；区间扫描默认 strict 沿语义。
+
 ## Summary
 
 - Remove `sample_offset` semantics completely. Public clock sampling inputs are `clock`, `edge`, and `sample_point`.

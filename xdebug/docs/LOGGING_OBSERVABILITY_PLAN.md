@@ -1,5 +1,7 @@
 # xdebug 日志观测与防回归计划
 
+> 历史计划（2026-06-19，已实施）。其中 `value.batch_at` 已移除；当前 timeout/日志入口以 `doc/agents/timeouts.md` 与代码为准。
+
 更新时间：2026-06-19
 
 本文是 xdebug / xverif 日志系统改造的执行依据。目标是在不污染

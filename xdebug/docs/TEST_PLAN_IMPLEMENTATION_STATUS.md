@@ -1,5 +1,7 @@
 # xdebug 测试计划落地状态
 
+> 历史状态快照（2026-06-19）。当前测试入口以 `doc/agents/xdebug/tests.md` 与 testinfra catalog 为准。
+
 更新时间：2026-06-19
 
 本文记录 `TEST_PLAN.md` 的当前实现状态。测试计划仍是目标和设计依据；本文只记录

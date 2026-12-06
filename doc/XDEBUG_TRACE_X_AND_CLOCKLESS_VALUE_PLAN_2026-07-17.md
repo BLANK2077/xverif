@@ -1,5 +1,7 @@
 # xdebug `trace.x` 与无时钟点值查询实施计划
 
+> 历史计划（2026-07-17）：`SignalChangeCursor` 已在 1.0.6/1.0.7 移除，当前 X onset 回溯由 `SignalValueReader` 实现。
+
 日期：2026-07-17
 状态：已完成（第二阶段）
 

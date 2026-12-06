@@ -135,9 +135,10 @@ modport/mpport 是侧向关系，计入 visited/object budget，但不增加 hie
 
 - 统一四态值、位宽、unknown、格式化。
 - 统一时间字符串、FSDB time、clock edge、sample point、time range。
-- 区间扫描统一走 `SignalValueReader::scan_changes`（单次 VCT + group-start/end
-  两列），点查/游标/扫描共用 `edge_transition_matches` 判沿；禁止在 action 层
-  再写 `TimeBasedVcIter` 值循环。
+- 区间扫描统一走 `SignalValueReader::scan_changes`（单次 VCT + 零拷贝回调
+  `(time, values, changed_indices)`；需要 group 起点值的 scanner 自行维护增量
+  快照），点查/游标/扫描共用 `edge_transition_matches` 判沿；禁止在 action 层
+  再写 `TimeBasedVcIter` 值循环或逐 group 复制 ReaderCell 向量。
 - 统一 `clock`/`edge`/`sample_point`/`edge_semantics` 解析（action args 与
   APB/AXI/AHB/stream/event config 共用 `parse_clock_sample_fields`）。
 - 统一 per-signal 时间偏移解析（`offset`/`entry_offsets` 只经

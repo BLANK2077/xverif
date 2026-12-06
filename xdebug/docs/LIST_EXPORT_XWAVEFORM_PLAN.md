@@ -1,5 +1,7 @@
 # list.export + xwaveform Implementation Plan
 
+> 历史计划（已实施）。其中 `list.value_at`/`value.batch_at` 已移除；点读请使用 `value.at`。
+
 ## Summary
 
 Add an xdebug waveform export path for signal lists and a Python rendering tool.

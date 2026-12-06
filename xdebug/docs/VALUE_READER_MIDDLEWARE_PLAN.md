@@ -1,6 +1,6 @@
 # 取值中间件（SignalValueReader）设计与可行性报告
 
-> 状态：评审稿 v5（机制已冻结，未开始实现）
+> 状态：已实施（S0–S4 与 S5 收口已落地；1.0.7 修复扫描性能回归，见 `VALUE_READER_EXECUTION_PLAN.md` 与 `doc/agents/xdebug/log.md`）
 > 范围：`xdebug` 全部波形取值路径
 > 关联：`xdebug/docs/XDEBUG_TIME_HANDLING_REVIEW_AND_TEST_MATRIX.md`、`CLOCK_SAMPLING_BREAKING_MIGRATION_PLAN.md`
 

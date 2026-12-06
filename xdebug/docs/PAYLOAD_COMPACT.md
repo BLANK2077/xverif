@@ -116,7 +116,9 @@ compact 默认形态：
 
 raw value object 和 signal metadata 需要 `include_raw` 或 `include_signal_meta`。
 
-### value.batch_at / list.value_at
+### value.batch_at / list.value_at（已移除）
+
+> 这两个 action 已不在 catalog；当前点读使用 `value.at`（`time`/`times`，支持 `slice_hint`）。以下为历史 payload 记录。
 
 compact 默认返回 map，避免每个信号重复 time/session/format：
 
