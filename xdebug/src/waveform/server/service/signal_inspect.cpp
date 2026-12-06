@@ -1,4 +1,5 @@
 #include "../server_internal.h"
+#include "../../io/value_reader.h"
 #include "../../common/clock_sampling_response.h"
 
 namespace xdebug_waveform {
@@ -190,9 +191,19 @@ Json ai_signal_sampled_pulse_inspect(const Json& args, std::string& error) {
     if (!read_signal_changes(valid, begin, end, npiFsdbBinStrVal, valid_changes, error, -1, &valid_truncated)) return Json();
 
     std::string init_valid;
-    if (!read_sig_value_at(g_fsdb_file, valid.c_str(), begin, 'B', init_valid)) {
-        error = "Failed to read initial valid value: " + valid;
-        return Json();
+    {
+        SignalValueReader reader(g_fsdb_file, npiFsdbBinStrVal);
+        ReaderEntry entry;
+        entry.key = valid;
+        entry.path = valid;
+        ReaderCell cell;
+        std::string read_error;
+        if (!reader.read_one(entry, begin, ReadMode::Current, cell, read_error) ||
+            cell.status != CellStatus::Ok) {
+            error = "failed to read initial value for valid signal";
+            return Json();
+        }
+        init_valid = cell.raw;
     }
     std::string current_valid = with_value_prefix(init_valid, 'b');
     npiFsdbTime segment_begin = begin;

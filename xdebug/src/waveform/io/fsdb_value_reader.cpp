@@ -1,4 +1,5 @@
 #include "fsdb_value_reader.h"
+#include "value_reader.h"
 
 #include <algorithm>
 #include "npi_fsdb.h"
@@ -72,143 +73,9 @@ xdebug_core::LogicValue logic_value_from_fsdb_signal(
         raw, radix, metadata.reliable ? metadata.width : 0);
 }
 
-bool read_sig_value_at(npiFsdbFileHandle file,
-                       const char* signal_path,
-                       npiFsdbTime time,
-                       char fmt,
-                       std::string& out_value) {
-    npiFsdbValType vtype = parse_format(fmt);
-    if (npi_fsdb_sig_value_at(file, signal_path, time, out_value, vtype)) {
-        return true;
-    }
-    return false;
-}
 
-bool read_sig_vec_value_at(npiFsdbFileHandle file,
-                           const std::vector<std::string>& signals,
-                           npiFsdbTime time,
-                           char fmt,
-                           std::vector<std::string>& out_values) {
-    if (signals.empty()) return false;
-    fsdbSigNameVec_t sigNames(signals.begin(), signals.end());
-    fsdbValVec_t values;
-    npiFsdbValType vtype = parse_format(fmt);
-    if (npi_fsdb_sig_vec_value_at(file, sigNames, time, values, vtype)) {
-        out_values.assign(values.begin(), values.end());
-        return true;
-    }
-    return false;
-}
 
-bool read_sig_vec_value_at_with_status(npiFsdbFileHandle file,
-                                       const std::vector<std::string>& signals,
-                                       npiFsdbTime time,
-                                       char fmt,
-                                       std::vector<std::string>& out_values,
-                                       std::vector<bool>& out_found) {
-    out_values.clear();
-    out_found.clear();
-    out_values.reserve(signals.size());
-    out_found.reserve(signals.size());
 
-    bool all_found = true;
-    for (const auto& signal : signals) {
-        std::string value;
-        bool found = read_sig_value_at(file, signal.c_str(), time, fmt, value);
-        out_found.push_back(found);
-        out_values.push_back(found ? value : "NOT_FOUND");
-        if (!found) all_found = false;
-    }
-    return all_found;
-}
-
-bool find_list_first_change(npiFsdbFileHandle file,
-                            const std::vector<std::string>& signals,
-                            npiFsdbTime begin_time,
-                            npiFsdbTime end_time,
-                            npiFsdbTime& diff_time) {
-    if (signals.empty()) return false;
-
-    // Get handles for all signals
-    std::vector<npiFsdbSigHandle> handles;
-    for (const auto& path : signals) {
-        npiFsdbSigHandle sig = npi_fsdb_sig_by_name(file, path.c_str(), NULL);
-        if (!sig) return false;
-        handles.push_back(sig);
-    }
-
-    // Read initial values at begin_time
-    std::vector<std::string> current_values;
-    if (!read_sig_vec_value_at(file, signals, begin_time, 'H', current_values)) {
-        return false;
-    }
-
-    // Check if already different at begin_time
-    if (current_values.size() >= 2) {
-        bool all_same = true;
-        for (size_t i = 1; i < current_values.size(); ++i) {
-            if (current_values[i] != current_values[0]) {
-                all_same = false;
-                break;
-            }
-        }
-        if (!all_same) {
-            diff_time = begin_time;
-            return true;
-        }
-    }
-
-    std::map<std::string, int> value_counts;
-    for (const auto& value : current_values) {
-        value_counts[value]++;
-    }
-
-    // Use time-based VC iterator to track changes
-    TimeBasedVcIterGuard guard;
-    npiFsdbTimeBasedVcIter& iter = guard.iter();
-    for (auto sig : handles) {
-        iter.add(sig);
-    }
-
-    guard.start(begin_time, end_time);
-
-    npiFsdbTime curr_time;
-    npiFsdbSigHandle changed_sig;
-    bool found = false;
-
-    while (iter.iter_next(curr_time, changed_sig) > 0) {
-        // Find the index of the changed signal
-        int changed_idx = -1;
-        for (size_t i = 0; i < handles.size(); ++i) {
-            if (handles[i] == changed_sig) {
-                changed_idx = (int)i;
-                break;
-            }
-        }
-        if (changed_idx < 0) continue;
-
-        // Get the new value of the changed signal
-        npiFsdbValue val;
-        val.format = npiFsdbHexStrVal;
-        if (iter.get_value(val) && val.value.str) {
-            auto old_it = value_counts.find(current_values[changed_idx]);
-            if (old_it != value_counts.end()) {
-                if (--old_it->second == 0) value_counts.erase(old_it);
-            }
-            current_values[changed_idx] = val.value.str;
-            value_counts[current_values[changed_idx]]++;
-        }
-
-        // Check if all values are still the same
-        if (value_counts.size() > 1) {
-            diff_time = curr_time;
-            found = true;
-            break;
-        }
-    }
-
-    return found;
-}
 
 bool find_list_first_changes(npiFsdbFileHandle file,
                              const std::vector<std::string>& signals,
@@ -218,51 +85,52 @@ bool find_list_first_changes(npiFsdbFileHandle file,
                              std::vector<ListFirstChange>& changes) {
     changes.clear();
     if (signals.empty()) return false;
-    std::vector<npiFsdbSigHandle> handles;
-    for (const auto& path : signals) {
-        npiFsdbSigHandle sig = npi_fsdb_sig_by_name(file, path.c_str(), NULL);
-        if (!sig) return false;
-        handles.push_back(sig);
-    }
-    std::vector<std::string> current;
-    if (!read_sig_vec_value_at(file, signals, begin_time, 'H', current)) return false;
 
-    TimeBasedVcIterGuard guard;
-    npiFsdbTimeBasedVcIter& iter = guard.iter();
-    for (auto sig : handles) iter.add(sig);
-    guard.start(begin_time, end_time);
-    npiFsdbTime t = 0;
-    npiFsdbSigHandle changed = nullptr;
-    bool found = false;
-    while (iter.iter_next(t, changed) > 0) {
-        int index = -1;
-        for (size_t i = 0; i < handles.size(); ++i) {
-            if (handles[i] == changed) { index = static_cast<int>(i); break; }
-        }
-        if (index < 0) continue;
-        npiFsdbValue val;
-        val.format = npiFsdbHexStrVal;
-        if (!iter.get_value(val) || !val.value.str) continue;
-        std::string next = val.value.str;
-        if (!found) {
-            if (next == current[index]) continue;
-            found = true;
-            first_change_time = t;
-        } else if (t != first_change_time) {
-            break;
-        }
-        if (next != current[index]) {
-            auto existing = std::find_if(changes.begin(), changes.end(),
-                [&](const ListFirstChange& item) {
-                    return item.signal == signals[index];
-                });
-            if (existing == changes.end())
-                changes.push_back({signals[index], current[index], next});
-            else
-                existing->after = next;
-            current[index] = next;
-        }
+    SignalValueReader reader(file, npiFsdbHexStrVal);
+    std::vector<ReaderEntry> entries;
+    entries.reserve(signals.size());
+    for (const auto& path : signals) {
+        ReaderEntry entry;
+        entry.key = path;
+        entry.path = path;
+        entries.push_back(entry);
     }
+    std::vector<ReaderCell> current;
+    std::string error;
+    if (!reader.read_initial_values(entries, begin_time, npiFsdbHexStrVal,
+                                    current, error)) {
+        return false;
+    }
+
+    bool found = false;
+    std::string scan_error;
+    reader.scan_changes(
+        entries, begin_time, end_time, npiFsdbHexStrVal,
+        [&](const ReaderScanRow& row) -> bool {
+            if (found && row.time != first_change_time) return false;
+            for (std::size_t i : row.changed_indices) {
+                const ReaderCell& cell = row.after[i];
+                if (cell.status != CellStatus::Ok) continue;
+                if (cell.raw == current[i].raw) continue;
+                if (!found) {
+                    found = true;
+                    first_change_time = row.time;
+                }
+                auto existing = std::find_if(
+                    changes.begin(), changes.end(),
+                    [&](const ListFirstChange& item) {
+                        return item.signal == signals[i];
+                    });
+                if (existing == changes.end()) {
+                    changes.push_back({signals[i], current[i].raw, cell.raw});
+                } else {
+                    existing->after = cell.raw;
+                }
+                current[i].raw = cell.raw;
+            }
+            return true;
+        },
+        scan_error);
     return found && !changes.empty();
 }
 

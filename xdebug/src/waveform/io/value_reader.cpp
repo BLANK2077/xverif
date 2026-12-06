@@ -294,6 +294,7 @@ bool SignalValueReader::scan_changes(
     npiFsdbTime curr_time = 0;
     npiFsdbSigHandle changed = nullptr;
     std::vector<ReaderCell> before;
+    std::vector<std::size_t> group_changed;
     bool keep = true;
     while (keep && iter.iter_next(curr_time, changed) > 0) {
         xdebug_core::request_deadline_checkpoint();
@@ -306,10 +307,12 @@ bool SignalValueReader::scan_changes(
             row.time = group_time;
             row.before = before;
             row.after = current;
+            row.changed_indices = group_changed;
             keep = on_row(row);
             if (!keep) break;
             group_time = curr_time;
             before = current;
+            group_changed.clear();
         }
 
         npiFsdbValue val;
@@ -328,6 +331,7 @@ bool SignalValueReader::scan_changes(
             cell.value_time = curr_time;
             cell.has_value_time = true;
         }
+        group_changed.push_back(it->second.front());
     }
     guard.stop();
     if (keep && have_group) {
@@ -335,6 +339,7 @@ bool SignalValueReader::scan_changes(
         row.time = group_time;
         row.before = before;
         row.after = current;
+        row.changed_indices = group_changed;
         keep = on_row(row);
     }
     (void)keep;

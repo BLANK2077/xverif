@@ -58,6 +58,9 @@ struct ReaderScanRow {
     npiFsdbTime time = 0;
     std::vector<ReaderCell> before;
     std::vector<ReaderCell> after;
+    // Entry indices whose value changed at this timestamp, in FSDB emission
+    // order.  Duplicate entries sharing one handle contribute their first slot.
+    std::vector<std::size_t> changed_indices;
 };
 
 // Facade over FSDB value reading.  Owns one signal-handle cache, one cursor

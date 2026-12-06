@@ -195,10 +195,10 @@ WAVEFORM_SRCS = src/waveform/service/action_support.cpp \
                 src/waveform/service/rc_generator.cpp \
                 src/waveform/filter/value_filter.cpp \
                 src/waveform/server/service/context.cpp \
-                src/waveform/server/service/value_scope.cpp \
                 src/waveform/server/service/signal_analysis.cpp \
                 src/waveform/server/service/signal_inspect.cpp \
                 src/waveform/server/service/query_actions.cpp \
+                src/waveform/server/service/value_scope.cpp \
                 src/waveform/server/service/event_handlers.cpp \
                 src/waveform/io/fsdb_value_reader.cpp \
                 src/waveform/io/fsdb_scan_utils.cpp \
@@ -244,7 +244,6 @@ WAVEFORM_SRCS = src/waveform/service/action_support.cpp \
                 src/waveform/stream/stream_config.cpp \
                 src/waveform/stream/stream_manager.cpp \
                 src/waveform/stream/stream_expr.cpp \
-                src/waveform/stream/stream_signal_values.cpp \
                 src/waveform/stream/stream_analyzer.cpp \
                 src/waveform/stream/stream_exporter.cpp
 

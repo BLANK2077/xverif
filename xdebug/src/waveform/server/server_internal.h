@@ -107,11 +107,6 @@ std::string server_compact_expr_ws(const std::string& expr);
 char json_value_prefix(npiFsdbValType fmt);
 bool clock_sample_from_args(const Json& args, ClockSampleSpec& spec, std::string& error);
 
-void handle_value(int client_fd, const char* signal_path, npiFsdbTime time, char fmt);
-void handle_list_value(int client_fd, const char* list_name, npiFsdbTime time, char fmt, bool json);
-void handle_signal_check(int client_fd, const char* signal_path);
-void handle_list_validate(int client_fd, const char* list_name, bool json);
-void handle_scope(int client_fd, const char* scope_path, bool recursive, bool json);
 StoreResult read_apb_from_registry(
     const std::string& session_id,
     const char* name,
@@ -124,18 +119,6 @@ StoreResult read_axi_from_registry(
     const std::string& session_id,
     const char* name,
     AxiConfig& out_config);
-void handle_list_first_change(int client_fd, const char* list_name,
-                              npiFsdbTime begin_time,
-                              npiFsdbTime end_time);
-void handle_list_export(int client_fd, const char* list_name, npiFsdbTime begin_time,
-                        npiFsdbTime end_time, const char* output_dir,
-                        const char* format);
-void handle_apb_wr(int client_fd, const char* name, const char* addr_str, int num, bool last_flag, bool json);
-void handle_apb_rd(int client_fd, const char* name, const char* addr_str, int num, bool last_flag, bool json);
-void handle_apb_begin(int client_fd, const char* name, int filter, bool json);
-void handle_apb_next(int client_fd, const char* name, int filter, bool json);
-void handle_apb_prev(int client_fd, const char* name, int filter, bool json);
-void handle_apb_last(int client_fd, const char* name, int filter, bool json);
 std::string format_apb_txn_with_type(const ApbTransaction* txn);
 Json apb_txn_to_json(const ApbTransaction* txn, bool include_type);
 Json ahb_txn_to_json(const AhbTransfer* txn, bool include_type);

@@ -45,13 +45,6 @@ StoreResult read_list_from_storage(
     const std::string& session_id,
     const char* list_name,
     SignalList& out_list);
-bool find_list_first_change(npiFsdbFileHandle file,
-                            const std::vector<std::string>& signals,
-                            npiFsdbTime begin_time, npiFsdbTime end_time,
-                            npiFsdbTime& diff_time);
-bool read_sig_vec_value_at_with_status(npiFsdbFileHandle file,
-    const std::vector<std::string>& signals, npiFsdbTime time, char fmt,
-    std::vector<std::string>& out_values, std::vector<bool>& out_found);
 
 // Forward declarations for waveform helpers used by handlers.
 bool parse_user_time(const char* text, bool allow_max,
