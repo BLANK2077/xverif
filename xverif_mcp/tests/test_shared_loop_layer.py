@@ -83,6 +83,8 @@ def test_runtime_packaging_is_separate_from_testinfra() -> None:
         "xverif-mcp": "xverif_mcp.server:main",
         "xdebug_lsf": "xverif_loop.native_cli:xdebug_main",
         "xcov_lsf": "xverif_loop.native_cli:xcov_main",
+        "xdebug_slurm": "xverif_loop.native_cli:xdebug_slurm_main",
+        "xcov_slurm": "xverif_loop.native_cli:xcov_slurm_main",
         "xverif_lsf_env_capture": "xverif_loop.env_config:capture_main",
     }
 
@@ -394,7 +396,7 @@ def test_backend_config_is_exact_and_typed(monkeypatch, value: str) -> None:
         resolve_mcp_runtime_config()
     assert caught.value.env_name == "XVERIF_MCP_BACKEND"
     assert caught.value.value == value
-    assert caught.value.expected == "'direct' or 'lsf'"
+    assert caught.value.expected == "'direct', 'lsf' or 'slurm'"
 
 
 @pytest.mark.parametrize(
@@ -983,6 +985,7 @@ def test_kill_cleanup_completes_despite_begin_and_end_log_failures(
 
     class Launcher:
         mode = "direct"
+        scheduled = False
 
         def terminate(self, handle):
             terminations.append(handle)

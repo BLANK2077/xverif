@@ -264,6 +264,100 @@ def _fake_lsf_commands() -> tuple[str, str]:
     )
 
 
+def _fake_slurm_commands() -> tuple[str, str, str]:
+    return (
+        shlex.join([sys.executable, "-m", "xverif_loop.slurm.fake_salloc"]),
+        shlex.join([sys.executable, "-m", "xverif_loop.slurm.fake_scancel"]),
+        shlex.join([sys.executable, "-m", "xverif_loop.slurm.fake_squeue"]),
+    )
+
+
+def test_urg_runner_slurm_builds_salloc_argv(monkeypatch):
+    from xcov.urg_runner import UrgRunner
+
+    salloc, scancel, squeue = _fake_slurm_commands()
+    runner = UrgRunner(
+        backend="slurm",
+        salloc_cmd=salloc,
+        scancel_cmd=scancel,
+        squeue_cmd=squeue,
+        queue="debug",
+        wall_time_sec=90,
+    )
+    argv = runner.build_argv(["urg", "-dir", "/tmp/vdb"])
+    assert argv[0] == sys.executable
+    assert "--job-name" in argv
+    assert argv[argv.index("--partition") + 1] == "debug"
+    assert argv[argv.index("--time") + 1] == "2"
+    assert "--" in argv
+    assert argv[-2:] == ["-dir", "/tmp/vdb"]
+
+
+def test_urg_runner_slurm_rejects_resource(monkeypatch):
+    from xcov.errors import XcovError
+    from xcov.urg_runner import UrgRunner
+
+    with pytest.raises(XcovError) as caught:
+        UrgRunner(backend="slurm", resource="select[mem>2048]")
+    assert "XVERIF_XCOV_URG_RESOURCE" in str(caught.value)
+
+
+def test_urg_runner_fake_slurm_success_records_allocation(monkeypatch, tmp_path):
+    from xcov.urg_runner import UrgRunner
+
+    fake = _fake_command(
+        tmp_path / "urg-slurm-success",
+        "import sys\nprint('inner urg complete')\nraise SystemExit(0)",
+    )
+    salloc, scancel, squeue = _fake_slurm_commands()
+    monkeypatch.setenv("FAKE_SALLOC_JOB_ID", "321")
+    runner = UrgRunner(
+        backend="slurm",
+        salloc_cmd=salloc,
+        scancel_cmd=scancel,
+        squeue_cmd=squeue,
+        queue="debug",
+        startup_timeout_sec=2.0,
+        run_timeout_sec=5.0,
+    )
+    result = runner.run([fake])
+    assert result.returncode == 0, result.stderr
+    assert result.scheduler["backend"] == "slurm"
+    assert result.scheduler["submitted"] is True
+    assert result.scheduler["status"] == "completed"
+    assert result.scheduler["job_id"] == "321"
+    assert "inner urg complete" in result.stdout
+
+
+def test_urg_runner_fake_slurm_timeout_cancels_and_verifies(monkeypatch, tmp_path):
+    from xcov.urg_runner import UrgRunner
+
+    fake = _fake_command(
+        tmp_path / "urg-slurm-timeout",
+        "import time\ntime.sleep(10)\nraise SystemExit(0)",
+    )
+    salloc, scancel, squeue = _fake_slurm_commands()
+    scancel_log = tmp_path / "scancel.log"
+    monkeypatch.setenv("FAKE_SALLOC_JOB_ID", "654")
+    monkeypatch.setenv("FAKE_SCANCEL_LOG", str(scancel_log))
+    runner = UrgRunner(
+        backend="slurm",
+        salloc_cmd=salloc,
+        scancel_cmd=scancel,
+        squeue_cmd=squeue,
+        queue="debug",
+        startup_timeout_sec=2.0,
+        run_timeout_sec=0.5,
+    )
+    result = runner.run([fake])
+    assert result.returncode == 124
+    cleanup = result.scheduler["cleanup"]
+    assert cleanup["scancel_ok"] is True
+    assert cleanup["verified_gone"] is True
+    assert cleanup["complete"] is True
+    assert "654" in scancel_log.read_text(encoding="utf-8")
+
+
 def test_urg_runner_does_not_inherit_outer_lsf_without_explicit_backend(
     monkeypatch, tmp_path,
 ):

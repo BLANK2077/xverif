@@ -9,15 +9,14 @@ import threading
 import uuid as _uuid
 from typing import Any, Dict, Optional
 
-from xverif_loop.lsf.bsub import BsubRunner
-
 from xverif_loop.config import (
     RuntimeConfig,
     default_xdebug_bin,
     lsf_wall_time_minutes,
+    slurm_wall_time_minutes,
 )
 from xverif_loop.logging import StructuredLogger, StructuredLoggingError
-from xverif_loop.sessions.launchers import DirectLauncher, Launcher, LsfLauncher
+from xverif_loop.sessions.launchers import Launcher, build_launcher
 from xverif_loop.sessions.loop_session import XdebugLoopSession
 from xverif_loop.sessions.capabilities import lifecycle_capability
 
@@ -119,14 +118,16 @@ class McpSessionManager:
         self.target_key = target_key
         self.recovery_tool = recovery_tool
         self.lsf_environment_fingerprint = lsf_environment_fingerprint
-        self._session_queue = runtime.session_queue
-        self._session_resource = runtime.session_resource
-        if self.mode == "direct":
-            self.launcher: Launcher = DirectLauncher()
-        elif self.mode == "lsf":
-            self.launcher = LsfLauncher(
-                BsubRunner(runtime.lsf_bsub_command)
-            )
+        if self.mode == "lsf":
+            self._session_queue = runtime.session_queue
+            self._session_resource = runtime.session_resource
+        elif self.mode == "slurm":
+            self._session_queue = runtime.slurm_session_partition
+            self._session_resource = None
+        else:
+            self._session_queue = None
+            self._session_resource = None
+        self.launcher: Launcher = build_launcher(runtime)
         self._job_prefix = (
             f"xverif_{_safe_name(getpass.getuser())}_{os.getpid()}_"
             f"{_uuid.uuid4().hex[:8]}"
@@ -177,6 +178,13 @@ class McpSessionManager:
                     f"{option_name} must be a non-empty string without surrounding whitespace",
                     option=option_name,
                 ), observability_cursor)
+        if self.mode == "slurm" and resource is not None:
+            return self._attach_observability(_error(
+                "INVALID_SCHEDULER_OPTION",
+                "resource is supported by the LSF backend only; "
+                "the Slurm backend does not accept a resource request",
+                option="resource",
+            ), observability_cursor)
         if not _valid_session_name(name):
             self.logger.try_session(
                 name,
@@ -248,22 +256,25 @@ class McpSessionManager:
         job_name = None
         actual_queue = (
             queue if queue is not None else self._session_queue
-        ) if self.mode == "lsf" else None
+        ) if self.launcher.scheduled else None
         actual_resource = (
             resource if resource is not None else self._session_resource
         ) if self.mode == "lsf" else None
-        if self.mode == "lsf":
+        if self.launcher.scheduled:
             job_name = f"{self._job_prefix}_{_safe_name(self.backend)}_{_safe_name(name)}"
-        actual_wall_time = (
-            lsf_wall_time_minutes(self.runtime.lsf_session_wall_time_sec)
-            if self.mode == "lsf"
-            else None
-        )
-        actual_wall_time_sec = (
-            self.runtime.lsf_session_wall_time_sec
-            if self.mode == "lsf"
-            else None
-        )
+        if self.mode == "lsf":
+            actual_wall_time = lsf_wall_time_minutes(
+                self.runtime.lsf_session_wall_time_sec
+            )
+            actual_wall_time_sec = self.runtime.lsf_session_wall_time_sec
+        elif self.mode == "slurm":
+            actual_wall_time = slurm_wall_time_minutes(
+                self.runtime.slurm_session_wall_time_sec
+            )
+            actual_wall_time_sec = self.runtime.slurm_session_wall_time_sec
+        else:
+            actual_wall_time = None
+            actual_wall_time_sec = None
         try:
             self.logger.session(
                 name,

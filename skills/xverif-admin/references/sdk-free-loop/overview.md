@@ -1,6 +1,6 @@
-# SDK-free xdebug/xcov LSF CLI 总览
+# SDK-free xdebug/xcov LSF/Slurm CLI 总览
 
-SDK-free LSF CLI 只用于“没有可用 xverif MCP，且必须经 LSF 运行”的
+SDK-free CLI 只用于“没有可用 xverif MCP，且必须经 LSF 或 Slurm 运行”的
 场景。它使用 Python 在登录节点透明托管内部 manager，再通过
 `bsub -I tools/xdebug --stdio-loop` 或 `bsub -I tools/xcov --stdio-loop`
 与计算节点通信，不要求登录节点直连计算节点 UDS/TCP。
@@ -10,6 +10,8 @@ SDK-free LSF CLI 只用于“没有可用 xverif MCP，且必须经 LSF 运行�
 ```bash
 tools/xdebug_lsf
 tools/xcov_lsf
+tools/xdebug_slurm
+tools/xcov_slurm
 tools/xverif_lsf_env_capture
 ```
 
@@ -17,10 +19,11 @@ tools/xverif_lsf_env_capture
 
 1. AI 已配置 xverif MCP：直接使用 MCP。
 2. 无 MCP 且必须使用 LSF：使用 `xdebug_lsf` / `xcov_lsf`。
-3. 无 LSF 限制：使用原生 `tools/xdebug` / `tools/xcov`。
+3. 无 MCP 且必须使用 Slurm：使用 `xdebug_slurm` / `xcov_slurm`。
+4. 无调度器限制：使用原生 `tools/xdebug` / `tools/xcov`。
 
 不因失败自动切换入口、backend 或 transport。SDK-free 公开入口固定使用
-LSF，不提供 direct 模式。
+LSF/Slurm，不提供 direct 模式。
 
 ## 请求合同
 
@@ -70,7 +73,7 @@ tools/xverif_lsf_env_capture
 
 ## 能力边界
 
-- session-bound 请求复用长期 LSF stdio-loop。
-- `actions/schema` 和无 session 请求使用临时 LSF stdio-loop，请求后立即清理。
+- session-bound 请求复用长期 LSF/Slurm stdio-loop。
+- `actions/schema` 和无 session 请求使用临时 LSF/Slurm stdio-loop，请求后立即清理。
 - manager 只在存在 live/unresolved session 或活动请求时保持，空闲后自动退出。
 - xbit/xentry/xloc/xsva 不需要该 wrapper，继续使用各自原生入口。

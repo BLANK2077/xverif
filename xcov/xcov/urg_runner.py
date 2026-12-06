@@ -23,6 +23,21 @@ Json = Dict[str, Any]
 _JOB_RE = re.compile(r"Job\s+<(?P<job_id>\d+)>\s+is\s+submitted")
 _WAIT_RE = re.compile(r"^<<Waiting for dispatch.*>>$")
 _START_RE = re.compile(r"^<<Starting on.*>>$")
+
+_SLURM_JOB_PATTERNS = (
+    re.compile(r"^salloc: Pending job allocation (?P<job_id>\d+)$"),
+    re.compile(r"^salloc: Granted job allocation (?P<job_id>\d+)$"),
+    re.compile(r"^salloc: job (?P<job_id>\d+) queued and waiting for resources$"),
+    re.compile(r"^salloc: job (?P<job_id>\d+) has been allocated resources$"),
+)
+_SLURM_READY_RE = re.compile(r"^salloc: Nodes .* are ready for job$")
+_SLURM_FRAMING_RES = (
+    re.compile(r"^salloc: (?:Pending|Granted|Relinquishing) job allocation \d+$"),
+    re.compile(
+        r"^salloc: job \d+ (?:queued and waiting for resources|has been allocated resources)$"
+    ),
+    re.compile(r"^salloc: error: .*$"),
+)
 _JOB_COUNTER = itertools.count()
 _PATH_OPTIONS = frozenset({"-dir", "-report", "-elfile", "-hier"})
 _TERMINATION_GRACE_SEC = 5.0
@@ -206,6 +221,9 @@ class UrgRunner:
         backend: Optional[str] = None,
         bsub_cmd: Optional[str] = None,
         bkill_cmd: Optional[str] = None,
+        salloc_cmd: Optional[str] = None,
+        scancel_cmd: Optional[str] = None,
+        squeue_cmd: Optional[str] = None,
         queue: Optional[str] = None,
         resource: Optional[str] = None,
         startup_timeout_sec: Optional[float] = None,
@@ -216,9 +234,9 @@ class UrgRunner:
         selected_backend = backend or os.environ.get(
             "XVERIF_XCOV_URG_BACKEND", "direct"
         )
-        if selected_backend not in {"direct", "lsf"}:
+        if selected_backend not in {"direct", "lsf", "slurm"}:
             raise _config_error(
-                "XVERIF_XCOV_URG_BACKEND must be 'direct' or 'lsf'",
+                "XVERIF_XCOV_URG_BACKEND must be 'direct', 'lsf' or 'slurm'",
                 backend=selected_backend,
             )
         self.backend = selected_backend
@@ -232,6 +250,11 @@ class UrgRunner:
             "XVERIF_XCOV_URG_RESOURCE",
             required=False,
         )
+        if self.backend == "slurm" and self.resource is not None:
+            raise _config_error(
+                "XVERIF_XCOV_URG_RESOURCE is supported by the LSF backend only",
+                option="XVERIF_XCOV_URG_RESOURCE",
+            )
         self.startup_timeout_sec = _positive_timeout(
             startup_timeout_sec
             if startup_timeout_sec is not None
@@ -261,6 +284,18 @@ class UrgRunner:
             _command(bkill_cmd, "XVERIF_LSF_BKILL", "bkill")
             if self.backend == "lsf" else []
         )
+        self._salloc = (
+            _command(salloc_cmd, "XVERIF_SLURM_SALLOC", "salloc")
+            if self.backend == "slurm" else []
+        )
+        self._scancel = (
+            _command(scancel_cmd, "XVERIF_SLURM_SCANCEL", "scancel")
+            if self.backend == "slurm" else []
+        )
+        self._squeue = (
+            _command(squeue_cmd, "XVERIF_SLURM_SQUEUE", "squeue")
+            if self.backend == "slurm" else []
+        )
         scheduler_flags = {"-I", "-Is", "-Ip", "-K", "-q", "-R", "-J", "-W"}
         conflicting = [token for token in self._bsub if token in scheduler_flags]
         if conflicting:
@@ -269,11 +304,31 @@ class UrgRunner:
                 "xcov owns -K/-J/-q/-R/-W",
                 conflicting_flags=conflicting,
             )
+        slurm_flags = {
+            "-p", "--partition", "-J", "--job-name", "-t", "--time",
+            "-N", "--nodes", "-n", "--ntasks", "--",
+        }
+        slurm_conflicting = [
+            token for token in self._salloc
+            if token in slurm_flags or token.startswith(
+                ("--partition=", "--job-name=", "--time=", "--nodes=", "--ntasks=")
+            )
+        ]
+        if slurm_conflicting:
+            raise _config_error(
+                "XVERIF_SLURM_SALLOC must not preconfigure inner URG scheduler flags; "
+                "xcov owns --job-name/--partition/--time/--nodes/--ntasks",
+                conflicting_flags=slurm_conflicting,
+            )
         self.session_id = session_id or "adhoc"
 
     @property
     def use_bsub(self) -> bool:
         return self.backend == "lsf"
+
+    @property
+    def use_slurm(self) -> bool:
+        return self.backend == "slurm"
 
     def _job_name(self) -> str:
         return (
@@ -288,6 +343,19 @@ class UrgRunner:
         job_name: Optional[str] = None,
     ) -> List[str]:
         tool_argv = _canonicalize_tool_paths(urg_args)
+        if self.use_slurm:
+            name = job_name or self._job_name()
+            base = list(self._salloc)
+            base.extend([
+                "--job-name", name,
+                "--nodes", "1",
+                "--ntasks", "1",
+            ])
+            if self.queue:
+                base.extend(["--partition", str(self.queue)])
+            base.extend(["--time", str(self.wall_time_minutes), "--"])
+            base.extend(tool_argv)
+            return base
         if not self.use_bsub:
             return tool_argv
         name = job_name or self._job_name()
@@ -326,8 +394,15 @@ class UrgRunner:
             self.run_timeout_sec,
             _positive_timeout(timeout, "timeout", self.run_timeout_sec),
         )
-        if not self.use_bsub:
+        if not self.use_bsub and not self.use_slurm:
             return self._run_direct(
+                urg_args,
+                timeout=effective_timeout,
+                cwd=cwd,
+                env=env,
+            )
+        if self.use_slurm:
+            return self._run_slurm(
                 urg_args,
                 timeout=effective_timeout,
                 cwd=cwd,
@@ -580,6 +655,207 @@ class UrgRunner:
             scheduler["cleanup"] = self._cleanup_lsf(process, scheduler)
             raise
 
+    def _run_slurm(
+        self,
+        urg_args: Sequence[str],
+        *,
+        timeout: float,
+        cwd: Optional[str],
+        env: Optional[dict],
+    ) -> UrgRunResult:
+        job_name = self._job_name()
+        argv = self.build_argv(urg_args, job_name=job_name)
+        scheduler: Json = {
+            "backend": "slurm",
+            "submitted": False,
+            "status": "submitting",
+            "queue": self.queue,
+            "resource": None,
+            "wall_time_minutes": self.wall_time_minutes,
+            "job_name": job_name,
+            "job_id": None,
+            "exit_status": None,
+        }
+        log_lifecycle_event(self.session_id, "urg.slurm.submit", True, scheduler)
+        try:
+            process = subprocess.Popen(
+                argv,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                cwd=cwd,
+                env=env if env is not None else os.environ,
+                start_new_session=True,
+            )
+        except OSError as exc:
+            scheduler["submitted"] = False
+            scheduler["status"] = "submission_failed"
+            scheduler["exit_status"] = 127
+            scheduler["error_type"] = type(exc).__name__
+            log_lifecycle_event(self.session_id, "urg.slurm.end", False, scheduler)
+            return UrgRunResult(127, "", str(exc), argv, scheduler)
+        stdout_lines: list[str] = []
+        stderr_lines: list[str] = []
+        job_event = threading.Event()
+        started_event = threading.Event()
+        accept_job_identity = threading.Event()
+        accept_job_identity.set()
+        job_lock = threading.Lock()
+
+        def drain(stream, target: list[str]) -> None:
+            assert stream is not None
+            for line in stream:
+                target.append(line)
+                stripped = line.strip()
+                matched = False
+                for pattern in _SLURM_JOB_PATTERNS:
+                    match = pattern.match(stripped)
+                    if match:
+                        with job_lock:
+                            if accept_job_identity.is_set():
+                                scheduler["job_id"] = match.group("job_id")
+                                scheduler["submitted"] = True
+                                job_event.set()
+                        matched = True
+                        break
+                if matched:
+                    continue
+                if _SLURM_READY_RE.match(stripped):
+                    started_event.set()
+                    continue
+                if any(pattern.match(stripped) for pattern in _SLURM_FRAMING_RES):
+                    continue
+                if job_event.is_set() and stripped:
+                    started_event.set()
+
+        threads = [
+            threading.Thread(target=drain, args=(process.stdout, stdout_lines), daemon=True),
+            threading.Thread(target=drain, args=(process.stderr, stderr_lines), daemon=True),
+        ]
+        for thread in threads:
+            thread.start()
+        try:
+            startup_deadline = time.monotonic() + self.startup_timeout_sec
+            while not started_event.is_set() and process.poll() is None:
+                if job_event.is_set():
+                    scheduler["status"] = "pending"
+                if time.monotonic() >= startup_deadline:
+                    scheduler["status"] = "startup_timeout"
+                    with job_lock:
+                        accept_job_identity.clear()
+                    scheduler["cleanup"] = self._cleanup_slurm(process, scheduler)
+                    return self._result(
+                        process, argv, stdout_lines, stderr_lines, scheduler, 124,
+                        threads, phase="urg.slurm.end",
+                    )
+                started_event.wait(0.02)
+            if process.poll() is not None:
+                scheduler["status"] = (
+                    "completed" if process.returncode == 0 else "submission_rejected"
+                )
+                scheduler["exit_status"] = process.returncode
+                return self._result(
+                    process, argv, stdout_lines, stderr_lines, scheduler,
+                    int(process.returncode if process.returncode is not None else 1),
+                    threads, phase="urg.slurm.end",
+                )
+            scheduler["status"] = "running"
+            try:
+                process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                scheduler["status"] = "run_timeout"
+                with job_lock:
+                    accept_job_identity.clear()
+                scheduler["cleanup"] = self._cleanup_slurm(process, scheduler)
+                return self._result(
+                    process, argv, stdout_lines, stderr_lines, scheduler, 124,
+                    threads, phase="urg.slurm.end",
+                )
+            scheduler["status"] = (
+                "completed" if process.returncode == 0 else "failed"
+            )
+            scheduler["exit_status"] = process.returncode
+            return self._result(
+                process, argv, stdout_lines, stderr_lines, scheduler,
+                int(process.returncode or 0), threads, phase="urg.slurm.end",
+            )
+        except BaseException:
+            scheduler["status"] = "cancelled"
+            with job_lock:
+                accept_job_identity.clear()
+            scheduler["cleanup"] = self._cleanup_slurm(process, scheduler)
+            raise
+
+    def _cleanup_slurm(self, process: subprocess.Popen[str], scheduler: Json) -> Json:
+        job_id = scheduler.get("job_id")
+        target = (
+            [str(job_id)]
+            if job_id
+            else [f"--name={scheduler['job_name']}"]
+        )
+        cleanup: Json = {"target": "job_id" if job_id else "job_name"}
+        try:
+            killed = subprocess.run(
+                [*self._scancel, *target],
+                capture_output=True,
+                text=True,
+                timeout=30.0,
+                check=False,
+            )
+            cleanup["scancel_returncode"] = killed.returncode
+            cleanup["scancel_ok"] = killed.returncode == 0
+        except Exception as exc:
+            cleanup["scancel_ok"] = False
+            cleanup["scancel_error_type"] = type(exc).__name__
+        if job_id:
+            try:
+                probe = subprocess.run(
+                    [*self._squeue, "-h", "-j", str(job_id), "-o", "%i"],
+                    capture_output=True,
+                    text=True,
+                    timeout=30.0,
+                    check=False,
+                )
+                if probe.returncode == 0:
+                    gone = probe.stdout.strip() == ""
+                elif "Invalid job id specified" in probe.stderr:
+                    gone = True
+                else:
+                    gone = None
+                cleanup["verified_gone"] = gone
+            except Exception as exc:
+                cleanup["verified_gone"] = None
+                cleanup["squeue_error_type"] = type(exc).__name__
+        else:
+            cleanup["verified_gone"] = None
+        if process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+                process.wait(timeout=5.0)
+                cleanup["process"] = "terminated"
+            except (OSError, subprocess.TimeoutExpired):
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.wait(timeout=5.0)
+                    cleanup["process"] = "killed"
+                except (OSError, subprocess.TimeoutExpired):
+                    cleanup["process"] = "unresolved"
+        else:
+            cleanup["process"] = "already_exited"
+        cleanup["complete"] = (
+            bool(cleanup.get("scancel_ok"))
+            and cleanup["process"] != "unresolved"
+            and cleanup.get("verified_gone") is not False
+        )
+        log_lifecycle_event(
+            self.session_id,
+            "urg.slurm.cleanup",
+            bool(cleanup["complete"]),
+            {**scheduler, "cleanup": cleanup},
+        )
+        return cleanup
+
     def _cleanup_lsf(self, process: subprocess.Popen[str], scheduler: Json) -> Json:
         target = (
             [str(scheduler["job_id"])]
@@ -632,12 +908,14 @@ class UrgRunner:
         scheduler: Json,
         returncode: int,
         threads: list[threading.Thread],
+        *,
+        phase: str = "urg.lsf.end",
     ) -> UrgRunResult:
         for thread in threads:
             thread.join(timeout=1.0)
         scheduler["exit_status"] = returncode
         ok = returncode == 0 and scheduler.get("status") == "completed"
-        log_lifecycle_event(self.session_id, "urg.lsf.end", ok, scheduler)
+        log_lifecycle_event(self.session_id, phase, ok, scheduler)
         return UrgRunResult(
             returncode,
             "".join(stdout_lines),

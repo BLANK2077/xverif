@@ -114,6 +114,21 @@ def _probe(
         return DependencyStatus(name, hasattr(socket, "AF_UNIX"), "AF_UNIX support")
     if kind == "constant":
         return DependencyStatus(name, bool(definition["available"]), str(definition["reason"]))
+    if kind == "real_slurm":
+        enabled = env.get("XDEBUG_ENABLE_REAL_SLURM") == "1"
+        commands = {
+            "salloc": env.get("XVERIF_SLURM_SALLOC", "salloc"),
+            "scancel": env.get("XVERIF_SLURM_SCANCEL", "scancel"),
+            "squeue": env.get("XVERIF_SLURM_SQUEUE", "squeue"),
+        }
+        missing = [
+            key for key, command in commands.items()
+            if shutil.which(command, path=env.get("PATH")) is None
+        ]
+        reason = "XDEBUG_ENABLE_REAL_SLURM=1 and salloc/squeue/scancel available"
+        if missing:
+            reason += "; missing " + ", ".join(missing)
+        return DependencyStatus(name, enabled and not missing, reason)
     if kind == "real_lsf":
         enabled = env.get("XDEBUG_ENABLE_REAL_LSF") == "1"
         commands = {

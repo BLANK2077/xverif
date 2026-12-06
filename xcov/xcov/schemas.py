@@ -450,7 +450,7 @@ def _error_schema(action: str | None = None) -> Json:
         "detail.report_dir": _string(min_length=1),
         "detail.returncode": _integer(0),
         "detail.urg_execution": _object({
-            "backend": _string(enum=["direct", "lsf"]),
+            "backend": _string(enum=["direct", "lsf", "slurm"]),
             "submitted": _bool(),
             "status": _string(min_length=1),
             "queue": NULLABLE_STRING,
@@ -464,6 +464,11 @@ def _error_schema(action: str | None = None) -> Json:
                 "bkill_returncode": _integer(),
                 "bkill_ok": _bool(),
                 "bkill_error_type": _string(min_length=1),
+                "scancel_returncode": _integer(),
+                "scancel_ok": _bool(),
+                "scancel_error_type": _string(min_length=1),
+                "verified_gone": {"oneOf": [_bool(), {"type": "null"}]},
+                "squeue_error_type": _string(min_length=1),
                 "process": _string(enum=["terminated", "killed", "unresolved", "already_exited"]),
                 "complete": _bool(),
             }),
@@ -1009,7 +1014,7 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
                 "hit": {"oneOf": [_bool(), {"type": "null"}]},
                 "urg_execution": {"oneOf": [
                     _object({
-                        "backend": _string(enum=["direct", "lsf", "injected"]),
+                        "backend": _string(enum=["direct", "lsf", "slurm", "injected"]),
                         "submitted": _bool(),
                         "status": _string(min_length=1),
                         "queue": NULLABLE_STRING,

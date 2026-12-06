@@ -1,4 +1,10 @@
-"""Native-compatible SDK-free LSF command frontends for xdebug and xcov."""
+"""Native-compatible SDK-free scheduler command frontends for xdebug/xcov.
+
+The public LSF entry points (``xdebug_lsf``/``xcov_lsf``) and the parallel
+Slurm entry points (``xdebug_slurm``/``xcov_slurm``) share one manager
+implementation; only the scheduler command construction and environment
+namespace differ.
+"""
 
 from __future__ import annotations
 
@@ -22,12 +28,13 @@ from xverif_loop.config import (
     default_xcov_bin,
     default_xdebug_bin,
     lsf_wall_time_minutes,
-    resolve_loop_wrapper_runtime_config,
     resolve_env_timeout,
+    resolve_loop_wrapper_runtime_config,
+    slurm_wall_time_minutes,
 )
 from xverif_loop.json_contract import strict_json_dumps, strict_json_loads
 from xverif_loop.lsf.bsub import BsubOptions, BsubRunner
-from xverif_loop.sessions.launchers import wrap_lsf_environment_command
+from xverif_loop.sessions.launchers import wrap_environment_command
 from xverif_loop.wrapper import (
     LoopWrapperServer,
     LoopWrapperService,
@@ -42,41 +49,78 @@ class ManagerConfigMismatch(RuntimeError):
     """A live manager was started from a different environment config."""
 
 
-_ENV_MAP = {
-    "XVERIF_LSF_CLI_STARTUP_TIMEOUT_SEC": "XVERIF_LOOP_STARTUP_TIMEOUT_SEC",
-    "XVERIF_LSF_CLI_REQUEST_TIMEOUT_SEC": "XVERIF_LOOP_REQUEST_TIMEOUT_SEC",
-    "XVERIF_LSF_CLI_CLOSE_TIMEOUT_SEC": "XVERIF_LOOP_CLOSE_TIMEOUT_SEC",
-    "XVERIF_LSF_CLI_BKILL_TIMEOUT_SEC": "XVERIF_LOOP_BKILL_TIMEOUT_SEC",
-    "XVERIF_LSF_CLI_FAKE_LSF": "XVERIF_LOOP_FAKE_LSF",
-    "XVERIF_LSF_CLI_LOG_DIR": "XVERIF_LOOP_LOG_DIR",
+_ENV_MAPS = {
+    "lsf": {
+        "XVERIF_LSF_CLI_STARTUP_TIMEOUT_SEC": "XVERIF_LOOP_STARTUP_TIMEOUT_SEC",
+        "XVERIF_LSF_CLI_REQUEST_TIMEOUT_SEC": "XVERIF_LOOP_REQUEST_TIMEOUT_SEC",
+        "XVERIF_LSF_CLI_CLOSE_TIMEOUT_SEC": "XVERIF_LOOP_CLOSE_TIMEOUT_SEC",
+        "XVERIF_LSF_CLI_BKILL_TIMEOUT_SEC": "XVERIF_LOOP_BKILL_TIMEOUT_SEC",
+        "XVERIF_LSF_CLI_FAKE_LSF": "XVERIF_LOOP_FAKE_LSF",
+        "XVERIF_LSF_CLI_LOG_DIR": "XVERIF_LOOP_LOG_DIR",
+    },
+    "slurm": {
+        "XVERIF_SLURM_CLI_STARTUP_TIMEOUT_SEC": "XVERIF_LOOP_STARTUP_TIMEOUT_SEC",
+        "XVERIF_SLURM_CLI_REQUEST_TIMEOUT_SEC": "XVERIF_LOOP_REQUEST_TIMEOUT_SEC",
+        "XVERIF_SLURM_CLI_CLOSE_TIMEOUT_SEC": "XVERIF_LOOP_CLOSE_TIMEOUT_SEC",
+        "XVERIF_SLURM_CLI_SCANCEL_TIMEOUT_SEC": "XVERIF_LOOP_SCANCEL_TIMEOUT_SEC",
+        "XVERIF_SLURM_CLI_FAKE_SLURM": "XVERIF_LOOP_FAKE_SLURM",
+        "XVERIF_SLURM_CLI_LOG_DIR": "XVERIF_LOOP_LOG_DIR",
+    },
+}
+
+_TIMEOUT_ENVS = {
+    "lsf": {
+        "startup": "XVERIF_LSF_CLI_STARTUP_TIMEOUT_SEC",
+        "request": "XVERIF_LSF_CLI_REQUEST_TIMEOUT_SEC",
+        "idle": "XVERIF_LSF_CLI_IDLE_TIMEOUT_SEC",
+        "log_dir": "XVERIF_LSF_CLI_LOG_DIR",
+    },
+    "slurm": {
+        "startup": "XVERIF_SLURM_CLI_STARTUP_TIMEOUT_SEC",
+        "request": "XVERIF_SLURM_CLI_REQUEST_TIMEOUT_SEC",
+        "idle": "XVERIF_SLURM_CLI_IDLE_TIMEOUT_SEC",
+        "log_dir": "XVERIF_SLURM_CLI_LOG_DIR",
+    },
 }
 
 
-def _configure_lsf_environment() -> None:
-    os.environ["XVERIF_LOOP_BACKEND"] = "lsf"
-    for public, internal in _ENV_MAP.items():
+def _configure_backend_environment(backend: str) -> None:
+    os.environ["XVERIF_LOOP_BACKEND"] = backend
+    for public, internal in _ENV_MAPS[backend].items():
         if public in os.environ:
             os.environ[internal] = os.environ[public]
 
 
-def default_socket_path() -> str:
-    configured = os.environ.get("XVERIF_LSF_CLI_SOCKET")
-    if configured:
-        return configured
-    root = Path.home() / ".xverif" / "lsf-cli"
-    return str(root / f"xverif-lsf-{os.getuid()}.sock")
+def _configure_lsf_environment() -> None:
+    _configure_backend_environment("lsf")
 
 
-def _idle_timeout() -> float:
-    return resolve_env_timeout("XVERIF_LSF_CLI_IDLE_TIMEOUT_SEC", 5.0)
+def default_socket_path(backend: str = "lsf") -> str:
+    if backend == "lsf":
+        configured = os.environ.get("XVERIF_LSF_CLI_SOCKET")
+        root = Path.home() / ".xverif" / "lsf-cli"
+        default = root / f"xverif-lsf-{os.getuid()}.sock"
+    else:
+        configured = os.environ.get("XVERIF_SLURM_CLI_SOCKET")
+        root = Path.home() / ".xverif" / "slurm-cli"
+        default = root / f"xverif-slurm-{os.getuid()}.sock"
+    return configured or str(default)
 
 
-def manager_main(argv: list[str] | None = None) -> int:
+def _idle_timeout(backend: str = "lsf") -> float:
+    return resolve_env_timeout(
+        _TIMEOUT_ENVS[backend]["idle"],
+        5.0,
+    )
+
+
+def manager_main(argv: list[str] | None = None, backend: str = "lsf") -> int:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--socket", required=True)
     parser.add_argument("--ready-fd", type=int, required=True)
+    parser.add_argument("--backend", default=backend)
     ns = parser.parse_args(argv)
-    _configure_lsf_environment()
+    _configure_backend_environment(ns.backend)
     socket_path = Path(ns.socket)
     parent_existed = socket_path.parent.exists()
     socket_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -84,15 +128,18 @@ def manager_main(argv: list[str] | None = None) -> int:
         os.chmod(socket_path.parent, 0o700)
     server = LoopWrapperServer(
         str(socket_path),
-        service=LoopWrapperService(mode="lsf", sdk_free_lsf_manager=True),
+        service=LoopWrapperService(
+            mode=ns.backend,
+            sdk_free_scheduler_manager=True,
+        ),
         ready_fd=ns.ready_fd,
-        idle_timeout_sec=_idle_timeout(),
+        idle_timeout_sec=_idle_timeout(ns.backend),
     )
     server.serve_forever()
     return 0
 
 
-def _manager_status(socket_path: str) -> Json | None:
+def _manager_status(socket_path: str, backend: str = "lsf") -> Json | None:
     try:
         response = send_requests(
             socket_path,
@@ -106,14 +153,14 @@ def _manager_status(socket_path: str) -> Json | None:
         response.get("ok") is True
         and isinstance(result, dict)
         and result.get("pong") is True
-        and result.get("mode") == "lsf"
+        and result.get("mode") == backend
     ):
         return None
     return result
 
 
-def _ping(socket_path: str) -> bool:
-    return _manager_status(socket_path) is not None
+def _ping(socket_path: str, backend: str = "lsf") -> bool:
+    return _manager_status(socket_path, backend) is not None
 
 
 def _retire_mismatched_manager(socket_path: str, status: Json) -> None:
@@ -134,10 +181,15 @@ def _retire_mismatched_manager(socket_path: str, status: Json) -> None:
         )
 
 
-def _ensure_manager(socket_path: str) -> None:
-    startup_timeout = resolve_env_timeout("XVERIF_LSF_CLI_STARTUP_TIMEOUT_SEC", 180.0)
-    status = _manager_status(socket_path)
+def _ensure_manager(socket_path: str, backend: str = "lsf") -> None:
+    startup_timeout = resolve_env_timeout(
+        _TIMEOUT_ENVS[backend]["startup"],
+        180.0,
+    )
+    status = _manager_status(socket_path, backend)
     if status is not None:
+        if backend != "lsf":
+            return
         if status.get("config_fingerprint") == os.environ.get(CONFIG_FINGERPRINT_ENV):
             return
         _retire_mismatched_manager(socket_path, status)
@@ -156,11 +208,13 @@ def _ensure_manager(socket_path: str) -> None:
         socket_path,
         "--ready-fd",
         str(write_fd),
+        "--backend",
+        backend,
     ]
     log_root = Path(
         os.environ.get(
-            "XVERIF_LSF_CLI_LOG_DIR",
-            str(Path.home() / ".xverif" / "lsf-cli"),
+            _TIMEOUT_ENVS[backend]["log_dir"],
+            str(Path.home() / ".xverif" / f"{backend}-cli"),
         )
     )
     log_root.mkdir(parents=True, exist_ok=True)
@@ -183,20 +237,22 @@ def _ensure_manager(socket_path: str) -> None:
             if not ready:
                 break
             message = os.read(read_fd, 64)
-            if message == b"READY\n" and _ping(socket_path):
+            if message == b"READY\n" and _ping(socket_path, backend):
                 return
             if not message:
                 break
     finally:
         os.close(read_fd)
-    status = _manager_status(socket_path)
+    status = _manager_status(socket_path, backend)
     if status is not None:
+        if backend != "lsf":
+            return
         if status.get("config_fingerprint") == os.environ.get(CONFIG_FINGERPRINT_ENV):
             return
         _retire_mismatched_manager(socket_path, status)
     cleanup = _terminate_failed_manager(proc)
     raise RuntimeError(
-        "LSF CLI manager did not publish listen readiness; "
+        f"{backend.upper()} CLI manager did not publish listen readiness; "
         f"cleanup status={cleanup.get('status')}"
     )
 
@@ -307,11 +363,19 @@ def _emit_transport(tool: str, transport: Json, output_format: str) -> int:
     return 0 if transport.get("ok") is True else 1
 
 
-def _run_native_request(tool: str, request: Json, output_format: str) -> int:
-    _configure_lsf_environment()
-    request_timeout = resolve_env_timeout("XVERIF_LSF_CLI_REQUEST_TIMEOUT_SEC", 360.0)
-    socket_path = default_socket_path()
-    _ensure_manager(socket_path)
+def _run_native_request(
+    tool: str,
+    request: Json,
+    output_format: str,
+    backend: str = "lsf",
+) -> int:
+    _configure_backend_environment(backend)
+    request_timeout = resolve_env_timeout(
+        _TIMEOUT_ENVS[backend]["request"],
+        360.0,
+    )
+    socket_path = default_socket_path(backend)
+    _ensure_manager(socket_path, backend)
     response = send_requests(
         socket_path,
         [{
@@ -333,7 +397,11 @@ def _run_native_request(tool: str, request: Json, output_format: str) -> int:
             tool,
             str(request.get("action") or ""),
             str(error.get("code") if isinstance(error, dict) else "WRAPPER_FAILED"),
-            str(error.get("message") if isinstance(error, dict) else "LSF wrapper failed"),
+            str(
+                error.get("message")
+                if isinstance(error, dict)
+                else f"{backend} wrapper failed"
+            ),
         )
         return _emit_transport(
             tool,
@@ -348,39 +416,63 @@ def _print_native_help(tool: str) -> int:
     return subprocess.run([native, "-h"], check=False).returncode
 
 
-def _run_lsf_passthrough(tool: str, argv: list[str]) -> int:
-    _configure_lsf_environment()
+def _run_passthrough(tool: str, argv: list[str], backend: str = "lsf") -> int:
+    _configure_backend_environment(backend)
     runtime = resolve_loop_wrapper_runtime_config()
     native = default_xdebug_bin() if tool == "xdebug" else default_xcov_bin()
-    command = BsubRunner(runtime.lsf_bsub_command).build(
-        wrap_lsf_environment_command(
-            [native, *argv],
-            protocol=None,
-            environment_fingerprint=os.environ.get(ENV_FINGERPRINT_ENV),
-        ),
-        BsubOptions(
-            queue=runtime.session_queue,
-            resource=runtime.session_resource,
-            job_name=f"xverif_{tool}_admin_{os.getpid()}",
-            wall_time=lsf_wall_time_minutes(runtime.lsf_session_wall_time_sec),
-            propagate_environment=bool(
-                os.environ.get(ENV_FINGERPRINT_ENV)
-            ),
+    wrapped = wrap_environment_command(
+        [native, *argv],
+        protocol=None,
+        environment_fingerprint=(
+            os.environ.get(ENV_FINGERPRINT_ENV) if backend == "lsf" else None
         ),
     )
+    if backend == "lsf":
+        command = BsubRunner(runtime.lsf_bsub_command).build(
+            wrapped,
+            BsubOptions(
+                queue=runtime.session_queue,
+                resource=runtime.session_resource,
+                job_name=f"xverif_{tool}_admin_{os.getpid()}",
+                wall_time=lsf_wall_time_minutes(runtime.lsf_session_wall_time_sec),
+                propagate_environment=bool(os.environ.get(ENV_FINGERPRINT_ENV)),
+            ),
+        )
+    else:
+        from xverif_loop.slurm.salloc import SallocOptions, SallocRunner
+
+        command = SallocRunner(runtime.slurm_salloc_command).build(
+            wrapped,
+            SallocOptions(
+                queue=runtime.slurm_session_partition,
+                job_name=f"xverif_{tool}_admin_{os.getpid()}",
+                wall_time=slurm_wall_time_minutes(
+                    runtime.slurm_session_wall_time_sec
+                ),
+            ),
+        )
     completed = subprocess.run(command, check=False, env=dict(os.environ))
     return completed.returncode
 
 
-def xdebug_main(argv: list[str] | None = None) -> int:
-    args = list(sys.argv[1:] if argv is None else argv)
+def _load_environment_for(backend: str) -> None:
+    if backend == "lsf":
+        load_environment_config()
+
+
+def _xdebug_main(args: list[str], backend: str) -> int:
+    name = f"xdebug_{backend}"
     if any(arg == "--stdio-loop" for arg in args):
-        print("xdebug_lsf does not expose --stdio-loop; it is an internal LSF protocol", file=sys.stderr)
+        print(
+            f"{name} does not expose --stdio-loop; it is an internal "
+            f"{backend.upper()} protocol",
+            file=sys.stderr,
+        )
         return 2
     if len(args) == 1 and args[0] in {"-h", "-help"}:
         return _print_native_help("xdebug")
     try:
-        load_environment_config()
+        _load_environment_for(backend)
     except (OSError, EnvironmentConfigError) as exc:
         return _emit_transport(
             "xdebug",
@@ -388,7 +480,7 @@ def xdebug_main(argv: list[str] | None = None) -> int:
             "json" if "--json" in args else "xout",
         )
     if args and args[0] == "log":
-        return _run_lsf_passthrough("xdebug", args)
+        return _run_passthrough("xdebug", args, backend)
     output_format = "xout"
     input_arg: str | None = None
     for arg in args:
@@ -399,11 +491,14 @@ def xdebug_main(argv: list[str] | None = None) -> int:
         elif input_arg is None:
             input_arg = arg
         else:
-            print("usage: xdebug_lsf [--json|--text] [request.json|-]", file=sys.stderr)
+            print(
+                f"usage: {name} [--json|--text] [request.json|-]",
+                file=sys.stderr,
+            )
             return 2
     try:
         request = _read_request(input_arg)
-        return _run_native_request("xdebug", request, output_format)
+        return _run_native_request("xdebug", request, output_format, backend)
     except ManagerConfigMismatch as exc:
         return _emit_transport(
             "xdebug",
@@ -418,15 +513,19 @@ def xdebug_main(argv: list[str] | None = None) -> int:
         )
 
 
-def xcov_main(argv: list[str] | None = None) -> int:
-    args = list(sys.argv[1:] if argv is None else argv)
+def _xcov_main(args: list[str], backend: str) -> int:
+    name = f"xcov_{backend}"
     if "--stdio-loop" in args:
-        print("xcov_lsf does not expose --stdio-loop; it is an internal LSF protocol", file=sys.stderr)
+        print(
+            f"{name} does not expose --stdio-loop; it is an internal "
+            f"{backend.upper()} protocol",
+            file=sys.stderr,
+        )
         return 2
-    if args == ["-h"] or args == ["--help"]:
+    if args in (["-h"], ["--help"]):
         return _print_native_help("xcov")
     try:
-        load_environment_config()
+        _load_environment_for(backend)
     except (OSError, EnvironmentConfigError) as exc:
         return _emit_transport(
             "xcov",
@@ -445,18 +544,21 @@ def xcov_main(argv: list[str] | None = None) -> int:
         elif arg == "--request":
             index += 1
             if index >= len(args):
-                print("xcov_lsf --request requires a file", file=sys.stderr)
+                print(f"{name} --request requires a file", file=sys.stderr)
                 return 2
             input_arg = args[index]
         elif input_arg is None:
             input_arg = arg
         else:
-            print("usage: xcov_lsf [--json] [--request FILE|FILE|-]", file=sys.stderr)
+            print(
+                f"usage: {name} [--json] [--request FILE|FILE|-]",
+                file=sys.stderr,
+            )
             return 2
         index += 1
     try:
         request = _read_request(input_arg)
-        return _run_native_request("xcov", request, output_format)
+        return _run_native_request("xcov", request, output_format, backend)
     except ManagerConfigMismatch as exc:
         return _emit_transport(
             "xcov",
@@ -469,6 +571,26 @@ def xcov_main(argv: list[str] | None = None) -> int:
             {"ok": False, "json": _native_error("xcov", "", "INVALID_REQUEST", str(exc))},
             output_format,
         )
+
+
+def xdebug_main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    return _xdebug_main(args, "lsf")
+
+
+def xdebug_slurm_main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    return _xdebug_main(args, "slurm")
+
+
+def xcov_main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    return _xcov_main(args, "lsf")
+
+
+def xcov_slurm_main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    return _xcov_main(args, "slurm")
 
 
 if __name__ == "__main__":

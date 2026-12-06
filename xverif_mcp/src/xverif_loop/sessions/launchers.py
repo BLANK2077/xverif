@@ -1,4 +1,4 @@
-"""Launchers for --stdio-loop backend processes (direct and LSF)."""
+"""Launchers for --stdio-loop backend processes (direct, LSF, Slurm)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -9,10 +9,14 @@ import time
 from dataclasses import dataclass
 from typing import Any, Optional
 
+from xverif_loop.lsf.adapter import LSF_CODEC
 from xverif_loop.lsf.bsub import BsubOptions, BsubRunner
 from xverif_loop.lsf.protocol import JsonlProcess
 from xverif_loop.config import RuntimeConfig
 from xverif_loop.logging import StructuredLogger, argv_hash
+from xverif_loop.sessions.scheduler import SchedulerCodec, SchedulerOptions
+from xverif_loop.slurm.adapter import SLURM_CODEC, SallocRunner
+from xverif_loop.slurm.salloc import slurm_job_gone
 
 Json = dict[str, Any]
 
@@ -145,6 +149,128 @@ def _run_bkill(*, job_id: str | None = None,
     return result
 
 
+def _run_scancel(*, job_id: str | None = None,
+                 job_name: str | None = None,
+                 alias: str | None = None,
+                 runtime: RuntimeConfig,
+                 logger: StructuredLogger) -> Json:
+    if (job_id is None) == (job_name is None):
+        raise ValueError("exactly one of job_id or job_name is required")
+    command = shlex.split(runtime.slurm_scancel_command)
+    if not command:
+        raise LauncherTerminationError(
+            "XVERIF_SLURM_SCANCEL resolved to an empty command",
+            {"ok": False, "stage": "scancel", "error_type": "EmptyCommand"},
+        )
+    target_type = "job_id" if job_id is not None else "job_name"
+    target = job_id if job_id is not None else job_name
+    argv = command + (
+        [str(job_id)] if job_id is not None else [f"--name={job_name}"]
+    )
+    started = time.monotonic()
+    try:
+        completed = subprocess.run(
+            argv,
+            timeout=runtime.scancel_timeout_sec,
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+    except Exception as exc:
+        result = {
+            "ok": False,
+            "stage": "scancel",
+            "target_type": target_type,
+            "target": target,
+            "error_type": type(exc).__name__,
+            "elapsed_ms": int((time.monotonic() - started) * 1000),
+        }
+        logger.try_slurm(
+            alias,
+            f"scancel.by_{target_type}",
+            False,
+            **{key: value for key, value in result.items() if key != "ok"},
+        )
+        raise LauncherTerminationError("Slurm scancel invocation failed", result) from exc
+    result = {
+        "ok": completed.returncode == 0,
+        "stage": "scancel",
+        "target_type": target_type,
+        "target": target,
+        "returncode": completed.returncode,
+        "stdout_present": bool(completed.stdout),
+        "stderr_present": bool(completed.stderr),
+        "elapsed_ms": int((time.monotonic() - started) * 1000),
+    }
+    logger.try_slurm(
+        alias,
+        f"scancel.by_{target_type}",
+        result["ok"],
+        **{key: value for key, value in result.items() if key != "ok"},
+    )
+    if not result["ok"]:
+        raise LauncherTerminationError(
+            f"Slurm scancel exited with status {completed.returncode}",
+            result,
+        )
+    return result
+
+
+def _verify_slurm_gone(*, job_id: str,
+                       alias: str | None,
+                       runtime: RuntimeConfig,
+                       logger: StructuredLogger) -> Json:
+    command = shlex.split(runtime.slurm_squeue_command)
+    argv = command + ["-h", "-j", str(job_id), "-o", "%i"]
+    started = time.monotonic()
+    try:
+        completed = subprocess.run(
+            argv,
+            timeout=runtime.scancel_timeout_sec,
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+    except Exception as exc:
+        result = {
+            "ok": True,
+            "stage": "squeue",
+            "status": "verification_unavailable",
+            "verified_gone": None,
+            "error_type": type(exc).__name__,
+            "elapsed_ms": int((time.monotonic() - started) * 1000),
+        }
+        logger.try_slurm(
+            alias, "scancel.verify", True,
+            **{key: value for key, value in result.items() if key != "ok"},
+        )
+        return result
+    gone = slurm_job_gone(completed.returncode, completed.stdout, completed.stderr)
+    result = {
+        "ok": gone is not False,
+        "stage": "squeue",
+        "status": (
+            "confirmed_gone"
+            if gone is True
+            else "still_present"
+            if gone is False
+            else "verification_unavailable"
+        ),
+        "verified_gone": gone,
+        "returncode": completed.returncode,
+        "stdout_present": bool(completed.stdout),
+        "stderr_present": bool(completed.stderr),
+        "elapsed_ms": int((time.monotonic() - started) * 1000),
+    }
+    logger.try_slurm(
+        alias, "scancel.verify", result["ok"],
+        **{key: value for key, value in result.items() if key != "ok"},
+    )
+    return result
+
+
 def _loop_cmd(cfg: LaunchConfig) -> list[str]:
     cmd = [cfg.tool_bin or cfg.xdebug_bin, "--stdio-loop"]
     if cfg.backend == "xdebug":
@@ -152,7 +278,7 @@ def _loop_cmd(cfg: LaunchConfig) -> list[str]:
     return cmd
 
 
-def wrap_lsf_environment_command(
+def wrap_environment_command(
     command: list[str],
     *,
     protocol: str | None,
@@ -173,8 +299,16 @@ def wrap_lsf_environment_command(
     return wrapped
 
 
+# Backward-compatible alias for the LSF-only name.
+wrap_lsf_environment_command = wrap_environment_command
+
+
 class Launcher:
     mode: str = "unknown"
+
+    @property
+    def scheduled(self) -> bool:
+        return self.mode in {"lsf", "slurm"}
 
     def start(self, cfg: LaunchConfig) -> JsonlProcess:
         raise NotImplementedError
@@ -211,14 +345,36 @@ class DirectLauncher(Launcher):
         return proc
 
 
-class LsfLauncher(Launcher):
-    mode = "lsf"
+class ScheduledLauncher(Launcher):
+    """Shared launcher for schedulers that own a job allocation."""
 
-    def __init__(self, bsub: BsubRunner) -> None:
-        self.bsub = bsub
+    codec: SchedulerCodec
+
+    def _options(self, cfg: LaunchConfig) -> SchedulerOptions:
+        raise NotImplementedError
+
+    def _argv(
+        self,
+        command: list[str],
+        options: SchedulerOptions,
+    ) -> list[str]:
+        raise NotImplementedError
+
+    def _cancel(
+        self,
+        handle: JsonlProcess,
+        *,
+        job_id: str | None,
+        job_name: str | None,
+        alias: str | None,
+    ) -> Json:
+        raise NotImplementedError
+
+    def _log_start(self, cfg: LaunchConfig, argv: list[str]) -> None:
+        raise NotImplementedError
 
     def start(self, cfg: LaunchConfig) -> JsonlProcess:
-        cmd = wrap_lsf_environment_command(
+        cmd = wrap_environment_command(
             _loop_cmd(cfg),
             protocol=(
                 "xdebug-stdio-loop"
@@ -227,20 +383,11 @@ class LsfLauncher(Launcher):
             ),
             environment_fingerprint=cfg.lsf_environment_fingerprint,
         )
-        cfg.logger.lsf(cfg.alias, "launcher.lsf.start", True,
-                       backend=cfg.backend, launcher=self.mode,
-                       queue=cfg.queue, resource=cfg.resource,
-                       job_name=cfg.job_name, wall_time=cfg.wall_time,
-                       argv_hash=argv_hash(cmd))
-        proc = self.bsub.start(
-            cmd,
-            BsubOptions(
-                queue=cfg.queue,
-                resource=cfg.resource,
-                job_name=cfg.job_name,
-                wall_time=cfg.wall_time,
-                propagate_environment=cfg.lsf_environment_fingerprint is not None,
-            ),
+        options = self._options(cfg)
+        argv = self._argv(cmd, options)
+        self._log_start(cfg, argv)
+        proc = JsonlProcess.start(
+            argv,
             runtime=cfg.runtime,
             logger=cfg.logger,
             log_context={
@@ -248,7 +395,12 @@ class LsfLauncher(Launcher):
                 "backend": cfg.backend,
                 "launcher": self.mode,
             },
+            scheduler=self.codec,
         )
+        proc.job_name = cfg.job_name
+        proc.submitted_queue = cfg.queue
+        proc.submitted_resource = cfg.resource
+        proc.submitted_wall_time = cfg.wall_time
         proc.expected_environment_fingerprint = cfg.lsf_environment_fingerprint
         return proc
 
@@ -267,20 +419,21 @@ class LsfLauncher(Launcher):
             result["process"] = exc.result
         jid = getattr(handle, "job_id", None)
         jname = getattr(handle, "job_name", None)
+        alias = getattr(handle, "log_alias", None)
         try:
             if jid:
-                result["scheduler"] = _run_bkill(
+                result["scheduler"] = self._cancel(
+                    handle,
                     job_id=jid,
-                    alias=getattr(handle, "log_alias", None),
-                    runtime=handle.runtime,
-                    logger=handle.logger,
+                    job_name=None,
+                    alias=alias,
                 )
             elif jname:
-                result["scheduler"] = _run_bkill(
+                result["scheduler"] = self._cancel(
+                    handle,
+                    job_id=None,
                     job_name=jname,
-                    alias=getattr(handle, "log_alias", None),
-                    runtime=handle.runtime,
-                    logger=handle.logger,
+                    alias=alias,
                 )
             else:
                 result["scheduler"] = {
@@ -294,20 +447,189 @@ class LsfLauncher(Launcher):
         if errors:
             result["ok"] = False
             result["errors"] = errors
-            handle.logger.try_lsf(
-                getattr(handle, "log_alias", None),
-                "launcher.lsf.terminate",
-                False,
-                result=result,
-            )
+            self._try_log_terminate(handle, False, result)
             raise LauncherTerminationError(
-                "LSF launcher termination was only partially confirmed",
+                f"{self.mode.upper()} launcher termination was only partially confirmed",
                 result,
             )
+        self._try_log_terminate(handle, True, result)
+        return result
+
+    def _try_log_terminate(
+        self,
+        handle: JsonlProcess,
+        ok: bool,
+        result: Json,
+    ) -> None:
+        raise NotImplementedError
+
+
+class LsfLauncher(ScheduledLauncher):
+    mode = "lsf"
+    codec = LSF_CODEC
+
+    def __init__(self, bsub: BsubRunner) -> None:
+        self.bsub = bsub
+
+    def _options(self, cfg: LaunchConfig) -> SchedulerOptions:
+        return SchedulerOptions(
+            queue=cfg.queue,
+            resource=cfg.resource,
+            job_name=cfg.job_name,
+            wall_time_minutes=cfg.wall_time,
+            propagate_environment=cfg.lsf_environment_fingerprint is not None,
+        )
+
+    def _argv(
+        self,
+        command: list[str],
+        options: SchedulerOptions,
+    ) -> list[str]:
+        return self.bsub.build(
+            command,
+            BsubOptions(
+                queue=options.queue,
+                resource=options.resource,
+                job_name=options.job_name,
+                wall_time=options.wall_time_minutes,
+                propagate_environment=options.propagate_environment,
+            ),
+        )
+
+    def _log_start(self, cfg: LaunchConfig, argv: list[str]) -> None:
+        cfg.logger.lsf(cfg.alias, "bsub.start", True,
+                       argv_hash=argv_hash(argv), queue=cfg.queue,
+                       resource=cfg.resource, job_name=cfg.job_name,
+                       wall_time=cfg.wall_time)
+        cfg.logger.lsf(cfg.alias, "launcher.lsf.start", True,
+                       backend=cfg.backend, launcher=self.mode,
+                       queue=cfg.queue, resource=cfg.resource,
+                       job_name=cfg.job_name, wall_time=cfg.wall_time,
+                       argv_hash=argv_hash(argv))
+
+    def _cancel(
+        self,
+        handle: JsonlProcess,
+        *,
+        job_id: str | None,
+        job_name: str | None,
+        alias: str | None,
+    ) -> Json:
+        return _run_bkill(
+            job_id=job_id,
+            job_name=job_name,
+            alias=alias,
+            runtime=handle.runtime,
+            logger=handle.logger,
+        )
+
+    def _try_log_terminate(
+        self,
+        handle: JsonlProcess,
+        ok: bool,
+        result: Json,
+    ) -> None:
         handle.logger.try_lsf(
             getattr(handle, "log_alias", None),
             "launcher.lsf.terminate",
-            True,
+            ok,
             result=result,
         )
+
+
+class SlurmLauncher(ScheduledLauncher):
+    mode = "slurm"
+    codec = SLURM_CODEC
+
+    def __init__(self, salloc: SallocRunner) -> None:
+        self.salloc = salloc
+
+    def _options(self, cfg: LaunchConfig) -> SchedulerOptions:
+        if cfg.resource:
+            raise ValueError("resource is not supported by the Slurm backend")
+        return SchedulerOptions(
+            queue=cfg.queue,
+            job_name=cfg.job_name,
+            wall_time_minutes=cfg.wall_time,
+        )
+
+    def _argv(
+        self,
+        command: list[str],
+        options: SchedulerOptions,
+    ) -> list[str]:
+        from xverif_loop.slurm.salloc import SallocOptions
+
+        return self.salloc.build(
+            command,
+            SallocOptions(
+                queue=options.queue,
+                job_name=options.job_name,
+                wall_time=options.wall_time_minutes,
+            ),
+        )
+
+    def _log_start(self, cfg: LaunchConfig, argv: list[str]) -> None:
+        cfg.logger.slurm(cfg.alias, "salloc.start", True,
+                         argv_hash=argv_hash(argv), queue=cfg.queue,
+                         job_name=cfg.job_name, wall_time=cfg.wall_time)
+        cfg.logger.slurm(cfg.alias, "launcher.slurm.start", True,
+                         backend=cfg.backend, launcher=self.mode,
+                         queue=cfg.queue, job_name=cfg.job_name,
+                         wall_time=cfg.wall_time, argv_hash=argv_hash(argv))
+
+    def _cancel(
+        self,
+        handle: JsonlProcess,
+        *,
+        job_id: str | None,
+        job_name: str | None,
+        alias: str | None,
+    ) -> Json:
+        result = _run_scancel(
+            job_id=job_id,
+            job_name=job_name,
+            alias=alias,
+            runtime=handle.runtime,
+            logger=handle.logger,
+        )
+        if job_id is not None:
+            verification = _verify_slurm_gone(
+                job_id=job_id,
+                alias=alias,
+                runtime=handle.runtime,
+                logger=handle.logger,
+            )
+            result["verification"] = verification
+            if verification.get("verified_gone") is False:
+                combined = dict(result)
+                combined["ok"] = False
+                combined["status"] = "still_present"
+                raise LauncherTerminationError(
+                    "Slurm job is still present after scancel",
+                    combined,
+                )
         return result
+
+    def _try_log_terminate(
+        self,
+        handle: JsonlProcess,
+        ok: bool,
+        result: Json,
+    ) -> None:
+        handle.logger.try_slurm(
+            getattr(handle, "log_alias", None),
+            "launcher.slurm.terminate",
+            ok,
+            result=result,
+        )
+
+
+def build_launcher(runtime: RuntimeConfig) -> Launcher:
+    """Construct the launcher selected by one resolved runtime config."""
+
+    if runtime.backend == "lsf":
+        return LsfLauncher(BsubRunner(runtime.lsf_bsub_command))
+    if runtime.backend == "slurm":
+        return SlurmLauncher(SallocRunner(runtime.slurm_salloc_command))
+    return DirectLauncher()

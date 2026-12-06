@@ -212,7 +212,7 @@ def _run_gate_preflight(config: pytest.Config) -> None:
     )
     unavailable: dict[str, str] = {}
     required_errors: list[str] = []
-    host_dependencies = {"npi", "mcp_process", "real_lsf"}
+    host_dependencies = {"npi", "mcp_process", "real_lsf", "real_slurm"}
     requires_host = any(
         host_dependencies & set(selected.suite.capabilities)
         for selected in plan.suites

@@ -427,6 +427,7 @@ suites:
         - xverif_mcp/tests/test_session_capabilities.py
         - xverif_mcp/tests/test_session_errors.py
         - xverif_mcp/tests/test_schema_projection.py
+        - xverif_mcp/tests/test_slurm_backend.py
         - xverif_mcp/tests/test_shared_loop_layer.py
         - xverif_mcp/tests/test_xdebug_session_action_guard.py
     hermetic: true
@@ -448,6 +449,8 @@ suites:
         - xverif_mcp/tests/test_mcp_sdk_smoke.py
         - xverif_mcp/tests/test_mcp_shutdown.py
         - xverif_mcp/tests/test_mcp_ssh_loopback.py
+        - xverif_mcp/tests/test_slurm_launcher.py
+        - xverif_mcp/tests/test_native_slurm_cli.py
         - xverif_mcp/tests/test_stdio_loop_session_lifecycle.py
     capabilities: [child_process, mcp_process]
     hermetic: false
@@ -475,6 +478,19 @@ suites:
     runner: {kind: pytest, path: xverif_mcp/tests/test_native_lsf_real_data.py}
     fixtures: [xdebug.ai_complex_wave, xcov.comprehensive]
     capabilities: [child_process, npi, fsdb, fake_lsf]
+    hermetic: false
+    deterministic: true
+    cost: {class: medium, estimate_sec: 30}
+    timeouts: {execute_sec: 300, cleanup_sec: 30}
+
+  - id: xverif_mcp.sdk_free_slurm_real_data
+    owner: xverif_mcp
+    level: system
+    intent: [contract, lifecycle, integration]
+    domains: [session, fake-slurm, waveform, coverage]
+    runner: {kind: pytest, path: xverif_mcp/tests/test_native_slurm_real_data.py}
+    fixtures: [xdebug.ai_complex_wave, xcov.comprehensive]
+    capabilities: [child_process, npi, fsdb, fake_slurm]
     hermetic: false
     deterministic: true
     cost: {class: medium, estimate_sec: 30}
@@ -520,6 +536,22 @@ suites:
       argv: [python3, xverif_mcp/tools/test_bsub_jobid.py]
       leaf_paths: [xverif_mcp/tools/test_bsub_jobid.py]
     capabilities: [child_process, real_lsf]
+    availability: optional
+    hermetic: false
+    deterministic: false
+    cost: {class: slow, estimate_sec: 60}
+    timeouts: {execute_sec: 120, cleanup_sec: 30}
+
+  - id: xverif_mcp.real_slurm_jobid
+    owner: xverif_mcp
+    level: system
+    intent: [smoke, lifecycle]
+    domains: [mcp, real-slurm]
+    runner:
+      kind: command
+      argv: [python3, xverif_mcp/tools/test_salloc_jobid.py]
+      leaf_paths: [xverif_mcp/tools/test_salloc_jobid.py]
+    capabilities: [child_process, real_slurm]
     availability: optional
     hermetic: false
     deterministic: false

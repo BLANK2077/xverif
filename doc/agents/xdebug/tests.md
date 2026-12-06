@@ -18,7 +18,7 @@ pytest --xverif-gate nightly -n auto
 
 - `fast`：static/unit/component 中的 hermetic 测试，不启动 NPI、VCS、VIP、MCP 子进程。
 - `regression`：全部 required deterministic fast/medium suite；可读取缓存 FSDB/daidir，但不生成。
-- `nightly`：包含 regression，并增加 VIP、active-trace、xif-event、xsva VCS 和 optional real LSF。
+- `nightly`：包含 regression，并增加 VIP、active-trace、xif-event、xsva VCS 和 optional real LSF/Slurm。
 - 裸 `pytest`、未知 suite、互斥操作组合都是 usage error。
 - `XVERIF_TEST_EXECUTION_ENV` 只接受 `host`/`sandbox`；它只写 environment snapshot，不改变真实权限边界。沙箱外 gate 必须显式设为 `host`。
 
@@ -143,12 +143,12 @@ python3 xdebug/tools/publish_native_xout_report.py --input <native-xout-final-re
 ## 执行环境
 
 - 沙箱内：plan/collect、catalog/schema/testinfra、`fast`。
-- 沙箱外：NPI/FSDB/daidir engine、MCP stdio/UDS/process、fake/real LSF、VCS/simv、VIP、fixture prepare/validation。
+- 沙箱外：NPI/FSDB/daidir engine、MCP stdio/UDS/process、fake/real LSF、fake Slurm、real Slurm smoke、VCS/simv、VIP、fixture prepare/validation。
 - `make -C xdebug npi-toolchain-check` 使用正式编译器和本地 NPI headers/libraries 做最小
   compile-link，不运行探针或初始化 NPI；它是 `internal-engines` 的前置门禁，ABI 或链接失败时
   必须先修正 toolchain，不得换 Verdi/compiler/library order fallback。
 - 沙箱内的 EDA/进程失败不能判定为产品回归。
-- real LSF 仅在 nightly 中 optional；缺失会明确 SKIP。其它 required suite 不得自行 skip。失效的 xring realdata suite 已移除。
+- real LSF 与 real Slurm 仅在 nightly 中 optional；缺失会明确 SKIP。其它 required suite 不得自行 skip。失效的 xring realdata suite 已移除。
 
 ## 维护规则
 

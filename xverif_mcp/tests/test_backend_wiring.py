@@ -197,7 +197,7 @@ def test_mcp_schema_tool_rejects_invalid_batch_selector_combinations() -> None:
 
 def test_lsf_mode_rejected():
     from xverif_loop.config import ConfigError
-    with pytest.raises(ConfigError, match=r"invalid mode='invalid'; expected 'direct' or 'lsf'"):
+    with pytest.raises(ConfigError, match=r"invalid mode='invalid'; expected 'direct', 'lsf' or 'slurm'"):
         resolve_mcp_runtime_config().with_overrides(backend="invalid")
 
 

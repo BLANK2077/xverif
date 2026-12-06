@@ -42,14 +42,14 @@ description: >
 批量 FSDB 扫描或自定义报告使用 `x-npi`；用 x-npi 编写离线 coverage 脚本时使用其固定
 full64 URG helper，不能启动 NPI 全树遍历。xcov 默认 `ucapi` 后端本身不依赖 URG/pynpi；
 需要直接 UCAPI/C++ probe 时读 x-npi 的 `ucapi/SKILL.md`。x-npi 的 coverage NPI 仅用于
-exclusion target 必要遍历和 EL load/set/save/unload。安装、LSF、transport、timeout、session 运维使用
+exclusion target 必要遍历和 EL load/set/save/unload。安装、LSF/Slurm、transport、timeout、session 运维使用
 `xverif-admin`；项目长期知识使用 `xwiki`。
 
 ## 标准流程
 
 1. 明确问题和必须保留的证据。
 2. 任何 xdebug 任务先读取一次完整 action guide：MCP 调用无参数
-   `xverif_tools`；原生 CLI 或 SDK-free LSF 提交 `actions` request，并设置
+   `xverif_tools`；原生 CLI 或 SDK-free LSF/Slurm 提交 `actions` request，并设置
    `args.output.view="guide"`。guide 每行只有 action 名和精简 purpose，不含 status；
    不能按记忆、前缀或局部搜索猜 action。随后查询选定 action schema 获取精确参数
    和使用指导，并读取对应 capability/workflow；离线全量索引用于复核。

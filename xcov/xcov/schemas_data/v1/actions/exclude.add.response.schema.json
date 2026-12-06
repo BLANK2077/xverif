@@ -756,7 +756,8 @@
                 "backend": {
                   "enum": [
                     "direct",
-                    "lsf"
+                    "lsf",
+                    "slurm"
                   ],
                   "maxLength": 65536,
                   "type": "string"
@@ -788,6 +789,22 @@
                       "maxLength": 65536,
                       "type": "string"
                     },
+                    "scancel_error_type": {
+                      "maxLength": 65536,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "scancel_ok": {
+                      "type": "boolean"
+                    },
+                    "scancel_returncode": {
+                      "type": "integer"
+                    },
+                    "squeue_error_type": {
+                      "maxLength": 65536,
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "target": {
                       "enum": [
                         "job_id",
@@ -795,6 +812,16 @@
                       ],
                       "maxLength": 65536,
                       "type": "string"
+                    },
+                    "verified_gone": {
+                      "oneOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "type": "object"
