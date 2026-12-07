@@ -333,3 +333,41 @@ def test_backends_reuse_single_process_npi_init(xverif_fixture):
     finally:
         third.close()
 
+def test_backend_publishes_tests_top_scopes_and_xml_expansion(xverif_fixture):
+    resources = xverif_fixture("xcov.comprehensive")
+    vdb = resources / "comprehensive.vdb"
+
+    from xcov.backend import NpiCoverageBackend
+
+    backend = NpiCoverageBackend(vdb=str(vdb))
+    try:
+        tests = backend.tests()
+        assert tests
+        top_scopes = backend.top_scopes()
+        assert any(scope["full_name"] == "top" for scope in top_scopes)
+        expanded = backend.expand_xml_instances("top", True)
+        assert "top" in expanded
+    finally:
+        backend.close()
+
+
+def test_functional_exclusion_reference_round_trip(xverif_fixture):
+    resources = xverif_fixture("xcov.comprehensive")
+    vdb = resources / "comprehensive.vdb"
+
+    from xcov.backend import CanonicalCoverageBackend, NpiCoverageBackend
+
+    backend = CanonicalCoverageBackend(NpiCoverageBackend(str(vdb)))
+    try:
+        rows = backend.items(metrics=["functional"])
+        target = next(
+            row for row in rows
+            if (row.get("coverable") or 0) > (row.get("covered") or 0)
+        )
+        added = backend.set_exclusion(target["coverage_ref"], True)
+        assert added["status"] == "changed"
+        removed = backend.set_exclusion(target["coverage_ref"], False)
+        assert removed["status"] == "changed"
+    finally:
+        backend.close()
+
