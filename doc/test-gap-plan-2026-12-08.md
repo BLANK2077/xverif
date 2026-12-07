@@ -348,3 +348,4 @@
 - 2026-12-08 覆盖率 checkpoint：批次 1-6 后 Python fast 覆盖率 71.01%（17694 行中 12565 覆盖，分支 59.09%），较 batch 前 68.91% 提升 2.10pp；该次运行仅 no-fake policy 失败，已调整 session manager 测试 fixture 后通过。
 - 2026-12-08 checkpoint：批次 1-6 后全仓 `pytest --xverif-gate fast` 1238 passed（718 deselected）。
 - 2026-12-08 checkpoint：批次 1-7 后全仓 `pytest --xverif-gate fast` 1243 passed（718 deselected）。
+- 2026-12-08 checkpoint：批次 1-14 后全仓 `pytest --xverif-gate fast` 1246 passed（720 deselected）。
