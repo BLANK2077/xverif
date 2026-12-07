@@ -304,3 +304,32 @@ def test_export_code_to_dir(xverif_fixture, tmp_path, monkeypatch):
         assert [path.name for path in (run_dir / "raw").iterdir()] == ["modinfo.urg.txt"]
     finally:
         sess.close()
+
+def test_backends_reuse_single_process_npi_init(xverif_fixture):
+    """Two live backends must not call npisys.init twice in one process.
+
+    NPI initializes once per process; a second init is ignored by the runtime
+    and previously surfaced as NPI_INIT_FAILED when another backend was still
+    open, or when npisys.end had not been reached first.
+    """
+    resources = xverif_fixture("xcov.comprehensive")
+    vdb = str(resources / "comprehensive.vdb")
+
+    from xcov.backend import NpiCoverageBackend
+
+    first = NpiCoverageBackend(vdb=vdb)
+    second = NpiCoverageBackend(vdb=vdb)
+    try:
+        assert first.db is not None
+        assert second.db is not None
+    finally:
+        first.close()
+        second.close()
+
+    # After the last close, a fresh backend must be able to initialize NPI again.
+    third = NpiCoverageBackend(vdb=vdb)
+    try:
+        assert third.db is not None
+    finally:
+        third.close()
+

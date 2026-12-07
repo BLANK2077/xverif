@@ -8,6 +8,7 @@ import json
 import secrets
 import sys
 import tempfile
+import threading
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Literal, Optional
@@ -32,6 +33,12 @@ from .urg_cache import load_cached_urg_summary
 from .urg_runner import UrgRunner
 
 Json = Dict[str, Any]
+
+# NPI initializes once per process.  Backends that coexist (or are opened
+# without an explicit close) must reuse that initialization instead of calling
+# npisys.init again, which the runtime ignores and reports as a non-1 result.
+_NPI_INIT_LOCK = threading.RLock()
+_NPI_INIT_COUNT = 0
 
 METRICS = list(CONTRACT_METRICS)
 METRIC_METHODS = {
@@ -1067,24 +1074,30 @@ class NpiCoverageBackend(CoverageBackend):
     _urg_groups: List[Json] = field(default_factory=list, init=False)
     _urg_asserts: List[Json] = field(default_factory=list, init=False)
     _urg_index: UrgSummaryIndex | None = field(default=None, init=False)
+    _npi_ref_held: bool = field(default=False, init=False)
 
     def __post_init__(self) -> None:
+        global _NPI_INIT_COUNT
         log_lifecycle_event("adhoc", "npi.init.begin", True, {"vdb": self.vdb})
         try:
-            self.cov, self.npisys = import_pynpi()
+            with _NPI_INIT_LOCK:
+                self.cov, self.npisys = import_pynpi()
+                self.api = NpiApiBinding(self.cov, self.npisys)
+                cov_open_contract = _cov_open_contract(self.cov.open)
+                self.api._contracts["cov.open"] = cov_open_contract
+                if _NPI_INIT_COUNT == 0:
+                    with _redirect_stdout_to_stderr():
+                        init_ok = self.api.module_call("npisys.init", sys.argv)
+                    if init_ok != 1:
+                        log_lifecycle_event("adhoc", "npi.init.failed", False,
+                                            {"vdb": self.vdb, "init_ok": init_ok})
+                        raise XcovError("NPI_INIT_FAILED", "npisys.init failed")
+                _NPI_INIT_COUNT += 1
+                self._npi_ref_held = True
         except XcovError as exc:
             log_lifecycle_event("adhoc", "npi.init.failed", False,
                                 {"vdb": self.vdb, "error": str(exc)})
             raise
-        self.api = NpiApiBinding(self.cov, self.npisys)
-        cov_open_contract = _cov_open_contract(self.cov.open)
-        self.api._contracts["cov.open"] = cov_open_contract
-        with _redirect_stdout_to_stderr():
-            init_ok = self.api.module_call("npisys.init", sys.argv)
-        if init_ok != 1:
-            log_lifecycle_event("adhoc", "npi.init.failed", False,
-                                {"vdb": self.vdb, "init_ok": init_ok})
-            raise XcovError("NPI_INIT_FAILED", "npisys.init failed")
         log_lifecycle_event("adhoc", "npi.init.ok", True, {"vdb": self.vdb})
         try:
             log_lifecycle_event("adhoc", "vdb.open.begin", True, {"vdb": self.vdb})
@@ -1152,10 +1165,23 @@ class NpiCoverageBackend(CoverageBackend):
                     with _redirect_stdout_to_stderr():
                         self.api.call("database.close", self.db)
             finally:
-                with _redirect_stdout_to_stderr():
-                    self.api.module_call("npisys.end")
-                self.npisys = None
+                self._release_npi()
             raise
+
+    def _release_npi(self) -> None:
+        global _NPI_INIT_COUNT
+        if not self._npi_ref_held:
+            return
+        with _NPI_INIT_LOCK:
+            if _NPI_INIT_COUNT > 0:
+                _NPI_INIT_COUNT -= 1
+            if _NPI_INIT_COUNT == 0 and self.npisys is not None:
+                log_lifecycle_event("adhoc", "npi.end.begin", True, {"vdb": self.vdb})
+                with _redirect_stdout_to_stderr():
+                    self._api().module_call("npisys.end")
+                log_lifecycle_event("adhoc", "npi.end.ok", True, {"vdb": self.vdb})
+            self.npisys = None
+            self._npi_ref_held = False
 
     def close(self) -> None:
         try:
@@ -1169,11 +1195,7 @@ class NpiCoverageBackend(CoverageBackend):
                     self._api().call("database.close", self.db)
                 log_lifecycle_event("adhoc", "vdb.close.ok", True, {"vdb": self.vdb})
         finally:
-            if self.npisys:
-                log_lifecycle_event("adhoc", "npi.end.begin", True, {"vdb": self.vdb})
-                with _redirect_stdout_to_stderr():
-                    self._api().module_call("npisys.end")
-                log_lifecycle_event("adhoc", "npi.end.ok", True, {"vdb": self.vdb})
+            self._release_npi()
             self._urg_loaded = False
             self._urg_scopes.clear()
             self._urg_metrics.clear()

@@ -129,6 +129,23 @@ C++ 覆盖率热点集中在 protocol analyzer、active trace、design/control d
 
 结论：当前不存在“为了覆盖率而新增的无断言测试”；新增的 xloc CLI 测试均包含具体 JSON/退出码/错误码断言。已有 25 项需要逐个复核断言位置，不能仅凭静态扫描删除。
 
+## 6.1 NPI_INIT_FAILED 根因与修复
+
+full nightly 中 8 个 xcov URG/NPI 测试失败，根因不是 license，而是 NPI 的进程级初始化语义：
+
+- `NpiCoverageBackend.__post_init__` 每次实例化都调用 `npisys.init`。
+- NPI runtime 每进程只允许一次初始化；重复调用打印
+  `[Warning] Repeated npi_init (called N times). Non first-time-use npi_init will be ignored until using npi_end.`
+  并返回非 1，backend 因此抛出 `NPI_INIT_FAILED`。
+- 最小复现：同一 Python 进程创建两个 `NpiCoverageBackend`，第二个立即失败；
+  full nightly 中前序测试已经初始化过 NPI，后续 backend 全部失败。
+
+修复：`xcov/xcov/backend.py` 增加模块级 `_NPI_INIT_LOCK` / `_NPI_INIT_COUNT`。
+第一个 backend 执行 `npisys.init`，后续 backend 复用；最后一个 `close`
+执行 `npisys.end`，使下一轮测试可以重新初始化。新增
+`xcov/tests/test_urg_backend.py::test_backends_reuse_single_process_npi_init`
+覆盖两个 backend 共存和最后一个 close 后的重新初始化。
+
 ## 7. 后续建议
 
 1. 删除 A 类 dead code（需 owner 确认），可减少约 350 行分母并降低维护成本。
