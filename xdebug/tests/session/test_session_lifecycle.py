@@ -2019,6 +2019,18 @@ def test_signal_changes_rejects_inverted_time_range(
         assert response.response["error"]["code"] in {
             "INVALID_REQUEST", "TIME_RANGE_INVALID", "INVALID_TIME_RANGE",
         }
+        missing = cli_runner.run(
+            _request(
+                "signal.changes",
+                target={"session_id": name},
+                args={
+                    "signal": "ai_complex_top.missing_signal",
+                    "time_range": {"begin": "0ns", "end": "400ns"},
+                },
+            )
+        )
+        assert missing.ok is False
+        assert missing.response["error"]["code"] == "SIGNAL_NOT_FOUND"
     finally:
         _kill_all(cli_runner)
 
