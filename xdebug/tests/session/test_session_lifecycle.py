@@ -1892,3 +1892,22 @@ def test_list_export_writes_artifact(
     finally:
         _kill_all(cli_runner)
 
+@pytest.mark.session
+def test_targeted_session_actions_reject_unknown_id(cli_runner: CliRunner) -> None:
+    for action, args, expected in (
+        ("session.close", {"mode": "force"}, "SESSION_NOT_FOUND"),
+        ("session.doctor", {}, "SESSION_NOT_FOUND"),
+        ("session.kill", {}, "UNKNOWN_ACTION"),
+    ):
+        response = cli_runner.run(
+            _request(
+                action,
+                target={"session_id": "missing_session"},
+                args=args,
+            )
+        )
+        assert response.ok is False, (action, response.response)
+        assert response.response["error"]["code"] == expected, (
+            action, response.response["error"]
+        )
+
