@@ -333,5 +333,6 @@
 - 2026-12-08 batch 2：xwaveform 常量信号、unknown 采样、min 更新、全 unknown null stats、cursor_count 下限、loader KeyError、CLI 默认文本输出；6 个测试；`xwaveform.unit` 10 passed。
 - 2026-12-08 batch 3：xsva unbounded delay、$rose/$fell/$stable/$changed/$isunknown/$onehot/$onehot0/$countones、explain --markdown、lint --property、assume/cover/inline assert；5 个测试；`xsva.core` 140 passed、`xsva.cli` 17 passed。
 - 2026-12-08 batch 4：xverif_mcp stateless adapter 成功路径（bit conv/slice/check、entry inline config/fragments/xout、loc resolve/context/stats xout、xsva list/scan/parse/explain）；5 个测试；`xverif_mcp.unit` 312 passed。
+- 2026-12-08 batch 5：xverif_loop env_config 变量/文档/指纹/capture_main、runtime config、xdebug_errors 示例翻译、remote_env exec 校验；loop wrapper session.open/close/native.request/shutdown 参数契约；`xverif_mcp.unit` 322 passed、`xverif_mcp.process` 242 passed（regression）。
 - 待办：xentry、xwaveform、xsva、xcov、xverif_mcp、xverif_loop、C++ 各模块；最终重跑 coverage-fast/full。
 - 2026-12-08 checkpoint：批次 1-4 后全仓 `pytest --xverif-gate fast` 1228 passed（709 deselected）；剩余 xcov、xverif_loop、C++ 各模块与部分 medium/low test_gap。

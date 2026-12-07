@@ -17,6 +17,7 @@ from xverif_loop.env_config import (
     capture_variables,
     environment_fingerprint,
     load_environment_config,
+    observed_environment_fingerprint,
     write_environment_config,
 )
 
@@ -159,3 +160,143 @@ def test_sdk_free_manager_logs_only_config_metadata(
     assert "SITE_MARKER" in log_text
     assert "/safe/config.json" not in log_text
     assert "must-not-appear" not in log_text
+
+@pytest.mark.parametrize(
+    "variables,error",
+    [
+        ({}, "non-empty object"),
+        ({"BAD-NAME": "1"}, "invalid environment variable name"),
+        ({"XVERIF_LSF_ENV_KEYS": "x"}, "reserved"),
+        ({"A": "x\x00y"}, "NUL"),
+    ],
+)
+def test_environment_config_variable_contracts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    variables: dict[str, object],
+    error: str,
+) -> None:
+    config = tmp_path / "bad.json"
+    _write(config, variables)
+    monkeypatch.setenv("XVERIF_LSF_CLI_CONFIG", str(config))
+    with pytest.raises(EnvironmentConfigError, match=error):
+        load_environment_config(environ={})
+
+
+def test_environment_config_rejects_non_object_document(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = tmp_path / "bad.json"
+    config.write_text("[]", encoding="utf-8")
+    config.chmod(0o600)
+    monkeypatch.setenv("XVERIF_LSF_CLI_CONFIG", str(config))
+    with pytest.raises(EnvironmentConfigError, match="one JSON object"):
+        load_environment_config(environ={})
+
+
+def test_observed_fingerprint_binds_selected_names_and_missing_values() -> None:
+    variables = {"A": "1", "B": "2"}
+    assert observed_environment_fingerprint(("A",), variables) != environment_fingerprint(
+        variables
+    )
+    assert observed_environment_fingerprint(("A",), variables) != observed_environment_fingerprint(
+        ("A", "B"), variables
+    )
+    assert observed_environment_fingerprint(("A", "B"), {"A": "1"}) != observed_environment_fingerprint(
+        ("A", "B"), variables
+    )
+
+
+def test_capture_main_dry_run_write_and_force(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from xverif_loop.env_config import capture_main
+
+    monkeypatch.setenv("PATH", "/captured/bin")
+    monkeypatch.setenv("XVERIF_SITE", "enabled")
+    assert capture_main(["--dry-run"]) == 0
+    assert "PATH" in capsys.readouterr().out
+
+    output = tmp_path / "captured.json"
+    assert capture_main(["--output", str(output)]) == 0
+    assert output.stat().st_mode & 0o777 == 0o600
+    assert capture_main(["--output", str(output)]) == 2
+    assert capture_main(["--output", str(output), "--force"]) == 0
+    assert capture_main(["--include", "BAD-NAME"]) == 2
+
+
+def test_mcp_runtime_config_reads_fake_lsf_and_queue() -> None:
+    from xverif_loop.config import resolve_mcp_runtime_config
+
+    fake = resolve_mcp_runtime_config({"XVERIF_MCP_FAKE_LSF": "0"})
+    assert fake.fake_lsf is False
+    queued = resolve_mcp_runtime_config({"XVERIF_LSF_SESSION_QUEUE": "gpu"})
+    assert queued.session_queue == "gpu"
+
+
+def test_xdebug_error_examples_translate_for_cov_and_query() -> None:
+    from xverif_loop.xdebug_errors import (
+        forbidden_native_session_error,
+        translate_native_example_for_query,
+    )
+
+    cov = forbidden_native_session_error("session.kill", backend="cov")
+    assert cov["error"]["correct_example"]["tool"] == "xverif_cov_session_kill"
+    generic = forbidden_native_session_error(None)
+    assert generic["error"]["correct_example"]["tool"] == "xverif_debug_session_list"
+
+    translated = translate_native_example_for_query(
+        {
+            "action": "value.at",
+            "error": {
+                "correct_example": {
+                    "tool": "xverif_debug_query",
+                    "action": "value.at",
+                    "args": {"signal": "top.sig", "time": "1ns"},
+                    "limits": {"timeout_ms": 1000},
+                    "output": {"path": "out.json"},
+                }
+            },
+        },
+        session_id="s1",
+    )
+    example = translated["error"]["correct_example"]
+    assert example["tool"] == "xverif_debug_query"
+    assert example["args"]["session_id"] == "s1"
+    assert example["args"]["limits"] == {"timeout_ms": 1000}
+    assert example["args"]["output"] == {"path": "out.json"}
+
+
+def test_remote_env_verifies_fingerprint_before_exec(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from xverif_loop import remote_env
+    from xverif_loop.env_config import (
+        ENV_FINGERPRINT_ENV,
+        ENV_KEYS_ENV,
+        VERIFIED_FINGERPRINT_ENV,
+    )
+
+    expected = environment_fingerprint({"REMOTE_A": "1"})
+    monkeypatch.setenv(ENV_FINGERPRINT_ENV, expected)
+    monkeypatch.setenv(ENV_KEYS_ENV, "REMOTE_A")
+    monkeypatch.setenv("REMOTE_A", "1")
+    seen: dict[str, object] = {}
+
+    def record_exec(command, argv, env):
+        seen["command"] = command
+        seen["argv"] = list(argv)
+        seen["verified"] = env.get(VERIFIED_FINGERPRINT_ENV)
+        raise SystemExit(0)
+
+    monkeypatch.setattr(remote_env.os, "execvpe", record_exec)
+    with pytest.raises(SystemExit):
+        remote_env.main(["--", "/bin/true"])
+
+    assert seen["command"] == "/bin/true"
+    assert seen["argv"] == ["/bin/true"]
+    assert seen["verified"] == expected
+

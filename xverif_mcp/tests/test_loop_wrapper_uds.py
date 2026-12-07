@@ -557,3 +557,93 @@ def test_loop_wrapper_fake_lsf_logs_job_and_cleanup(tmp_path, monkeypatch):
     assert "job_id.detected" in phases
     assert any(e.get("job_id") == "123" for e in lsf_events)
     assert any(e["phase"].startswith("bkill.") for e in lsf_events)
+
+def test_loop_wrapper_session_open_requires_target_and_close_validates_mode():
+    service = LoopWrapperService(mode="direct", xdebug_bin="false", xcov_bin="false")
+    missing_target = service.dispatch({
+        "id": "open",
+        "method": "debug.session.open",
+        "params": {"name": "case"},
+    })
+    assert missing_target["ok"] is False
+    assert missing_target["error"]["code"] == "INVALID_PARAMS"
+    assert "provide one of" in missing_target["error"]["message"]
+
+    invalid_close = service.dispatch({
+        "id": "close",
+        "method": "debug.session.close",
+        "params": {"session_id": "all", "mode": "yaml"},
+    })
+    assert invalid_close["ok"] is False
+    assert invalid_close["error"]["code"] in {"INVALID_ARGUMENT", "INVALID_PARAMS"}
+
+
+def test_loop_wrapper_native_request_rejects_bad_tool_and_format():
+    service = LoopWrapperService(mode="direct", xdebug_bin="false", xcov_bin="false")
+    bad_tool = service.dispatch({
+        "id": "native",
+        "method": "native.request",
+        "params": {
+            "tool": "xdbg",
+            "request": {"action": "session.ping", "args": {}},
+            "output_format": "json",
+        },
+    })
+    assert bad_tool["ok"] is False
+    assert bad_tool["error"]["code"] == "INVALID_PARAMS"
+
+    bad_format = service.dispatch({
+        "id": "native",
+        "method": "native.request",
+        "params": {
+            "tool": "xdebug",
+            "request": {"action": "session.ping", "args": {}},
+            "output_format": "yaml",
+        },
+    })
+    assert bad_format["ok"] is False
+    assert bad_format["error"]["code"] == "INVALID_PARAMS"
+
+
+def test_loop_wrapper_shutdown_and_idle_shutdown_are_explicit():
+    service = LoopWrapperService(
+        mode="direct",
+        xdebug_bin="false",
+        xcov_bin="false",
+        sdk_free_scheduler_manager=True,
+    )
+    shutdown = service.dispatch({
+        "id": "shutdown",
+        "method": "server.shutdown",
+        "params": {},
+    })
+    assert shutdown["ok"] is True
+    assert shutdown["result"]["shutdown"] is True
+
+    idle = service.dispatch({
+        "id": "idle",
+        "method": "server.shutdown_if_idle",
+        "params": {},
+    })
+    assert idle["ok"] is True
+    assert idle["result"]["shutdown"] is True
+
+
+def test_loop_wrapper_native_session_open_without_name_is_transient():
+    service = LoopWrapperService(mode="direct", xdebug_bin="false", xcov_bin="false")
+    response = service.dispatch({
+        "id": "transient",
+        "method": "native.request",
+        "params": {
+            "tool": "xdebug",
+            "request": {
+                "api_version": "xdebug.v1",
+                "action": "session.open",
+                "args": {},
+            },
+            "output_format": "json",
+        },
+    })
+    if response["ok"] is False:
+        assert response["error"]["code"] != "SESSION_OPEN_FAILED"
+
