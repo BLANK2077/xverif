@@ -1329,9 +1329,9 @@
       "lines": "1053,1067-1068,1150-1151,1220,1247",
       "category": "defensive",
       "confidence": "medium",
-      "reason": "诊断文案的兜底分支：plain_type_name 的 unknown 类型、JSON Pointer 的 ~0/~1 反转义、join_json_array 的非字符串元素、expected_from_schema 的 enum 文案。当前 schema 的属性名不含 ~//，且枚举字段都同时带 type，故这些分支不触发。",
+      "reason": "诊断文案的兜底分支：plain_type_name 的 unknown 类型、JSON Pointer 的 ~0/~1 反转义、join_json_array 的非字符串元素、expected_from_schema 的 enum 文案。当前 schema 的属性名不含 JSON Pointer 转义序列，且枚举字段都同时带 type，故这些分支不触发。",
       "evidence": "1053 只有 nlohmann value_t::binary 等非标准 JSON 值才会到；1067-1068/1150-1151 只在 pointer token 含 ~0/~1 时执行，而 schema 属性名均为常规标识符；1220 依赖 required_any_of 数组里出现非字符串（当前全是字符串字面量）；1243-1245 的 \"type\" 分支优先于 1246-1247 的 \"enum\" 分支，生成的 schema 枚举字段都写了 type。",
-      "recommendation": "按防御兜底保留；不必为覆盖率伪造含 ~// 的参数名或去掉 schema 的 type 字段。",
+      "recommendation": "按防御兜底保留；不必为覆盖率伪造含 JSON Pointer 转义序列 的参数名或去掉 schema 的 type 字段。",
       "module": "cpp-xdebug-core"
     },
     {
