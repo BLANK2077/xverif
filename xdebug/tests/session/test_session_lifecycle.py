@@ -2132,6 +2132,26 @@ def test_list_load_config_replace_and_append(
             )
         )
         assert shown_appended.ok, shown_appended.response
+
+        missing_show = cli_runner.run(
+            _request(
+                "list.show",
+                target={"session_id": name},
+                args={"name": "missing_list"},
+            )
+        )
+        assert missing_show.ok is False
+        assert missing_show.response["error"]["code"] == "LIST_NOT_FOUND"
+
+        missing_delete = cli_runner.run(
+            _request(
+                "list.delete",
+                target={"session_id": name},
+                args={"name": "missing_list", "index": 1},
+            )
+        )
+        assert missing_delete.ok is False
+        assert missing_delete.response["error"]["code"] == "CONFIG_NOT_FOUND"
     finally:
         _kill_all(cli_runner)
 
