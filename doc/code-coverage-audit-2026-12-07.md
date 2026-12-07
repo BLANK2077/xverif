@@ -44,18 +44,18 @@ Python 覆盖率从初始的 63.74% 提升到 68.91%（+5.17pp）。主要来自
 
 ### 3.1b full（nightly）参考数据
 
-`coverage-full` 在 host 上运行了 `nightly` 全量（1899 tests），覆盖率数据如下（因 9 个测试失败，full baseline 按 fail-closed 未写入）：
+`coverage-full` 在 host 上运行了 `nightly` 全量（1906 tests），覆盖率数据如下（因 8 个测试失败，full baseline 按 fail-closed 未写入）：
 
 | component | line | branch |
 |---|---|---|
-| python | 14551/17679 (82.31%) | 4527/6430 (70.40%) |
-| xdebug-cpp | 28679/37108 (77.29%) | 51924/129002 (40.25%) |
+| python | 14544/17679 (82.27%) | 4526/6430 (70.39%) |
+| xdebug-cpp | 28672/37108 (77.27%) | 51899/129002 (40.23%) |
 | xcov-cpp | 6027/7348 (82.02%) | 9586/22228 (43.13%) |
 
 失败项：
 
-- 8 个 xcov URG/NPI 测试在覆盖构建的 nightly 中报 `NPI_INIT_FAILED: npisys.init failed`；同一批测试在普通构建 focused 运行中 12 passed，属于覆盖构建/资源（NPI license）阻塞，不是代码回归。
-- `xdebug.native_xout_all` 的 `list.export` 读取 `ai_complex_top.sig_a` 的 begin value 失败；已定位为测试用例 begin 时间过早，改为 `100ns` 后 focused 通过。
+- 8 个 xcov URG/NPI 测试在覆盖构建的 nightly 中报 `NPI_INIT_FAILED: npisys.init failed`；同一批测试在普通构建 focused 运行中 12 passed，属于覆盖构建/资源（NPI license）阻塞，不是代码回归；已连续复现两次。
+- `xdebug.native_xout_all` 的 `list.export` 读取 `ai_complex_top.sig_a` 的 begin value 失败；已定位为测试用例 begin 时间过早，改为 `100ns` 后 focused 及第三次 full 均通过。
 
 ### 3.2 xdebug C++ 分组
 
