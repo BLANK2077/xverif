@@ -11,7 +11,15 @@ sys.path.insert(0, str(ROOT / "tools" / "code_coverage"))
 
 import check_thresholds  # noqa: E402
 import coverage_report  # noqa: E402
+import extract_uncovered  # noqa: E402
 import run_code_coverage  # noqa: E402
+
+
+def test_extract_uncovered_ranges_and_cpp_group() -> None:
+    assert extract_uncovered._ranges([3, 4, 5, 9, 10]) == ["3-5", "9-10"]
+    assert extract_uncovered._ranges([]) == []
+    assert extract_uncovered._group_cpp("src/waveform/axi/a.cpp") == "src/waveform"
+    assert extract_uncovered._group_cpp("src/actions/x.cpp") == "src/actions"
 
 
 def _python_summary(percent: float = 80.0) -> dict:
