@@ -160,13 +160,13 @@
       "components": {
         "python": {
           "branch": {
-            "covered": 4574,
-            "percent": 71.07,
+            "covered": 4769,
+            "percent": 74.1,
             "total": 6436
           },
           "line": {
-            "covered": 14627,
-            "percent": 82.67,
+            "covered": 15028,
+            "percent": 84.93,
             "total": 17694
           },
           "packages": {
@@ -185,105 +185,105 @@
             },
             "xbit": {
               "branch": {
-                "covered": 286,
-                "percent": 70.44,
+                "covered": 315,
+                "percent": 77.59,
                 "total": 406
               },
               "files": 11,
               "line": {
-                "covered": 884,
-                "percent": 82.62,
+                "covered": 971,
+                "percent": 90.75,
                 "total": 1070
               }
             },
             "xcov": {
               "branch": {
-                "covered": 1934,
-                "percent": 72.38,
+                "covered": 1973,
+                "percent": 73.84,
                 "total": 2672
               },
               "files": 21,
               "line": {
-                "covered": 5683,
-                "percent": 84.12,
+                "covered": 5778,
+                "percent": 85.52,
                 "total": 6756
               }
             },
             "xentry": {
               "branch": {
-                "covered": 234,
-                "percent": 72.22,
+                "covered": 258,
+                "percent": 79.63,
                 "total": 324
               },
               "files": 9,
               "line": {
-                "covered": 723,
-                "percent": 87.21,
+                "covered": 759,
+                "percent": 91.56,
                 "total": 829
               }
             },
             "xloc": {
               "branch": {
-                "covered": 217,
-                "percent": 71.38,
+                "covered": 230,
+                "percent": 75.66,
                 "total": 304
               },
               "files": 11,
               "line": {
-                "covered": 560,
-                "percent": 84.85,
+                "covered": 577,
+                "percent": 87.42,
                 "total": 660
               }
             },
             "xsva": {
               "branch": {
-                "covered": 721,
-                "percent": 67.51,
+                "covered": 756,
+                "percent": 70.79,
                 "total": 1068
               },
               "files": 31,
               "line": {
-                "covered": 2294,
-                "percent": 83.21,
+                "covered": 2371,
+                "percent": 86.0,
                 "total": 2757
               }
             },
             "xverif_loop": {
               "branch": {
-                "covered": 804,
-                "percent": 76.86,
+                "covered": 838,
+                "percent": 80.11,
                 "total": 1046
               },
               "files": 28,
               "line": {
-                "covered": 3021,
-                "percent": 85.17,
+                "covered": 3080,
+                "percent": 86.83,
                 "total": 3547
               }
             },
             "xverif_mcp": {
               "branch": {
-                "covered": 296,
-                "percent": 61.92,
+                "covered": 308,
+                "percent": 64.44,
                 "total": 478
               },
               "files": 20,
               "line": {
-                "covered": 1078,
-                "percent": 73.63,
+                "covered": 1098,
+                "percent": 75.0,
                 "total": 1464
               }
             },
             "xwaveform": {
               "branch": {
-                "covered": 48,
-                "percent": 63.16,
+                "covered": 57,
+                "percent": 75.0,
                 "total": 76
               },
               "files": 4,
               "line": {
-                "covered": 231,
-                "percent": 88.51,
+                "covered": 241,
+                "percent": 92.34,
                 "total": 261
               }
             }
@@ -292,33 +292,33 @@
         },
         "xcov-cpp": {
           "branch": {
-            "covered": 9586,
-            "percent": 43.13,
+            "covered": 9589,
+            "percent": 43.14,
             "total": 22228
           },
           "line": {
-            "covered": 6027,
-            "percent": 82.02,
+            "covered": 6029,
+            "percent": 82.05,
             "total": 7348
           },
           "status": "ok"
         },
         "xdebug-cpp": {
           "branch": {
-            "covered": 51895,
-            "percent": 40.23,
+            "covered": 52568,
+            "percent": 40.75,
             "total": 129002
           },
           "line": {
-            "covered": 28672,
-            "percent": 77.27,
+            "covered": 29038,
+            "percent": 78.25,
             "total": 37108
           },
           "status": "ok"
         }
       },
       "gate": "nightly",
-      "generated_at": "2026-12-07T15:50:22.083390+00:00",
+      "generated_at": "2026-12-07T20:25:46.431508+00:00",
       "optional_components": [],
       "required_components": [
         "python",

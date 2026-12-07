@@ -347,6 +347,7 @@
 - 2026-12-08 batch 16：批次 1-15 后重跑 `coverage-fast`，1246 passed；Python 71.88% line / 60.02% branch（较起点 68.91/56.44 提升 2.97pp/3.58pp），xdebug C++ 63.40% / 32.86%；`coverage-check` PASS。
 - 2026-12-08 batch 17：xdebug `session.open` + `target.run_manifest` 正例（发布 manifest、校验 content identity/sha256）与篡改 sha256 的 `RESOURCE_PROVENANCE_MISMATCH` 反例；`xdebug.session` 44 passed（regression）。
 - 2026-12-08 batch 18：EL 文件前导/尾随 `//` 注释与空行加载，经 `exclude.load` + CSV 导出仍保留 annotation；`xcov.cpp_actions` 99 passed（regression，真实 UCAPI VDB）。
+- 2026-12-08 batch 19：批次 1-18 后重跑 `coverage-full`：1968 passed / 3 skipped / 0 failed；Python 84.93% line / 74.10% branch，xdebug C++ 78.25% / 40.75%，xcov C++ 82.05% / 43.14%；full baseline 已更新，fast/full `coverage-check` 均 PASS。
 - 待办：xentry、xwaveform、xsva、xcov、xverif_mcp、xverif_loop、C++ 各模块；最终重跑 coverage-fast/full。
 - 2026-12-08 checkpoint：批次 1-4 后全仓 `pytest --xverif-gate fast` 1228 passed（709 deselected）；剩余 xcov、xverif_loop、C++ 各模块与部分 medium/low test_gap。
 - 2026-12-08 覆盖率 checkpoint：批次 1-6 后 Python fast 覆盖率 71.01%（17694 行中 12565 覆盖，分支 59.09%），较 batch 前 68.91% 提升 2.10pp；该次运行仅 no-fake policy 失败，已调整 session manager 测试 fixture 后通过。
