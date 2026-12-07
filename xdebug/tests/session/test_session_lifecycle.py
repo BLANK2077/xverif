@@ -1911,3 +1911,31 @@ def test_targeted_session_actions_reject_unknown_id(cli_runner: CliRunner) -> No
             action, response.response["error"]
         )
 
+@pytest.mark.session
+def test_signal_changes_rejects_inverted_time_range(
+    resource_targets: dict,
+    cli_runner: CliRunner,
+) -> None:
+    name = "bad_time_range"
+    opened = cli_runner.run(
+        _request("session.open", target=resource_targets["waveform"], args={"name": name})
+    )
+    assert opened.ok
+    try:
+        response = cli_runner.run(
+            _request(
+                "signal.changes",
+                target={"session_id": name},
+                args={
+                    "signal": "ai_complex_top.sig_a",
+                    "time_range": {"begin": "200ns", "end": "100ns"},
+                },
+            )
+        )
+        assert response.ok is False
+        assert response.response["error"]["code"] in {
+            "INVALID_REQUEST", "TIME_RANGE_INVALID", "INVALID_TIME_RANGE",
+        }
+    finally:
+        _kill_all(cli_runner)
+
