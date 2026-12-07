@@ -678,3 +678,55 @@ def test_range_scanner_uses_strict_edges(
         },
     )
     assert point["data"]["samples"][0]["clock_context"]["requested_target_edge_hit"] is False
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_entry_offsets_reject_unknown_key(
+    cli_runner: CliRunner, xverif_fixture: Any
+) -> None:
+    fsdb = xverif_fixture("xdebug.ai_complex_wave") / "out" / "waves.fsdb"
+    session_id = _open_session(cli_runner, fsdb, "offset_unknown")
+    try:
+        _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "list.create",
+                "target": {"session_id": session_id},
+                "args": {
+                    "name": "offset_pair",
+                    "signals": [
+                        "ai_complex_top.sig_a",
+                        "ai_complex_top.sig_b",
+                    ],
+                },
+            },
+        )
+        result = cli_runner.run(
+            {
+                "api_version": "xdebug.v1",
+                "action": "value.at",
+                "target": {"session_id": session_id},
+                "args": {
+                    "list": "offset_pair",
+                    "time": "100ns",
+                    "entry_offsets": {
+                        "ai_complex_top.missing": {
+                            "unit": "cycle",
+                            "cycles": 1,
+                            "clock": "ai_complex_top.clk",
+                        }
+                    },
+                },
+            },
+            output_format="json",
+        )
+        assert result.ok is False
+        error = result.response["error"]
+        assert error["code"] == "INVALID_ARGUMENT"
+        assert error["invalid_arg"] == "args.entry_offsets.ai_complex_top.missing"
+        assert "ai_complex_top.sig_a" in error["available_values"]
+        assert "ai_complex_top.sig_b" in error["available_values"]
+    finally:
+        _close_session(cli_runner, session_id)
+
