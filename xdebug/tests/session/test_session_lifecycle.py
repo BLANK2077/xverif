@@ -1941,6 +1941,25 @@ def test_list_export_writes_artifact(
             assert any(path.is_file() for path in artifact.iterdir())
         else:
             assert artifact.stat().st_size > 0
+
+        invalid = cli_runner.run(
+            _request(
+                "list.export",
+                target={"session_id": name},
+                args={
+                    "name": "ops",
+                    "time_range": {"begin": "100ns", "end": "400ns"},
+                    "output": {
+                        "path": str(tmp_path / "bad.u64bin"),
+                        "file_format": "bogus",
+                    },
+                },
+            )
+        )
+        assert invalid.ok is False
+        assert invalid.response["error"]["code"] in {
+            "INVALID_ARGUMENT", "UNSUPPORTED_FORMAT", "INVALID_REQUEST",
+        }
     finally:
         _kill_all(cli_runner)
 
