@@ -2034,3 +2034,32 @@ def test_signal_changes_rejects_inverted_time_range(
     finally:
         _kill_all(cli_runner)
 
+@pytest.mark.session
+def test_signal_statistics_success(
+    resource_targets: dict,
+    cli_runner: CliRunner,
+) -> None:
+    name = "signal_stats"
+    opened = cli_runner.run(
+        _request("session.open", target=resource_targets["waveform"], args={"name": name})
+    )
+    assert opened.ok
+    try:
+        response = cli_runner.run(
+            _request(
+                "signal.statistics",
+                target={"session_id": name},
+                args={
+                    "signal": "ai_complex_top.sig_a",
+                    "clock": "ai_complex_top.clk",
+                    "time_range": {"begin": "0ns", "end": "400ns"},
+                },
+            )
+        )
+        assert response.ok, response.response
+        assert response.response["summary"]["signal"] == "ai_complex_top.sig_a"
+        assert isinstance(response.response["data"]["transition_count"], int)
+        assert isinstance(response.response["data"]["evidence"], list)
+    finally:
+        _kill_all(cli_runner)
+
