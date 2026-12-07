@@ -396,7 +396,9 @@ def _bridge_env(tmp_path: Path, log_dir: Path, **extra: str) -> dict[str, str]:
         # The remote interpreter is this same python, and it needs the bridge package on
         # its path to import mcp_ssh.bootstrap. A real deployment gets this from the
         # repository it is pointed at, which the bootstrap prepends to PYTHONPATH.
-        "PYTHONPATH": str(MCP_SRC),
+        "PYTHONPATH": os.pathsep.join(
+            part for part in (str(MCP_SRC), os.environ.get("PYTHONPATH", "")) if part
+        ),
         "XVERIF_MCP_SSH_SSH_BIN": str(boundary),
         "XVERIF_MCP_SSH_HOST": "loopback",
         "XVERIF_MCP_SSH_REMOTE_ROOT": str(ROOT),
@@ -411,7 +413,13 @@ def _spawn_bridge(env: dict[str, str]) -> subprocess.Popen[str]:
     # The boundary is a script, so the child needs an interpreter on PATH; a bare PATH
     # without python3 is what made this test pass alone and fail in a full suite run.
     path = os.pathsep.join([str(Path(PYTHON).parent), env["PATH"]])
-    full = {**env, "PATH": path, "PYTHONPATH": str(MCP_SRC)}
+    full = {
+        **env,
+        "PATH": path,
+        "PYTHONPATH": os.pathsep.join(
+            part for part in (env.get("PYTHONPATH", ""), str(MCP_SRC)) if part
+        ),
+    }
     return subprocess.Popen(
         # -u matters: the bridge answers on stdout and only then keeps the connection open,
         # so a block-buffered stream would hold the answer back instead of sending it.

@@ -426,6 +426,7 @@ suites:
       kind: pytest
       paths:
         - xverif_mcp/tests/test_backend_wiring.py
+        - xverif_mcp/tests/test_batch_contracts.py
         - xverif_mcp/tests/test_import_adapters.py
         - xverif_mcp/tests/test_lsf_env_config.py
         - xverif_mcp/tests/test_mcp_ssh_bridge.py
