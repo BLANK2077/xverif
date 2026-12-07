@@ -6,6 +6,7 @@ import signal
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -1589,4 +1590,66 @@ def test_log_doctor_tail_bundle_and_error_exit_codes(
             assert failed.returncode == 1, (args, failed.stdout, failed.stderr)
     finally:
         _kill_all(cli_runner)
+
+@pytest.mark.session
+def test_session_open_run_manifest_provenance_and_mismatch(
+    repo_root: Path,
+    xverif_fixture,
+    isolated_home: Path,
+    cli_runner: CliRunner,
+    tmp_path: Path,
+) -> None:
+    fsdb = xverif_fixture("xdebug.ai_complex_wave") / "out/waves.fsdb"
+    copied_fsdb = tmp_path / "waves.fsdb"
+    shutil.copy2(fsdb, copied_fsdb)
+    manifest = tmp_path / "run-manifest.json"
+    published = subprocess.run(
+        [
+            sys.executable,
+            str(repo_root / "xdebug/tools/publish_run_manifest.py"),
+            "--fsdb", str(copied_fsdb),
+            "--output", str(manifest),
+        ],
+        text=True, capture_output=True, env=dict(os.environ), timeout=60,
+    )
+    assert published.returncode == 0, published.stderr
+
+    opened = cli_runner.run(
+        _request(
+            "session.open",
+            target={"fsdb": str(copied_fsdb), "run_manifest": str(manifest)},
+            args={"name": "manifest_ok"},
+        )
+    )
+    assert opened.ok, opened.response
+    identity = opened.response["data"]["run_manifest"]
+    assert identity["state"] == "published"
+    assert identity["resources"]["fsdb"]["sha256"] == json.loads(
+        manifest.read_text(encoding="utf-8")
+    )["resources"]["fsdb"]["sha256"]
+    cli_runner.run(
+        _request(
+            "session.close",
+            target={"session_id": "manifest_ok"},
+            args={"mode": "force"},
+        )
+    )
+
+    tampered = json.loads(manifest.read_text(encoding="utf-8"))
+    tampered["resources"]["fsdb"]["sha256"] = "0" * 64
+    tampered_path = tmp_path / "tampered-run-manifest.json"
+    tampered_path.write_text(json.dumps(tampered), encoding="utf-8")
+    rejected = cli_runner.run(
+        _request(
+            "session.open",
+            target={"fsdb": str(copied_fsdb), "run_manifest": str(tampered_path)},
+            args={"name": "manifest_bad"},
+        )
+    )
+    assert rejected.ok is False
+    error = rejected.response["error"]
+    assert error["code"] == "RESOURCE_PROVENANCE_MISMATCH"
+    assert error["resource"] == "fsdb"
+    assert error["manifest_path"] == str(tampered_path)
+    assert error["expected_sha256"] == "0" * 64
 
