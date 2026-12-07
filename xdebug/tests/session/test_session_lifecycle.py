@@ -2060,6 +2060,19 @@ def test_signal_statistics_success(
         assert response.response["summary"]["signal"] == "ai_complex_top.sig_a"
         assert isinstance(response.response["data"]["transition_count"], int)
         assert isinstance(response.response["data"]["evidence"], list)
+        missing = cli_runner.run(
+            _request(
+                "signal.statistics",
+                target={"session_id": name},
+                args={
+                    "signal": "ai_complex_top.missing_signal",
+                    "clock": "ai_complex_top.clk",
+                    "time_range": {"begin": "0ns", "end": "400ns"},
+                },
+            )
+        )
+        assert missing.ok is False
+        assert missing.response["error"]["code"] == "SIGNAL_NOT_FOUND"
     finally:
         _kill_all(cli_runner)
 
