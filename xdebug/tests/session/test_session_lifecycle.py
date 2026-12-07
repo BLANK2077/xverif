@@ -1802,3 +1802,26 @@ def test_list_delete_removes_index_and_rejects_out_of_range(
     finally:
         _kill_all(cli_runner)
 
+@pytest.mark.session
+def test_trace_driver_rejects_waveform_only_session(
+    resource_targets: dict,
+    cli_runner: CliRunner,
+) -> None:
+    name = "wave_only_trace"
+    opened = cli_runner.run(
+        _request("session.open", target=resource_targets["waveform"], args={"name": name})
+    )
+    assert opened.ok
+    try:
+        response = cli_runner.run(
+            _request(
+                "trace.driver",
+                target={"session_id": name},
+                args={"signal": "ai_complex_top.sig_a"},
+            )
+        )
+        assert response.ok is False
+        assert response.response["error"]["code"] == "INVALID_REQUEST"
+    finally:
+        _kill_all(cli_runner)
+
