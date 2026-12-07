@@ -1653,6 +1653,36 @@ def test_session_open_run_manifest_provenance_and_mismatch(
     assert error["manifest_path"] == str(tampered_path)
     assert error["expected_sha256"] == "0" * 64
 
+    missing_manifest = tmp_path / "missing-manifest.json"
+    invalid_json = tmp_path / "invalid-manifest.json"
+    invalid_json.write_text("{not-json", encoding="utf-8")
+    draft = json.loads(manifest.read_text(encoding="utf-8"))
+    draft["state"] = "draft"
+    draft_path = tmp_path / "draft-manifest.json"
+    draft_path.write_text(json.dumps(draft), encoding="utf-8")
+    extra = json.loads(manifest.read_text(encoding="utf-8"))
+    extra["unknown_root"] = True
+    extra_path = tmp_path / "extra-manifest.json"
+    extra_path.write_text(json.dumps(extra), encoding="utf-8")
+
+    for index, (label, candidate) in enumerate((
+        ("missing", missing_manifest),
+        ("invalid-json", invalid_json),
+        ("draft", draft_path),
+        ("extra-root", extra_path),
+    )):
+        bad = cli_runner.run(
+            _request(
+                "session.open",
+                target={"fsdb": str(copied_fsdb), "run_manifest": str(candidate)},
+                args={"name": "manifest_bad_" + str(index)},
+            )
+        )
+        assert bad.ok is False, label
+        error = bad.response["error"]
+        assert error["code"] == "RESOURCE_PROVENANCE_MISMATCH", (label, error)
+        assert str(candidate) in str(error["manifest_path"]), (label, error)
+
 @pytest.mark.session
 def test_value_at_rejects_duplicate_canonical_times(
     resource_targets: dict,

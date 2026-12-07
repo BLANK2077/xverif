@@ -363,6 +363,7 @@
 - 2026-12-08 batch 32：未知 session id 的 `session.close`/`session.doctor` 断言 `SESSION_NOT_FOUND`，已移除的 `session.kill` 断言 `UNKNOWN_ACTION`；`xdebug.session` 51 passed（regression）。
 - 2026-12-08 batch 33：`signal.changes` 反向 time_range（begin>end）断言错误码；`xdebug.session` 52 passed（regression）。
 - 2026-12-08 batch 34：`exclude.add` 过期 coverage_ref 返回 `EXCLUSION_APPLY_FAILED`，断言 `detail.atomic_result=none_applied`、`rollback_performed`、`successful_count=0`；`xcov.unit` 190 passed（fast）。
+- 2026-12-08 batch 35：`session.open` run_manifest 负数：missing file、invalid JSON、draft state、unknown root field，均断言 RESOURCE_PROVENANCE_MISMATCH 与 manifest_path；`xdebug.session` 52 passed（regression）。
 - 待办：xentry、xwaveform、xsva、xcov、xverif_mcp、xverif_loop、C++ 各模块；最终重跑 coverage-fast/full。
 - 2026-12-08 checkpoint：批次 1-4 后全仓 `pytest --xverif-gate fast` 1228 passed（709 deselected）；剩余 xcov、xverif_loop、C++ 各模块与部分 medium/low test_gap。
 - 2026-12-08 覆盖率 checkpoint：批次 1-6 后 Python fast 覆盖率 71.01%（17694 行中 12565 覆盖，分支 59.09%），较 batch 前 68.91% 提升 2.10pp；该次运行仅 no-fake policy 失败，已调整 session manager 测试 fixture 后通过。
