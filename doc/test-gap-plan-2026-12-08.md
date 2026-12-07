@@ -334,3 +334,4 @@
 - 2026-12-08 batch 3：xsva unbounded delay、$rose/$fell/$stable/$changed/$isunknown/$onehot/$onehot0/$countones、explain --markdown、lint --property、assume/cover/inline assert；5 个测试；`xsva.core` 140 passed、`xsva.cli` 17 passed。
 - 2026-12-08 batch 4：xverif_mcp stateless adapter 成功路径（bit conv/slice/check、entry inline config/fragments/xout、loc resolve/context/stats xout、xsva list/scan/parse/explain）；5 个测试；`xverif_mcp.unit` 312 passed。
 - 待办：xentry、xwaveform、xsva、xcov、xverif_mcp、xverif_loop、C++ 各模块；最终重跑 coverage-fast/full。
+- 2026-12-08 checkpoint：批次 1-4 后全仓 `pytest --xverif-gate fast` 1228 passed（709 deselected）；剩余 xcov、xverif_loop、C++ 各模块与部分 medium/low test_gap。
