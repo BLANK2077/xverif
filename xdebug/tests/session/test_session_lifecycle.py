@@ -2076,3 +2076,62 @@ def test_signal_statistics_success(
     finally:
         _kill_all(cli_runner)
 
+@pytest.mark.session
+def test_list_load_config_replace_and_append(
+    resource_targets: dict,
+    cli_runner: CliRunner,
+) -> None:
+    name = "list_load"
+    opened = cli_runner.run(
+        _request("session.open", target=resource_targets["waveform"], args={"name": name})
+    )
+    assert opened.ok
+    try:
+        loaded = cli_runner.run(
+            _request(
+                "list.load",
+                target={"session_id": name},
+                args={
+                    "config": {"lists": [{
+                        "name": "loaded",
+                        "signals": ["ai_complex_top.sig_a"],
+                    }]},
+                    "mode": "replace",
+                },
+            )
+        )
+        assert loaded.ok, loaded.response
+        shown = cli_runner.run(
+            _request(
+                "list.show",
+                target={"session_id": name},
+                args={"name": "loaded"},
+            )
+        )
+        assert shown.ok, shown.response
+
+        appended = cli_runner.run(
+            _request(
+                "list.load",
+                target={"session_id": name},
+                args={
+                    "config": {"lists": [{
+                        "name": "appended",
+                        "signals": ["ai_complex_top.sig_b"],
+                    }]},
+                    "mode": "append",
+                },
+            )
+        )
+        assert appended.ok, appended.response
+        shown_appended = cli_runner.run(
+            _request(
+                "list.show",
+                target={"session_id": name},
+                args={"name": "appended"},
+            )
+        )
+        assert shown_appended.ok, shown_appended.response
+    finally:
+        _kill_all(cli_runner)
+
