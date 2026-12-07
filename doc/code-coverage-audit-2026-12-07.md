@@ -42,20 +42,17 @@ Python 覆盖率从初始的 63.74% 提升到 68.91%（+5.17pp）。主要来自
 | `xsva/xsva/cli.py` | 26.99% | 84.66% |
 | `xloc/xloc/cli.py` | 0.00% | 91.03%（新增 CLI 测试） |
 
-### 3.1b full（nightly）参考数据
+### 3.1b full（nightly）
 
-`coverage-full` 在 host 上运行了 `nightly` 全量（1906 tests），覆盖率数据如下（因 8 个测试失败，full baseline 按 fail-closed 未写入）：
+`coverage-full` 在 host 上运行了 `nightly` 全量（1907 tests）：**1904 passed, 3 skipped, 0 failed**。full baseline 已写入 `tools/code_coverage/baseline.json`，`make coverage-check` 在 full profile 下通过。
 
 | component | line | branch |
 |---|---|---|
-| python | 14544/17679 (82.27%) | 4526/6430 (70.39%) |
-| xdebug-cpp | 28672/37108 (77.27%) | 51899/129002 (40.23%) |
+| python | 14627/17694 (82.67%) | 4574/6436 (71.07%) |
+| xdebug-cpp | 28672/37108 (77.27%) | 51895/129002 (40.23%) |
 | xcov-cpp | 6027/7348 (82.02%) | 9586/22228 (43.13%) |
 
-失败项：
-
-- 8 个 xcov URG/NPI 测试在覆盖构建的 nightly 中报 `NPI_INIT_FAILED: npisys.init failed`；同一批测试在普通构建 focused 运行中 12 passed，属于覆盖构建/资源（NPI license）阻塞，不是代码回归；已连续复现两次。
-- `xdebug.native_xout_all` 的 `list.export` 读取 `ai_complex_top.sig_a` 的 begin value 失败；已定位为测试用例 begin 时间过早，改为 `100ns` 后 focused 及第三次 full 均通过。
+此前 8 个 xcov URG/NPI 测试的 `NPI_INIT_FAILED` 已定位为 NPI 进程级初始化重复调用（见 6.1），修复后本轮为 0 failed；`native_xout_all` 的 `list.export` begin 时间修复也已在 full 中验证通过。
 
 ### 3.2 xdebug C++ 分组
 
