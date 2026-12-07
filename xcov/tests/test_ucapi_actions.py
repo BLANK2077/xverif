@@ -257,9 +257,16 @@ def test_el_annotation_round_trip(loop, vdb, tmp_path):
     # Fresh session loads the EL and exports the reason back to CSV.
     env = _env()
     env["XVERIF_XCOV_LOG_DIR"] = str(tmp_path / "logs-2")
+    commented_el = tmp_path / "commented.el"
+    commented_el.write_text(
+        "// leading comment\n\n"
+        + el_path.read_text(encoding="utf-8")
+        + "\n// trailing comment\n",
+        encoding="utf-8",
+    )
     second = Loop([str(CPP_BINARY), "--stdio-loop"], env, vdb)
     try:
-        loaded = second.call("exclude.load", {"paths": [str(el_path)]})
+        loaded = second.call("exclude.load", {"paths": [str(commented_el)]})
         assert loaded["ok"], loaded
         csv_dir = tmp_path / "csv"
         exported_csv = second.call("exclude.csv.export", {
