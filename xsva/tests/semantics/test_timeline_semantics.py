@@ -269,3 +269,37 @@ endproperty
     assert timeline.lowering_status.value == "partial"
     assert timeline.obligations[0].signals_to_query == []
     assert any(item.code == "XSVA-W011" for item in timeline.diagnostics)
+
+def test_unbounded_delay_is_open_ended_obligation():
+    ob = _single_obligation("""
+property p;
+  req |-> ##[1:$] ack;
+endproperty
+""", "p")
+    assert ob.kind.value == "eventually"
+    assert ob.window is not None
+    assert ob.window.start == 1
+    assert ob.window.unbounded is True
+    assert "onward" in ob.description
+
+
+def test_system_function_obligation_kinds():
+    cases = {
+        "$rose(a)": "rose",
+        "$fell(a)": "fell",
+        "$stable(a)": "stable",
+        "$changed(a)": "point",
+        "$isunknown(a)": "point",
+        "$onehot(a)": "point",
+        "$onehot0(a)": "point",
+        "$countones(a)": "point",
+    }
+    for call, expected_kind in cases.items():
+        ob = _single_obligation(f"""
+property p;
+  req |-> {call};
+endproperty
+""", "p")
+        assert ob.kind.value == expected_kind, call
+        assert ob.description
+

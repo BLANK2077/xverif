@@ -331,4 +331,5 @@
 - 局部覆盖率：xbit.unit-only 77%（cli.py 94%、ops.py 66%、check.py 91%）；xloc.unit 84%（resolver 95%、stats 96%、xout 83%）。
 - 2026-12-08 batch 2：xentry JSON config、YAML 注释/空行/空标量、error/validate xout、request_id、description/fragment metadata、validate+fragments；6 个测试；`xentry.unit` 27 passed。
 - 2026-12-08 batch 2：xwaveform 常量信号、unknown 采样、min 更新、全 unknown null stats、cursor_count 下限、loader KeyError、CLI 默认文本输出；6 个测试；`xwaveform.unit` 10 passed。
+- 2026-12-08 batch 3：xsva unbounded delay、$rose/$fell/$stable/$changed/$isunknown/$onehot/$onehot0/$countones、explain --markdown、lint --property、assume/cover/inline assert；5 个测试；`xsva.core` 140 passed、`xsva.cli` 17 passed。
 - 待办：xentry、xwaveform、xsva、xcov、xverif_mcp、xverif_loop、C++ 各模块；最终重跑 coverage-fast/full。

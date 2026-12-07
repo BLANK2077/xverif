@@ -304,3 +304,34 @@ def test_non_parse_success_cannot_publish_emit():
             result={"properties": [], "assertions": []},
             emit="timeline-ir",
         )
+
+def test_explain_markdown_renders_semantic_sections(tmp_path):
+    result = _run(tmp_path, SOURCE, "explain", "--property", "p_req_ack", "--markdown")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith("# Property: p_req_ack")
+    assert "## Trigger" in result.stdout
+    assert "## Failure Conditions" in result.stdout
+    assert "ack must be true at cycle +1 to +4" in result.stdout
+
+
+def test_lint_property_scope_returns_closed_payload(tmp_path):
+    result = _run(tmp_path, SOURCE, "lint", "--property", "p_req_ack", "--json")
+    assert result.returncode == 0, result.stdout + result.stderr
+    payload = json.loads(result.stdout)
+    validate_response(payload, expected_action="lint")
+    assert payload["action"] == "lint"
+    _assert_analysis_contract(payload)
+
+
+def test_assume_cover_and_inline_assertions_are_listed(tmp_path):
+    source = SOURCE + """
+assume property (p_req_ack);
+cover property (p_req_ack);
+inline_assert: assert property (p_req_ack);
+"""
+    result = _run(tmp_path, source, "list")
+    assert result.returncode == 0, result.stderr
+    assert "assume" in result.stdout
+    assert "cover" in result.stdout
+    assert "inline_assert" in result.stdout
+
