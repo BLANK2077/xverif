@@ -4,14 +4,14 @@
       "components": {
         "python": {
           "branch": {
-            "covered": 3628,
-            "percent": 54.77,
-            "total": 6624
+            "covered": 3629,
+            "percent": 56.44,
+            "total": 6430
           },
           "line": {
-            "covered": 12177,
-            "percent": 67.41,
-            "total": 18065
+            "covered": 12182,
+            "percent": 68.91,
+            "total": 17679
           },
           "packages": {
             "mcp_ssh": {
@@ -42,14 +42,14 @@
             },
             "xcov": {
               "branch": {
-                "covered": 1563,
-                "percent": 58.63,
+                "covered": 1562,
+                "percent": 58.59,
                 "total": 2666
               },
               "files": 21,
               "line": {
-                "covered": 4843,
-                "percent": 71.84,
+                "covered": 4842,
+                "percent": 71.83,
                 "total": 6741
               }
             },
@@ -82,14 +82,14 @@
             "xsva": {
               "branch": {
                 "covered": 721,
-                "percent": 57.13,
-                "total": 1262
+                "percent": 67.51,
+                "total": 1068
               },
-              "files": 38,
+              "files": 31,
               "line": {
                 "covered": 2294,
-                "percent": 72.99,
-                "total": 3143
+                "percent": 83.21,
+                "total": 2757
               }
             },
             "xverif_loop": {
@@ -107,14 +107,14 @@
             },
             "xverif_mcp": {
               "branch": {
-                "covered": 185,
-                "percent": 38.7,
+                "covered": 187,
+                "percent": 39.12,
                 "total": 478
               },
               "files": 20,
               "line": {
-                "covered": 775,
-                "percent": 52.94,
+                "covered": 781,
+                "percent": 53.35,
                 "total": 1464
               }
             },
@@ -149,7 +149,7 @@
         }
       },
       "gate": "fast",
-      "generated_at": "2026-12-07T09:09:27.004366+00:00",
+      "generated_at": "2026-12-07T12:57:28.971106+00:00",
       "optional_components": [],
       "required_components": [
         "python",
