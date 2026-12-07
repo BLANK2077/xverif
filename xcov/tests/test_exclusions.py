@@ -667,3 +667,19 @@ def test_format_directory_check_write_and_idempotent(tmp_path):
 
     current = format_directory(str(root), write=True)
     assert all(item["status"] == "current" for item in current)
+
+def test_exclude_add_stale_reference_rolls_back_atomically():
+    dispatcher = _dispatcher()
+    stale = "xcovref.v1:" + "0" * 64
+    response = _request(
+        dispatcher,
+        "exclude.add",
+        {"coverage_refs": [{"coverage_ref": stale, "reason": "stale"}]},
+    )
+    assert response["ok"] is False
+    error = response["error"]
+    assert error["code"] == "EXCLUSION_APPLY_FAILED"
+    assert error["detail.atomic_result"] == "none_applied"
+    assert error["detail.rollback_performed"] is True
+    assert error["detail.successful_count"] == 0
+
