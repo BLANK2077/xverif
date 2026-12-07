@@ -1825,3 +1825,25 @@ def test_trace_driver_rejects_waveform_only_session(
     finally:
         _kill_all(cli_runner)
 
+@pytest.mark.session
+def test_session_list_shows_live_and_hides_closed(
+    resource_targets: dict,
+    cli_runner: CliRunner,
+) -> None:
+    name = "list_case"
+    opened = cli_runner.run(
+        _request("session.open", target=resource_targets["waveform"], args={"name": name})
+    )
+    assert opened.ok
+    try:
+        listed = cli_runner.run(_request("session.list", args={}))
+        assert listed.ok, listed.response
+        rows = listed.response["data"]["sessions"]
+        assert any(row.get("session_id") == name for row in rows), rows
+    finally:
+        _kill_all(cli_runner)
+    listed_after = cli_runner.run(_request("session.list", args={}))
+    assert listed_after.ok, listed_after.response
+    rows_after = listed_after.response["data"]["sessions"]
+    assert all(row.get("session_id") != name for row in rows_after), rows_after
+
