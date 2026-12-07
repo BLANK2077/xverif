@@ -781,3 +781,45 @@ class TestLoopSessionClose:
         assert "keep" not in manager.sessions
         assert manager.tombstones["keep"] is s
         assert s.state == "cleanup_partial"
+
+def test_manager_rejects_invalid_name_and_unknown_sessions(fake_xdebug_bin):
+    manager = McpSessionManager(
+        runtime=TEST_RUNTIME,
+        xdebug_bin=fake_xdebug_bin,
+        logger=TEST_LOGGER,
+    )
+    invalid = manager.open_session("1bad", fsdb="test.fsdb")
+    assert invalid["ok"] is False
+    assert invalid["error"]["code"] == "INVALID_SESSION_NAME"
+
+    required = manager.query(None, "value.at", {"signal": "clk"})
+    assert required["ok"] is False
+    assert required["error"]["code"] == "SESSION_REQUIRED"
+
+    for response in (
+        manager.query("missing", "value.at", {"signal": "clk"}),
+        manager.close_session("missing"),
+        manager.doctor_session("missing"),
+        manager.kill_session("missing"),
+    ):
+        assert response["ok"] is False
+        assert response["error"]["code"] == "SESSION_NOT_FOUND"
+
+
+def test_manager_lists_closed_sessions_as_tombstones(fake_xdebug_bin):
+    manager = McpSessionManager(
+        runtime=TEST_RUNTIME,
+        xdebug_bin=fake_xdebug_bin,
+        logger=TEST_LOGGER,
+    )
+    opened = manager.open_session("case", fsdb="test.fsdb")
+    assert opened["ok"] is True, opened
+    closed = manager.close_session("case")
+    assert closed["ok"] is True, closed
+
+    listed = manager.list_sessions(include_tombstones=True)
+    assert listed["ok"] is True
+    assert listed["summary"]["tombstone_count"] == 1
+    assert listed["tombstones"][0]["tombstone"] is True
+    assert listed["tombstones"][0]["state"] == "closed"
+
