@@ -80,7 +80,7 @@ def _npi_dispatcher(policy: str = "default") -> Dispatcher:
         "target": {"vdb": vdb},
         "args": {"name": "cov", "exclusion_policy": policy},
     })
-    assert response["ok"] is True, response
+    assert response["ok"] is True, response.get("error")
     _NPI_DISPATCHER = dispatcher
     return dispatcher
 
@@ -481,7 +481,7 @@ def test_csv_compile_publishes_four_files_and_loads_union(tmp_path, monkeypatch)
             "allow_absolute_path": True,
         },
     )
-    assert response["ok"] is True, response
+    assert response["ok"] is True, response.get("error")
     assert {path.name for path in output.iterdir()} == {
         "code.el",
         "functional.el",
@@ -499,7 +499,7 @@ def test_csv_apply_resolves_and_returns_setter_outcomes(tmp_path):
         "exclude.csv.apply",
         {"directory": str(root)},
     )
-    assert response["ok"] is True, response
+    assert response["ok"] is True, response.get("error")
     assert [row["status"] for row in response["data"]["items"]] == [
         "changed",
         "changed",
@@ -618,3 +618,52 @@ def test_format_directory_check_write_and_idempotent(tmp_path):
     current = format_directory(str(root), write=True)
     assert all(item["status"] == "current" for item in current)
 
+def test_csv_validate_reports_object_errors_and_truncation(tmp_path):
+    root = tmp_path / "coverage_exclusions"
+    _write_csvs(root)
+    code = root / "code_exclusions.csv"
+    code.write_text(
+        code.read_text(encoding="utf-8")
+        + "".join(
+            f"top,line,{99990 + index},,,unreachable\n"
+            for index in range(12)
+        ),
+        encoding="utf-8",
+    )
+
+    response = _request(
+        _dispatcher(),
+        "exclude.csv.validate",
+        {"directory": str(root)},
+    )
+    assert response["ok"] is True, response.get("error")
+    summary = response["summary"]
+    assert summary["total_count"] >= 11
+    assert summary["returned_count"] == 10
+    assert summary["response_truncated"] is True
+    assert summary["truncation_scopes"] == ["data.items"]
+    assert len(response["data"]["items"]) == 10
+
+
+def test_format_directory_check_write_and_idempotent(tmp_path):
+    root = tmp_path / "coverage_exclusions"
+    _write_csvs(root)
+    before = {
+        path.name: path.read_bytes()
+        for path in root.glob("*.csv")
+    }
+    checked = format_directory(str(root), write=False)
+    assert {item["status"] for item in checked} <= {"needs_format", "current"}
+    assert {
+        path.name: path.read_bytes()
+        for path in root.glob("*.csv")
+    } == before
+
+    written = format_directory(str(root), write=True)
+    assert any(item["status"] == "formatted" for item in written)
+    for path in root.glob("*.csv"):
+        content = path.read_text(encoding="utf-8")
+        assert "\r\n" not in content
+
+    current = format_directory(str(root), write=True)
+    assert all(item["status"] == "current" for item in current)

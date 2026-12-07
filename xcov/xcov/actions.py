@@ -1526,7 +1526,18 @@ class Dispatcher:
         if len(all_errors) > 10:
             summary["note"] += f" 另有 {len(all_errors) - 10} 条错误未显示。"
 
-        return ok_response(req, completeness_summary(len(shown), len(all_errors)), {"items": shown})
+        return ok_response(
+            req,
+            completeness_summary(
+                len(all_errors),
+                len(shown),
+                response_truncated=len(all_errors) > len(shown),
+                truncation_scopes=(
+                    ["data.items"] if len(all_errors) > len(shown) else []
+                ),
+            ),
+            {"items": shown},
+        )
 
     def _exclude_csv_apply(self, req: Json, sess) -> Json:
         documents, resolutions = _resolve_csv(req, sess)
