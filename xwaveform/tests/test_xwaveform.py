@@ -144,5 +144,94 @@ class XwaveformTest(unittest.TestCase):
         self.assertEqual(_plot_left(draw, signals, font), expected)
 
 
+    def test_value_y_positions_constant_and_unknown_samples(self):
+        constant = SignalData(
+            signal="top.const",
+            time_tick=np.array([0, 1, 2], dtype=np.uint64),
+            value_words=np.array([[5], [5], [5]], dtype=np.uint64),
+            known_words=np.array([[0xff], [0xff], [0xff]], dtype=np.uint64),
+            width=8, word_count=1, row_count=3,
+        )
+        ys, known = _value_y_positions(constant, high=10, low=30, mid=20)
+        self.assertTrue(known.all())
+        self.assertEqual(ys.tolist(), [20, 20, 20])
+
+        mixed = SignalData(
+            signal="top.mixed",
+            time_tick=np.array([0, 1, 2], dtype=np.uint64),
+            value_words=np.array([[0], [7], [3]], dtype=np.uint64),
+            known_words=np.array([[0xff], [0], [0xff]], dtype=np.uint64),
+            width=8, word_count=1, row_count=3,
+        )
+        ys, known = _value_y_positions(mixed, high=10, low=30, mid=20)
+        self.assertEqual(known.tolist(), [True, False, True])
+        self.assertEqual(int(ys[1]), int(ys[0]))
+        self.assertLess(int(ys[2]), int(ys[0]))
+
+    def test_render_all_unknown_samples_has_null_numeric_stats(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self._write_u64bin(root / "unknown.u64bin", [
+                (0, [0], [0]),
+                (128000, [1], [0]),
+                (256000, [2], [0]),
+            ])
+            manifest_path = self._write_manifest(root, [{
+                "index": 0, "signal": "top.unknown", "file": "unknown.u64bin",
+                "row_count": 3, "width": 8, "word_count": 1, "columns": 3,
+            }])
+            out = root / "unknown.jpg"
+            result = render_waveform(manifest_path, out, width=512)
+            self.assertTrue(out.exists())
+            stats = json.loads((out.with_suffix(".jpg.stats.json")).read_text())
+            signal = stats["signals"][0]
+            self.assertEqual(signal["known_sample_count"], 0)
+            self.assertEqual(signal["unknown_sample_count"], 3)
+            for key in ("min_hex", "max_hex", "mean", "mean_decimal"):
+                self.assertIsNone(signal[key], key)
+
+    def test_render_min_value_updates_after_first_sample(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self._write_u64bin(root / "min.u64bin", [
+                (0, [5], [0xff]),
+                (128000, [1], [0xff]),
+                (256000, [3], [0xff]),
+            ])
+            manifest_path = self._write_manifest(root, [{
+                "index": 0, "signal": "top.min", "file": "min.u64bin",
+                "row_count": 3, "width": 8, "word_count": 1, "columns": 3,
+            }])
+            out = root / "min.jpg"
+            render_waveform(manifest_path, out, width=512)
+            stats = json.loads((out.with_suffix(".jpg.stats.json")).read_text())
+            signal = stats["signals"][0]
+            self.assertEqual(signal["min_hex"], "0x1")
+            self.assertEqual(signal["max_hex"], "0x5")
+
+    def test_render_cursor_count_has_minimum_two(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self._write_u64bin(root / "sig.u64bin", [(0, [0], [1]), (256000, [1], [1])])
+            manifest_path = self._write_manifest(root, [{
+                "index": 0, "signal": "top.sig", "file": "sig.u64bin",
+                "row_count": 2, "width": 1, "word_count": 1, "columns": 2,
+            }])
+            result = render_waveform(manifest_path, root / "wave.jpg", width=512, cursor_count=1)
+            self.assertEqual(result["cursor_count"], 2)
+
+    def test_load_signal_unknown_name_raises_key_error(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self._write_u64bin(root / "sig.u64bin", [(0, [0], [1])])
+            manifest_path = self._write_manifest(root, [{
+                "index": 0, "signal": "top.sig", "file": "sig.u64bin",
+                "row_count": 1, "width": 1, "word_count": 1, "columns": 1,
+            }])
+            loaded = load_manifest(manifest_path)
+            with self.assertRaisesRegex(KeyError, "signal not found in manifest"):
+                load_signal(loaded, "top.missing")
+
+
 if __name__ == "__main__":
     unittest.main()
