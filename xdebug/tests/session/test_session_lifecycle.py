@@ -1733,6 +1733,22 @@ def test_list_delete_removes_index_and_rejects_out_of_range(
             )
         )
         assert created.ok, created.response
+        shown = cli_runner.run(
+            _request(
+                "list.show",
+                target={"session_id": name},
+                args={"name": "ops"},
+            )
+        )
+        assert shown.ok, shown.response
+        validated = cli_runner.run(
+            _request(
+                "list.validate",
+                target={"session_id": name},
+                args={"name": "ops"},
+            )
+        )
+        assert validated.ok, validated.response
         deleted = cli_runner.run(
             _request(
                 "list.delete",
