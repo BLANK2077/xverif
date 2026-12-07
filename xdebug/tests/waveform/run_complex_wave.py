@@ -1779,8 +1779,15 @@ def run_axi(xdebug, fsdb, sim_log=AXI_SIM_LOG, handshake_oracle_path=AXI_HANDSHA
                 require(loaded["data"]["config"]["sample_point"] == expected_sample_point,
                         "AXI config sample_point mismatch for {}".format(name))
 
-        r.query("axi.transaction.cursor", args={"name": "axi0", "op": "begin", "direction": "all"})
-        r.query("axi.transaction.cursor", args={"name": "axi0", "op": "next", "direction": "all"})
+        began = r.query("axi.transaction.cursor", args={"name": "axi0", "op": "begin", "direction": "all"})
+        advanced = r.query("axi.transaction.cursor", args={"name": "axi0", "op": "next", "direction": "all"})
+        returned = r.query("axi.transaction.cursor", args={"name": "axi0", "op": "prev", "direction": "all"})
+        require(began["summary"]["index"] == 1,
+                "AXI cursor begin index mismatch: {}".format(began["summary"]["index"]))
+        require(advanced["summary"]["index"] == 2,
+                "AXI cursor next index mismatch: {}".format(advanced["summary"]["index"]))
+        require(returned["summary"]["index"] == 1,
+                "AXI cursor prev index mismatch: {}".format(returned["summary"]["index"]))
         tr = {"begin": "0ns", "end": "200ms"}
         pair_cold = r.query(
             "axi.request_response_pair",
