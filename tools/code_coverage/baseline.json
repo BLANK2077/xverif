@@ -160,13 +160,13 @@
       "components": {
         "python": {
           "branch": {
-            "covered": 4769,
-            "percent": 74.1,
+            "covered": 4770,
+            "percent": 74.11,
             "total": 6436
           },
           "line": {
-            "covered": 15028,
-            "percent": 84.93,
+            "covered": 15031,
+            "percent": 84.95,
             "total": 17694
           },
           "packages": {
@@ -198,14 +198,14 @@
             },
             "xcov": {
               "branch": {
-                "covered": 1973,
-                "percent": 73.84,
+                "covered": 1974,
+                "percent": 73.88,
                 "total": 2672
               },
               "files": 21,
               "line": {
-                "covered": 5778,
-                "percent": 85.52,
+                "covered": 5781,
+                "percent": 85.57,
                 "total": 6756
               }
             },
@@ -305,20 +305,20 @@
         },
         "xdebug-cpp": {
           "branch": {
-            "covered": 52568,
-            "percent": 40.75,
+            "covered": 52714,
+            "percent": 40.86,
             "total": 129002
           },
           "line": {
-            "covered": 29038,
-            "percent": 78.25,
+            "covered": 29093,
+            "percent": 78.4,
             "total": 37108
           },
           "status": "ok"
         }
       },
       "gate": "nightly",
-      "generated_at": "2026-12-07T20:25:46.431508+00:00",
+      "generated_at": "2026-12-07T22:00:11.548642+00:00",
       "optional_components": [],
       "required_components": [
         "python",
