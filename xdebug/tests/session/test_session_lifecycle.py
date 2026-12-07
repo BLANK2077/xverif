@@ -1683,3 +1683,31 @@ def test_value_at_rejects_duplicate_canonical_times(
     finally:
         _kill_all(cli_runner)
 
+@pytest.mark.session
+def test_value_at_missing_signal_returns_signal_not_found(
+    resource_targets: dict,
+    cli_runner: CliRunner,
+) -> None:
+    name = "missing_signal"
+    opened = cli_runner.run(
+        _request("session.open", target=resource_targets["waveform"], args={"name": name})
+    )
+    assert opened.ok
+    try:
+        response = cli_runner.run(
+            _request(
+                "value.at",
+                target={"session_id": name},
+                args={
+                    "signal": "ai_complex_top.missing_signal",
+                    "time": "75ns",
+                    "clock": "ai_complex_top.clk",
+                },
+            )
+        )
+        assert response.ok is False
+        assert response.response["error"]["code"] == "SIGNAL_NOT_FOUND"
+        assert response.response["error"]["invalid_arg"] == "args.signal"
+    finally:
+        _kill_all(cli_runner)
+
