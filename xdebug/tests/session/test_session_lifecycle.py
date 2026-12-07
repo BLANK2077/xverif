@@ -1974,6 +1974,18 @@ def test_signal_changes_rejects_inverted_time_range(
     )
     assert opened.ok
     try:
+        valid = cli_runner.run(
+            _request(
+                "signal.changes",
+                target={"session_id": name},
+                args={
+                    "signal": "ai_complex_top.sig_a",
+                    "time_range": {"begin": "0ns", "end": "400ns"},
+                },
+            )
+        )
+        assert valid.ok, valid.response
+        assert isinstance(valid.response["data"]["changes"], list)
         response = cli_runner.run(
             _request(
                 "signal.changes",
