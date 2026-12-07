@@ -1491,3 +1491,26 @@ def test_npi_init_failure_without_license_env_returns_advisory_and_xout_diagnost
     assert "failure_phase" in opened.stdout_raw and "npi_init" in opened.stdout_raw
     assert "diagnostic_log" in opened.stdout_raw and "engine_npi_startup" in opened.stdout_raw
     assert "LICENSE_ENV_NOT_EXPLICIT" in opened.stdout_raw
+
+@pytest.mark.session
+def test_session_gc_removes_idle_unreachable_session(
+    xverif_fixture,
+    isolated_home: Path,
+    cli_runner: CliRunner,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fsdb = xverif_fixture("xdebug.ai_complex_wave") / "out/waves.fsdb"
+    session_id = "idle_gc"
+    _write_unreachable_remote_record(isolated_home, session_id, fsdb)
+    record = _registry_session(isolated_home, session_id)
+    record["last_active"] = int(time.time()) - 100
+    _write_registry_session(isolated_home, record)
+
+    monkeypatch.setenv("XDEBUG_SESSION_IDLE_TIMEOUT_SEC", "1")
+    gc = cli_runner.run(_request("session.gc"))
+    assert gc.ok
+    assert gc.response["summary"]["removed_count"] == 1
+    removed = gc.response["data"]["removed"][0]
+    assert removed["removed_session"]["session_id"] == session_id
+    assert removed["reason"] == "idle_timeout"
+
