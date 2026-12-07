@@ -36,6 +36,7 @@ pythonpath = [
 testpaths = [
   "skills/tests",
   "testinfra/tests",
+  "tools/code_coverage/tests",
   "xbit/tests",
   "xentry/tests",
   "xloc/tests",

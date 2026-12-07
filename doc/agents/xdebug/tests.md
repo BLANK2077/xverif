@@ -7,16 +7,18 @@
 ```bash
 python3 tools/create_python_environment.py
 conda activate ./.conda-xverif
+export XVERIF_TEST_EXECUTION_ENV=host  # fast 已包含真实 NPI 集成套件，必须在 host 上运行
 python3 tools/check_test_environment.py --gate fast
+make -C xdebug
 pytest --xverif-gate fast
-export XVERIF_TEST_EXECUTION_ENV=host  # 仅在已经进入沙箱外 host 后设置
+python3 tools/check_test_environment.py --gate regression
 pytest --xverif-gate regression -n auto
 pytest --xverif-gate nightly -n auto
 ```
 
 依赖以 suite 为检查边界。focused suite 只检查自己的 capability 与 Fixture；普通 gate 消费缓存时不检查 Fixture builder 的 VCS/VIP/XIF 构建依赖。构建依赖只在对应 prepare/validation 前检查。
 
-- `fast`：static/unit/component 中的 hermetic 测试，不启动 NPI、VCS、VIP、MCP 子进程。
+- `fast`：本地 host 门禁，包含 Python unit、CLI smoke、C++ 单测和真实 NPI 集成；需要 NPI license、`VERDI_HOME`、已缓存 Fixture 和已构建的 xdebug，不启动 VCS/simv。
 - `regression`：全部 required deterministic fast/medium suite；可读取缓存 FSDB/daidir，但不生成。
 - `nightly`：包含 regression，并增加 VIP、active-trace、xif-event、xsva VCS 和 optional real LSF/Slurm。
 - 裸 `pytest`、未知 suite、互斥操作组合都是 usage error。

@@ -115,3 +115,11 @@ not_push_skill.md
 
 *.log
 *~
+
+# Code coverage artifacts
+.coverage
+.coverage.*
+*.gcda
+*.gcno
+!tools/code_coverage/tests/
+!tools/code_coverage/tests/*.py

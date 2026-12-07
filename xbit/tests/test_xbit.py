@@ -56,7 +56,9 @@ class CheckTests(unittest.TestCase):
 class CliTests(unittest.TestCase):
     def run_cli(self, *args):
         env = os.environ.copy()
-        env["PYTHONPATH"] = str(SRC)
+        env["PYTHONPATH"] = os.pathsep.join(
+            part for part in (str(SRC), env.get("PYTHONPATH", "")) if part
+        )
         proc = subprocess.run(
             [sys.executable, "-m", "xbit.cli", *args],
             cwd=str(ROOT),
@@ -141,7 +143,9 @@ class CliTests(unittest.TestCase):
 
     def test_agent_stdio(self):
         env = os.environ.copy()
-        env["PYTHONPATH"] = str(SRC)
+        env["PYTHONPATH"] = os.pathsep.join(
+            part for part in (str(SRC), env.get("PYTHONPATH", "")) if part
+        )
         request = {"id": 7, "method": "xbit.eval", "params": {"expr": "8'shff >>> 1"}}
         proc = subprocess.run(
             [sys.executable, "-m", "xbit.cli", "agent", "serve", "--stdio"],

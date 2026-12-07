@@ -1,0 +1,161 @@
+{
+  "profiles": {
+    "fast": {
+      "components": {
+        "python": {
+          "branch": {
+            "covered": 3628,
+            "percent": 54.77,
+            "total": 6624
+          },
+          "line": {
+            "covered": 12177,
+            "percent": 67.41,
+            "total": 18065
+          },
+          "packages": {
+            "mcp_ssh": {
+              "branch": {
+                "covered": 34,
+                "percent": 54.84,
+                "total": 62
+              },
+              "files": 6,
+              "line": {
+                "covered": 152,
+                "percent": 43.43,
+                "total": 350
+              }
+            },
+            "xbit": {
+              "branch": {
+                "covered": 227,
+                "percent": 55.91,
+                "total": 406
+              },
+              "files": 11,
+              "line": {
+                "covered": 751,
+                "percent": 70.19,
+                "total": 1070
+              }
+            },
+            "xcov": {
+              "branch": {
+                "covered": 1563,
+                "percent": 58.63,
+                "total": 2666
+              },
+              "files": 21,
+              "line": {
+                "covered": 4843,
+                "percent": 71.84,
+                "total": 6741
+              }
+            },
+            "xentry": {
+              "branch": {
+                "covered": 234,
+                "percent": 72.22,
+                "total": 324
+              },
+              "files": 9,
+              "line": {
+                "covered": 723,
+                "percent": 87.21,
+                "total": 829
+              }
+            },
+            "xloc": {
+              "branch": {
+                "covered": 217,
+                "percent": 71.38,
+                "total": 304
+              },
+              "files": 11,
+              "line": {
+                "covered": 560,
+                "percent": 84.85,
+                "total": 660
+              }
+            },
+            "xsva": {
+              "branch": {
+                "covered": 721,
+                "percent": 57.13,
+                "total": 1262
+              },
+              "files": 38,
+              "line": {
+                "covered": 2294,
+                "percent": 72.99,
+                "total": 3143
+              }
+            },
+            "xverif_loop": {
+              "branch": {
+                "covered": 399,
+                "percent": 38.15,
+                "total": 1046
+              },
+              "files": 28,
+              "line": {
+                "covered": 1848,
+                "percent": 52.1,
+                "total": 3547
+              }
+            },
+            "xverif_mcp": {
+              "branch": {
+                "covered": 185,
+                "percent": 38.7,
+                "total": 478
+              },
+              "files": 20,
+              "line": {
+                "covered": 775,
+                "percent": 52.94,
+                "total": 1464
+              }
+            },
+            "xwaveform": {
+              "branch": {
+                "covered": 48,
+                "percent": 63.16,
+                "total": 76
+              },
+              "files": 4,
+              "line": {
+                "covered": 231,
+                "percent": 88.51,
+                "total": 261
+              }
+            }
+          },
+          "status": "ok"
+        },
+        "xdebug-cpp": {
+          "branch": {
+            "covered": 42005,
+            "percent": 32.56,
+            "total": 129002
+          },
+          "line": {
+            "covered": 23313,
+            "percent": 62.82,
+            "total": 37108
+          },
+          "status": "ok"
+        }
+      },
+      "gate": "fast",
+      "generated_at": "2026-12-07T09:09:27.004366+00:00",
+      "optional_components": [],
+      "required_components": [
+        "python",
+        "xdebug-cpp"
+      ]
+    }
+  },
+  "schema_version": 1
+}

@@ -318,7 +318,9 @@ def test_all_runtime_actions_emit_native_xout(
             assert not result.timed_out
             if result.returncode != 0:
                 semantic_failures.append(
-                    f"{case.action}: runtime returncode={result.returncode}"
+                    f"{case.action}: runtime returncode={result.returncode}\n"
+                    f"stderr: {result.stderr.decode('utf-8', errors='replace')}\n"
+                    f"stdout: {result.stdout[:1000].decode('utf-8', errors='replace')}"
                 )
                 continue
             assert result.stdout.startswith(

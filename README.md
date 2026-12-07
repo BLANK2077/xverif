@@ -228,15 +228,25 @@ Makefiles remain responsible for builds. Tests have one public entry point: the 
 ```bash
 python3 tools/create_python_environment.py
 conda activate ./.conda-xverif
+
+# fast includes real NPI integration suites; enter the licensed host first.
+export XVERIF_TEST_EXECUTION_ENV=host
 python3 tools/check_test_environment.py --gate fast
 make -C xdebug
 pytest --xverif-gate fast
 
-# Set this only after entering the host environment outside a sandbox.
-export XVERIF_TEST_EXECUTION_ENV=host
 python3 tools/check_test_environment.py --gate regression
 pytest --xverif-gate regression -n auto
 pytest --xverif-gate nightly -n auto
+```
+
+Code coverage:
+
+```bash
+# Both profiles require the licensed host; full runs the nightly gate.
+make coverage-fast
+make coverage-full
+make coverage-check
 ```
 
 Explicit fixture preparation and validation:
@@ -259,7 +269,7 @@ wall-clock time and per-suite aggregate duration. The terminal summary lists the
 
 Dependency checks are isolated by suite: a focused suite never checks Vim/Neovim, NPI, VIP, VCS, or LSF dependencies belonging to other suites. Normal gates check only runtime dependencies and already published fixtures; VCS/VIP/XIF build dependencies are checked only before the matching prepare or validation. `xloc.nvim` requires `nvim` on `PATH`, so keep `~/.local/bin` visible after activating the Conda environment.
 
-Dependency checks are isolated by suite. The `fast` gate is hermetic and starts no external EDA process. Gates or fixture operations involving NPI, MCP processes, VCS, or real databases must run in a properly licensed host environment outside the sandbox. `XVERIF_TEST_EXECUTION_ENV=host` records execution evidence; it does not elevate privileges or switch environments. A missing required fixture is an error with an explicit preparation command; tests never silently prepare, skip, or switch backends. Bare `pytest` is a usage error. See [`doc/agents/xdebug/tests.md`](doc/agents/xdebug/tests.md) for the full contract.
+Dependency checks are isolated by suite. The `fast` gate now runs on a licensed host: it includes real NPI integration suites, C++ unit binaries and CLI smoke tests, so it requires `VERDI_HOME`, an NPI license, cached fixtures and a built xdebug. It never starts VCS or `simv`. Gates or fixture operations involving NPI, MCP processes, VCS, or real databases must run in a properly licensed host environment outside the sandbox. `XVERIF_TEST_EXECUTION_ENV=host` records execution evidence; it does not elevate privileges or switch environments. A missing required fixture is an error with an explicit preparation command; tests never silently prepare, skip, or switch backends. Bare `pytest` is a usage error. See [`doc/agents/xdebug/tests.md`](doc/agents/xdebug/tests.md) and [`doc/agents/code-coverage.md`](doc/agents/code-coverage.md) for the full contracts.
 
 ## Documentation
 

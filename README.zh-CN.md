@@ -310,13 +310,25 @@ transport 有意义，那是另一套机制。完整配置项与排障顺序见 
 ```bash
 python3 tools/create_python_environment.py
 conda activate ./.conda-xverif
+
+# fast 已包含真实 NPI 集成套件，必须先进入带 license 的 host。
+export XVERIF_TEST_EXECUTION_ENV=host
 python3 tools/check_test_environment.py --gate fast
 make -C xdebug
 pytest --xverif-gate fast
-export XVERIF_TEST_EXECUTION_ENV=host  # 仅在已经进入沙箱外 host 后设置
+
 python3 tools/check_test_environment.py --gate regression
 pytest --xverif-gate regression -n auto
 pytest --xverif-gate nightly -n auto
+```
+
+代码覆盖率：
+
+```bash
+# 两个 profile 都需要 host；full 跑 nightly gate。
+make coverage-fast
+make coverage-full
+make coverage-check
 ```
 
 显式准备或校验数据库 Fixture：
@@ -336,7 +348,7 @@ builder/probe phase。
 
 依赖检查按 suite 隔离：focused suite 不会检查其它 suite 的 Vim/Neovim、NPI、VIP、VCS 或 LSF 依赖。普通 gate 只检查运行依赖和已发布 Fixture；VCS/VIP/XIF 构建依赖只在对应 prepare/validation 前检查。`xloc.nvim` 要求 `nvim` 在 `PATH` 中；本机安装在 `~/.local/bin` 时应确保 Conda 激活后仍保留该目录。
 
-`fast` 是无外部 EDA 进程的 hermetic 门禁；`regression`、`nightly`、fixture prepare/validation 涉及 NPI、MCP 进程或 VCS 时必须在沙箱外执行。`XVERIF_TEST_EXECUTION_ENV=host` 只记录执行证据，不会提升权限或切换环境。cache miss 对 required suite 是 ERROR，并给出精确 prepare 命令；不会自动 prepare、SKIP 或切换 backend。裸 `pytest` 是 usage error。完整合同见 [`doc/agents/xdebug/tests.md`](doc/agents/xdebug/tests.md)。
+`fast` 是本地 host 门禁：包含真实 NPI 集成套件、C++ 单测和 CLI smoke，因此需要 `VERDI_HOME`、NPI license、已缓存 Fixture 和已构建的 xdebug；它不启动 VCS/simv。`regression`、`nightly`、fixture prepare/validation 涉及 NPI、MCP 进程或 VCS 时同样必须在沙箱外执行。`XVERIF_TEST_EXECUTION_ENV=host` 只记录执行证据，不会提升权限或切换环境。cache miss 对 required suite 是 ERROR，并给出精确 prepare 命令；不会自动 prepare、SKIP 或切换 backend。裸 `pytest` 是 usage error。完整合同见 [`doc/agents/xdebug/tests.md`](doc/agents/xdebug/tests.md) 和 [`doc/agents/code-coverage.md`](doc/agents/code-coverage.md)。
 
 ## 文档入口
 

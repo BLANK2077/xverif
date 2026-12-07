@@ -18,6 +18,7 @@ suites:
     capabilities: [child_process]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: fast, estimate_sec: 2}
 
   - id: xbit.sv_oracle
@@ -40,6 +41,7 @@ suites:
     capabilities: [child_process]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: fast, estimate_sec: 2}
 
   - id: xloc.unit
@@ -106,6 +108,7 @@ suites:
     capabilities: [child_process]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: fast, estimate_sec: 3}
 
   - id: xcov.cpp_parity
@@ -254,6 +257,7 @@ suites:
     capabilities: [child_process]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 2}
 
   - id: xdebug.static
@@ -288,6 +292,7 @@ suites:
     capabilities: [child_process]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 5}
 
   - id: xsva.core
@@ -309,6 +314,7 @@ suites:
     capabilities: [child_process]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 5}
 
   - id: xsva.vcs
@@ -467,6 +473,7 @@ suites:
     capabilities: [child_process]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 20}
     timeouts: {execute_sec: 180, cleanup_sec: 20}
 
@@ -567,6 +574,7 @@ suites:
     capabilities: [child_process]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: fast, estimate_sec: 3}
 
   - id: xdebug.cpp_unit
@@ -577,9 +585,10 @@ suites:
     runner:
       kind: command
       argv: [python3, testinfra/leaf/run_xdebug_cpp_units.py]
-    capabilities: [child_process, make, gxx]
+    capabilities: [child_process, make, gxx, npi]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 90}
     resources: {cpu: 1, memory_mb: 2048, tokens: [xdebug_build]}
     timeouts: {execute_sec: 600, cleanup_sec: 20}
@@ -594,6 +603,7 @@ suites:
     capabilities: [child_process, npi]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 40}
     timeouts: {execute_sec: 180, cleanup_sec: 20}
 
@@ -607,6 +617,7 @@ suites:
     capabilities: [child_process, npi, uds]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 30}
     timeouts: {execute_sec: 240, cleanup_sec: 30}
 
@@ -658,6 +669,7 @@ suites:
     capabilities: [npi, fsdb]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 15}
 
   - id: xdebug.synthetic_existing
@@ -670,6 +682,7 @@ suites:
     capabilities: [child_process, npi, fsdb, daidir]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 30}
 
   - id: xdebug.stream
@@ -682,6 +695,7 @@ suites:
     capabilities: [npi, fsdb]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 20}
 
   - id: xdebug.value_reader
@@ -697,6 +711,7 @@ suites:
     capabilities: [child_process, npi, fsdb]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 20}
     timeouts: {execute_sec: 180, cleanup_sec: 20}
 
@@ -725,6 +740,7 @@ suites:
     capabilities: [npi, fsdb, daidir]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 10}
     resources: {cpu: 1, memory_mb: 1024, tokens: [verdi_npi]}
     timeouts: {execute_sec: 60, cleanup_sec: 10}
@@ -805,6 +821,7 @@ suites:
     capabilities: [child_process, npi, daidir]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 45}
     timeouts: {execute_sec: 300, cleanup_sec: 30}
 
@@ -922,6 +939,7 @@ suites:
     capabilities: [child_process, npi, fsdb, daidir]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: fast, estimate_sec: 20}
     timeouts: {execute_sec: 180, cleanup_sec: 20}
 
@@ -993,3 +1011,13 @@ suites:
     cost: {class: slow, estimate_sec: 180}
     resources: {cpu: 1, memory_mb: 4096, tokens: [verdi_npi]}
     timeouts: {execute_sec: 600, cleanup_sec: 30}
+
+  - id: tools.code_coverage
+    owner: tools
+    level: unit
+    intent: [contract]
+    domains: [code-coverage]
+    runner: {kind: pytest, path: tools/code_coverage/tests}
+    hermetic: true
+    deterministic: true
+    cost: {class: fast, estimate_sec: 5}

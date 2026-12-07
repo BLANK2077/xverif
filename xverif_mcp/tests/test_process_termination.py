@@ -26,7 +26,7 @@ def _pid_state(pid: int) -> str | None:
     try:
         with open(f"/proc/{pid}/stat", "r", encoding="utf-8") as handle:
             text = handle.read()
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return None
     return text.rsplit(") ", 1)[-1].split(" ", 1)[0]
 

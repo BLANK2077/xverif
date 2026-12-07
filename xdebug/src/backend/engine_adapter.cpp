@@ -14,7 +14,12 @@ namespace xdebug {
 namespace {
 
 const int kDirectResourceTerminationGraceMs = 5000;
-const int kSessionDiagnosticCompletionGraceMs = 250;
+// The helper enforces the public deadline on its session socket.  Give it a
+// diagnostic completion window large enough for a cold or instrumented engine
+// to persist the timeout event and serialize the canonical error before the
+// parent kills it.  250ms was insufficient for -O0 --coverage builds, where
+// process startup alone can take seconds.
+const int kSessionDiagnosticCompletionGraceMs = 5000;
 
 std::string request_session_id_for_log(const Json& request) {
     Json target = request.value("target", Json::object());

@@ -7,9 +7,19 @@ BUILD = build
 EXE   = bin/xcov
 
 OPT ?= -O2
+
+# Code coverage instrumentation is opt-in; ordinary builds must not change.
+COVERAGE ?= 0
+ifeq ($(COVERAGE),1)
+COVERAGE_CXXFLAGS = --coverage -O0 -g
+else
+COVERAGE_CXXFLAGS =
+endif
+
 CXXFLAGS = $(COMMON_CXXFLAGS) $(OPT) -g -pthread \
            -I$(BUILD) -Isrc \
-           -isystem $(TOP)/xdebug/third_party
+           -isystem $(TOP)/xdebug/third_party \
+           $(COVERAGE_CXXFLAGS)
 
 LDFLAGS = -pthread -ldl -lcrypto -lstdc++fs
 

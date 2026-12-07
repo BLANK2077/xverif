@@ -1,4 +1,4 @@
-.PHONY: all xdebug xbit xentry xloc xcov xwaveform clean install-all-skill remove-legacy-xverif-skills install-xverif-skill install-xverif-admin-skill install-xwiki-skill install-x-npi-skill install-xsimdebug-skill _install-agent-skill
+.PHONY: all xdebug xbit xentry xloc xcov xwaveform clean install-all-skill remove-legacy-xverif-skills install-xverif-skill install-xverif-admin-skill install-xwiki-skill install-x-npi-skill install-xsimdebug-skill _install-agent-skill coverage-fast coverage-full coverage-check
 
 PYTHON ?= python3
 
@@ -102,3 +102,15 @@ clean:
 	$(MAKE) -C xentry clean
 	$(MAKE) -C xloc clean
 	$(MAKE) -C xwaveform clean
+
+# Code coverage requires the repository Python environment (coverage/gcovr).
+COVERAGE_PYTHON ?= $(if $(wildcard $(abspath .conda-xverif/bin/python)),$(abspath .conda-xverif/bin/python),python3)
+
+coverage-fast:
+	$(COVERAGE_PYTHON) tools/code_coverage/run_code_coverage.py --profile fast $(COVERAGE_ARGS)
+
+coverage-full:
+	$(COVERAGE_PYTHON) tools/code_coverage/run_code_coverage.py --profile full $(COVERAGE_ARGS)
+
+coverage-check:
+	$(COVERAGE_PYTHON) tools/code_coverage/check_thresholds.py

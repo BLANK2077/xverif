@@ -228,7 +228,9 @@ class ContractTests(unittest.TestCase):
 class CliTests(unittest.TestCase):
     def run_cli_proc(self, *args, input_text=None, check=False):
         env = os.environ.copy()
-        env["PYTHONPATH"] = str(SRC)
+        env["PYTHONPATH"] = os.pathsep.join(
+            part for part in (str(SRC), env.get("PYTHONPATH", "")) if part
+        )
         return subprocess.run(
             [sys.executable, "-m", "xentry.cli", *args],
             cwd=str(ROOT),
@@ -271,7 +273,9 @@ class CliTests(unittest.TestCase):
     def test_xout_default(self):
         request = {"api_version": "xentry.v1", "action": "explain", "config": CONFIG}
         env = os.environ.copy()
-        env["PYTHONPATH"] = str(SRC)
+        env["PYTHONPATH"] = os.pathsep.join(
+            part for part in (str(SRC), env.get("PYTHONPATH", "")) if part
+        )
         proc = subprocess.run(
             [sys.executable, "-m", "xentry.cli", json.dumps(request)],
             cwd=str(ROOT),

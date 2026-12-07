@@ -69,7 +69,7 @@ CASES = (
     case("list.add", "W", {"name": "basic_add", "signal": "ai_complex_top.hs_valid"}, "list", "list/signal"),
     case("list.create", "W", {"name": "primary_list", "signals": ["ai_complex_top.sig_a", "ai_complex_top.sig_b"]}, error_family="list/signal"),
     case("list.delete", "W", {"name": "basic_delete", "index": 2}, "list", "list/index"),
-    case("list.export", "W", {"name": "basic_export", "time_range": {"begin": "0ns", "end": "400ns"}, "output": {"path": "$TMP/list_export", "file_format": "u64bin"}}, "list", "list/output/time"),
+    case("list.export", "W", {"name": "basic_export", "time_range": {"begin": "100ns", "end": "400ns"}, "output": {"path": "$TMP/list_export", "file_format": "u64bin"}}, "list", "list/output/time"),
     case("list.first_change", "W", {"name": "basic_first_change", "time_range": {"begin": "0ns", "end": "120ns"}}, "list", "list/time"),
     case("list.load", "W", {"config": {"lists": [{"name": "loaded", "signals": ["ai_complex_top.sig_a", "ai_complex_top.sig_b"]}]}}, error_family="config/signal"),
     case("list.show", "W", {"name": "basic_show"}, "list", "list"),

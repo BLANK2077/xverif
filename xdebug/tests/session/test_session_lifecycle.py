@@ -1181,6 +1181,11 @@ def test_session_file_query_timeout_retains_terminated_tombstone(
 ) -> None:
     session_id = "hung_file"
     file_dir = tmp_path / "hung-file-exchange"
+    # Pre-create the exchange layout so the timeout is exercised while waiting
+    # for a response, not while creating the request files.  Instrumented
+    # builds are slower and used to fall into the transport-failed branch,
+    # which legitimately has no cancellation containment fields.
+    file_dir.mkdir(parents=True, exist_ok=True)
     _write_registry_session(
         isolated_home,
         {
@@ -1200,9 +1205,9 @@ def test_session_file_query_timeout_retains_terminated_tombstone(
                     target={"session_id": session_id},
                     args=_wave_value_at_args(),
                 ),
-                "limits": {"timeout_ms": 100},
+                "limits": {"timeout_ms": 5000},
             },
-            timeout_sec=5.0,
+            timeout_sec=15.0,
         )
 
         assert not result.timed_out
