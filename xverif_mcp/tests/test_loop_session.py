@@ -150,6 +150,11 @@ def fake_xdebug_bin(tmp_path):
 
 
 @pytest.fixture
+def loop_tool_bin(fake_xdebug_bin):
+    return fake_xdebug_bin
+
+
+@pytest.fixture
 def session(fake_xdebug_bin):
     s = XdebugLoopSession(
         alias="test",
@@ -782,10 +787,10 @@ class TestLoopSessionClose:
         assert manager.tombstones["keep"] is s
         assert s.state == "cleanup_partial"
 
-def test_manager_rejects_invalid_name_and_unknown_sessions(fake_xdebug_bin):
+def test_manager_rejects_invalid_name_and_unknown_sessions(loop_tool_bin):
     manager = McpSessionManager(
         runtime=TEST_RUNTIME,
-        xdebug_bin=fake_xdebug_bin,
+        xdebug_bin=loop_tool_bin,
         logger=TEST_LOGGER,
     )
     invalid = manager.open_session("1bad", fsdb="test.fsdb")
@@ -806,10 +811,10 @@ def test_manager_rejects_invalid_name_and_unknown_sessions(fake_xdebug_bin):
         assert response["error"]["code"] == "SESSION_NOT_FOUND"
 
 
-def test_manager_lists_closed_sessions_as_tombstones(fake_xdebug_bin):
+def test_manager_lists_closed_sessions_as_tombstones(loop_tool_bin):
     manager = McpSessionManager(
         runtime=TEST_RUNTIME,
-        xdebug_bin=fake_xdebug_bin,
+        xdebug_bin=loop_tool_bin,
         logger=TEST_LOGGER,
     )
     opened = manager.open_session("case", fsdb="test.fsdb")
