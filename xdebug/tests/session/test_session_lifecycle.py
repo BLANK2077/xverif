@@ -1665,11 +1665,22 @@ def test_session_open_run_manifest_provenance_and_mismatch(
     extra_path = tmp_path / "extra-manifest.json"
     extra_path.write_text(json.dumps(extra), encoding="utf-8")
 
+    size_mismatch = json.loads(manifest.read_text(encoding="utf-8"))
+    size_mismatch["resources"]["fsdb"]["size_bytes"] += 1
+    size_path = tmp_path / "size-manifest.json"
+    size_path.write_text(json.dumps(size_mismatch), encoding="utf-8")
+    resource_extra = json.loads(manifest.read_text(encoding="utf-8"))
+    resource_extra["resources"]["fsdb"]["unknown_resource_field"] = True
+    resource_extra_path = tmp_path / "resource-extra-manifest.json"
+    resource_extra_path.write_text(json.dumps(resource_extra), encoding="utf-8")
+
     for index, (label, candidate) in enumerate((
         ("missing", missing_manifest),
         ("invalid-json", invalid_json),
         ("draft", draft_path),
         ("extra-root", extra_path),
+        ("size-mismatch", size_path),
+        ("extra-resource-field", resource_extra_path),
     )):
         bad = cli_runner.run(
             _request(
