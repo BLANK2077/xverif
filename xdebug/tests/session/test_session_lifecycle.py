@@ -1563,6 +1563,19 @@ def test_log_doctor_tail_bundle_and_error_exit_codes(
         with tarfile.open(bundle, "r:gz") as archive:
             assert archive.getnames()
 
+        redacted = tmp_path / "redacted.tar.gz"
+        redacted_proc = subprocess.run(
+            [
+                str(xdebug_bin), "log", "bundle", "--session", name,
+                "--out", str(redacted), "--redact",
+            ],
+            text=True, capture_output=True, env=env, cwd=str(repo_root), timeout=30,
+        )
+        assert redacted_proc.returncode == 0, redacted_proc.stderr
+        assert redacted.is_file()
+        with tarfile.open(redacted, "r:gz") as archive:
+            assert archive.getnames()
+
         for args in (
             ["log", "doctor"],
             ["log", "bundle", "--session", name],

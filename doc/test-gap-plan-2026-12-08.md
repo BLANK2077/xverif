@@ -343,6 +343,7 @@
 - 2026-12-08 batch 12：APB VIP `apb.transaction.cursor` begin/next/prev 往返，断言 index 1→2→1；`xdebug.apb_vip` 1 passed（nightly）。
 - 2026-12-08 batch 13：`stream.export` 非法 kind 与非法 file_format 反向用例，断言 INVALID_ARGUMENT/INVALID_REQUEST/SCHEMA_INVALID 及 invalid_arg；`xdebug.stream` 2 passed（fast）。
 - 2026-12-08 batch 14：`exclude.csv.validate` 超过 10 条错误时的 total/returned/truncation_scopes 计数修正，并增加 12 条 object-not-found 行的截断测试；`xcov.unit` 189 passed（fast）。
+- 2026-12-08 batch 15：xdebug `log bundle --redact` 路径，校验 redacted tar 生成与成员；`xdebug.session` 43 passed（regression）。
 - 待办：xentry、xwaveform、xsva、xcov、xverif_mcp、xverif_loop、C++ 各模块；最终重跑 coverage-fast/full。
 - 2026-12-08 checkpoint：批次 1-4 后全仓 `pytest --xverif-gate fast` 1228 passed（709 deselected）；剩余 xcov、xverif_loop、C++ 各模块与部分 medium/low test_gap。
 - 2026-12-08 覆盖率 checkpoint：批次 1-6 后 Python fast 覆盖率 71.01%（17694 行中 12565 覆盖，分支 59.09%），较 batch 前 68.91% 提升 2.10pp；该次运行仅 no-fake policy 失败，已调整 session manager 测试 fixture 后通过。
