@@ -358,6 +358,7 @@
 - 2026-12-08 batch 27：`list.add` 成功、重复添加（CONFIG_ALREADY_EXISTS）、未知 signal（SIGNAL_NOT_FOUND），与 list.show/validate/delete 组合；`xdebug.session` 47 passed。
 - 2026-12-08 batch 28：waveform-only session 调 `trace.driver` 断言 `INVALID_REQUEST`（设计动作不接受纯波形会话）；`xdebug.session` 48 passed（regression）。
 - 2026-12-08 batch 29：`session.list` 活跃 session 可见、force close 后同名不再出现；`xdebug.session` 49 passed（regression）。
+- 2026-12-08 batch 30：`list.export` 实际写出 artifact（文件或目录非空），list.create→export 端到端；`xdebug.session` 50 passed（regression）。
 - 待办：xentry、xwaveform、xsva、xcov、xverif_mcp、xverif_loop、C++ 各模块；最终重跑 coverage-fast/full。
 - 2026-12-08 checkpoint：批次 1-4 后全仓 `pytest --xverif-gate fast` 1228 passed（709 deselected）；剩余 xcov、xverif_loop、C++ 各模块与部分 medium/low test_gap。
 - 2026-12-08 覆盖率 checkpoint：批次 1-6 后 Python fast 覆盖率 71.01%（17694 行中 12565 覆盖，分支 59.09%），较 batch 前 68.91% 提升 2.10pp；该次运行仅 no-fake policy 失败，已调整 session manager 测试 fixture 后通过。

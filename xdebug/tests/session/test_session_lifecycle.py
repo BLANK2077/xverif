@@ -1847,3 +1847,48 @@ def test_session_list_shows_live_and_hides_closed(
     rows_after = listed_after.response["data"]["sessions"]
     assert all(row.get("session_id") != name for row in rows_after), rows_after
 
+@pytest.mark.session
+def test_list_export_writes_artifact(
+    resource_targets: dict,
+    cli_runner: CliRunner,
+    tmp_path: Path,
+) -> None:
+    name = "list_export"
+    opened = cli_runner.run(
+        _request("session.open", target=resource_targets["waveform"], args={"name": name})
+    )
+    assert opened.ok
+    try:
+        created = cli_runner.run(
+            _request(
+                "list.create",
+                target={"session_id": name},
+                args={
+                    "name": "ops",
+                    "signals": ["ai_complex_top.sig_a", "ai_complex_top.sig_b"],
+                },
+            )
+        )
+        assert created.ok, created.response
+        output = tmp_path / "ops.u64bin"
+        exported = cli_runner.run(
+            _request(
+                "list.export",
+                target={"session_id": name},
+                args={
+                    "name": "ops",
+                    "time_range": {"begin": "100ns", "end": "400ns"},
+                    "output": {"path": str(output), "file_format": "u64bin"},
+                },
+            )
+        )
+        assert exported.ok, exported.response
+        artifact = Path(exported.response["summary"]["output"]["path"])
+        assert artifact.exists()
+        if artifact.is_dir():
+            assert any(path.is_file() for path in artifact.iterdir())
+        else:
+            assert artifact.stat().st_size > 0
+    finally:
+        _kill_all(cli_runner)
+
