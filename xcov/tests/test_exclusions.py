@@ -13,6 +13,7 @@ from xcov.backend import NpiCoverageBackend
 from xcov.errors import XcovError
 from xcov.exclusions_csv import (
     format_document,
+    format_directory,
     parse_directory,
     parse_document,
     resolve_documents,
@@ -593,3 +594,27 @@ def test_exclusion_action_xout_is_human_readable(tmp_path):
     output = render_xout(response)
     assert "summary:\n" in output
     assert "pointer\tkind\tvalue" not in output
+
+def test_format_directory_check_write_and_idempotent(tmp_path):
+    root = tmp_path / "coverage_exclusions"
+    _write_csvs(root)
+    before = {
+        path.name: path.read_bytes()
+        for path in root.glob("*.csv")
+    }
+    checked = format_directory(str(root), write=False)
+    assert {item["status"] for item in checked} <= {"needs_format", "current"}
+    assert {
+        path.name: path.read_bytes()
+        for path in root.glob("*.csv")
+    } == before
+
+    written = format_directory(str(root), write=True)
+    assert any(item["status"] == "formatted" for item in written)
+    for path in root.glob("*.csv"):
+        content = path.read_text(encoding="utf-8")
+        assert "\r\n" not in content
+
+    current = format_directory(str(root), write=True)
+    assert all(item["status"] == "current" for item in current)
+
