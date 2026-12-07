@@ -1653,3 +1653,33 @@ def test_session_open_run_manifest_provenance_and_mismatch(
     assert error["manifest_path"] == str(tampered_path)
     assert error["expected_sha256"] == "0" * 64
 
+@pytest.mark.session
+def test_value_at_rejects_duplicate_canonical_times(
+    resource_targets: dict,
+    cli_runner: CliRunner,
+) -> None:
+    name = "dup_times"
+    opened = cli_runner.run(
+        _request("session.open", target=resource_targets["waveform"], args={"name": name})
+    )
+    assert opened.ok
+    try:
+        rejected = cli_runner.run(
+            _request(
+                "value.at",
+                target={"session_id": name},
+                args={
+                    "signal": "ai_complex_top.sig_a",
+                    "times": ["75ns", "0.075us"],
+                    "clock": "ai_complex_top.clk",
+                },
+            )
+        )
+        assert rejected.ok is False
+        error = rejected.response["error"]
+        assert error["code"] == "INVALID_ARGUMENT"
+        assert error["invalid_arg"] == "args.times[1]"
+        assert "unique canonical waveform points" in error["message"]
+    finally:
+        _kill_all(cli_runner)
+
