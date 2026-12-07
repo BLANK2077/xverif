@@ -1728,11 +1728,42 @@ def test_list_delete_removes_index_and_rejects_out_of_range(
                 target={"session_id": name},
                 args={
                     "name": "ops",
-                    "signals": ["ai_complex_top.sig_a", "ai_complex_top.sig_b"],
+                    "signals": ["ai_complex_top.sig_a"],
                 },
             )
         )
         assert created.ok, created.response
+        added = cli_runner.run(
+            _request(
+                "list.add",
+                target={"session_id": name},
+                args={"name": "ops", "signal": "ai_complex_top.sig_b"},
+            )
+        )
+        assert added.ok, added.response
+
+        duplicate = cli_runner.run(
+            _request(
+                "list.add",
+                target={"session_id": name},
+                args={"name": "ops", "signal": "ai_complex_top.sig_a"},
+            )
+        )
+        assert duplicate.ok is False
+        assert duplicate.response["error"]["code"] in {
+            "PRECONDITION_FAILED", "LIST_DUPLICATE_SIGNAL", "INVALID_ARGUMENT", "CONFIG_ALREADY_EXISTS",
+        }
+
+        unknown = cli_runner.run(
+            _request(
+                "list.add",
+                target={"session_id": name},
+                args={"name": "ops", "signal": "ai_complex_top.missing_signal"},
+            )
+        )
+        assert unknown.ok is False
+        assert unknown.response["error"]["code"] == "SIGNAL_NOT_FOUND"
+
         shown = cli_runner.run(
             _request(
                 "list.show",
