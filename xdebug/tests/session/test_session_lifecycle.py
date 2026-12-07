@@ -1514,3 +1514,66 @@ def test_session_gc_removes_idle_unreachable_session(
     assert removed["removed_session"]["session_id"] == session_id
     assert removed["reason"] == "idle_timeout"
 
+@pytest.mark.session
+def test_log_doctor_tail_bundle_and_error_exit_codes(
+    xdebug_bin: Path,
+    repo_root: Path,
+    isolated_home: Path,
+    resource_targets: dict,
+    cli_runner: CliRunner,
+    tmp_path: Path,
+) -> None:
+    import tarfile
+
+    name = "log_cli"
+    opened = cli_runner.run(
+        _request("session.open", target=resource_targets["design"], args={"name": name})
+    )
+    assert opened.ok
+    env = {
+        **os.environ,
+        "HOME": str(isolated_home),
+        "XVERIF_HOME": str(repo_root),
+        "XVERIF_TEST_TMPDIR": str(isolated_home.parent),
+    }
+    try:
+        doctor = subprocess.run(
+            [str(xdebug_bin), "log", "doctor", "--session", name, "--json"],
+            text=True, capture_output=True, env=env, cwd=str(repo_root), timeout=30,
+        )
+        assert doctor.returncode == 0, doctor.stderr
+        payload = json.loads(doctor.stdout)
+        assert payload["action"] == "log.doctor"
+        assert payload["data"]["logs"]
+
+        tail = subprocess.run(
+            [str(xdebug_bin), "log", "tail", "--session", name, "--lines", "2"],
+            text=True, capture_output=True, env=env, cwd=str(repo_root), timeout=30,
+        )
+        assert tail.returncode == 0, tail.stderr
+        assert "== owner_shard" in tail.stdout
+
+        bundle = tmp_path / "logs.tar.gz"
+        packed = subprocess.run(
+            [str(xdebug_bin), "log", "bundle", "--session", name, "--out", str(bundle)],
+            text=True, capture_output=True, env=env, cwd=str(repo_root), timeout=30,
+        )
+        assert packed.returncode == 0, packed.stderr
+        assert bundle.is_file()
+        with tarfile.open(bundle, "r:gz") as archive:
+            assert archive.getnames()
+
+        for args in (
+            ["log", "doctor"],
+            ["log", "bundle", "--session", name],
+            ["log", "unknown", "--session", name],
+            ["log", "doctor", "--session", name, "--unknown"],
+        ):
+            failed = subprocess.run(
+                [str(xdebug_bin), *args],
+                text=True, capture_output=True, env=env, cwd=str(repo_root), timeout=30,
+            )
+            assert failed.returncode == 1, (args, failed.stdout, failed.stderr)
+    finally:
+        _kill_all(cli_runner)
+
