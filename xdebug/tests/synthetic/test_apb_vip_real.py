@@ -819,6 +819,46 @@ def test_apb_vip_real_wait_state_and_error_actions(
             )
             assert cursor["summary"]["found"] is True
 
+        began = _query(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "apb.transaction.cursor",
+                "target": target,
+                "args": {"name": "apb0", "op": "begin", "direction": "all"},
+            },
+            case_name="apb-vip-cursor-prev-begin",
+            artifact_root=artifact_root,
+            manifest=manifest,
+        )
+        advanced = _query(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "apb.transaction.cursor",
+                "target": target,
+                "args": {"name": "apb0", "op": "next", "direction": "all"},
+            },
+            case_name="apb-vip-cursor-prev-advanced",
+            artifact_root=artifact_root,
+            manifest=manifest,
+        )
+        returned = _query(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "apb.transaction.cursor",
+                "target": target,
+                "args": {"name": "apb0", "op": "prev", "direction": "all"},
+            },
+            case_name="apb-vip-cursor-prev-returned",
+            artifact_root=artifact_root,
+            manifest=manifest,
+        )
+        assert began["summary"]["index"] == 1
+        assert advanced["summary"]["index"] == 2
+        assert returned["summary"]["index"] == 1
+
         probe_rows = _apb_probe_rows(probe_path)
         assert probe_rows and probe_rows[-1]["scanner_invocations"] == 1
         assert sum(row.get("event") == "build" for row in probe_rows) == 1
