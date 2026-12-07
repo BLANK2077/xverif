@@ -365,6 +365,7 @@
 - 2026-12-08 batch 34：`exclude.add` 过期 coverage_ref 返回 `EXCLUSION_APPLY_FAILED`，断言 `detail.atomic_result=none_applied`、`rollback_performed`、`successful_count=0`；`xcov.unit` 190 passed（fast）。
 - 2026-12-08 batch 35：`session.open` run_manifest 负数：missing file、invalid JSON、draft state、unknown root field，均断言 RESOURCE_PROVENANCE_MISMATCH 与 manifest_path；`xdebug.session` 52 passed（regression）。
 - 2026-12-08 batch 36：run_manifest 的 `size_bytes` 不匹配与 resource unknown field，均断言 RESOURCE_PROVENANCE_MISMATCH；focused `xdebug.session -k run_manifest_provenance` passed。
+- 2026-12-08 batch 37：`list.first_change` 在 list.create/add 后成功执行；focused `xdebug.session -k list_delete_removes` passed。
 - 待办：xentry、xwaveform、xsva、xcov、xverif_mcp、xverif_loop、C++ 各模块；最终重跑 coverage-fast/full。
 - 2026-12-08 checkpoint：批次 1-4 后全仓 `pytest --xverif-gate fast` 1228 passed（709 deselected）；剩余 xcov、xverif_loop、C++ 各模块与部分 medium/low test_gap。
 - 2026-12-08 覆盖率 checkpoint：批次 1-6 后 Python fast 覆盖率 71.01%（17694 行中 12565 覆盖，分支 59.09%），较 batch 前 68.91% 提升 2.10pp；该次运行仅 no-fake policy 失败，已调整 session manager 测试 fixture 后通过。

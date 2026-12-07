@@ -1805,6 +1805,17 @@ def test_list_delete_removes_index_and_rejects_out_of_range(
         assert unknown.ok is False
         assert unknown.response["error"]["code"] == "SIGNAL_NOT_FOUND"
 
+        first_change = cli_runner.run(
+            _request(
+                "list.first_change",
+                target={"session_id": name},
+                args={
+                    "name": "ops",
+                    "time_range": {"begin": "0ns", "end": "400ns"},
+                },
+            )
+        )
+        assert first_change.ok, first_change.response
         shown = cli_runner.run(
             _request(
                 "list.show",
