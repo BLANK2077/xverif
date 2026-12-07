@@ -1711,3 +1711,47 @@ def test_value_at_missing_signal_returns_signal_not_found(
     finally:
         _kill_all(cli_runner)
 
+@pytest.mark.session
+def test_list_delete_removes_index_and_rejects_out_of_range(
+    resource_targets: dict,
+    cli_runner: CliRunner,
+) -> None:
+    name = "list_delete"
+    opened = cli_runner.run(
+        _request("session.open", target=resource_targets["waveform"], args={"name": name})
+    )
+    assert opened.ok
+    try:
+        created = cli_runner.run(
+            _request(
+                "list.create",
+                target={"session_id": name},
+                args={
+                    "name": "ops",
+                    "signals": ["ai_complex_top.sig_a", "ai_complex_top.sig_b"],
+                },
+            )
+        )
+        assert created.ok, created.response
+        deleted = cli_runner.run(
+            _request(
+                "list.delete",
+                target={"session_id": name},
+                args={"name": "ops", "index": 1},
+            )
+        )
+        assert deleted.ok, deleted.response
+        missing = cli_runner.run(
+            _request(
+                "list.delete",
+                target={"session_id": name},
+                args={"name": "ops", "index": 99},
+            )
+        )
+        assert missing.ok is False
+        assert missing.response["error"]["code"] in {
+            "INVALID_ARGUMENT", "LIST_INDEX_OUT_OF_RANGE", "INDEX_OUT_OF_RANGE", "PRECONDITION_FAILED",
+        }
+    finally:
+        _kill_all(cli_runner)
+
