@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import re
+
+import pytest
 from pathlib import Path
 
 
@@ -527,4 +529,18 @@ def test_functional_container_add_remove_with_urg_backend(
         assert removed["summary"]["changed_count"] >= 1
     finally:
         session.close(confirm_discard_reasons=True)
+
+def test_session_open_requires_existing_cache_directory(xverif_fixture, tmp_path):
+    from xcov.errors import XcovError
+    from xcov.session import SessionManager
+
+    resources = xverif_fixture("xcov.modinfo_complex")
+    cache = tmp_path / "nested" / "cache"
+    sessions = SessionManager()
+    with pytest.raises(XcovError) as raised:
+        sessions.open(
+            str(resources / "complex.vdb"), name="nested_cache", cache_dir=str(cache),
+        )
+    assert raised.value.code == "CACHE_DIR_NOT_FOUND"
+    assert "create it before session.open" in str(raised.value)
 

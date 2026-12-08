@@ -382,6 +382,7 @@
 - 2026-12-08 batch 50：AXI VIP 增加 `axi.analysis` 非法 analysis/direction 与缺失 config 的负数断言（INVALID_REQUEST/CONFIG_NOT_FOUND）；`xdebug.axi_vip` 1 passed（nightly）。
 - 2026-12-08 batch 51：修复 Python `resolve_container_records` 使用 `items()` 时 `_exclude_targets` 已被剥离、导致 functional covergroup 容器永远 `EXCLUSION_RESOLVE_FAILED` 的缺陷；改用 `gap_items("functional")` 保留 locator，新增 URG 容器 add/remove 测试；`xcov.modinfo_complex` 7、`xcov.unit` 190、`xcov.urg_backend` 10 passed。
 - 2026-12-08 batch 52：修复 functional container resolver 后最终 `coverage-full`：1984 passed / 3 skipped / 0 failed；Python 85.14% line / 74.53% branch，xdebug C++ 78.52% / 40.98%，xcov C++ 82.19% / 43.21%；fast 1259 passed；fast/full coverage-check 均 PASS。
+- 2026-12-08 batch 53：`SessionManager.open` 的 cache_dir 不存在时断言 `CACHE_DIR_NOT_FOUND` 与明确提示；`xcov.modinfo_complex` 8 passed（nightly）。
 - 待办：xentry、xwaveform、xsva、xcov、xverif_mcp、xverif_loop、C++ 各模块；最终重跑 coverage-fast/full。
 - 2026-12-08 checkpoint：批次 1-4 后全仓 `pytest --xverif-gate fast` 1228 passed（709 deselected）；剩余 xcov、xverif_loop、C++ 各模块与部分 medium/low test_gap。
 - 2026-12-08 覆盖率 checkpoint：批次 1-6 后 Python fast 覆盖率 71.01%（17694 行中 12565 覆盖，分支 59.09%），较 batch 前 68.91% 提升 2.10pp；该次运行仅 no-fake policy 失败，已调整 session manager 测试 fixture 后通过。
