@@ -3072,3 +3072,37 @@ def test_loaded_el_csv_multiline_annotation(vdb, tmp_path):
         assert rows[0]["reason"] == "first line\nsecond line", rows
     finally:
         loaded.close()
+
+def test_el_annotation_escapes_round_trip(loop, vdb, tmp_path):
+    """EL quoting preserves escaped quotes and backslashes through load/CSV."""
+    reason = 'escaped "quote" \\ slash'
+    reference = _first_gap_ref(loop, tmp_path)
+    added = loop.call("exclude.add", {
+        "coverage_refs": [{"coverage_ref": reference, "reason": reason}],
+    })
+    assert added["ok"], added
+    el_path = tmp_path / "escaped.el"
+    exported = loop.call("export.exclude", {
+        "output": {"path": str(el_path), "allow_absolute_path": True},
+    })
+    assert exported["ok"], exported
+    text = el_path.read_text(encoding="utf-8")
+    assert '\\"' in text or '\\\\' in text, text
+
+    env = _env()
+    env["XVERIF_XCOV_LOG_DIR"] = str(tmp_path / "logs-escaped")
+    second = Loop([str(CPP_BINARY), "--stdio-loop"], env, vdb)
+    try:
+        loaded = second.call("exclude.load", {"paths": [str(el_path)]})
+        assert loaded["ok"], loaded
+        csv_dir = tmp_path / "escaped-csv"
+        exported_csv = second.call("exclude.csv.export", {
+            "directory": str(csv_dir), "allow_absolute_path": True,
+        })
+        assert exported_csv["ok"], exported_csv
+        csv_text = (csv_dir / "code_exclusions.csv").read_text(encoding="utf-8")
+        assert "quote" in csv_text and "slash" in csv_text, csv_text
+    finally:
+        second.close()
+    loop.call("exclude.remove", {"coverage_refs": [reference]})
+
