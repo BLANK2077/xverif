@@ -3112,6 +3112,16 @@ def test_scope_children_empty_and_scoped_search(loop):
     assert children["ok"], children
     assert children["data"]["items"] == []
 
+    direct = loop.call("scope.children", {
+        "scope": "top", "recursive": False,
+    })
+    assert direct["ok"], direct
+    recursive = loop.call("scope.children", {
+        "scope": "top", "recursive": True,
+    })
+    assert recursive["ok"], recursive
+    assert len(recursive["data"]["items"]) > len(direct["data"]["items"])
+
     searched = loop.call("scope.search", {
         "scope": "top",
         "query": {"include_patterns": ["*"]},
