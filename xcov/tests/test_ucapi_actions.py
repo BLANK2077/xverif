@@ -3106,3 +3106,21 @@ def test_el_annotation_escapes_round_trip(loop, vdb, tmp_path):
         second.close()
     loop.call("exclude.remove", {"coverage_refs": [reference]})
 
+def test_scope_children_empty_and_scoped_search(loop):
+    """Empty scope children is empty; scoped search stays under the scope."""
+    children = loop.call("scope.children", {"scope": "top.u_core0.g_pipe.u_proc.u_alu"})
+    assert children["ok"], children
+    assert children["data"]["items"] == []
+
+    searched = loop.call("scope.search", {
+        "scope": "top",
+        "query": {"include_patterns": ["*"]},
+    })
+    assert searched["ok"], searched
+    rows = searched["data"]["items"]
+    assert rows
+    assert all(
+        row["full_name"] == "top" or row["full_name"].startswith("top.")
+        for row in rows
+    ), rows[:3]
+

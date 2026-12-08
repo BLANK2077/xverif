@@ -377,6 +377,7 @@
 - 2026-12-08 batch 45：批次 1-44 后重跑 `coverage-fast`：1259 passed；Python 71.88% line / 60.04% branch，xdebug C++ 64.03% / 33.28%（较上次 63.40/32.86 提升 0.63pp/0.42pp）；fast/full coverage-check 均 PASS。
 - 2026-12-08 batch 46：批次 1-45 后 `coverage-full`：1981 passed / 3 skipped / 0 failed；Python 84.96% line / 74.15% branch，xdebug C++ 78.51% / 40.96%，xcov C++ 82.05% / 43.14%；fast/full coverage-check 均 PASS。
 - 2026-12-08 batch 47：EL annotation 含转义引号/反斜杠，导出 EL 后新 session load + CSV export 保留内容；`xcov.cpp_actions` 100 passed（regression）。
+- 2026-12-08 batch 48：`scope.children` 叶子 scope 返回空 items，`scope.search` 带 scope 时结果均在 top 子树；`xcov.cpp_actions` 101 passed（regression）。
 - 待办：xentry、xwaveform、xsva、xcov、xverif_mcp、xverif_loop、C++ 各模块；最终重跑 coverage-fast/full。
 - 2026-12-08 checkpoint：批次 1-4 后全仓 `pytest --xverif-gate fast` 1228 passed（709 deselected）；剩余 xcov、xverif_loop、C++ 各模块与部分 medium/low test_gap。
 - 2026-12-08 覆盖率 checkpoint：批次 1-6 后 Python fast 覆盖率 71.01%（17694 行中 12565 覆盖，分支 59.09%），较 batch 前 68.91% 提升 2.10pp；该次运行仅 no-fake policy 失败，已调整 session manager 测试 fixture 后通过。
