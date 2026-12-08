@@ -380,6 +380,7 @@
 - 2026-12-08 batch 48：`scope.children` 叶子 scope 返回空 items，`scope.search` 带 scope 时结果均在 top 子树；`xcov.cpp_actions` 101 passed（regression）。
 - 2026-12-08 batch 49：`scope.children` direct（recursive=False）与 recursive=True 行数关系及 scoped search 边界；`xcov.cpp_actions` 101 passed（regression）。
 - 2026-12-08 batch 50：AXI VIP 增加 `axi.analysis` 非法 analysis/direction 与缺失 config 的负数断言（INVALID_REQUEST/CONFIG_NOT_FOUND）；`xdebug.axi_vip` 1 passed（nightly）。
+- 2026-12-08 batch 51：修复 Python `resolve_container_records` 使用 `items()` 时 `_exclude_targets` 已被剥离、导致 functional covergroup 容器永远 `EXCLUSION_RESOLVE_FAILED` 的缺陷；改用 `gap_items("functional")` 保留 locator，新增 URG 容器 add/remove 测试；`xcov.modinfo_complex` 7、`xcov.unit` 190、`xcov.urg_backend` 10 passed。
 - 待办：xentry、xwaveform、xsva、xcov、xverif_mcp、xverif_loop、C++ 各模块；最终重跑 coverage-fast/full。
 - 2026-12-08 checkpoint：批次 1-4 后全仓 `pytest --xverif-gate fast` 1228 passed（709 deselected）；剩余 xcov、xverif_loop、C++ 各模块与部分 medium/low test_gap。
 - 2026-12-08 覆盖率 checkpoint：批次 1-6 后 Python fast 覆盖率 71.01%（17694 行中 12565 覆盖，分支 59.09%），较 batch 前 68.91% 提升 2.10pp；该次运行仅 no-fake policy 失败，已调整 session manager 测试 fixture 后通过。
@@ -389,5 +390,4 @@
 
 ## 已确认阻塞/不可构造缺口
 
-- xcov Python `exclude.functional.add` 的 covergroup 容器路径：使用真实 `UrgCoverageBackend`（`xcov.modinfo_complex` fixture）时，`functional_coverage.summary(group_by=covergroup)` 能返回 covergroup，但 add 请求稳定返回 `EXCLUSION_RESOLVE_FAILED`（`detail.atomic_result=none_applied`, `failed_count=1`）；C++ UCAPI 同名路径已有测试且通过。暂未确认是 Python resolver 与 summary 行字段不匹配，还是该 fixture 不适合容器 resolve；未降低断言、未静默跳过，保留为待调查缺口。
-- xdebug `value.at` aggregate root：此前在 `ai_complex_top` fixture 上尝试失败，已撤销该“不可构造”结论；`xdebug.aggregate_rejection` 使用 APB/XIF aggregate fixture 覆盖 `SIGNAL_NOT_LEAF`（5 passed, nightly），属于已覆盖缺口。
+- 暂无。此前的 xcov functional container 问题已定位为产品缺陷并修复（batch 51）；xdebug aggregate root 已由 `xdebug.aggregate_rejection` 覆盖。

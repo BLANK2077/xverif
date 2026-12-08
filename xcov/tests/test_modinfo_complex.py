@@ -469,3 +469,62 @@ def test_functional_export_with_explicit_scope_filters_urg_report(
         )
     finally:
         session.close(confirm_discard_reasons=True)
+
+def test_functional_container_add_remove_with_urg_backend(
+    xverif_fixture, tmp_path,
+):
+    from xcov.actions import Dispatcher
+    from xcov.backend import UrgCoverageBackend
+    from xcov.session import SessionManager
+
+    resources = xverif_fixture("xcov.modinfo_complex")
+    sessions = SessionManager()
+    session = sessions.open(
+        str(resources / "complex.vdb"), name="functional_container",
+        cache_dir=str(tmp_path),
+    )
+    assert isinstance(session.backend._delegate, UrgCoverageBackend)
+    dispatcher = Dispatcher(sessions=sessions)
+    try:
+        summary = dispatcher.dispatch({
+            "api_version": "xcov.v1",
+            "request_id": "functional-groups",
+            "action": "functional_coverage.summary",
+            "target": {"session_id": session.session_id},
+            "args": {"group_by": "covergroup", "limits": {"max_items": 1}},
+        })
+        assert summary["ok"] is True, summary
+        covergroup = summary["data"]["items"][0]["covergroup"]
+        scope = covergroup.split("::", 1)[0]
+        added = dispatcher.dispatch({
+            "api_version": "xcov.v1",
+            "request_id": "container-add",
+            "action": "exclude.functional.add",
+            "target": {"session_id": session.session_id},
+            "args": {"items": [{
+                "target_kind": "covergroup",
+                "scope": scope,
+                "covergroup": covergroup,
+                "reason": "容器排除 URG",
+            }]},
+        })
+        assert added["ok"] is True, added.get("error")
+        refs = [item["coverage_ref"] for item in added["data"]["items"]]
+        assert any(ref.startswith("container:") for ref in refs), refs
+
+        removed = dispatcher.dispatch({
+            "api_version": "xcov.v1",
+            "request_id": "container-remove",
+            "action": "exclude.functional.remove",
+            "target": {"session_id": session.session_id},
+            "args": {"items": [{
+                "target_kind": "covergroup",
+                "scope": scope,
+                "covergroup": covergroup,
+            }]},
+        })
+        assert removed["ok"] is True, removed.get("error")
+        assert removed["summary"]["changed_count"] >= 1
+    finally:
+        session.close(confirm_discard_reasons=True)
+

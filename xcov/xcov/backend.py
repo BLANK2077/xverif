@@ -1624,7 +1624,10 @@ class NpiCoverageBackend(CoverageBackend):
                         self.release_if_handle(handle)
             else:
                 if functional_rows is None:
-                    functional_rows = self.items(metrics=["functional"], test=test, functional_only=True)
+                    # ``items`` strips the private locator targets used by
+                    # set_exclusion_locator; gap_items retains them while
+                    # walking the same functional tree.
+                    functional_rows = self.gap_items("functional", test=test)
                 expected_type = {
                     "covergroup": "npiCovCovergroup",
                     "coverpoint": "npiCovCoverpoint",
