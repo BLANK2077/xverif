@@ -2152,6 +2152,15 @@ def test_list_load_config_replace_and_append(
         )
         assert missing_delete.ok is False
         assert missing_delete.response["error"]["code"] == "CONFIG_NOT_FOUND"
+        missing_validate = cli_runner.run(
+            _request(
+                "list.validate",
+                target={"session_id": name},
+                args={"name": "missing_list"},
+            )
+        )
+        assert missing_validate.ok is False
+        assert missing_validate.response["error"]["code"] == "LIST_NOT_FOUND"
     finally:
         _kill_all(cli_runner)
 
