@@ -3134,3 +3134,27 @@ def test_scope_children_empty_and_scoped_search(loop):
         for row in rows
     ), rows[:3]
 
+def test_stdio_loop_rejects_oversized_request_line():
+    proc = subprocess.Popen(
+        [str(CPP_BINARY), "--stdio-loop"],
+        cwd=str(ROOT), env=_env(), text=True,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    try:
+        ready = json.loads(proc.stdout.readline())
+        assert ready["type"] == "ready"
+        proc.stdin.write("x" * (1024 * 1024 + 1) + "\n")
+        proc.stdin.flush()
+        payload = json.loads(proc.stdout.readline())
+        assert payload["ok"] is False
+        assert payload["json"]["error"]["code"] == "REQUEST_BUDGET_EXCEEDED"
+        assert "max_request_bytes" in json.dumps(payload["json"]["error"])
+    finally:
+        proc.stdin.close()
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=10)
+
