@@ -3158,3 +3158,24 @@ def test_stdio_loop_rejects_oversized_request_line():
             proc.kill()
             proc.wait(timeout=10)
 
+def test_stdio_loop_ready_echoes_environment_fingerprint():
+    env = _env()
+    env["XVERIF_LSF_ENV_VERIFIED_FINGERPRINT"] = "verified-fingerprint"
+    proc = subprocess.Popen(
+        [str(CPP_BINARY), "--stdio-loop"],
+        cwd=str(ROOT), env=env, text=True,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    try:
+        ready = json.loads(proc.stdout.readline())
+        assert ready["type"] == "ready"
+        assert ready["environment_fingerprint"] == "verified-fingerprint"
+    finally:
+        proc.stdin.close()
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=10)
+
