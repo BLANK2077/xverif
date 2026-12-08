@@ -544,3 +544,18 @@ def test_session_open_requires_existing_cache_directory(xverif_fixture, tmp_path
     assert raised.value.code == "CACHE_DIR_NOT_FOUND"
     assert "create it before session.open" in str(raised.value)
 
+def test_session_open_accepts_existing_cache_directory(xverif_fixture, tmp_path):
+    from xcov.session import SessionManager
+
+    resources = xverif_fixture("xcov.modinfo_complex")
+    cache = tmp_path / "existing-cache"
+    cache.mkdir()
+    sessions = SessionManager()
+    session = sessions.open(
+        str(resources / "complex.vdb"), name="existing_cache", cache_dir=str(cache),
+    )
+    try:
+        assert session.session_id == "existing_cache"
+    finally:
+        session.close(confirm_discard_reasons=True)
+
