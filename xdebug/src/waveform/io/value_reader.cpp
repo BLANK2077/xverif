@@ -284,7 +284,7 @@ bool SignalValueReader::scan_changes(
         if (slots.size() == 1) handles.push_back(info.handle);
     }
 
-    TimeBasedVcIterGuard guard;
+    TimeBasedVcIterGuard guard(file_);
     npiFsdbTimeBasedVcIter& iter = guard.iter();
     for (auto handle : handles) iter.add(handle);
     guard.start(begin, end);
@@ -325,7 +325,11 @@ bool SignalValueReader::scan_changes(
         }
         group_changed.push_back(it->second.front());
     }
-    guard.stop();
+    if (!guard.stop()) {
+        error =
+            "failed to restore the FSDB value-change window after range scan";
+        return false;
+    }
     if (keep && have_group) {
         on_row(group_time, current, group_changed);
     }
@@ -348,7 +352,7 @@ bool SignalValueReader::stream(
         if (!warm_up(entry, error)) return false;
     }
 
-    TimeBasedVcIterGuard guard;
+    TimeBasedVcIterGuard guard(file_);
     npiFsdbTimeBasedVcIter& iter = guard.iter();
     for (auto handle : handles) iter.add(handle);
     guard.start(begin, end);
@@ -373,7 +377,11 @@ bool SignalValueReader::stream(
         keep = on_row(row);
         group_time = current_time;
     }
-    guard.stop();
+    if (!guard.stop()) {
+        error =
+            "failed to restore the FSDB value-change window after range scan";
+        return false;
+    }
     if (keep && have_group) {
         ReaderRow row;
         if (!read_row(group_time, entries, ReadMode::Current, row, error)) {

@@ -25,21 +25,42 @@ VctHandle::~VctHandle() {
     }
 }
 
+TimeBasedVcIterGuard::TimeBasedVcIterGuard(npiFsdbFileHandle file)
+    : file_(file) {
+    if (!file_) return;
+    npiFsdbTime min_time = 0;
+    npiFsdbTime max_time = 0;
+    if (npi_fsdb_min_time(file_, &min_time) == 0) return;
+    if (npi_fsdb_max_time(file_, &max_time) == 0) return;
+    file_min_ = min_time;
+    file_max_ = max_time < min_time ? min_time : max_time;
+    has_file_range_ = true;
+}
+
 TimeBasedVcIterGuard::~TimeBasedVcIterGuard() {
     stop();
 }
 
 void TimeBasedVcIterGuard::start(npiFsdbTime begin, npiFsdbTime end) {
     xdebug_core::request_deadline_checkpoint();
+    begin_ = begin;
+    end_ = end;
     iter_.iter_start(begin, end);
     started_ = true;
 }
 
-void TimeBasedVcIterGuard::stop() {
-    if (started_) {
-        iter_.iter_stop();
-        started_ = false;
-    }
+bool TimeBasedVcIterGuard::restore_full_vc_window() {
+    if (!file_ || !has_file_range_) return true;
+    // A scan that already covered the whole file leaves the window untouched.
+    if (begin_ <= file_min_ && end_ >= file_max_) return true;
+    return npi_fsdb_load_vc_by_range(file_, file_min_, file_max_) != 0;
+}
+
+bool TimeBasedVcIterGuard::stop() {
+    if (!started_) return true;
+    iter_.iter_stop();
+    started_ = false;
+    return restore_full_vc_window();
 }
 
 } // namespace xdebug_waveform

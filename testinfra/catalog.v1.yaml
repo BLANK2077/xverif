@@ -716,6 +716,20 @@ suites:
     cost: {class: medium, estimate_sec: 20}
     timeouts: {execute_sec: 180, cleanup_sec: 20}
 
+  - id: xdebug.scan_isolation
+    owner: xdebug
+    level: integration
+    intent: [contract, semantics]
+    domains: [waveform, value, scan]
+    runner: {kind: pytest, path: xdebug/tests/synthetic/test_scan_isolation.py}
+    fixtures: [xdebug.ai_complex_wave]
+    capabilities: [child_process, npi, fsdb]
+    hermetic: false
+    deterministic: true
+    gates: [fast, regression, nightly]
+    cost: {class: medium, estimate_sec: 20}
+    timeouts: {execute_sec: 180, cleanup_sec: 20}
+
   - id: xdebug.stream_differential
     owner: xdebug
     level: integration
