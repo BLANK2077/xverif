@@ -390,4 +390,4 @@
 ## 已确认阻塞/不可构造缺口
 
 - xcov Python `exclude.functional.add` 的 covergroup 容器路径：使用真实 `UrgCoverageBackend`（`xcov.modinfo_complex` fixture）时，`functional_coverage.summary(group_by=covergroup)` 能返回 covergroup，但 add 请求稳定返回 `EXCLUSION_RESOLVE_FAILED`（`detail.atomic_result=none_applied`, `failed_count=1`）；C++ UCAPI 同名路径已有测试且通过。暂未确认是 Python resolver 与 summary 行字段不匹配，还是该 fixture 不适合容器 resolve；未降低断言、未静默跳过，保留为待调查缺口。
-- xdebug `value.at` aggregate root：`ai_complex_top`/`ai_complex_top.u_dut` 在该 fixture 上先返回 `SIGNAL_NOT_FOUND`，没有可达的 aggregate handle，未构造出 `SIGNAL_NOT_LEAF` 的阳性反例；已保留其他 value.at 错误分支，未用 `SIGNAL_NOT_FOUND` 冒充 aggregate 断言。
+- xdebug `value.at` aggregate root：此前在 `ai_complex_top` fixture 上尝试失败，已撤销该“不可构造”结论；`xdebug.aggregate_rejection` 使用 APB/XIF aggregate fixture 覆盖 `SIGNAL_NOT_LEAF`（5 passed, nightly），属于已覆盖缺口。
