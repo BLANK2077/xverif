@@ -379,6 +379,7 @@
 - 2026-12-08 batch 47：EL annotation 含转义引号/反斜杠，导出 EL 后新 session load + CSV export 保留内容；`xcov.cpp_actions` 100 passed（regression）。
 - 2026-12-08 batch 48：`scope.children` 叶子 scope 返回空 items，`scope.search` 带 scope 时结果均在 top 子树；`xcov.cpp_actions` 101 passed（regression）。
 - 2026-12-08 batch 49：`scope.children` direct（recursive=False）与 recursive=True 行数关系及 scoped search 边界；`xcov.cpp_actions` 101 passed（regression）。
+- 2026-12-08 batch 50：AXI VIP 增加 `axi.analysis` 非法 analysis/direction 与缺失 config 的负数断言（INVALID_REQUEST/CONFIG_NOT_FOUND）；`xdebug.axi_vip` 1 passed（nightly）。
 - 待办：xentry、xwaveform、xsva、xcov、xverif_mcp、xverif_loop、C++ 各模块；最终重跑 coverage-fast/full。
 - 2026-12-08 checkpoint：批次 1-4 后全仓 `pytest --xverif-gate fast` 1228 passed（709 deselected）；剩余 xcov、xverif_loop、C++ 各模块与部分 medium/low test_gap。
 - 2026-12-08 覆盖率 checkpoint：批次 1-6 后 Python fast 覆盖率 71.01%（17694 行中 12565 覆盖，分支 59.09%），较 batch 前 68.91% 提升 2.10pp；该次运行仅 no-fake policy 失败，已调整 session manager 测试 fixture 后通过。

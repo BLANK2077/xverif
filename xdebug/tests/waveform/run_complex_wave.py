@@ -1828,6 +1828,29 @@ def run_axi(xdebug, fsdb, sim_log=AXI_SIM_LOG, handshake_oracle_path=AXI_HANDSHA
         require(slowest_latency == oracle_latencies[-1],
                 "AXI slowest transaction must match the transaction oracle maximum")
         r.query("axi.analysis", args={"name": "axi0", "analysis": "osd", "direction": "all"})
+        for bad_args, expected_codes in (
+            (
+                {"name": "axi0", "analysis": "bogus", "direction": "all"},
+                {"INVALID_REQUEST", "SCHEMA_INVALID", "INVALID_ARGUMENT"},
+            ),
+            (
+                {"name": "axi0", "analysis": "latency", "direction": "bogus"},
+                {"INVALID_REQUEST", "SCHEMA_INVALID", "INVALID_ARGUMENT"},
+            ),
+            (
+                {"name": "missing_axi", "analysis": "latency", "direction": "all"},
+                {"CONFIG_NOT_FOUND"},
+            ),
+        ):
+            rejected = r.query(
+                "axi.analysis", args=bad_args, expect_ok=False,
+            )
+            require(rejected.get("ok") is False,
+                    "AXI analysis must reject invalid request: {}".format(bad_args))
+            require(
+                (rejected.get("error") or {}).get("code") in expected_codes,
+                "AXI analysis unexpected error: {}".format(rejected.get("error")),
+            )
         pending = r.query(
             "axi.analysis",
             args={"name": "axi0", "analysis": "pending", "direction": "all"},
