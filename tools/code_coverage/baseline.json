@@ -160,13 +160,13 @@
       "components": {
         "python": {
           "branch": {
-            "covered": 4772,
-            "percent": 74.15,
+            "covered": 4797,
+            "percent": 74.53,
             "total": 6436
           },
           "line": {
-            "covered": 15033,
-            "percent": 84.96,
+            "covered": 15064,
+            "percent": 85.14,
             "total": 17694
           },
           "packages": {
@@ -198,14 +198,14 @@
             },
             "xcov": {
               "branch": {
-                "covered": 1976,
-                "percent": 73.95,
+                "covered": 1998,
+                "percent": 74.78,
                 "total": 2672
               },
               "files": 21,
               "line": {
-                "covered": 5783,
-                "percent": 85.6,
+                "covered": 5806,
+                "percent": 85.94,
                 "total": 6756
               }
             },
@@ -250,14 +250,14 @@
             },
             "xverif_loop": {
               "branch": {
-                "covered": 838,
-                "percent": 80.11,
+                "covered": 841,
+                "percent": 80.4,
                 "total": 1046
               },
               "files": 28,
               "line": {
-                "covered": 3080,
-                "percent": 86.83,
+                "covered": 3088,
+                "percent": 87.06,
                 "total": 3547
               }
             },
@@ -292,33 +292,33 @@
         },
         "xcov-cpp": {
           "branch": {
-            "covered": 9589,
-            "percent": 43.14,
+            "covered": 9604,
+            "percent": 43.21,
             "total": 22228
           },
           "line": {
-            "covered": 6029,
-            "percent": 82.05,
+            "covered": 6039,
+            "percent": 82.19,
             "total": 7348
           },
           "status": "ok"
         },
         "xdebug-cpp": {
           "branch": {
-            "covered": 52843,
-            "percent": 40.96,
+            "covered": 52870,
+            "percent": 40.98,
             "total": 129002
           },
           "line": {
-            "covered": 29134,
-            "percent": 78.51,
+            "covered": 29139,
+            "percent": 78.52,
             "total": 37108
           },
           "status": "ok"
         }
       },
       "gate": "nightly",
-      "generated_at": "2026-12-08T00:23:45.409436+00:00",
+      "generated_at": "2026-12-08T01:54:11.351484+00:00",
       "optional_components": [],
       "required_components": [
         "python",
