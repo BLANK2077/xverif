@@ -25,6 +25,7 @@
 #include "npi_hdl.h"
 
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <algorithm>
 #include <map>
@@ -89,14 +90,23 @@ public:
                 {{"invalid_arg", "args.time_range"},
                  {"expected", "time_range.begin/end strings such as 0ns and 500ns"},
                  {"correct_example", list_action_example("list.export")}});
-        if (end < begin)
+        npiFsdbTime end_tick = end;
+        if (end == std::numeric_limits<npiFsdbTime>::max() &&
+            !npi_fsdb_max_time(xdebug_waveform::g_fsdb_file, &end_tick))
+            return make_handler_error("INVALID_TIME", "failed to read FSDB max time");
+        if (end_tick < begin)
             return make_handler_error(
                 "TIME_RANGE_INVALID",
                 "end time is before begin time",
                 {{"invalid_arg", "args.time_range.end"},
                  {"expected", "end must be greater than or equal to begin"},
                  {"correct_example", list_action_example("list.export")}});
-        if (end - begin < 256000ULL)
+        constexpr npiFsdbTime min_window_fs = 256000000;
+        bool meets_minimum = false;
+        if (!xdebug_core::duration_meets_minimum_fs(xdebug_waveform::g_fsdb_file, end_tick - begin,
+                                                    min_window_fs, meets_minimum))
+            return make_handler_error("INVALID_TIME", "failed to convert FSDB window duration to fs");
+        if (!meets_minimum)
             return make_handler_error(
                 "TIME_RANGE_TOO_SMALL",
                 "list.export requires at least 256ns; use value.at with a list selector for point reads",
@@ -173,6 +183,7 @@ public:
         options.format = format;
         options.begin = begin;
         options.end = end;
+        options.end_tick = end_tick;
         xdebug_waveform::ListExportResult result;
         std::string error;
         if (!xdebug_waveform::export_signal_list(xdebug_waveform::g_fsdb_file, lst, options, result, error))

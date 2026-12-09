@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -116,11 +118,11 @@ def _format_time(ps: int) -> str:
     return f"{ps}ps"
 
 
-def _format_time_ns(ps: int) -> str:
-    ns = ps / 1000.0
-    if ps % 1000 == 0:
-        return f"{ps // 1000}ns"
-    text = f"{ns:.3f}".rstrip("0").rstrip(".")
+def _format_time_ns(time: int, places: int = 3) -> str:
+    sign, digits, _ = Decimal(time).as_tuple()
+    text = format(Decimal((sign, digits, -places)), "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
     return f"{text}ns"
 
 
@@ -140,6 +142,44 @@ def _parse_time_spec(text: Any, default: int) -> int:
         if raw.endswith(unit):
             return int(round(float(raw[:-len(unit)].strip()) * scale))
     return int(round(float(raw) * 1000))
+
+
+def _time_axis(manifest: dict[str, Any]) -> tuple[int, int, int, int]:
+    """Return native bounds, integer label units per tick and decimal places in ns."""
+    fields = {"begin_tick", "end_tick", "tick_fs"}
+    if fields.isdisjoint(manifest):
+        # Keep the historical 1 ps interpretation of exports lacking tick metadata.
+        begin = _parse_time_spec(manifest.get("begin"), 0)
+        end = _parse_time_spec(manifest.get("end"), begin + 1000)
+        return begin, end, 1, 3
+    if not fields.issubset(manifest):
+        raise ValueError("incomplete manifest time axis: expected begin_tick, end_tick and tick_fs")
+    begin, end = manifest["begin_tick"], manifest["end_tick"]
+    if type(begin) is not int or type(end) is not int or not 0 <= begin <= end < 1 << 64:
+        raise ValueError("manifest tick bounds must be ordered uint64 integers")
+    raw_scale = manifest["tick_fs"]
+    if type(raw_scale) not in (int, float, str):
+        raise ValueError("manifest tick_fs must be a positive finite number")
+    try:
+        tick_fs = Decimal(str(raw_scale))
+    except InvalidOperation as exc:
+        raise ValueError("invalid decimal manifest tick_fs") from exc
+    if not tick_fs.is_finite() or tick_fs <= 0:
+        raise ValueError("manifest tick_fs must be a positive finite number")
+    # File units range from attoseconds to seconds, with a finite binary64 coefficient.
+    # Bound exponent expansion for the new string representation by that physical range.
+    if isinstance(raw_scale, str) and not -327 <= tick_fs.adjusted() <= 323:
+        raise ValueError("manifest tick_fs exceeds the FSDB scale range")
+    _, digits, power = tick_fs.as_tuple()
+    exponent = int(power)
+    length = len(digits)
+    while digits[length - 1] == 0:
+        length -= 1
+        exponent += 1
+    # Construct the integer directly from the digits, independent of decimal context precision.
+    places = max(3, 6 - exponent)
+    units_per_tick = int(Decimal((0, digits[:length], exponent + places - 6)))
+    return begin, end, units_per_tick, places
 
 
 def _text_width(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont) -> int:
@@ -168,7 +208,14 @@ def _plot_left(draw: ImageDraw.ImageDraw, signals: list[dict[str, Any]],
 def _time_to_x(time_tick: np.ndarray, begin: int, end: int, left: int, plot_width: int) -> np.ndarray:
     if end <= begin:
         return np.full(time_tick.shape, left, dtype=np.int64)
-    scaled = (time_tick.astype(np.float64) - float(begin)) / float(end - begin)
+    # Subtract in native ticks before converting the relative distance to pixels.
+    if 0 <= begin < 1 << 64:
+        origin = np.uint64(begin)
+        offsets = np.maximum(time_tick, origin) - origin
+    else:
+        # Older manifests can supply physical bounds outside the uint64 domain.
+        offsets = time_tick.astype(np.float64) - float(begin)
+    scaled = offsets.astype(np.float64) / float(end - begin)
     x = left + np.clip(np.rint(scaled * (plot_width - 1)), 0, plot_width - 1).astype(np.int64)
     return x
 
@@ -202,8 +249,9 @@ def render_waveform(manifest_path: str | Path, output: str | Path,
     signals = manifest.get("signals") or []
     output_path = Path(output)
     stats_path = Path(stats_file) if stats_file else output_path.with_suffix(output_path.suffix + ".stats.json")
-    begin = _parse_time_spec(manifest.get("begin"), 0)
-    end = _parse_time_spec(manifest.get("end"), begin + 1000)
+    begin, end, label_units_per_tick, places = _time_axis(manifest)
+    label_begin = begin * label_units_per_tick
+    label_end = end * label_units_per_tick
     right = 24
     top = 48
     bottom = 32
@@ -219,15 +267,16 @@ def render_waveform(manifest_path: str | Path, output: str | Path,
         fill = (255, 255, 255) if index % 2 == 0 else (232, 234, 237)
         draw.rectangle((0, y, width, y + height_per_signal - 1), fill=fill)
 
-    draw.text((8, 8), f"{manifest.get('list', 'list')}  {_format_time_ns(begin)} -> {_format_time_ns(end)}", fill=(20, 24, 31), font=font)
+    title = f"{manifest.get('list', 'list')}  {_format_time_ns(label_begin, places)} -> {_format_time_ns(label_end, places)}"
+    draw.text((8, 8), title, fill=(20, 24, 31), font=font)
     if cursor_count < 2:
         cursor_count = 2
     for idx in range(cursor_count):
         ratio = idx / float(cursor_count - 1)
         x = left + int(round(ratio * (plot_width - 1)))
-        t = begin + int(round(ratio * (end - begin)))
+        t = label_begin + round(Fraction(idx * (label_end - label_begin), cursor_count - 1))
         draw.line((x, top - 12, x, height - bottom + 4), fill=(230, 200, 120), width=1)
-        label = _format_time_ns(t)
+        label = _format_time_ns(t, places)
         draw.text((_label_x(draw, label, x, width, font), height - bottom + 8), label, fill=(100, 80, 30), font=font)
 
     stats: dict[str, Any] = {

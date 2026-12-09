@@ -1,10 +1,12 @@
 #include "time_contract.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 #include <strings.h>
 
@@ -22,12 +24,13 @@ std::string trim(const std::string& s) {
     return s.substr(begin, end - begin);
 }
 
-bool unit_scale(const std::string& unit, double& scale) {
-    if (unit == "ms") { scale = 1000000000.0; return true; }
-    if (unit == "us") { scale = 1000000.0; return true; }
-    if (unit == "ns") { scale = 1000.0; return true; }
-    if (unit == "ps") { scale = 1.0; return true; }
-    if (unit == "fs") { scale = 0.001; return true; }
+// Decimal exponent relative to a picosecond.
+bool unit_exponent(const std::string& unit, int& exponent) {
+    if (unit == "ms") { exponent = 9; return true; }
+    if (unit == "us") { exponent = 6; return true; }
+    if (unit == "ns") { exponent = 3; return true; }
+    if (unit == "ps") { exponent = 0; return true; }
+    if (unit == "fs") { exponent = -3; return true; }
     return false;
 }
 
@@ -47,27 +50,169 @@ std::string fsdb_time_scale(npiFsdbFileHandle fsdb) {
     return scale ? scale : "unknown";
 }
 
-std::string format_number_for_time(double value) {
-    std::ostringstream ss;
-    double rounded = std::round(value);
-    if (std::fabs(value - rounded) < 1e-9) {
-        ss << static_cast<long long>(std::llround(rounded));
-    } else {
-        ss << std::setprecision(15) << value;
+// A nonnegative decimal is digits * 10^exponent. Removing trailing zeroes
+// makes unit changes and exact integrality checks independent of floating point.
+struct Decimal {
+    std::string digits;
+    long exponent;
+
+    long point() const { return static_cast<long>(digits.size()) + exponent; }
+
+    bool operator<(const Decimal& other) const {
+        if (digits == "0" || other.digits == "0") return digits == "0" && other.digits != "0";
+        if (point() != other.point()) return point() < other.point();
+        return digits < other.digits;
     }
-    return ss.str();
+
+    void normalize() {
+        const size_t first = digits.find_first_not_of('0');
+        if (first == std::string::npos) {
+            digits = "0";
+            exponent = 0;
+            return;
+        }
+        const size_t last = digits.find_last_not_of('0');
+        exponent += static_cast<long>(digits.size() - 1 - last);
+        if (first != 0 || last + 1 != digits.size()) digits = digits.substr(first, last - first + 1);
+    }
+};
+
+// strtod has already checked the complete numeric token and its range.
+Decimal decimal_token(std::string number, double value) {
+    if (value == 0) return {"0", 0};
+    if (number[0] == '+') number.erase(0, 1);
+    if (number.compare(0, 2, "0x") == 0 || number.compare(0, 2, "0X") == 0) {
+        // Preserve strtod's hexadecimal syntax and binary64 value. A finite
+        // binary fraction terminates in at most digits - exponent decimal places.
+        int exponent = 0;
+        std::frexp(value, &exponent);
+        std::ostringstream text;
+        const int places = std::max(0, std::numeric_limits<double>::digits - exponent);
+        text << std::fixed << std::setprecision(places) << value;
+        number = text.str();
+    }
+    const size_t e = number.find_first_of("eE");
+    const long power = e == std::string::npos ? 0 : std::strtol(number.c_str() + e + 1, nullptr, 10);
+    if (e != std::string::npos) number.resize(e);
+    Decimal result{std::move(number), power};
+    const size_t point = result.digits.find('.');
+    if (point != std::string::npos) {
+        result.exponent -= static_cast<long>(result.digits.size() - point - 1);
+        result.digits.erase(point, 1);
+    }
+    result.normalize();
+    return result;
+}
+
+bool tick_in_ps(npiFsdbFileHandle fsdb, Decimal& tick) {
+    if (!fsdb) {
+        tick = {"1", 0};
+        return true;
+    }
+    const std::string scale = fsdb_time_scale(fsdb);
+    char* unit = nullptr;
+    const double value = std::strtod(scale.c_str(), &unit);
+    if (value <= 0 || !std::isfinite(value)) return false;
+    int exponent;
+    // The SDK also recognizes seconds and attoseconds for a file's own scale.
+    const std::string suffix = normalize_unit(unit);
+    if (suffix == "s") exponent = 12;
+    else if (suffix == "as" || suffix == "a") exponent = -6;
+    else if (!unit_exponent(suffix, exponent)) return false;
+    tick = decimal_token(scale.substr(0, unit - scale.c_str()), value);
+    tick.exponent += exponent;
+    return true;
+}
+
+// factor is at most 10 * UINT64_MAX + 5 (a half-tick boundary).
+Decimal scaled_by(Decimal value, unsigned __int128 factor) {
+    if (value.digits == "1" && factor <= kMaxSentinel) {
+        value.digits = std::to_string(static_cast<npiFsdbTime>(factor));
+    } else {
+        unsigned __int128 carry = 0;
+        for (auto i = value.digits.rbegin(); i != value.digits.rend(); ++i) {
+            carry += (*i - '0') * factor;
+            *i = '0' + carry % 10;
+            carry /= 10;
+        }
+        std::string prefix;
+        while (carry) {
+            prefix.push_back('0' + carry % 10);
+            carry /= 10;
+        }
+        value.digits.insert(value.digits.begin(), prefix.rbegin(), prefix.rend());
+    }
+    value.normalize();
+    return value;
+}
+
+bool rounded_ticks(Decimal value, const Decimal& tick, npiFsdbTime& result) {
+    if (value.digits == "0") {
+        result = 0;
+        return true;
+    }
+    value.exponent -= tick.exponent;
+    if (tick.digits == "1") {
+        // All standard HDL scales reduce to moving the decimal point.
+        const long point = value.point();
+        if (point > 20) return false;
+        npiFsdbTime whole = 0;
+        const long length = static_cast<long>(value.digits.size());
+        for (long i = 0; i < point; ++i) {
+            const unsigned digit = i < length ? value.digits[i] - '0' : 0;
+            if (whole > (kMaxSentinel - digit) / 10) return false;
+            whole = whole * 10 + digit;
+        }
+        const bool up = point >= 0 && point < length && value.digits[point] >= '5';
+        if (up && whole == kMaxSentinel) return false;
+        result = whole + up;
+        return true;
+    }
+    // For a non-power-of-ten scale compare with (n + 1/2) * tick exactly.
+    // After checking for overflow, the search takes at most 64 comparisons.
+    auto below_midpoint = [&](npiFsdbTime n) {
+        Decimal midpoint = scaled_by({tick.digits, -1}, static_cast<unsigned __int128>(n) * 10 + 5);
+        return value < midpoint;
+    };
+    if (!below_midpoint(kMaxSentinel)) return false;
+    npiFsdbTime low = 0, high = kMaxSentinel;
+    while (low < high) {
+        const npiFsdbTime mid = low + (high - low) / 2;
+        if (below_midpoint(mid)) high = mid;
+        else low = mid + 1;
+    }
+    result = low;
+    return true;
+}
+
+std::string decimal_text(const Decimal& value) {
+    const std::string& digits = value.digits;
+    if (digits == "0") return digits;
+    if (value.exponent >= 0) return digits + std::string(value.exponent, '0');
+    const long point = value.point();
+    if (point <= -4 || point > 15) {
+        // Preserve defaultfloat's scientific notation, retaining every digit.
+        const long power = point - 1;
+        std::ostringstream text;
+        text << digits[0];
+        if (digits.size() > 1) text << '.' << digits.substr(1);
+        text << (power < 0 ? "e-" : "e+") << std::setw(2) << std::setfill('0') << std::abs(power);
+        return text.str();
+    }
+    if (point <= 0) return "0." + std::string(-point, '0') + digits;
+    return digits.substr(0, point) + "." + digits.substr(point);
 }
 
 bool convert_without_fsdb(double value,
                           const std::string& unit,
                           npiFsdbTime& out_time,
                           std::string& error) {
-    double scale = 0.0;
-    if (!unit_scale(unit, scale)) {
+    int exponent;
+    if (!unit_exponent(unit, exponent)) {
         error = "unsupported unit, expected ms/us/ns/ps/fs";
         return false;
     }
-    double converted = value * scale;
+    double converted = value * std::pow(10.0, exponent);
     if (!std::isfinite(converted) || converted < 0) {
         error = "invalid converted time";
         return false;
@@ -81,37 +226,22 @@ bool format_in_unit(npiFsdbFileHandle fsdb, npiFsdbTime t, const char* unit, std
         out = "max";
         return true;
     }
-    if (fsdb) {
-        double value = 0.0;
-        if (!npi_fsdb_convert_time_out(fsdb, t, unit, value)) return false;
-        out = format_number_for_time(value) + unit;
-        return true;
-    }
-    if (strcasecmp(unit, "us") == 0) {
-        out = format_number_for_time(static_cast<double>(t) / 1000000.0) + "us";
-        return true;
-    }
-    if (strcasecmp(unit, "ns") == 0) {
-        out = format_number_for_time(static_cast<double>(t) / 1000.0) + "ns";
-        return true;
-    }
-    if (strcasecmp(unit, "ps") == 0) {
-        out = std::to_string(t) + "ps";
-        return true;
-    }
-    return false;
+    int exponent;
+    Decimal tick;
+    if (!unit_exponent(unit, exponent) || !tick_in_ps(fsdb, tick)) return false;
+    // Without a file the existing formatter provides ps, ns and us.
+    if (!fsdb && (exponent < 0 || exponent > 6)) return false;
+    tick.exponent -= exponent;
+    out = decimal_text(scaled_by(tick, t)) + unit;
+    return true;
 }
 
 bool is_integral_in_unit(npiFsdbFileHandle fsdb, npiFsdbTime t, const char* unit) {
-    if (t == kMaxSentinel) return true;
-    if (fsdb) {
-        double value = 0.0;
-        return npi_fsdb_convert_time_out(fsdb, t, unit, value) &&
-               std::fabs(value - std::round(value)) < 1e-9;
-    }
-    if (strcasecmp(unit, "us") == 0) return t % 1000000 == 0;
-    if (strcasecmp(unit, "ns") == 0) return t % 1000 == 0;
-    return strcasecmp(unit, "ps") == 0;
+    if (t == kMaxSentinel || t == 0) return true;
+    Decimal tick;
+    int exponent;
+    return unit_exponent(unit, exponent) && tick_in_ps(fsdb, tick) &&
+           scaled_by(tick, t).exponent >= exponent;
 }
 
 std::string format_time_unit(npiFsdbFileHandle fsdb, npiFsdbTime t, const char* unit) {
@@ -124,30 +254,10 @@ std::string format_time_unit(npiFsdbFileHandle fsdb, npiFsdbTime t, const char* 
 std::string format_time_auto(npiFsdbFileHandle fsdb, npiFsdbTime time) {
     if (time == kMaxSentinel) return "max";
 
-    if (fsdb) {
-        double us = 0.0;
-        if (npi_fsdb_convert_time_out(fsdb, time, "us", us) && us >= 1.0 &&
-            std::fabs(us - std::round(us)) < 1e-9) {
-            return format_number_for_time(us) + "us";
-        }
-        double ns = 0.0;
-        if (npi_fsdb_convert_time_out(fsdb, time, "ns", ns) && ns >= 1.0 &&
-            std::fabs(ns - std::round(ns)) < 1e-9) {
-            return format_number_for_time(ns) + "ns";
-        }
-        double ps = 0.0;
-        if (npi_fsdb_convert_time_out(fsdb, time, "ps", ps)) {
-            return format_number_for_time(ps) + "ps";
-        }
+    for (const char* unit : {"us", "ns"}) {
+        if (time && is_integral_in_unit(fsdb, time, unit)) return format_time_unit(fsdb, time, unit);
     }
-
-    if (time % 1000000 == 0 && time >= 1000000) {
-        return std::to_string(time / 1000000) + "us";
-    }
-    if (time % 1000 == 0 && time >= 1000) {
-        return std::to_string(time / 1000) + "ns";
-    }
-    return std::to_string(time) + "ps";
+    return format_time_unit(fsdb, time, "ps");
 }
 
 const char* render_unit_text(TimeRenderUnit unit) {
@@ -201,8 +311,8 @@ bool convert_time(npiFsdbFileHandle fsdb,
                   npiFsdbTime& out_time,
                   std::string& error) {
     std::string unit = normalize_unit(unit_text);
-    double scale = 0.0;
-    if (!unit_scale(unit, scale)) {
+    int exponent;
+    if (!unit_exponent(unit, exponent)) {
         error = "unsupported unit, expected ms/us/ns/ps/fs";
         return false;
     }
@@ -220,14 +330,35 @@ bool convert_time(npiFsdbFileHandle fsdb,
     return convert_without_fsdb(value, unit, out_time, error);
 }
 
+bool duration_meets_minimum_fs(npiFsdbFileHandle fsdb, npiFsdbTime ticks,
+                               npiFsdbTime minimum_fs, bool& meets_minimum) {
+    Decimal tick;
+    if (!tick_in_ps(fsdb, tick)) return false;
+    tick.exponent += 3;
+    Decimal minimum{std::to_string(minimum_fs), 0};
+    minimum.normalize();
+    meets_minimum = !(scaled_by(tick, ticks) < minimum);
+    return true;
+}
+
+bool exact_tick_femtoseconds(npiFsdbFileHandle fsdb, npiFsdbTime& integer_fs, std::string& decimal_fs) {
+    Decimal tick;
+    if (!tick_in_ps(fsdb, tick)) return false;
+    tick.exponent += 3;
+    decimal_fs.clear();
+    if (tick.exponent >= 0 && rounded_ticks(tick, {"1", 0}, integer_fs)) return true;
+    decimal_fs = decimal_text(tick);
+    return true;
+}
+
 bool format_time_in_unit(npiFsdbFileHandle fsdb,
                          npiFsdbTime time,
                          const std::string& unit_text,
                          std::string& out,
                          std::string& error) {
     std::string unit = normalize_unit(unit_text);
-    double ignored_scale = 0.0;
-    if (!unit_scale(unit, ignored_scale)) {
+    int exponent;
+    if (!unit_exponent(unit, exponent)) {
         error = "unsupported unit, expected ms/us/ns/ps/fs";
         return false;
     }
@@ -276,16 +407,24 @@ bool parse_time(npiFsdbFileHandle fsdb,
         error = "Invalid time '" + source + "'";
         return false;
     }
+    const size_t numeric_length = end - source.c_str();
     while (*end && std::isspace(static_cast<unsigned char>(*end))) ++end;
     std::string unit = *end ? std::string(end) : options.default_unit;
     unit = normalize_unit(unit);
     if (unit.empty()) unit = "ns";
 
-    std::string convert_error;
-    if (!convert_time(fsdb, value, unit, out_time, convert_error)) {
-        error = "Invalid time '" + source + "': " + convert_error;
+    int exponent;
+    Decimal tick;
+    auto invalid = [&](const std::string& reason) {
+        error = "Invalid time '" + source + "': " + reason;
         return false;
-    }
+    };
+    if (!unit_exponent(unit, exponent)) return invalid("unsupported unit, expected ms/us/ns/ps/fs");
+    if (value < 0) return invalid("negative or non-finite time is not allowed");
+    if (!tick_in_ps(fsdb, tick)) return invalid("failed to convert time for FSDB scale " + fsdb_time_scale(fsdb));
+    Decimal requested = decimal_token(source.substr(0, numeric_length), value);
+    requested.exponent += exponent;
+    if (!rounded_ticks(std::move(requested), tick, out_time)) return invalid("time exceeds uint64 tick range");
     return true;
 }
 

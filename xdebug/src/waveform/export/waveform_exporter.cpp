@@ -1,5 +1,7 @@
 #include "waveform_exporter.h"
 
+#include "core/npi/time_contract.h"
+
 #include "../io/fsdb_value_reader.h"
 #include "../io/value_reader.h"
 #include "../io/fsdb_scan_utils.h"
@@ -234,6 +236,18 @@ bool export_signal_list(npiFsdbFileHandle file,
     auto range = format_time_range(options.begin, options.end);
     manifest["begin"] = range.first;
     manifest["end"] = range.second;
+    if (format == "u64bin") {
+        npiFsdbTime integer_fs = 0;
+        std::string decimal_fs;
+        if (!xdebug_core::exact_tick_femtoseconds(file, integer_fs, decimal_fs)) {
+            error = "failed to read FSDB tick duration in fs";
+            return false;
+        }
+        manifest["begin_tick"] = options.begin;
+        manifest["end_tick"] = options.end_tick;
+        // Keep fractional or oversized scales exact across JSON readers using binary64.
+        manifest["tick_fs"] = decimal_fs.empty() ? Json(integer_fs) : Json(decimal_fs);
+    }
     manifest["row_layout"] = format == "u64bin"
         ? "uint64_le: time_tick, value_words, known_mask_words"
         : "tsv: time, value_hex, known_hex";
