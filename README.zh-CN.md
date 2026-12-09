@@ -180,7 +180,7 @@ tools/xsva explain --file xsva/tests/golden_ir/path_expand/input.sva --property 
 入口示例：
 
 ```bash
-printf '%s\n' '{"api_version":"xcov.v1","action":"session.open","target":{"vdb":"fake"},"args":{"name":"cov0","fake":true}}' | tools/xcov --json -
+printf '%s\n' '{"api_version":"xcov.v1","action":"session.open","target":{"vdb":"merged.vdb"},"args":{"name":"cov0"}}' | tools/xcov --json -
 tools/xcov --stdio-loop
 ```
 

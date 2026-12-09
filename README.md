@@ -111,7 +111,7 @@ tools/xsva explain --file xsva/tests/golden_ir/path_expand/input.sva --property 
 `xcov` provides an AI/MCP-oriented query engine for VCS/Verdi coverage databases. It supports code and functional coverage, hierarchy summaries, holes, source mappings, and large-result export. The default backend is C++/UCAPI (`XVERIF_XCOV_BACKEND=ucapi`); build `xcov/bin/xcov` with `make -C xcov`. Set `XVERIF_XCOV_BACKEND=urg` only when you explicitly want the Python/URG path.
 
 ```bash
-printf '%s\n' '{"api_version":"xcov.v1","action":"session.open","target":{"vdb":"fake"},"args":{"name":"cov0","fake":true}}' | tools/xcov --json -
+printf '%s\n' '{"api_version":"xcov.v1","action":"session.open","target":{"vdb":"merged.vdb"},"args":{"name":"cov0"}}' | tools/xcov --json -
 tools/xcov --stdio-loop
 tools/xcov_lsf --json request.json   # only without MCP and when LSF is mandatory
 tools/xdebug_slurm --json request.json  # Slurm counterpart, same native envelope

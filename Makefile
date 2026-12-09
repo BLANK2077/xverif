@@ -17,7 +17,7 @@ xloc:
 	$(MAKE) -C xloc
 
 xcov:
-	@true
+	$(MAKE) -C xcov
 
 xwaveform:
 	$(MAKE) -C xwaveform
@@ -101,6 +101,7 @@ clean:
 	$(MAKE) -C xbit clean
 	$(MAKE) -C xentry clean
 	$(MAKE) -C xloc clean
+	$(MAKE) -C xcov clean
 	$(MAKE) -C xwaveform clean
 
 # Code coverage requires the repository Python environment (coverage/gcovr).
