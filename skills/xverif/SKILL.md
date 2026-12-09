@@ -2,7 +2,7 @@
 name: xverif
 description: >
   用于芯片验证中的确定性事实查询和计算：daidir/FSDB debug、coverage、
-  SystemVerilog bit 计算、entry 解码、日志位置恢复、SVA 解释和波形渲染。
+  SystemVerilog bit 计算、entry 解码、日志位置恢复、SVA 解释、波形渲染和已采样数据流对拍。
   先按任务选择能力，再按环境选择 MCP 或 CLI。批量 pynpi 分析用 x-npi，
   运维用 xverif-admin，持续知识用 xwiki。
 ---
@@ -32,6 +32,7 @@ description: >
 | entry/descriptor/header fields | [xentry](references/xentry.md) |
 | 恢复 `L_XXXXXXXX` 源码位置 | [xloc](references/xloc.md) |
 | SVA temporal semantics | [xsva](references/xsva.md) |
+| 按项目采样规则取得 TSV，按顺序查第一笔差异 | [xwaveform compare 工作流](references/workflows/waveform-compare.md) |
 | `list.export` 后渲染 JPG/stats | [xwaveform workflow](references/workflows/waveform-render.md) |
 | 全量 xdebug action 的用途和合同入口 | [全量 action 索引](references/generated/xdebug-actions.md) |
 | MCP/CLI 请求包装 | [surface 选择](references/core/execution-model.md) |
