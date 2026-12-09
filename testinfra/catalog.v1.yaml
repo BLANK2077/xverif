@@ -253,7 +253,11 @@ suites:
     level: component
     intent: [smoke]
     domains: [waveform-render, cli]
-    runner: {kind: pytest, path: xwaveform/tests/test_xwaveform_cli_smoke.py}
+    runner:
+      kind: pytest
+      paths:
+        - xwaveform/tests/test_xwaveform_cli_smoke.py
+        - xwaveform/tests/test_compare_cli.py
     capabilities: [child_process]
     hermetic: false
     deterministic: true
