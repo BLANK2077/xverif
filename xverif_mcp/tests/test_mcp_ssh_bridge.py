@@ -17,6 +17,7 @@ import os
 import shlex
 import subprocess
 import sys
+import sysconfig
 from pathlib import Path
 
 import pytest
@@ -312,12 +313,17 @@ def test_apply_payload_rejects_a_missing_remote_root() -> None:
     assert "not a directory" in str(excinfo.value)
 
 
+def _local_python_env() -> dict[str, str]:
+    env = {"PATH": os.environ["PATH"], "PYTHONPATH": str(MCP_SRC)}
+    libdir = sysconfig.get_config_var("LIBDIR")
+    soname = sysconfig.get_config_var("INSTSONAME")
+    if libdir and soname and (Path(libdir) / soname).is_file():
+        env["LD_LIBRARY_PATH"] = libdir
+    return env
+
+
 def test_bootstrap_rejects_a_corrupt_payload(tmp_path: Path) -> None:
-    env = {
-        "PATH": os.environ["PATH"],
-        "HOME": os.environ.get("HOME", ""),
-        "PYTHONPATH": str(MCP_SRC),
-    }
+    env = {**_local_python_env(), "HOME": os.environ.get("HOME", "")}
     result = subprocess.run(
         [PYTHON, "-m", "mcp_ssh.bootstrap", "not-base64!!"],
         capture_output=True,
@@ -327,8 +333,8 @@ def test_bootstrap_rejects_a_corrupt_payload(tmp_path: Path) -> None:
         env=env,
         cwd=str(tmp_path),
     )
-    assert result.returncode != 0
-    assert "Error" in result.stderr or "error" in result.stderr
+    assert result.returncode == 1
+    assert "binascii.Error" in result.stderr
 
 
 # ---------------------------------------------------------------------------
@@ -390,7 +396,7 @@ def _boundary(tmp_path: Path) -> Path:
 def _bridge_env(tmp_path: Path, log_dir: Path, **extra: str) -> dict[str, str]:
     boundary = _boundary(tmp_path)
     env = {
-        "PATH": os.environ["PATH"],
+        **_local_python_env(),
         "HOME": os.environ.get("HOME", ""),
         "LANG": os.environ.get("LANG", "C.UTF-8"),
         # The remote interpreter is this same python, and it needs the bridge package on
@@ -558,7 +564,7 @@ def test_bridge_reports_an_unreachable_host_as_an_error(tmp_path: Path) -> None:
 
 
 def test_bridge_check_exits_two_without_configuration_and_prints_no_values() -> None:
-    env = {"PATH": os.environ["PATH"], "PYTHONPATH": str(MCP_SRC)}
+    env = _local_python_env()
     result = subprocess.run(
         [PYTHON, "-m", "mcp_ssh", "--check"],
         capture_output=True,
@@ -585,6 +591,9 @@ def test_bridge_check_never_prints_a_forwarded_value(tmp_path: Path) -> None:
     )
     assert secret not in result.stdout
     assert secret not in result.stderr
+    assert result.returncode == 0
+    assert "SITE_TAG" in result.stderr
+    assert "check ok" in result.stderr
     assert result.stdout == ""
 
 
