@@ -13,8 +13,12 @@ using json = nlohmann::json;
 
 std::string AstExtractor::decompile(npiHandle hdl) const {
     if (!hdl) return "";
+    // Keep the three-argument form: older NPI L1 releases declare only
+    // decompile(hdl, constSize, resConstOpr). The newer trailing flags
+    // (decompileDown/showExprFullName/expandTypeParam/initIndent/indentUnit)
+    // do not exist there and would break those builds.
     npi_util_decompile_t decomp;
-    const char* text = decomp.decompile(hdl, true, false, false, true);
+    const char* text = decomp.decompile(hdl, true, false);
     return text && *text ? text : "";
 }
 

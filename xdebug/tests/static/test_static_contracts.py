@@ -2002,6 +2002,10 @@ def test_trace_resolution_never_substitutes_noncanonical_source_evidence() -> No
         "std::string AstExtractor::decompile(npiHandle hdl) const {", 1
     )[1].split("\n}", 1)[0]
     assert "decomp.decompile(" in decompile_body
+    # Older NPI L1 releases declare only the three-parameter decompile() form
+    # (hdl, constSize, resConstOpr); extra trailing flags break those builds.
+    assert "decomp.decompile(hdl, true, false)" in decompile_body
+    assert "decomp.decompile(hdl, true, false," not in decompile_body
     assert "npi_get_str(" not in decompile_body
     assert "npiDecompile" not in decompile_body
     assert "npiFullName" not in decompile_body
