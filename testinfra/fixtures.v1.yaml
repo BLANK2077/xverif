@@ -190,6 +190,22 @@ fixtures:
       - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --xdebug, "{repo}/tools/xdebug", --fsdb-glob, out/waves.fsdb, --daidir-glob, out/simv.daidir, --text-glob, out/xprop.log]
     tool_env: [VERDI_HOME]
 
+  - id: xdebug.time_scale
+    build_capabilities: [make, npi]
+    source_dir: xdebug/testdata/waveform/time_scale
+    inputs: [Makefile, "*.vcd"]
+    builder:
+      argv: [make, run, "RUN_DIR={resources}/out"]
+      cwd: "{source}"
+      timeout_sec: 180
+    outputs:
+      - {name: fsdb_1ps, path: out/waves_1ps.fsdb, kind: file, min_bytes: 512}
+      - {name: fsdb_10ps, path: out/waves_10ps.fsdb, kind: file, min_bytes: 512}
+      - {name: fsdb_1fs, path: out/waves_1fs.fsdb, kind: file, min_bytes: 512}
+    probes:
+      - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --xdebug, "{repo}/tools/xdebug", --fsdb-glob, "out/waves_*.fsdb"]
+    tool_env: [VERDI_HOME]
+
   - id: xdebug.ai_complex_wave
     build_capabilities: [make, vcs, npi]
     source_dir: xdebug/testdata/waveform/ai_complex_wave

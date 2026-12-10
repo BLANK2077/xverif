@@ -267,6 +267,73 @@ class XwaveformTest(unittest.TestCase):
             with self.assertRaisesRegex(KeyError, "signal not found in manifest"):
                 load_signal(loaded, "top.missing")
 
+    def _assert_rising_edge_x(self, manifest_path, image_path, expected):
+        render_waveform(manifest_path, image_path, width=1000, quality=100, cursor_count=3)
+        with Image.open(image_path) as image:
+            pixels = np.asarray(image.convert("RGB")).astype(int)
+        guides = np.flatnonzero(pixels[40, :, 0] - pixels[40, :, 2] > 50)
+        left, right = guides[0], guides[-1]
+        high = pixels[53, left:right + 1, :]
+        rising_x = left + np.flatnonzero(high[:, 2] - high[:, 0] > 85)[0]
+        self.assertAlmostEqual(rising_x, expected, delta=1)
+
+    def test_render_uses_manifest_tick_scale(self):
+        # 10 ps/tick: the 2560 ns edge is the midpoint of a 0-5120 ns window (x=521).
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self._write_u64bin(root / "sig.u64bin", [(0, [0], [1]), (256000, [1], [1])])
+            manifest_path = self._write_manifest(root, [{
+                "index": 0, "signal": "top.sig", "file": "sig.u64bin",
+                "row_count": 2, "width": 1, "word_count": 1, "columns": 3,
+            }])
+            manifest = json.loads(manifest_path.read_text())
+            manifest.update(begin="0ns", end="5120ns", begin_tick=0,
+                            end_tick=512000, tick_fs=10000)
+            manifest_path.write_text(json.dumps(manifest))
+            self._assert_rising_edge_x(manifest_path, root / "scale.jpg", 521)
+
+    def test_render_without_tick_fields_keeps_1ps_interpretation(self):
+        # Legacy manifests have no tick fields; the same ticks then mean 256 ns (x=112).
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self._write_u64bin(root / "sig.u64bin", [(0, [0], [1]), (256000, [1], [1])])
+            manifest_path = self._write_manifest(root, [{
+                "index": 0, "signal": "top.sig", "file": "sig.u64bin",
+                "row_count": 2, "width": 1, "word_count": 1, "columns": 3,
+            }])
+            manifest = json.loads(manifest_path.read_text())
+            manifest.update(begin="0ns", end="5120ns")
+            manifest_path.write_text(json.dumps(manifest))
+            self._assert_rising_edge_x(manifest_path, root / "legacy.jpg", 112)
+
+    def test_render_rejects_incomplete_tick_fields(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self._write_u64bin(root / "sig.u64bin", [(0, [0], [1]), (256000, [1], [1])])
+            manifest_path = self._write_manifest(root, [{
+                "index": 0, "signal": "top.sig", "file": "sig.u64bin",
+                "row_count": 2, "width": 1, "word_count": 1, "columns": 3,
+            }])
+            manifest = json.loads(manifest_path.read_text())
+            manifest.update(begin="0ns", end="5120ns", begin_tick=0, end_tick=512000)
+            manifest_path.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "incomplete manifest time axis"):
+                render_waveform(manifest_path, root / "incomplete.jpg", width=1000)
+
+    def test_render_rejects_max_end_without_tick_fields(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self._write_u64bin(root / "sig.u64bin", [(0, [0], [1]), (256000, [1], [1])])
+            manifest_path = self._write_manifest(root, [{
+                "index": 0, "signal": "top.sig", "file": "sig.u64bin",
+                "row_count": 2, "width": 1, "word_count": 1, "columns": 3,
+            }])
+            manifest = json.loads(manifest_path.read_text())
+            manifest.update(begin="0ns", end="max")
+            manifest_path.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "could not convert string to float"):
+                render_waveform(manifest_path, root / "max.jpg", width=1000)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,15 @@
+$timescale 1 fs $end
+$scope module top $end
+$var wire 1 ! sig $end
+$var wire 1 " marker $end
+$upscope $end
+$enddefinitions $end
+#0
+$dumpvars
+0!
+0"
+$end
+#2560000000000
+1!
+#5120000000000
+1"
