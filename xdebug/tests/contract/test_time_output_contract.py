@@ -274,3 +274,42 @@ def test_render_time_unit_runtime_matches_schema_exactly(
             timeout_sec=120,
         )
         assert closed.ok, closed.stdout_raw + closed.stderr_raw
+
+
+@pytest.mark.contract
+def test_list_export_distinguishes_adjacent_large_ticks(
+    cli_runner: CliRunner, complex_wave_fsdb: Path,
+) -> None:
+    """Preview exercises explicit request bounds without scanning beyond the fixture."""
+    def request(action, target, args):
+        return cli_runner.run(
+            {"api_version": "xdebug.v1", "action": action, "target": target, "args": args},
+            output_format="json",
+            timeout_sec=120,
+        )
+
+    opened = request("session.open", {"fsdb": str(complex_wave_fsdb)}, {"name": "large_tick_contract"})
+    assert opened.ok, opened.stdout_raw + opened.stderr_raw
+    target = {"session_id": opened.response["session"]["session_id"]}
+    try:
+        created = request("list.create", target, {"name": "ticks", "signals": ["ai_complex_top.sig_a"]})
+        assert created.ok, created.stdout_raw + created.stderr_raw
+        # This fixture uses 1 ps ticks. At 2**53 ps a double loses the low bit.
+        begin_ps = 2**53
+        end = f"{begin_ps + 256_000}ps"
+
+        def preview(begin):
+            return request("list.export", target, {"name": "ticks", "time_range": {"begin": begin, "end": end}})
+
+        short = preview(f"{begin_ps + 1}ps")
+        assert not short.ok, short.stdout_raw
+        assert short.response["error"]["code"] == "TIME_RANGE_TOO_SMALL"
+        exact = preview(f"{begin_ps}ps")
+        assert exact.ok, exact.stdout_raw + exact.stderr_raw
+        canonical = exact.response["summary"]["begin"]
+        assert canonical == "9007199254740.992ns"
+        repeated = preview(canonical)
+        assert repeated.ok and repeated.response["summary"]["begin"] == canonical
+    finally:
+        closed = request("session.close", target, {"mode": "graceful"})
+        assert closed.ok, closed.stdout_raw + closed.stderr_raw

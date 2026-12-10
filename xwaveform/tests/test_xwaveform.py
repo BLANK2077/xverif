@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from xwaveform.loader import load_manifest, load_signal
 from xwaveform.loader import SignalData
-from xwaveform.render import _format_time_ns, _plot_left, _text_width, _value_y_positions, render_waveform
+from xwaveform.render import _format_time_ns, _plot_left, _text_width, _time_axis, _value_y_positions, render_waveform
 
 
 class XwaveformTest(unittest.TestCase):
@@ -64,6 +64,33 @@ class XwaveformTest(unittest.TestCase):
             stats = json.loads((root / "wave.jpg.stats.json").read_text())
             self.assertEqual(stats["signals"][0]["min_hex"], "0x0")
             self.assertEqual(stats["signals"][0]["max_hex"], "0x1")
+
+    def test_render_native_ticks_with_large_nonzero_origin(self):
+        # At 100 ns per tick this four-tick window spans 400 ns. Converting the
+        # absolute ticks to float before subtracting the origin loses the edge.
+        begin = (1 << 60) + 1
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self._write_u64bin(root / "sig.u64bin", [
+                (begin, [0], [1]),
+                (begin + 2, [1], [1]),
+            ])
+            signal = {"signal": "top.sig", "file": "sig.u64bin", "row_count": 2,
+                      "width": 1, "word_count": 1, "columns": 3}
+            path = self._write_manifest(root, [signal])
+            manifest = json.loads(path.read_text())
+            manifest.update(begin=f"{begin * 100}ns", end=f"{(begin + 4) * 100}ns",
+                            begin_tick=begin, end_tick=begin + 4, tick_fs=100_000_000)
+            path.write_text(json.dumps(manifest))
+            out = root / "wave.jpg"
+            render_waveform(path, out, width=1000, quality=100, cursor_count=2)
+            with Image.open(out) as image:
+                pixels = np.asarray(image.convert("RGB")).astype(int)
+            guides = np.flatnonzero(pixels[40, :, 0] - pixels[40, :, 2] > 50)
+            left, right = guides[0], guides[-1]
+            high = pixels[53, left:right + 1, :]
+            rising_x = left + np.flatnonzero(high[:, 2] - high[:, 0] > 85)[0]
+            self.assertAlmostEqual(rising_x, (left + right) / 2, delta=1)
 
     def test_render_numeric_values_and_alternating_background(self):
         with tempfile.TemporaryDirectory() as td:
@@ -131,6 +158,14 @@ class XwaveformTest(unittest.TestCase):
         self.assertEqual(_format_time_ns(1000), "1ns")
         self.assertEqual(_format_time_ns(145455), "145.455ns")
         self.assertEqual(_format_time_ns(1_000_000), "1000ns")
+
+    def test_fractional_tick_scale_preserves_all_manifest_digits(self):
+        # One million ticks converts fs to ns without changing the decimal digits.
+        scale = "1.00000000000000000000000000001"
+        begin, _, units_per_tick, places = _time_axis({
+            "begin_tick": 1_000_000, "end_tick": 2_000_000, "tick_fs": scale,
+        })
+        self.assertEqual(_format_time_ns(begin * units_per_tick, places), scale + "ns")
 
     def test_plot_left_tracks_label_right_edge(self):
         image = Image.new("RGB", (512, 128), (255, 255, 255))

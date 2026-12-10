@@ -55,6 +55,12 @@ bool convert_time(npiFsdbFileHandle fsdb,
                   npiFsdbTime& out_time,
                   std::string& error);
 
+bool duration_meets_minimum_fs(npiFsdbFileHandle fsdb, npiFsdbTime ticks,
+                               npiFsdbTime minimum_fs, bool& meets_minimum);
+
+// decimal_fs is empty when integer_fs represents the exact scale.
+bool exact_tick_femtoseconds(npiFsdbFileHandle fsdb, npiFsdbTime& integer_fs, std::string& decimal_fs);
+
 bool format_time_in_unit(npiFsdbFileHandle fsdb,
                          npiFsdbTime time,
                          const std::string& unit,
