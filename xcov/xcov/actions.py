@@ -1550,6 +1550,7 @@ class Dispatcher:
             )
         rows = _apply_csv_refs_transactionally(sess, resolutions)
         _record_csv_documents(sess, documents)
+        sess.mark_exclusion_dirty()
         return _items_ok(req, rows)
 
     def _exclude_csv_compile(self, req: Json, sess) -> Json:
@@ -1644,6 +1645,7 @@ class Dispatcher:
                 sess.backend.unload_exclusions(test="merged")
                 sess.backend.load_exclusions([str(baseline)], test="merged")
                 raise
+        sess.mark_exclusion_dirty()
         return _items_ok(req, published)
 
     def _exclude_csv_export(self, req: Json, sess) -> Json:

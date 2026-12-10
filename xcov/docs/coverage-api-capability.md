@@ -127,13 +127,15 @@ xcov 固定用 `save_exclude_file(path, "w")`，不使用 `a/as/ws`；单项 add
 对象 handle 不跨 traversal 缓存；公开 `coverage_ref` 由可读 identity 生成，写操作
 会重新遍历并复核恰好一个对象。
 
+在 Verdi Y-2026.03-SP1 上，原生 `"w"` 写入会遗漏从 EL 加载的有效排除。Python 后端在加载过 EL 后保存快照时，按实例、metric、子节点路径、类型和名称读取当前 report-time 排除，在独立 Python 进程中用相同 VDB 和 policy 重放。厂商 writer 生成的 EL 重新加载后，对象集合完全匹配才替换目标文件。导出、URG 的 `current.el` 和事务基线共用这条路径。它需要额外打开一次 VDB 并遍历覆盖树，快照范围限于 PyNPI 可枚举的对象状态。原 EL 的注释、来源和待复核记录应保存在输入原件中。
+
 `ExcludeByStmtLevel` 虽由 SDK 枚举声明，但本项目明确不公开、不启用。
 
 正式宿主 suite `xcov.exclusion_npi` 使用 `xcov.exclusion` VCS fixture，已覆盖
 line/toggle/branch/condition/FSM transition、assert/cover property、functional
 covergroup bin 的 report-time add/remove，重复 add 的幂等分类、两份 EL 连续加载
-union、strict mode 对 covered/uncovered 对象的差异，以及新进程只通过已保存 EL
-恢复 exclusion。
+union、strict mode 对 covered/uncovered 对象的差异，以及加载失败后的非空基线恢复。
+测试在新进程按完整对象身份核对并集、删除或添加后的导出及 `current.el`。
 
 ## 实现边界
 

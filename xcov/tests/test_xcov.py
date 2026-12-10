@@ -607,18 +607,45 @@ def test_pynpi_provenance_rejects_preloaded_module_outside_vendor_root(
     from types import ModuleType
     from xcov import eda
 
-    vendor_root = tmp_path / "vendor"
-    vendor_root.mkdir()
+    vendor_root = tmp_path / "share/NPI/python"
+    (vendor_root / "pynpi").mkdir(parents=True)
+    monkeypatch.setenv("XVERIF_XCOV_VERDI_HOME", str(tmp_path))
     attacker = tmp_path / "attacker.py"
     attacker.write_text("# not vendor pynpi\n", encoding="utf-8")
     fake = ModuleType("pynpi")
     fake.__file__ = str(attacker)
-    monkeypatch.setattr(eda, "get_npi_python_path", lambda: str(vendor_root))
     monkeypatch.setitem(sys.modules, "pynpi", fake)
 
     with pytest.raises(XcovError) as caught:
         eda.import_pynpi()
     assert caught.value.code == "EDA_PROVENANCE_INVALID"
+
+
+@pytest.mark.parametrize("external", [False, True])
+def test_pynpi_linked_package_origin(monkeypatch, tmp_path, external):
+    from xcov.eda import import_pynpi
+
+    home = tmp_path / "verdi"
+    entry = home / "share/NPI/python"
+    entry.mkdir(parents=True)
+    package = (tmp_path if external else home) / "share/NPI/lib/linux64/pynpi"
+    package.mkdir(parents=True)
+    for name in ("__init__", "cov", "npisys"):
+        (package / f"{name}.py").touch()
+    (entry / "pynpi").symlink_to(package, target_is_directory=True)
+    monkeypatch.setenv("XVERIF_XCOV_VERDI_HOME", str(home))
+    monkeypatch.setattr(sys, "modules", sys.modules.copy())
+    for name in tuple(sys.modules):
+        if name == "pynpi" or name.startswith("pynpi."):
+            del sys.modules[name]
+    if external:
+        with pytest.raises(XcovError, match="escapes"):
+            import_pynpi()
+    else:
+        cov, npisys = import_pynpi()
+        assert cov.__file__ and npisys.__file__
+        assert Path(cov.__file__).resolve() == package / "cov.py"
+        assert Path(npisys.__file__).resolve() == package / "npisys.py"
 
 
 def test_export_path_policy_rejects_absolute_escape_parent_and_symlink(
@@ -880,6 +907,16 @@ def test_urg_backend_initializes_npi_only_for_exclusion(monkeypatch, tmp_path):
     assert backend._urg_index is None
     assert created == []
     assert backend.npi_initialized is False
+
+    from xcov.session import XcovSession
+
+    sess = XcovSession("unit", "read-only.vdb", CanonicalCoverageBackend(backend), backend.worker_kind)
+    assert backend.summary()["test_count"] == 1
+    assert backend._summary_el_path == str(tmp_path / "working.el")
+    sess.clear_exclusions()
+    assert backend._summary_el_path is None
+    assert backend._urg_index is None
+    assert backend.cache_info is None
 
     backend.save_exclusions(str(tmp_path / "baseline.el"))
     backend.save_exclusions(str(tmp_path / "second.el"))

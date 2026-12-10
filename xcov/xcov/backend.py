@@ -6,6 +6,7 @@ import hashlib
 import inspect
 import json
 import secrets
+import subprocess
 import sys
 import tempfile
 import threading
@@ -25,7 +26,7 @@ from .coverage_contract import (
     coverage_ref_for_row,
     is_score_bearing_row,
 )
-from .eda import import_pynpi
+from .eda import import_pynpi, resolve_verdi_home
 from .errors import XcovError
 from .logging import log_lifecycle_event
 from .urg_summary import UrgSummaryIndex
@@ -1075,6 +1076,8 @@ class NpiCoverageBackend(CoverageBackend):
     _urg_asserts: List[Json] = field(default_factory=list, init=False)
     _urg_index: UrgSummaryIndex | None = field(default=None, init=False)
     _npi_ref_held: bool = field(default=False, init=False)
+    _has_loaded_exclusions: bool = field(default=False, init=False)
+    _merged_assert_counts_ready: bool = field(default=False, init=False)
 
     def __post_init__(self) -> None:
         global _NPI_INIT_COUNT
@@ -1387,6 +1390,7 @@ class NpiCoverageBackend(CoverageBackend):
                     "pynpi load_exclude_file returned failure",
                     path=path,
                 )
+            self._has_loaded_exclusions = True
             results.append({"path": path, "status": "loaded"})
         return results
 
@@ -1794,11 +1798,102 @@ class NpiCoverageBackend(CoverageBackend):
             }
         return results[0]
 
+    def _walk_report_exclusions(self, *, replay: set[str] | None = None) -> set[str]:
+        """Visit instances, metric roots and descendants in parent-first order."""
+        test = self._merged_only("merged")
+        api = self._api()
+        excluded: set[str] = set()
+
+        def collect(handle: Any, root: Json, path: tuple[int, ...]) -> None:
+            status = _optional_flag(
+                api, "coverage.has_status_excluded_at_report_time", handle, test,
+            )
+            active = status not in (None, False, 0, -1)
+            if not active and replay is None:
+                return
+            locator = _locator_key({
+                **root, "path": list(path),
+                "type": api.call("coverage.type", handle),
+                "name": api.call("coverage.name", handle) or "",
+            })
+            if active:
+                excluded.add(locator)
+            elif replay is not None and locator in replay:
+                result = api.call(
+                    "coverage.set_status_excluded_at_report_time", handle, test, 1,
+                )
+                if result != 1:
+                    raise XcovError("EXCLUSION_EXPORT_FAILED", f"cannot replay exclusion {locator}")
+
+        def metric_tree(handle: Any, root: Json, path: tuple[int, ...] = ()) -> None:
+            try:
+                collect(handle, root, path)
+                for index, child in enumerate(api.call("coverage.child_handles", handle)):
+                    metric_tree(child, root, (*path, index))
+            finally:
+                self.release_if_handle(handle)
+
+        def instance_tree(instance: Any) -> None:
+            try:
+                scope = _required_string(api, "instance.full_name", instance)
+                collect(instance, {"root": "instance", "scope": scope}, ())
+                for metric, method in METRIC_METHODS.items():
+                    if metric == "functional":
+                        continue
+                    handle = api.call(f"instance.{method}", instance)
+                    if handle:
+                        metric_tree(handle, {"root": "metric", "scope": scope, "metric": metric})
+                for child in api.call("instance.instance_handles", instance):
+                    instance_tree(child)
+            finally:
+                self.release_if_handle(instance)
+
+        for instance in api.call("database.instance_handles", self.db):
+            instance_tree(instance)
+        functional = api.call("test.testbench_metric_handle", test)
+        if functional:
+            metric_tree(functional, {"root": "functional", "metric": "functional"})
+        return excluded
+
     def save_exclusions(self, path: str, test: str = "merged") -> None:
-        test_hdl = self._merged_only(test)
+        self._merged_only(test)
+        if not self._has_loaded_exclusions:
+            self._save_native_exclusions(path)
+            return
+
+        # The vendor writer omits loaded exclusions. Opening another DB in
+        # this process also corrupts subsequent loads on the original handle.
+        # A fresh interpreter owns all replay mutations and native teardown.
+        request = {
+            "vdb": os.path.abspath(self.vdb),
+            "policy": self.exclusion_policy,
+            "locators": list(self._walk_report_exclusions()),
+        }
+        package_root = str(Path(__file__).resolve().parents[1])
+        python_path = os.pathsep.join(filter(None, [package_root, os.environ.get("PYTHONPATH")]))
+        # The writer runs from its staging directory. Bind the installation
+        # selected by the parent there even when the caller used a relative path.
+        worker_env = {**os.environ, "PYTHONPATH": python_path, "VERDI_HOME": resolve_verdi_home()}
+        worker_env.pop("XVERIF_XCOV_VERDI_HOME", None)
+        with tempfile.TemporaryDirectory(dir=Path(path).parent, prefix=".xcov-el-") as stage:
+            result = subprocess.run(
+                [sys.executable, "-m", "xcov._exclusion_snapshot"],
+                input=json.dumps(request),
+                cwd=stage, env=worker_env,
+                text=True, errors="replace", stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            )
+            candidate = Path(stage) / "snapshot.el"
+            if result.returncode or not candidate.is_file() or candidate.is_symlink():
+                raise XcovError(
+                    "EXCLUSION_EXPORT_FAILED", "report-time exclusion snapshot failed",
+                    exit_code=result.returncode, diagnostic=result.stderr[-2048:],
+                )
+            os.replace(candidate, path)
+
+    def _save_native_exclusions(self, path: str) -> None:
         value = self._api().call(
             "test.save_exclude_file",
-            test_hdl,
+            self.merged_test,
             path,
             "w",
         )
@@ -1820,6 +1915,7 @@ class NpiCoverageBackend(CoverageBackend):
                 "EXCLUSION_UNLOAD_FAILED",
                 "pynpi unload_exclusion returned failure",
             )
+        self._has_loaded_exclusions = False
 
     def _merged_only(self, test: str) -> Any:
         if test != "merged":
@@ -1828,6 +1924,12 @@ class NpiCoverageBackend(CoverageBackend):
                 'exclusion management requires test="merged"',
                 test=test,
             )
+        if not self._merged_assert_counts_ready:
+            # On the first read of assertion bin counts Verdi Y-2026.03-SP1
+            # can clear report-time assertion flags. Initialize the counts
+            # before exclusions are applied so later reads preserve the flags.
+            self.items(metrics=["assert"], test="merged")
+            self._merged_assert_counts_ready = True
         return self._test_handle(test)
 
     def _scan_score_handles(

@@ -122,8 +122,10 @@ MCP 始终提供 coverage 工具。MCP 原样传递导出参数，不改写相�
 - `VCS_HOME`：Python 参考后端必填；URG 只允许使用规范化后的 `$VCS_HOME/bin/urg`，不会从 `PATH`
   查找或改用其它安装。
 - `VERDI_HOME`：C++ 后端读取 UCAPI 时需要；Python 参考后端首次 exclusion 操作时必填。
-  Python 的 pynpi/cov/npisys 必须全部来自该安装的 `share/NPI/python`，不会接受预加载的
-  外部同名模块。
+  Python 从 `share/NPI/python/pynpi` 导入并校验包的实际目录。Verdi Y-2026.03-SP1
+  通过符号链接指向同一安装的 `share/NPI/lib/linux64/pynpi`。该版本的真实 coverage
+  操作使用随附的 CPython 3.11。运行含真实 pynpi 的 pytest 套件时，用该解释器创建
+  包含仓库测试依赖的虚拟环境，并用其 `python -m pytest` 运行 catalog gate。
 - `XVERIF_XCOV_BIN`：覆盖 xcov 可执行文件。
 - `XVERIF_XCOV_PYTHON`：覆盖 Python 参考后端的 runtime。
 - `XVERIF_XCOV_VERDI_HOME`：覆盖 `VERDI_HOME`。
@@ -289,7 +291,7 @@ CSV 用 `# source_file=...` 划分连续源码分组；`reason` 必填，同一
 - `exclude.remove`：按精确 `coverage_ref` 撤销 report-time exclusion
   before/after，返回 `changed`、`already_in_state`、
   `immutable_compile_time` 或 `failed`。
-- `export.exclude`：固定调用 `save_exclude_file(path, "w")`。
+- `export.exclude` 导出当前 report-time 排除。Python 后端保存已加载的 EL 状态时，会在独立进程重放并核对对象集合。原文件的注释、来源和复核记录由输入原件保留。
 - `exclude.unload_all`：仅在 `confirm:true` 时清除全部 report-time exclusion，
   不用于单项删除。
 

@@ -416,8 +416,12 @@ response = dispatcher.dispatch({
 })
 print("XCOV_TEST_RESULT=" + json.dumps(response))
 '''
+    package_dir = str(Path(__file__).resolve().parents[1])
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, (package_dir, env.get("PYTHONPATH"))))
     result = subprocess.run(
         [sys.executable, "-c", script, _exclusion_vdb()],
+        env=env,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -488,6 +492,10 @@ def test_csv_compile_publishes_four_files_and_loads_union(tmp_path, monkeypatch)
         "assertion.el",
         "container.el",
     }
+    session = dispatcher.sessions.get("cov")
+    assert session._el_dirty
+    working_el = session.ensure_el_ready()
+    assert working_el and Path(working_el).stat().st_size > 0
 
 
 def test_csv_apply_resolves_and_returns_setter_outcomes(tmp_path):
@@ -505,6 +513,10 @@ def test_csv_apply_resolves_and_returns_setter_outcomes(tmp_path):
         "changed",
         "changed",
     ]
+    session = dispatcher.sessions.get("cov")
+    assert session._el_dirty
+    working_el = session.ensure_el_ready()
+    assert working_el and Path(working_el).stat().st_size > 0
 
 
 def test_csv_compile_failure_does_not_publish_partial_artifacts(tmp_path, monkeypatch):
