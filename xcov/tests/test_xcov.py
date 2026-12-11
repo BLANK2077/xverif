@@ -733,7 +733,7 @@ def test_dispatcher_rejects_oversized_inline_response(monkeypatch):
 def test_urg_summary_rejects_artifact_byte_budget(monkeypatch, tmp_path):
     from xcov import urg_summary
 
-    for name in urg_summary.REQUIRED_ARTIFACTS:
+    for name in urg_summary.KNOWN_ARTIFACTS:
         (tmp_path / name).write_bytes(b"xx")
     monkeypatch.setattr(urg_summary, "MAX_ARTIFACT_BYTES", 1)
 

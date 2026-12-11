@@ -184,6 +184,20 @@ suites:
     cost: {class: slow, estimate_sec: 60}
     timeouts: {execute_sec: 300, cleanup_sec: 20}
 
+  - id: xcov.coverage_matrix
+    owner: xcov
+    level: system
+    intent: [contract, semantics, lifecycle]
+    domains: [coverage]
+    runner: {kind: pytest, path: xcov/tests/test_coverage_matrix.py}
+    fixtures: [xcov.coverage_matrix]
+    capabilities: [child_process, npi]
+    hermetic: false
+    deterministic: true
+    gates: [regression, nightly]
+    cost: {class: slow, estimate_sec: 180}
+    timeouts: {execute_sec: 900, cleanup_sec: 30}
+
   - id: xcov.modinfo_complex
     owner: xcov
     level: system

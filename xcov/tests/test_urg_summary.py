@@ -11,7 +11,7 @@ import pytest
 from xcov.actions import _code_coverage_from_urg, _coverage_from_urg, _metrics_from_urg
 from xcov.errors import XcovError
 from xcov.gap_export import build_gap_payload, parse_urg_gap_report
-from xcov.urg_summary import REQUIRED_ARTIFACTS, parse_urg_summary
+from xcov.urg_summary import KNOWN_ARTIFACTS, parse_urg_summary
 
 
 SESSION_XML = """\
@@ -75,10 +75,63 @@ SESSION_XML = """\
 """
 
 
+CODE_ONLY_XML = """\
+<session version="1.1">
+  <hvp><datadef>
+    <metdef name="Line" type="ratio" aggregator="average" builtin="1" />
+    <metdef name="Assert" type="ratio" aggregator="average" builtin="1" />
+  </datadef></hvp>
+  <old_coverage>
+    <scope type="instance" name="top">
+      <metric name="Line" value="1/2" excl="0" />
+      <scope type="instance" name="u0">
+        <metric name="Line" value="1/1" excl="0" />
+      </scope>
+    </scope>
+    <scope type="Groups" name="top">
+    </scope>
+    <scope type="Asserts" name="top">
+      <scope type="Assertion" name="top.u0.a_ok">
+        <attr type="attempt" value="1" />
+        <attr type="success" value="1" />
+        <attr type="failure" value="0" />
+        <attr type="incomplete" value="0" />
+      </scope>
+      <scope type="assert" name="Statistics" />
+    </scope>
+  </old_coverage>
+</session>
+"""
+
+FUNCTIONAL_ONLY_XML = """\
+<session version="1.1">
+  <hvp><datadef>
+    <metdef name="Group" type="ratio" aggregator="average" builtin="1" />
+  </datadef></hvp>
+  <old_coverage>
+    <scope type="Groups" name="top">
+      <attr type="Group Summary" value="4/5" excl="0" />
+      <scope type="Cover Group" name="top::cg">
+        <scope type="Covergroup Variant" name="top::cg">
+          <metric name="Group" value="4/5" excl="0" />
+          <scope type="Coverage Point" name="cp_op">
+            <metric name="Point" value="2/4" excl="0" />
+          </scope>
+        </scope>
+      </scope>
+    </scope>
+    <scope type="Asserts" name="top">
+      <scope type="assert" name="Statistics" />
+    </scope>
+  </old_coverage>
+</session>
+"""
+
+
 def _report(tmp_path: Path, xml: str = SESSION_XML) -> Path:
     report = tmp_path / "report"
-    report.mkdir()
-    for name in REQUIRED_ARTIFACTS:
+    report.mkdir(parents=True)
+    for name in KNOWN_ARTIFACTS:
         content = "placeholder\n"
         if name == "session.xml":
             content = xml
@@ -173,7 +226,7 @@ def test_content_addressed_urg_cache_cold_warm_corrupt_and_el_invalidation(
         def run(self, argv, timeout=None):
             self.calls.append(list(argv))
             report = Path(argv[argv.index("-report") + 1])
-            for name in REQUIRED_ARTIFACTS:
+            for name in KNOWN_ARTIFACTS:
                 content = "placeholder\n"
                 if name == "session.xml":
                     content = SESSION_XML
@@ -213,7 +266,7 @@ def test_content_addressed_urg_cache_cold_warm_corrupt_and_el_invalidation(
         (Path(first_meta["entry"]) / "manifest.json").read_text(encoding="utf-8")
     )
     assert manifest["complete"] is True
-    assert set(manifest["artifacts"]) == set(REQUIRED_ARTIFACTS)
+    assert set(manifest["artifacts"]) == set(KNOWN_ARTIFACTS)
     assert manifest["semantic_counts"] == {
         "metric_count": 3,
         "test_count": 1,
@@ -627,7 +680,7 @@ def test_urg_summary_cache_fake_lsf_cold_submits_and_warm_skips_job(
             "test0\n" if name == "tests.txt" else
             "placeholder\n"
         )
-        for name in REQUIRED_ARTIFACTS
+        for name in KNOWN_ARTIFACTS
     }
     fake = _fake_command(
         tmp_path / "urg-cache",
@@ -806,7 +859,7 @@ def test_content_addressed_urg_cache_serializes_concurrent_miss(monkeypatch, tmp
             with self.guard:
                 self.call_count += 1
             report = Path(argv[argv.index("-report") + 1])
-            for name in REQUIRED_ARTIFACTS:
+            for name in KNOWN_ARTIFACTS:
                 content = "placeholder\n"
                 if name == "session.xml":
                     content = SESSION_XML
@@ -856,7 +909,7 @@ def test_urg_cache_capacity_is_explicit_and_abandoned_staging_is_cleaned(
     class Runner:
         def run(self, argv, timeout=None):
             report = Path(argv[argv.index("-report") + 1])
-            for name in REQUIRED_ARTIFACTS:
+            for name in KNOWN_ARTIFACTS:
                 content = "placeholder\n"
                 if name == "session.xml":
                     content = SESSION_XML
@@ -921,7 +974,7 @@ def test_urg_cache_distinct_key_concurrency_has_explicit_soft_admission_contract
             with self.guard:
                 self.call_count += 1
             report = Path(argv[argv.index("-report") + 1])
-            for name in REQUIRED_ARTIFACTS:
+            for name in KNOWN_ARTIFACTS:
                 content = "placeholder\n"
                 if name == "session.xml":
                     content = SESSION_XML
@@ -1096,111 +1149,41 @@ def test_parser_rejects_unknown_scope_type(tmp_path):
 
 
 def test_parser_rejects_missing_required_artifact(tmp_path):
+    for missing in ("session.xml", "tests.txt"):
+        report = _report(tmp_path / missing.replace(".", "_"))
+        (report / missing).unlink()
+        with pytest.raises(XcovError) as raised:
+            parse_urg_summary(report)
+        assert raised.value.code == "URG_SUMMARY_INCOMPLETE", missing
+
+
+def test_parser_accepts_missing_optional_artifacts(tmp_path):
     report = _report(tmp_path)
-    (report / "groups.txt").unlink()
-    with pytest.raises(XcovError) as raised:
-        parse_urg_summary(report)
-    assert raised.value.code == "URG_SUMMARY_INCOMPLETE"
-
-
-# Append to xcov/tests/test_urg_summary.py after its existing tests.
-
-FUNCTIONAL_ONLY_XML = '''<session version="1.1">
-<hvp><datadef><metdef name="Group" type="ratio" aggregator="average" builtin="1" /></datadef></hvp>
-<old_coverage>
-<scope type="Groups" name="top">
-  <attr type="Group Summary" value="1/2" />
-  <scope type="Cover Group" name="cg">
-    <scope type="Covergroup Variant" name="top::cg">
-      <metric name="Group" value="1/2" excl="0" />
-      <scope type="Coverage Instance" name="cg_i">
-        <metric name="Group" value="1/2" excl="0" />
-        <scope type="Coverage Point" name="empty" />
-        <scope type="Coverage Point" name="scored">
-          <metric name="Point" value="1/2" excl="0" />
-          <attr name="Score" value="50%" />
-        </scope>
-      </scope>
-    </scope>
-    <scope type="Covergroup Variant" name="top::unused" />
-  </scope>
-</scope>
-<scope type="Asserts" name="top" />
-<scope type="assert" name="Statistics" />
-</old_coverage></session>'''
-
-
-def _functional_only_report(tmp_path, xml=FUNCTIONAL_ONLY_XML):
-    report = _report(tmp_path, xml)
-    (report / 'modlist.txt').unlink()
-    (report / 'asserts.txt').unlink()
-    return report
-
-
-def test_functional_only_report_has_scores_without_rtl_instances(tmp_path):
-    from xcov.urg_summary import validate_summary_artifacts
-
-    report = _functional_only_report(tmp_path)
+    for name in ("dashboard.txt", "modlist.txt", "groups.txt", "asserts.txt"):
+        (report / name).unlink()
     index = parse_urg_summary(report)
-    assert index.metric_names == ('Group',)
+    assert index.tests == ("test_a",)
+    assert [scope["full_name"] for scope in index.top_scopes] == ["top"]
+    assert len(index.functional_rows) == 3
+
+
+def test_parser_accepts_code_only_empty_groups_scope(tmp_path):
+    index = parse_urg_summary(_report(tmp_path, CODE_ONLY_XML))
+    assert index.functional_rows == ()
+    assert index.assertion_rows[0]["full_name"] == "top.u0.a_ok"
+    assert [scope["full_name"] for scope in index.top_scopes] == ["top"]
+
+
+def test_parser_accepts_functional_only_database(tmp_path):
+    index = parse_urg_summary(_report(tmp_path, FUNCTIONAL_ONLY_XML))
     assert index.scopes == ()
-    assert index.assertion_rows == ()
-    assert len(index.functional_rows) == 2
-    assert all(row['coverage_pct'] == 50.0 for row in index.functional_rows)
-    assert _code_coverage_from_urg(index.scope_metrics, 'metric', ['line', 'branch']) == []
-    assert set(validate_summary_artifacts(report)) == {
-        'session.xml', 'tests.txt', 'dashboard.txt', 'groups.txt',
+    assert index.top_scopes == ()
+    assert index.metric_names == ("Group",)
+    by_kind = {
+        row["node_kind"]: (row["covered"], row["coverable"])
+        for row in index.functional_rows
     }
-
-
-def test_functional_only_report_still_requires_groups(tmp_path):
-    report = _functional_only_report(tmp_path)
-    (report / 'groups.txt').unlink()
-    with pytest.raises(XcovError) as raised:
-        parse_urg_summary(report)
-    assert raised.value.code == 'URG_SUMMARY_INCOMPLETE'
-    assert raised.value.detail['missing'] == ['groups.txt']
-
-
-def test_functional_only_scored_point_cannot_lose_metric(tmp_path):
-    xml = FUNCTIONAL_ONLY_XML.replace('<metric name="Point" value="1/2" excl="0" />', '')
-    with pytest.raises(XcovError) as raised:
-        parse_urg_summary(_functional_only_report(tmp_path, xml))
-    assert 'score metric' in raised.value.message
-
-
-def test_assertion_leaf_requires_assert_report(tmp_path):
-    xml = FUNCTIONAL_ONLY_XML.replace('<scope type="Asserts" name="top" />',
-        '<scope type="Asserts" name="top"><scope type="Assertion" name="top.a" /></scope>')
-    with pytest.raises(XcovError) as raised:
-        parse_urg_summary(_functional_only_report(tmp_path, xml))
-    assert raised.value.detail['missing'] == ['asserts.txt']
-
-
-def test_functional_only_cache_publishes_actual_artifacts(monkeypatch, tmp_path):
-    from xcov import urg_cache
-    import shutil
-
-    report = _functional_only_report(tmp_path)
-    vdb = tmp_path / 'source.vdb'
-    vdb.mkdir()
-    (vdb / 'data').write_text('functional')
-    monkeypatch.setattr(urg_cache, '_urg_identity', lambda: {
-        'path': 'vcs-bin/urg', 'size_bytes': 1, 'mtime_ns': 1,
-    })
-    class Runner:
-        calls = 0
-        def run(self, argv, timeout=None):
-            self.calls += 1
-            target = Path(argv[argv.index('-report') + 1])
-            for path in report.iterdir():
-                shutil.copy2(path, target / path.name)
-            return SimpleNamespace(returncode=0, stdout='', stderr='')
-    runner = Runner()
-    first, cold = urg_cache.load_cached_urg_summary(str(vdb), cache_root=tmp_path / 'cache', runner=runner)
-    second, warm = urg_cache.load_cached_urg_summary(str(vdb), cache_root=tmp_path / 'cache', runner=runner)
-    assert cold['hit'] is False and warm['hit'] is True
-    assert runner.calls == 1
-    assert first.functional_rows == second.functional_rows
-    manifest = __import__('json').loads((Path(cold['entry']) / 'manifest.json').read_text())
-    assert set(manifest['artifacts']) == {'session.xml', 'tests.txt', 'dashboard.txt', 'groups.txt'}
+    assert by_kind == {
+        "Covergroup Variant": (4, 5),
+        "Coverage Point": (2, 4),
+    }

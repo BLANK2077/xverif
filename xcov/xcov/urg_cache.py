@@ -19,6 +19,7 @@ from .errors import XcovError
 from .provenance import resource_sha256
 from .urg_runner import UrgRunner
 from .urg_summary import (
+    KNOWN_ARTIFACTS,
     UrgSummaryIndex,
     parse_urg_summary,
     validate_summary_artifacts,
@@ -136,13 +137,14 @@ def _identity_key(identity: Json) -> str:
 
 
 def _artifact_metadata(report: Path) -> Json:
-    paths = validate_summary_artifacts(report)
+    validate_summary_artifacts(report)
     return {
         name: {
-            "size_bytes": path.stat().st_size,
-            "sha256": _file_sha256(path),
+            "size_bytes": (report / name).stat().st_size,
+            "sha256": _file_sha256(report / name),
         }
-        for name, path in sorted(paths.items())
+        for name in KNOWN_ARTIFACTS
+        if (report / name).is_file() and not (report / name).is_symlink()
     }
 
 
@@ -392,8 +394,10 @@ def load_cached_urg_summary(
             )
             os.replace(manifest_tmp, stage / "manifest.json")
             (stage / "COMPLETE").write_text(key + "\n", encoding="ascii")
-            for artifact_name in artifacts:
-                _fsync_file(report / artifact_name)
+            for artifact_name in KNOWN_ARTIFACTS:
+                artifact_path = report / artifact_name
+                if artifact_path.is_file() and not artifact_path.is_symlink():
+                    _fsync_file(artifact_path)
             _fsync_file(stage / "manifest.json")
             _fsync_file(stage / "COMPLETE")
             _fsync_directory(report)

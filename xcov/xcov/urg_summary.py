@@ -43,14 +43,22 @@ KNOWN_SCOPE_TYPES = {
     "assert",
     *FUNCTIONAL_TYPES,
 }
-REQUIRED_ARTIFACTS = (
+# session.xml and tests.txt carry every fact this parser publishes. URG omits
+# the remaining artifacts when the corresponding coverage family is absent:
+# code-only databases omit groups.txt while functional-only databases omit
+# modlist.txt and asserts.txt. Treat those files as optional evidence so both
+# backends accept code-only, functional-only and mixed VDBs.
+CORE_ARTIFACTS = (
     "session.xml",
     "tests.txt",
+)
+OPTIONAL_ARTIFACTS = (
     "dashboard.txt",
     "modlist.txt",
     "groups.txt",
     "asserts.txt",
 )
+KNOWN_ARTIFACTS = CORE_ARTIFACTS + OPTIONAL_ARTIFACTS
 
 
 @dataclass(frozen=True)
@@ -97,16 +105,14 @@ def validate_summary_artifacts(report_dir: str | Path) -> Dict[str, Path]:
             "URG summary report directory is missing",
             report_dir=str(root),
         )
-    paths = {name: root / name for name in REQUIRED_ARTIFACTS}
-    present = {name: path for name, path in paths.items() if path.exists() or path.is_symlink()}
-    required = {"session.xml", "tests.txt", "dashboard.txt"}
+    paths = {name: root / name for name in KNOWN_ARTIFACTS}
     missing = [
-        name for name, path in paths.items()
-        if (name in required or name in present) and (not path.is_file() or path.is_symlink())
+        name for name in CORE_ARTIFACTS
+        if not paths[name].is_file() or paths[name].is_symlink()
     ]
     empty = [
-        name for name, path in paths.items()
-        if path.is_file() and path.stat().st_size == 0
+        name for name in CORE_ARTIFACTS
+        if paths[name].is_file() and paths[name].stat().st_size == 0
     ]
     if missing or empty:
         raise XcovError(
@@ -116,6 +122,10 @@ def validate_summary_artifacts(report_dir: str | Path) -> Dict[str, Path]:
             missing=missing,
             empty=empty,
         )
+    present = {
+        name: path for name, path in paths.items()
+        if path.is_file() and not path.is_symlink()
+    }
     sizes = {name: path.stat().st_size for name, path in present.items()}
     oversized = [name for name, size in sizes.items() if size > MAX_ARTIFACT_BYTES]
     total_size = sum(sizes.values())
@@ -127,26 +137,7 @@ def validate_summary_artifacts(report_dir: str | Path) -> Dict[str, Path]:
             resource_count=total_size,
             max_resource_count=MAX_ARTIFACT_TOTAL_BYTES,
         )
-    # URG omits reports for coverage families absent from a valid database.
-    # Classify the bounded XML; do not synthesize empty report artifacts.
-    try:
-        for _, element in ET.iterparse(paths["session.xml"], events=("end",)):
-            if element.tag == "scope":
-                scope_type = element.get("type")
-                if scope_type == "instance":
-                    required.add("modlist.txt")
-                elif scope_type in FUNCTIONAL_TYPES:
-                    required.add("groups.txt")
-                elif scope_type in {"Assertion", "Cover Property"}:
-                    required.add("asserts.txt")
-            element.clear()
-    except ET.ParseError as exc:
-        raise _xml_error(paths["session.xml"], "session.xml is not well-formed XML") from exc
-    missing = sorted(required - present.keys())
-    if missing:
-        raise XcovError("URG_SUMMARY_INCOMPLETE", "URG report is missing artifacts for present coverage types",
-                        report_dir=str(root), missing=missing, empty=[])
-    return present
+    return {name: paths[name] for name in CORE_ARTIFACTS}
 
 
 def parse_urg_summary(report_dir: str | Path) -> UrgSummaryIndex:
@@ -210,8 +201,6 @@ def _parse_xml(xml_path: Path, tests: Tuple[str, ...]) -> UrgSummaryIndex:
                 if elem.tag == "old_coverage":
                     saw_old_coverage = True
                 elif elem.tag == "scope":
-                    if stack:
-                        stack[-1]["child_scopes"] += 1
                     stack.append(_scope_context(elem, stack))
                 continue
 
@@ -257,8 +246,9 @@ def _parse_xml(xml_path: Path, tests: Tuple[str, ...]) -> UrgSummaryIndex:
         raise _xml_error(xml_path, "scope stack is not empty at end of document")
     if not saw_old_coverage:
         raise _xml_error(xml_path, "session.xml is missing old_coverage")
-    if not scope_rows and not functional_rows and not assertion_rows:
-        raise _xml_error(xml_path, "session.xml contains no typed coverage rows")
+    # Functional-only databases have no code-coverage instance scopes. The
+    # Group/coverpoint rows below are still complete, so an empty instance
+    # hierarchy is valid and must not reject the database.
     if not metric_names:
         raise _xml_error(xml_path, "session.xml contains no builtin metric definitions")
 
@@ -384,7 +374,6 @@ def _scope_context(elem: ET.Element, stack: List[Json]) -> Json:
         ),
         "metrics": {},
         "attrs": {},
-        "child_scopes": 0,
     }
 
 
@@ -414,7 +403,9 @@ def _finish_scope(
         if row is not None:
             functional_rows.append(row)
     elif scope_type == "Groups":
-        functional_rows.append(_groups_summary_row(ctx, xml_path))
+        row = _groups_summary_row(ctx, xml_path)
+        if row is not None:
+            functional_rows.append(row)
     elif scope_type in {"Assertion", "Cover Property"}:
         assertion_rows.append(_assertion_row(ctx, xml_path))
 
@@ -439,8 +430,6 @@ def _functional_row(ctx: Json, xml_path: Path) -> Optional[Json]:
         return None
     ratio = ctx["metrics"].get(metric_name)
     if ratio is None:
-        if scope_type in FUNCTIONAL_TYPES and not ctx["metrics"] and not ctx["attrs"] and not ctx["child_scopes"]:
-            return None  # URG emits empty, non-scoring definitions and points.
         if ctx.get("group_instance_summary") == "0/0":
             ratio = {
                 "covered": 0,
@@ -490,10 +479,12 @@ def _functional_row(ctx: Json, xml_path: Path) -> Optional[Json]:
     return row
 
 
-def _groups_summary_row(ctx: Json, xml_path: Path) -> Json:
+def _groups_summary_row(ctx: Json, xml_path: Path) -> Optional[Json]:
     raw = ctx["attrs"].get("Group Summary")
+    # URG still emits an empty <scope type="Groups"> container for code-only
+    # databases. It is not an error unless a Group Summary score is present.
     if raw is None:
-        raise _xml_error(xml_path, "Groups scope is missing Group Summary")
+        return None
     match = re.fullmatch(r"(\d+)/(\d+)", raw)
     if not match:
         raise _xml_error(xml_path, "Group Summary is not covered/coverable", value=raw)

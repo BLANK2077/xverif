@@ -28,6 +28,37 @@ fixtures:
       - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --text-glob, comprehensive.vdb/.vdb_version]
     tool_env: [VERDI_HOME]
 
+  - id: xcov.coverage_matrix
+    build_capabilities: [make, vcs, npi]
+    source_dir: xcov/fixtures/coverage_matrix
+    inputs: [Makefile, design.sv, probe_coverage_matrix.py]
+    builder:
+      argv: [make, fixture, "RUN_DIR={resources}"]
+      cwd: "{source}"
+      timeout_sec: 1800
+    outputs:
+      - {name: full_case1, path: full_case1.vdb, kind: dir}
+      - {name: full_case2, path: full_case2.vdb, kind: dir}
+      - {name: full_case1_repeat, path: full_case1_repeat.vdb, kind: dir}
+      - {name: full_combined, path: full_combined.vdb, kind: dir}
+      - {name: full_merged, path: full_merged.vdb, kind: dir}
+      - {name: full_merged_same, path: full_merged_same.vdb, kind: dir}
+      - {name: code_case1, path: code_case1.vdb, kind: dir}
+      - {name: code_case2, path: code_case2.vdb, kind: dir}
+      - {name: code_combined, path: code_combined.vdb, kind: dir}
+      - {name: code_merged, path: code_merged.vdb, kind: dir}
+      - {name: code_merged_same, path: code_merged_same.vdb, kind: dir}
+      - {name: func_case1, path: func_case1.vdb, kind: dir}
+      - {name: func_case2, path: func_case2.vdb, kind: dir}
+      - {name: func_combined, path: func_combined.vdb, kind: dir}
+      - {name: func_merged, path: func_merged.vdb, kind: dir}
+      - {name: func_merged_same, path: func_merged_same.vdb, kind: dir}
+      - {name: mixed_merged, path: mixed_merged.vdb, kind: dir}
+    probes:
+      - argv: [python3, "{source}/probe_coverage_matrix.py", --resources, "{resources}"]
+        timeout_sec: 600
+    tool_env: [VCS_HOME, VERDI_HOME]
+
   - id: xcov.modinfo_complex
     build_capabilities: [make, vcs, npi]
     source_dir: xcov/fixtures/modinfo_complex

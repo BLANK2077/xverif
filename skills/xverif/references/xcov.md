@@ -32,7 +32,9 @@ tools/xcov_lsf --json -  # 仅无 MCP 且必须经 LSF 时
 默认 `ucapi` 需要自行构建 C++ 二进制并安装 Verdi/UCAPI，仓库不分发 UCAPI 源码或库。
 `ucapi` 二进制不存在时 `tools/xcov` 直接报错，不自动切 Python。构建：`make -C xcov`。
 C++/UCAPI 不启动 URG 子进程、不 import pynpi；显式 `urg` 路径使用 URG，详细 URG/pynpi
-说明仅适用 `XVERIF_XCOV_BACKEND=urg`。
+说明仅适用 `XVERIF_XCOV_BACKEND=urg`。固定 URG summary 只把 `session.xml`/`tests.txt`
+作为必需输入，纯代码或纯功能 VDB 缺少的 `groups.txt`/`asserts.txt` 等可选 artifact 不会
+阻止读取；两类后端都支持 merged selection。
 
 一个 native stdio-loop 最多一个 live xcov session；需要多个 VDB session 时，由 MCP 或
 `xcov_lsf` 内部 manager 为每个 session 启动独立 loop（LSF 下即独立 `bsub -I` job）。

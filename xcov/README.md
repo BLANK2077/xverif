@@ -32,6 +32,12 @@ XVERIF_XCOV_BACKEND=urg tools/xcov --json -
 C++ 二进制未构建时，默认 `ucapi` 直接报错，不自动切到 Python；反之显式
 `urg` 后端失败也不会自动切到 C++。
 
+`urg` 后端的固定 URG summary 只把 `session.xml`、`tests.txt` 作为必需输入；
+`dashboard.txt`、`modlist.txt`、`groups.txt`、`asserts.txt` 按覆盖内容可选。只有代码
+覆盖率的 VDB 没有 `groups.txt`，只有功能覆盖率的 VDB 没有 `modlist.txt`/
+`asserts.txt`；这两类 VDB 与 mixed VDB 在 `ucapi` 和 `urg` 后端都按 merged selection
+读取。
+
 后端失败不会静默切换 surface、backend、data source 或测试层级；任何不同路径必须由
 调用方显式发起。默认 `ucapi` 从 UCAPI 读取；显式 `urg` 的 summary 从固定 URG 产物读取。
 下面标记为 URG/pynpi 的细节仅适用 `XVERIF_XCOV_BACKEND=urg`。
@@ -534,10 +540,15 @@ XVERIF_TEST_EXECUTION_ENV=host .conda-xverif/bin/pytest \
 .conda-xverif/bin/pytest --xverif-gate regression --xverif-suite xcov.unit
 .conda-xverif/bin/pytest --xverif-gate regression --xverif-suite xcov.cpp_parity
 .conda-xverif/bin/pytest --xverif-gate regression --xverif-suite xcov.cpp_actions
+# merged coverage 矩阵（code-only / functional-only / mixed，双后端）
+XVERIF_TEST_EXECUTION_ENV=host .conda-xverif/bin/pytest \
+  --xverif-gate regression --xverif-suite xcov.coverage_matrix
 # 全量回归
 XVERIF_TEST_EXECUTION_ENV=host .conda-xverif/bin/pytest --xverif-gate regression -n auto
 ```
 
+`xcov.coverage_matrix` 使用 `xcov.coverage_matrix` fixture 覆盖不同用例、同用例重复、
+code-only、functional-only 和 mixed merge，并对 `ucapi` 与 `urg` 后端逐项对比。
 `xcov.cpp_parity` 对比 C++/UCAPI 与 Python `urg` 参考后端；当前收尾基线为
 `xcov.unit` 179、`xcov.cpp_parity` 3、`xcov.cpp_actions` 99 个用例、`xcov.cpp_capability` 32 个用例。已知限制以
 [doc/agents/xcov-ucapi-plan-v2.md](../doc/agents/xcov-ucapi-plan-v2.md) 的
