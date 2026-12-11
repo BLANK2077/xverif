@@ -3740,10 +3740,25 @@ def _signal_changes_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         ("signal", "actual_transition_count"),
         complete=True,
     )
-    row = _closed(
-        {"time": _string(), "value": _ref("logicValue")},
-        ("time", "value"),
-    )
+    row = {
+        "oneOf": [
+            _closed(
+                {
+                    "time": _string(),
+                    "status": {"const": "ok"},
+                    "value": _ref("logicValue"),
+                },
+                ("time", "status", "value"),
+            ),
+            _closed(
+                {
+                    "time": _string(),
+                    "status": {"const": "invalid_value"},
+                },
+                ("time", "status"),
+            ),
+        ]
+    }
     common = {
         "begin": _string(),
         "end": _string(),

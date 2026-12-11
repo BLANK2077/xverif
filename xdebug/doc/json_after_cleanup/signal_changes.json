@@ -63,6 +63,7 @@
       "changes": [
         {
           "time": "100ns",
+          "status": "ok",
           "value": {
             "value": "1'h0",
             "known": true,
@@ -72,6 +73,7 @@
         },
         {
           "time": "140ns",
+          "status": "ok",
           "value": {
             "value": "1'h1",
             "known": true,
@@ -81,6 +83,7 @@
         },
         {
           "time": "180ns",
+          "status": "ok",
           "value": {
             "value": "1'h0",
             "known": true,

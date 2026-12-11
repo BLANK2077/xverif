@@ -33,6 +33,9 @@ JSON”。需要更多证据时，先按 action schema 调整查询范围、line
   literal，并只附简短的 requested/effective 说明。
 - 只有十六进制值含 X/Z 时补充逐 bit 诊断，例如
   `8'hx bits=x01x_x10x`；不再重复 `has_x`、`has_z` 或 `width`。
+- 无法解析的采样不是真实 X/Z：点级 action（`value.at`、`signal.changes`）返回
+  `status="invalid_value"` 且不带 `value`；必须携带值对象的路径用
+  `valid:false` + `error` 标记，`has_x`、`has_z` 保持 false。
 - 成功的 `value.at` XOUT 使用 action header 和 `values` 矩阵；完整
   `summary`、`entries`、`samples` 保留在 JSON response 中。
 

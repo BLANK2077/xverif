@@ -1165,6 +1165,14 @@ def test_canonical_logic_value_matrix_is_exact_and_shared() -> None:
                 "decimal cannot preserve per-bit X/Z"
             ),
         },
+        {
+            "value": "NOT_FOUND",
+            "known": False,
+            "has_x": False,
+            "has_z": False,
+            "valid": False,
+            "error": "invalid logic value literal: NOT_FOUND",
+        },
     ]
     invalid = [
         {"value": "4'h1", "known": True, "width": 4},
@@ -1204,6 +1212,20 @@ def test_canonical_logic_value_matrix_is_exact_and_shared() -> None:
             "has_x": True,
             "has_z": False,
             "typo": True,
+        },
+        {
+            "value": "'bx",
+            "known": False,
+            "has_x": True,
+            "has_z": False,
+            "valid": False,
+            "error": "invalid",
+        },
+        {
+            "value": "'bx",
+            "known": False,
+            "has_x": False,
+            "has_z": False,
         },
     ]
     for validator in validators:

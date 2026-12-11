@@ -201,22 +201,21 @@ int main() {
     assert(!c_hex.valid);
     assert(c_hex.error.find("0x prefix is not accepted") != std::string::npos);
 
-    // A rejected literal has no bit pattern and no display text.  Rendering it
-    // verbatim used to emit {"value":"","known":false,"has_x":false,
-    // "has_z":false}, which violates the published logicValue contract on two
-    // counts: value must not be empty, and an unknown value must attribute its
-    // unknown-ness to an x or a z bit.  Such an object aborted the whole
-    // response with INTERNAL_RESPONSE_SCHEMA_VIOLATION instead of returning a
-    // value row.
+    // A rejected literal has no bit pattern.  It must not be reported as real
+    // X/Z data: the object carries valid=false plus the diagnostic, while
+    // has_x/has_z stay false.  value remains non-empty so the published
+    // schema still accepts the object.
     {
         const LogicValue empty = logic_value_from_fsdb_raw("", 'b');
         assert(!empty.valid);
         const Json empty_json = logic_value_json(empty);
         assert(!empty_json["value"].get<std::string>().empty());
         assert(empty_json["known"] == false);
-        assert(empty_json["has_x"] == true);
+        assert(empty_json["has_x"] == false);
         assert(empty_json["has_z"] == false);
-        assert(empty_json.size() == 4);
+        assert(empty_json["valid"] == false);
+        assert(!empty_json["error"].get<std::string>().empty());
+        assert(empty_json.size() == 6);
 
         const Json empty_dec = logic_value_json(empty, ValueRenderFormat::Dec);
         assert(!empty_dec["value"].get<std::string>().empty());
@@ -229,8 +228,10 @@ int main() {
         const Json malformed_json = logic_value_json(malformed);
         assert(malformed_json["value"] == "4'bg");
         assert(malformed_json["known"] == false);
-        assert(malformed_json["has_x"] == true);
+        assert(malformed_json["has_x"] == false);
         assert(malformed_json["has_z"] == false);
+        assert(malformed_json["valid"] == false);
+        assert(!malformed_json["error"].get<std::string>().empty());
 
         // The NOT_FOUND sentinel that read_sig_vec_value_at_with_status writes
         // into its value vector must not escape as a value object either.
@@ -239,14 +240,18 @@ int main() {
         const Json sentinel_json = logic_value_json(sentinel);
         assert(sentinel_json["value"] == "NOT_FOUND");
         assert(sentinel_json["known"] == false);
-        assert(sentinel_json["has_x"] == true);
+        assert(sentinel_json["has_x"] == false);
+        assert(sentinel_json["valid"] == false);
+        assert(!sentinel_json["error"].get<std::string>().empty());
 
         // The still-valid invalid aggregate keeps its own diagnostics.
         const Json invalid_aggregate_json = logic_value_json(invalid_aggregate);
         assert(invalid_aggregate_json["value"] == "'b{0101,bad}");
         assert(invalid_aggregate_json["known"] == false);
-        assert(invalid_aggregate_json["has_x"] == true);
+        assert(invalid_aggregate_json["has_x"] == false);
         assert(invalid_aggregate_json["has_z"] == false);
+        assert(invalid_aggregate_json["valid"] == false);
+        assert(!invalid_aggregate_json["error"].get<std::string>().empty());
     }
 
     // apply_value_render_format must replace a value object, not merge into it.

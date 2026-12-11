@@ -1308,6 +1308,13 @@
         "has_z": {
           "type": "boolean"
         },
+        "valid": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string",
+          "minLength": 1
+        },
         "requested_value_format": {
           "const": "dec"
         },
@@ -1356,6 +1363,9 @@
               "properties": {
                 "known": {
                   "const": true
+                },
+                "valid": {
+                  "const": true
                 }
               },
               "required": [
@@ -1371,6 +1381,11 @@
                   {
                     "required": [
                       "has_z"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "error"
                     ]
                   },
                   {
@@ -1440,6 +1455,16 @@
                     "required": [
                       "value_format_reason"
                     ]
+                  },
+                  {
+                    "properties": {
+                      "valid": {
+                        "const": false
+                      }
+                    },
+                    "required": [
+                      "valid"
+                    ]
                   }
                 ]
               }
@@ -1488,7 +1513,61 @@
                     }
                   }
                 }
-              ]
+              ],
+              "not": {
+                "properties": {
+                  "valid": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "valid"
+                ]
+              }
+            },
+            {
+              "properties": {
+                "known": {
+                  "const": false
+                },
+                "valid": {
+                  "const": false
+                },
+                "error": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "has_x": {
+                  "const": false
+                },
+                "has_z": {
+                  "const": false
+                }
+              },
+              "required": [
+                "known",
+                "valid",
+                "error"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "requested_value_format"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "effective_value_format"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "value_format_reason"
+                    ]
+                  }
+                ]
+              }
             }
           ]
         }

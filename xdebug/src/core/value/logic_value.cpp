@@ -373,20 +373,20 @@ LogicJson logic_value_json(const LogicValue& value, ValueRenderFormat format) {
             logic_value_compact_string(value),
             aggregate_has_x, aggregate_has_z);
     if (!value.valid) {
-        // The published logicValue contract can only describe four-state data:
-        // an unknown value must attribute its unknown-ness to an x or a z bit,
-        // and the value string must not be empty.  A rejected literal has no
-        // bit pattern and no display text, so rendering it verbatim would emit
-        // {"value":"","known":false,"has_x":false,"has_z":false} and trip the
-        // runtime response-schema validator.  Report it as an all-unknown
-        // value instead; the raw spelling stays available in the error field
-        // and in LogicValue::raw for callers that need to report a diagnostic.
+        // A rejected literal has no bit pattern.  It must not be reported as
+        // real X/Z data: mark it explicitly invalid and keep the diagnostic
+        // so callers can distinguish "read failed" from a genuine four-state
+        // value.  The value string stays non-empty for the published schema;
+        // an empty spelling falls back to a placeholder that valid=false
+        // disambiguates from a real X.
         const std::string raw = trim(value.raw);
         return LogicJson{
             {"value", raw.empty() ? "'bx" : raw},
             {"known", false},
-            {"has_x", true},
+            {"has_x", false},
             {"has_z", false},
+            {"valid", false},
+            {"error", value.error.empty() ? "invalid logic value" : value.error},
         };
     }
     if (opaque_aggregate) {

@@ -417,6 +417,13 @@ ObservedValue observed_from_logic(
         xdebug_waveform::logic_value_from_fsdb_signal(
             handle, raw, radix);
     ObservedValue observed;
+    if (!logic.valid) {
+        // A value that cannot be parsed is not real X/Z data.  Report the
+        // sampling point as invalid instead of publishing a logicValue object
+        // that downstream callers would interpret as an X sample.
+        observed.status = "invalid_value";
+        return observed;
+    }
     observed.status = "ok";
     observed.value = xdebug_core::logic_value_json(logic);
     observed.expression_value = xdebug_waveform::StreamValue(

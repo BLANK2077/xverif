@@ -473,20 +473,45 @@
             "changes": {
               "type": "array",
               "items": {
-                "type": "object",
-                "properties": {
-                  "time": {
-                    "type": "string",
-                    "minLength": 1
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "time": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "status": {
+                        "const": "ok"
+                      },
+                      "value": {
+                        "$ref": "#/$defs/logicValue"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "status",
+                      "time",
+                      "value"
+                    ]
                   },
-                  "value": {
-                    "$ref": "#/$defs/logicValue"
+                  {
+                    "type": "object",
+                    "properties": {
+                      "time": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "status": {
+                        "const": "invalid_value"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "status",
+                      "time"
+                    ]
                   }
-                },
-                "additionalProperties": false,
-                "required": [
-                  "time",
-                  "value"
                 ]
               },
               "maxItems": 0
@@ -540,20 +565,45 @@
             "changes": {
               "type": "array",
               "items": {
-                "type": "object",
-                "properties": {
-                  "time": {
-                    "type": "string",
-                    "minLength": 1
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "time": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "status": {
+                        "const": "ok"
+                      },
+                      "value": {
+                        "$ref": "#/$defs/logicValue"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "status",
+                      "time",
+                      "value"
+                    ]
                   },
-                  "value": {
-                    "$ref": "#/$defs/logicValue"
+                  {
+                    "type": "object",
+                    "properties": {
+                      "time": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "status": {
+                        "const": "invalid_value"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "status",
+                      "time"
+                    ]
                   }
-                },
-                "additionalProperties": false,
-                "required": [
-                  "time",
-                  "value"
                 ]
               },
               "minItems": 1
@@ -1598,6 +1648,13 @@
         "has_z": {
           "type": "boolean"
         },
+        "valid": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string",
+          "minLength": 1
+        },
         "requested_value_format": {
           "const": "dec"
         },
@@ -1646,6 +1703,9 @@
               "properties": {
                 "known": {
                   "const": true
+                },
+                "valid": {
+                  "const": true
                 }
               },
               "required": [
@@ -1661,6 +1721,11 @@
                   {
                     "required": [
                       "has_z"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "error"
                     ]
                   },
                   {
@@ -1730,6 +1795,16 @@
                     "required": [
                       "value_format_reason"
                     ]
+                  },
+                  {
+                    "properties": {
+                      "valid": {
+                        "const": false
+                      }
+                    },
+                    "required": [
+                      "valid"
+                    ]
                   }
                 ]
               }
@@ -1778,7 +1853,61 @@
                     }
                   }
                 }
-              ]
+              ],
+              "not": {
+                "properties": {
+                  "valid": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "valid"
+                ]
+              }
+            },
+            {
+              "properties": {
+                "known": {
+                  "const": false
+                },
+                "valid": {
+                  "const": false
+                },
+                "error": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "has_x": {
+                  "const": false
+                },
+                "has_z": {
+                  "const": false
+                }
+              },
+              "required": [
+                "known",
+                "valid",
+                "error"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "requested_value_format"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "effective_value_format"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "value_format_reason"
+                    ]
+                  }
+                ]
+              }
             }
           ]
         }
@@ -2318,20 +2447,45 @@
         "changes": {
           "type": "array",
           "items": {
-            "type": "object",
-            "properties": {
-              "time": {
-                "type": "string",
-                "minLength": 1
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "time": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "status": {
+                    "const": "ok"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/logicValue"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "status",
+                  "time",
+                  "value"
+                ]
               },
-              "value": {
-                "$ref": "#/$defs/logicValue"
+              {
+                "type": "object",
+                "properties": {
+                  "time": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "status": {
+                    "const": "invalid_value"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "status",
+                  "time"
+                ]
               }
-            },
-            "additionalProperties": false,
-            "required": [
-              "time",
-              "value"
             ]
           },
           "maxItems": 0
@@ -2466,20 +2620,45 @@
         "changes": {
           "type": "array",
           "items": {
-            "type": "object",
-            "properties": {
-              "time": {
-                "type": "string",
-                "minLength": 1
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "time": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "status": {
+                    "const": "ok"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/logicValue"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "status",
+                  "time",
+                  "value"
+                ]
               },
-              "value": {
-                "$ref": "#/$defs/logicValue"
+              {
+                "type": "object",
+                "properties": {
+                  "time": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "status": {
+                    "const": "invalid_value"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "status",
+                  "time"
+                ]
               }
-            },
-            "additionalProperties": false,
-            "required": [
-              "time",
-              "value"
             ]
           },
           "minItems": 1

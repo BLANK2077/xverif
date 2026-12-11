@@ -84,14 +84,25 @@ Json changes_to_json(const fsdbTimeValPairVec_t& changes,
                      bool& truncated) {
     Json arr = Json::array();
     truncated = false;
+    const FsdbSignalWidth width = fsdb_signal_width(g_fsdb_file, signal);
     for (size_t i = 0; i < changes.size(); ++i) {
         if (limit >= 0 && static_cast<int>(arr.size()) >= limit) {
             truncated = true;
             break;
         }
+        const xdebug_core::LogicValue value =
+            xdebug_core::logic_value_from_fsdb_raw(
+                changes[i].second, prefix,
+                width.reliable ? width.width : 0);
         Json item;
         item["time"] = format_time(changes[i].first);
-        item["value"] = wave_value_json(changes[i].second, prefix, signal);
+        if (!value.valid) {
+            // A row whose text cannot be parsed is not a real X/Z sample.
+            item["status"] = "invalid_value";
+        } else {
+            item["status"] = "ok";
+            item["value"] = xdebug_core::logic_value_json(value);
+        }
         arr.push_back(item);
     }
     return arr;

@@ -1375,6 +1375,8 @@ def logic_value_schema() -> dict[str, Any]:
         "bits": {"type": "string", "minLength": 1},
         "has_x": {"type": "boolean"},
         "has_z": {"type": "boolean"},
+        "valid": {"type": "boolean"},
+        "error": {"type": "string", "minLength": 1},
         "requested_value_format": {"const": "dec"},
         "effective_value_format": {"const": "bin"},
         "value_format_reason": {
@@ -1392,11 +1394,15 @@ def logic_value_schema() -> dict[str, Any]:
         {
             "oneOf": [
                 {
-                    "properties": {"known": {"const": True}},
+                    "properties": {
+                        "known": {"const": True},
+                        "valid": {"const": True},
+                    },
                     "required": ["known"],
                     **forbidden_properties(
                         "has_x",
                         "has_z",
+                        "error",
                         "requested_value_format",
                         "effective_value_format",
                         "value_format_reason",
@@ -1413,11 +1419,17 @@ def logic_value_schema() -> dict[str, Any]:
                         {"properties": {"has_x": {"const": True}}},
                         {"properties": {"has_z": {"const": True}}},
                     ],
-                    **forbidden_properties(
-                        "requested_value_format",
-                        "effective_value_format",
-                        "value_format_reason",
-                    ),
+                    "not": {
+                        "anyOf": [
+                            {"required": ["requested_value_format"]},
+                            {"required": ["effective_value_format"]},
+                            {"required": ["value_format_reason"]},
+                            {
+                                "properties": {"valid": {"const": False}},
+                                "required": ["valid"],
+                            },
+                        ]
+                    },
                 },
                 {
                     "properties": {
@@ -1444,6 +1456,25 @@ def logic_value_schema() -> dict[str, Any]:
                         {"properties": {"has_x": {"const": True}}},
                         {"properties": {"has_z": {"const": True}}},
                     ],
+                    "not": {
+                        "properties": {"valid": {"const": False}},
+                        "required": ["valid"],
+                    },
+                },
+                {
+                    "properties": {
+                        "known": {"const": False},
+                        "valid": {"const": False},
+                        "error": {"type": "string", "minLength": 1},
+                        "has_x": {"const": False},
+                        "has_z": {"const": False},
+                    },
+                    "required": ["known", "valid", "error"],
+                    **forbidden_properties(
+                        "requested_value_format",
+                        "effective_value_format",
+                        "value_format_reason",
+                    ),
                 },
             ]
         },
@@ -2104,7 +2135,7 @@ def value_at_data_schema() -> dict[str, Any]:
         {
             "key": {"type": "string", "minLength": 1},
             "status": {
-                "enum": ["signal_not_found", "missing_value"]
+                "enum": ["signal_not_found", "missing_value", "invalid_value"]
             },
         },
         ("key", "status"),
