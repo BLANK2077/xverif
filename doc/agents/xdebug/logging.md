@@ -151,7 +151,8 @@ stdout/stderr，包括 NPI、license 和 FSDB compatibility diagnostic。
 - C++ log helper 变化：跑相关 unit test，例如 action log/file exchange/process runner。
 - session lifecycle 变化：跑 `pytest --xverif-gate regression --xverif-suite xdebug.session`。
 - transport 变化：跑 session/MCP focused tests。
-- 如果测试需要真实 LSF/license/VIP，按根目录 `AGENTS.md` 规则在沙箱外执行。
+- scheduler 事件分文件记录：LSF 为 `lsf.ndjson`，Slurm 为 `slurm.ndjson`。
+- 如果测试需要真实 LSF/Slurm/license/VIP，按根目录 `AGENTS.md` 规则在沙箱外执行。
 - analysis probe/estimator：跑 `xdebug.cpp_unit`；真实 RSS/scanner 基线在沙箱外跑
   nightly `xdebug.analysis_cache_benchmark`。
 

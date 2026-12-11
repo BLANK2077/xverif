@@ -1,5 +1,7 @@
 #include "apb_exporter.h"
 
+#include "apb_transaction_json.h"
+
 #include "core/npi/time_contract.h"
 #include "core/session/request_deadline.h"
 #include "core/value/logic_value.h"
@@ -58,11 +60,13 @@ Json meta_json(npiFsdbFileHandle fsdb, const ApbExportResult& result,
 
 Json apb_export_transaction_json(npiFsdbFileHandle fsdb,
                                  const ApbTransaction& transaction) {
-    return Json{{"time", xdebug_core::format_time(fsdb, transaction.time)},
-                {"direction", transaction.is_write ? "write" : "read"},
-                {"addr", rendered_value(transaction.addr, transaction.addr_width)},
-                {"data", rendered_value(transaction.data, transaction.data_width)},
-                {"has_error", transaction.has_error}};
+    Json out{{"time", xdebug_core::format_time(fsdb, transaction.time)},
+             {"direction", transaction.is_write ? "write" : "read"},
+             {"addr", rendered_value(transaction.addr, transaction.addr_width)},
+             {"data", rendered_value(transaction.data, transaction.data_width)},
+             {"has_error", transaction.has_error}};
+    append_apb_attribute_json(out, fsdb, transaction);
+    return out;
 }
 
 void ApbExporter::build(

@@ -240,6 +240,16 @@
                   "minLength": 1,
                   "description": "APB PSLVERR 信号路径；接口不实现错误响应时可按 config schema 省略。"
                 },
+                "pstrb": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 APB4/APB5 PSTRB 写字节选通信号路径。"
+                },
+                "pprot": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 APB4/APB5 PPROT 保护属性信号路径；bit0 为 0 表示 secure、1 表示 non-secure。"
+                },
                 "reset": {
                   "type": "object",
                   "required": [
@@ -263,6 +273,16 @@
                   },
                   "additionalProperties": false,
                   "description": "Reset definition. Both signal and polarity are required when reset is supplied."
+                },
+                "security_bit": {
+                  "type": "integer",
+                  "enum": [
+                    0,
+                    1,
+                    2
+                  ],
+                  "default": 0,
+                  "description": "Which PPROT bit carries the secure/non-secure attribute. Arm APB uses bit 0; some VIP interfaces expose it on another bit."
                 }
               },
               "required": [

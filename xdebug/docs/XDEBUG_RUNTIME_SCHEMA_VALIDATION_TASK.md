@@ -1,5 +1,7 @@
 # xdebug Runtime Schema Validation Task
 
+> 历史任务（已完成）。当前 schema 生成/校验入口与约束见 `doc/agents/xdebug/architecture.md` 和 `xdebug/tools/sync_*`。
+
 ## Objective
 
 Implement runtime request validation for xdebug actions using the checked-in action request schemas as the source of truth.

@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -56,7 +57,9 @@ class CheckTests(unittest.TestCase):
 class CliTests(unittest.TestCase):
     def run_cli(self, *args):
         env = os.environ.copy()
-        env["PYTHONPATH"] = str(SRC)
+        env["PYTHONPATH"] = os.pathsep.join(
+            part for part in (str(SRC), env.get("PYTHONPATH", "")) if part
+        )
         proc = subprocess.run(
             [sys.executable, "-m", "xbit.cli", *args],
             cwd=str(ROOT),
@@ -139,9 +142,93 @@ class CliTests(unittest.TestCase):
         with self.assertRaises(ResponseContractError):
             validate_response(payload)
 
+    def test_cli_conv_slice_index_concat_repeat(self):
+        cases = [
+            (("conv", "8'h5a"), 90),
+            (("slice", "32'hdead_beef", "15", "8"), 0xBE),
+            (("index", "8'h80", "7"), 1),
+            (("concat", "4'ha", "4'h5"), 0xA5),
+            (("repeat", "4", "2'b10"), 0xAA),
+        ]
+        for args, expected in cases:
+            with self.subTest(args=args):
+                payload = self.run_cli(*args, "--json")
+                self.assertTrue(payload["ok"])
+                self.assertEqual(payload["result"]["unsigned"], expected)
+
+    def test_cli_resize_reverse_mask_align(self):
+        cases = [
+            (("trunc", "16'h12ff", "--to", "8"), 0xFF),
+            (("zext", "8'h80", "--to", "16"), 0x80),
+            (("sext", "8'h80", "--to", "16"), 0xFF80),
+            (("reverse", "8'b1000_0000"), 0x01),
+            (("mask", "--width", "13"), 0x1FFF),
+            (("align", "13'd17", "--to", "8"), 24),
+        ]
+        for args, expected in cases:
+            with self.subTest(args=args):
+                payload = self.run_cli(*args, "--json")
+                self.assertTrue(payload["ok"])
+                self.assertEqual(payload["result"]["unsigned"], expected)
+
+    def test_cli_unary_ops(self):
+        cases = [
+            (("popcount", "32'hdeadbeef"), bin(0xDEADBEEF).count("1")),
+            (("onehot", "8'h20"), 1),
+            (("onehot0", "8'h00"), 1),
+            (("onehot0", "8'h03"), 0),
+            (("gray2bin", "4'b1110"), 0b1011),
+            (("bin2gray", "4'b1011"), 0b1110),
+        ]
+        for args, expected in cases:
+            with self.subTest(args=args):
+                payload = self.run_cli(*args, "--json")
+                self.assertTrue(payload["ok"])
+                self.assertEqual(payload["result"]["unsigned"], expected)
+
+    def test_cli_check_success_from_vars_and_values_file(self):
+        payload = self.run_cli(
+            "check", "--expr", "valid && ready",
+            "--var", "valid=1'b1", "--var", "ready=1'b0", "--json",
+        )
+        self.assertTrue(payload["ok"])
+        self.assertFalse(payload["matched"])
+        self.assertEqual(payload["evaluated"], {"ready": "1'h0", "valid": "1'h1"})
+
+        with tempfile.TemporaryDirectory() as directory:
+            values = Path(directory) / "values.json"
+            values.write_text(json.dumps({"valid": "1'b1", "ready": "1'b0"}))
+            payload = self.run_cli(
+                "check", "--expr", "valid || ready", "--values", str(values), "--json",
+            )
+        self.assertTrue(payload["ok"])
+        self.assertTrue(payload["matched"])
+        self.assertEqual(payload["result"]["unsigned"], 1)
+
+    def test_cli_conv_signed_and_four_state(self):
+        payload = self.run_cli("conv", "8'h80", "--signed", "--json")
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["result"]["width"], 8)
+        self.assertTrue(payload["result"]["signed"])
+        self.assertEqual(payload["result"]["signed_value"], -128)
+
+        payload = self.run_cli("conv", "-42", "--json")
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["result"]["width"], 32)
+        self.assertEqual(payload["result"]["signed_value"], -42)
+
+        payload = self.run_cli("conv", "4'b10xz", "--state", "4", "--json")
+        self.assertTrue(payload["ok"])
+        self.assertFalse(payload["result"]["known"])
+        self.assertEqual(payload["result"]["x_mask"], "0x2")
+        self.assertEqual(payload["result"]["z_mask"], "0x1")
+        self.assertEqual(payload["result"]["sv"], "4'h?")
+
     def test_agent_stdio(self):
         env = os.environ.copy()
-        env["PYTHONPATH"] = str(SRC)
+        env["PYTHONPATH"] = os.pathsep.join(
+            part for part in (str(SRC), env.get("PYTHONPATH", "")) if part
+        )
         request = {"id": 7, "method": "xbit.eval", "params": {"expr": "8'shff >>> 1"}}
         proc = subprocess.run(
             [sys.executable, "-m", "xbit.cli", "agent", "serve", "--stdio"],

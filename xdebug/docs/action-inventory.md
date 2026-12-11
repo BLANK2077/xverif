@@ -74,6 +74,13 @@ dispatcher。
 | `list.validate` | waveform | stable | waveform | waveform engine forward | partial |
 | `list.first_change` | waveform | stable | waveform | waveform engine forward | partial |
 | `list.export` | waveform | stable | waveform | waveform engine forward | targeted |
+| `ahb.config.load` | waveform | stable | waveform | waveform engine forward | partial |
+| `ahb.config.list` | waveform | stable | waveform | waveform engine forward | partial |
+| `ahb.export` | waveform | stable | waveform | waveform engine forward | AHB VIP/native XOUT |
+| `ahb.query` | waveform | stable | waveform | waveform engine forward | AHB VIP |
+| `ahb.statistics` | waveform | stable | waveform | waveform engine forward | AHB VIP |
+| `ahb.transaction.cursor` | waveform | stable | waveform | waveform engine forward | partial |
+| `ahb.transfer_window` | waveform | experimental | waveform | waveform engine forward | partial |
 | `apb.config.load` | waveform | stable | waveform | waveform engine forward | partial |
 | `apb.config.list` | waveform | stable | waveform | waveform engine forward | partial |
 | `apb.export` | waveform | stable | waveform | waveform engine forward | APB VIP/native XOUT |

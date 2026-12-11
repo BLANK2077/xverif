@@ -10,6 +10,7 @@ SVT_COMMON_INCDIR ?= $(SVT_COMMON_HOME)/sverilog/include
 SVT_COMMON_SRCDIR ?= $(SVT_COMMON_HOME)/sverilog/src/vcs
 
 SEED             ?= 11
+FSDB_MAX_BYTES   ?= 5242880
 VERBOSITY        ?= UVM_MEDIUM
 
 ROOT_DIR  := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
@@ -45,7 +46,7 @@ SIM_OPTS := +UVM_TESTNAME=$(TC) \
 	+fsdb+force +fsdb+autoflush +fsdbfile+waves.fsdb \
 	-l sim.log
 
-.PHONY: check-env vlog_com vlog_rtl vlog_tb elab cmp ncrun run clean
+.PHONY: check-env vlog_com vlog_tb elab cmp ncrun run clean
 
 check-env:
 	@test -n "$(DESIGNWARE_HOME)" || { echo "DESIGNWARE_HOME is required"; exit 2; }
@@ -62,18 +63,13 @@ vlog_com: check-env
 	@mkdir -p $(ANDB_DIR)
 	cd $(ANDB_DIR) && $(VLOGAN) $(VCS_SHARED) -l $(BUILD_DIR)/vlog_com.log
 
-vlog_rtl: check-env
-	@mkdir -p $(ANDB_DIR)
-	cd $(ANDB_DIR) && $(VLOGAN) $(VCS_SHARED) \
-		$(ROOT_DIR)/tb/apb_slave_dut.sv \
-		-l $(BUILD_DIR)/vlog_rtl.log
-
 vlog_tb: check-env
 	@mkdir -p $(ANDB_DIR)
 	cd $(ANDB_DIR) && $(VLOGAN) $(VCS_SHARED) \
 		$(SVT_VIP_INCDIR)/svt_apb.uvm.pkg \
 		$(SVT_VIP_INCDIR)/svt_apb_if.svi \
 		$(ROOT_DIR)/apb_vip_pkg.sv \
+		$(ROOT_DIR)/tb/apb_aggregate_probe.sv \
 		$(ROOT_DIR)/tb/apb_vip_fixture_top.sv \
 		-l $(BUILD_DIR)/vlog_tb.log
 
@@ -82,7 +78,7 @@ elab:
 		-debug_access+all -kdb -lca -timescale=1ns/1ps \
 		-j$(NPROC) -top $(TOP) -o $(SIMV) -l $(BUILD_DIR)/elab.log
 
-cmp: vlog_com vlog_rtl vlog_tb elab
+cmp: vlog_com vlog_tb elab
 
 ncrun:
 	@test -x $(SIMV) || { echo "missing $(SIMV); run make cmp first"; exit 2; }
@@ -90,9 +86,10 @@ ncrun:
 	cd $(RUN_DIR) && $(SIMV) $(SIM_OPTS)
 	@test -s $(RUN_DIR)/waves.fsdb
 	@test -d $(BUILD_DIR)/simv.daidir
+	@test $$(stat -c%s $(RUN_DIR)/waves.fsdb) -le $(FSDB_MAX_BYTES) || { echo "waves.fsdb exceeds FSDB_MAX_BYTES"; exit 2; }
 	@grep -q "UVM_ERROR :    0" $(RUN_DIR)/sim.log
 	@grep -q "UVM_FATAL :    0" $(RUN_DIR)/sim.log
-	@grep -q "APB VIP fixture completed: writes=5 reads=5 errors=1" $(RUN_DIR)/sim.log
+	@grep -q "APB VIP fixture completed: writes=2500 reads=2500" $(RUN_DIR)/sim.log
 
 run: cmp ncrun
 

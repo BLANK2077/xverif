@@ -44,7 +44,7 @@ frontend CLI 接受单个 JSON request，输出 JSON 或 XOUT。
 - 机器可读输出只能出现在 stdout。
 - log、debug、daemon lifecycle 信息写入 log 或 stderr。
 - JSON parse 失败先返回 `INVALID_JSON` 相关错误，不猜测波形或设计问题。
-- MCP xdebug 不暴露原生 envelope raw request；需要完整 `xdebug.v1` envelope 时使用原生 CLI，或在无 MCP 且必须经 LSF 时使用 `xdebug_lsf`。
+- MCP xdebug 不暴露原生 envelope raw request；需要完整 `xdebug.v1` envelope 时使用原生 CLI，或在无 MCP 且必须经 LSF/Slurm 时使用 `xdebug_lsf` / `xdebug_slurm`。
 
 ## Stdio-loop 协议
 
@@ -56,7 +56,7 @@ frontend CLI 接受单个 JSON request，输出 JSON 或 XOUT。
 用途：
 
 - 长生命周期进程复用。
-- MCP 与 SDK-free LSF CLI 的内部 manager 可通过 stdio-loop 发送多条请求。
+- MCP 与 SDK-free LSF/Slurm CLI 的内部 manager 可通过 stdio-loop 发送多条请求。
 
 要求：
 
@@ -131,12 +131,13 @@ MCP 是 xdebug 的外层工具暴露，不是替代 xdebug 原生 schema 的 sou
 - MCP 自身通用响应文件和 batch 输出相对 MCP cwd 解析；batch 仍执行输入冻结、上限和 no-clobber 发布。
 - MCP `xverif_tools` 必须请求 native `actions` 的 `output.view="guide"` 并原样返回
   `data.guide`；MCP 层不重新拼接 action 描述或实施另一套长度门禁。
-- MCP tests 覆盖 direct、stdio-loop、fake LSF、real LSF 等层级。
+- MCP tests 覆盖 direct、stdio-loop、fake/real LSF、fake/real Slurm 等层级。
 
 ## SDK-free Wrapper 边界
 
-SDK-free wrapper 只面向没有 MCP 且必须经 LSF 的场景。公开入口为
-`xdebug_lsf` / `xcov_lsf`，请求 envelope 与对应原生 CLI 完全相同；内部 manager、
+SDK-free wrapper 面向没有 MCP 且必须经 LSF 或 Slurm 的场景。公开入口为
+`xdebug_lsf` / `xcov_lsf`（LSF）与 `xdebug_slurm` / `xcov_slurm`（Slurm），
+请求 envelope 与对应原生 CLI 完全相同；内部 manager、
 UDS 和 stdio-loop 不作为用户入口。
 
 规则：
@@ -148,5 +149,6 @@ UDS 和 stdio-loop 不作为用户入口。
 - wrapper 不手写 xdebug file transport 内部目录协议。
 - wrapper failure 必须保留底层 xdebug error context。
 - 入口同目录的 `xverif_lsf.env.json` 及其 `bsub -env all`、远端环境指纹、
-  manager 配置指纹只属于 SDK-free wrapper。MCP direct/LSF 不读取配置，不改变
+  manager 配置指纹只属于 SDK-free LSF。Slurm SDK-free CLI 环境由 `salloc` 继承，
+  不读取该配置；MCP direct/LSF/Slurm 也不读取配置，不改变
   bsub argv 或 ready envelope 要求。

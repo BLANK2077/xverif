@@ -1,5 +1,7 @@
 # x-npi Skill 建设计划
 
+> 历史计划（已实施，内容保留）。其中 `value.batch_at` 已移除；点读请使用 `value.at`。
+
 ## Summary
 
 - 新建独立 skill：`skills/x-npi`，所有 skill 名称统一使用 `x-npi`；Python import 包因语法限制使用 `x_npi`。

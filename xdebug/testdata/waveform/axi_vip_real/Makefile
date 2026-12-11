@@ -19,6 +19,7 @@ SEED             ?= 7
 AXI_PROFILE      ?= stress
 RUN_TAG          ?= $(TC)
 VERBOSITY        ?= UVM_LOW
+VF               ?= 0
 
 ROOT_DIR  := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 OUTPUT_ROOT ?= $(ROOT_DIR)/out
@@ -55,10 +56,11 @@ SIM_OPTS := +UVM_TESTNAME=$(TC) \
 	+max_delay=$(MAX_DELAY) \
 	+axi_profile=$(AXI_PROFILE) \
 	+ntb_random_seed=$(SEED) \
-	+fsdb+force +fsdb+autoflush +fsdbfile+waves.fsdb \
+	+fsdb+force +fsdb+autoflush \
+	$(if $(filter 1,$(VF)),+fsdb_vf,+fsdbfile+waves.fsdb) \
 	-l sim.log
 
-.PHONY: check-env vlog_com vlog_rtl vlog_tb elab cmp ncrun mrun run run-suite clean
+.PHONY: check-env vlog_com vlog_rtl vlog_tb elab cmp ncrun ncrun-vf mrun run run-suite clean
 
 check-env:
 	@test -n "$(DESIGNWARE_HOME)" || { echo "DESIGNWARE_HOME is required"; exit 2; }
@@ -108,11 +110,24 @@ ncrun:
 	@grep -q "UVM_FATAL :    0" $(RUN_DIR)/sim.log
 	@grep -q "TEST PASSED - All data comparisons OK" $(RUN_DIR)/sim.log
 
+ncrun-vf:
+	@test -x $(SIMV) || { echo "missing $(SIMV); run make cmp first"; exit 2; }
+	@mkdir -p $(RUN_DIR)
+	cd $(RUN_DIR) && $(SIMV) $(SIM_OPTS)
+	@test -s $(RUN_DIR)/waves.vf
+	@test -s $(RUN_DIR)/waves_000.fsdb
+	@test -s $(RUN_DIR)/waves_001.fsdb
+	@test -d $(BUILD_DIR)/simv.daidir
+	@grep -q "UVM_ERROR :    0" $(RUN_DIR)/sim.log
+	@grep -q "UVM_FATAL :    0" $(RUN_DIR)/sim.log
+	@grep -q "TEST PASSED - All data comparisons OK" $(RUN_DIR)/sim.log
+
 mrun: vlog_tb elab ncrun
 
 run-suite:
 	$(MAKE) ncrun RUN_TAG=axi_multi_id_test AXI_PROFILE=stress NUM_IDS=16 TRANS_PER_ID=200 OUTSTANDING_DEPTH=4 MIN_DELAY=50 MAX_DELAY=100 SEED=7
 	$(MAKE) ncrun RUN_TAG=axi_fixed_delay AXI_PROFILE=fixed NUM_IDS=4 TRANS_PER_ID=8 OUTSTANDING_DEPTH=4 MIN_DELAY=0 MAX_DELAY=32 SEED=7
+	$(MAKE) ncrun-vf RUN_TAG=axi_vf_switch AXI_PROFILE=fixed NUM_IDS=4 TRANS_PER_ID=8 OUTSTANDING_DEPTH=4 MIN_DELAY=0 MAX_DELAY=32 SEED=7 VF=1
 	$(MAKE) ncrun RUN_TAG=axi_random_seed_7 AXI_PROFILE=random NUM_IDS=8 TRANS_PER_ID=32 OUTSTANDING_DEPTH=8 MIN_DELAY=0 MAX_DELAY=32 SEED=7
 	$(MAKE) ncrun RUN_TAG=axi_random_seed_19 AXI_PROFILE=random NUM_IDS=8 TRANS_PER_ID=32 OUTSTANDING_DEPTH=8 MIN_DELAY=0 MAX_DELAY=32 SEED=19
 	$(MAKE) ncrun RUN_TAG=axi_random_seed_73 AXI_PROFILE=random NUM_IDS=8 TRANS_PER_ID=32 OUTSTANDING_DEPTH=8 MIN_DELAY=0 MAX_DELAY=32 SEED=73

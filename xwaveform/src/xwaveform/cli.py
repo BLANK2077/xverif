@@ -3,12 +3,26 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
+from typing import NoReturn
 
+from .compare import EXIT_CODES, compare, new_result
 from .render import render_waveform
 
 
+class CompareParser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        result = new_result()
+        result.update(reason="usage", message=message)
+        print(json.dumps(result))
+        self.exit(EXIT_CODES["error"])
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="xwaveform")
+    if argv is None:
+        argv = sys.argv[1:]
+    parser_type = CompareParser if argv[:1] == ["compare"] else argparse.ArgumentParser
+    parser = parser_type(prog="xwaveform")
     sub = parser.add_subparsers(dest="command", required=True)
 
     render = sub.add_parser("render", help="render xdebug list.export data to JPG")
@@ -21,7 +35,14 @@ def main(argv: list[str] | None = None) -> int:
     render.add_argument("--quality", type=int, default=95)
     render.add_argument("--json", action="store_true")
 
+    compare_cmd = sub.add_parser("compare", help="compare two already sampled TSV streams")
+    compare_cmd.add_argument("--spec", required=True, type=Path, help="version 1 JSON comparison spec")
+
     args = parser.parse_args(argv)
+    if args.command == "compare":
+        result = compare(args.spec)
+        print(json.dumps(result))
+        return EXIT_CODES[result["status"]]
     if args.command == "render":
         result = render_waveform(
             manifest_path=args.manifest,

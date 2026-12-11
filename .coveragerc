@@ -1,0 +1,23 @@
+[run]
+branch = True
+parallel = True
+source =
+    xbit/src/xbit
+    xentry/src/xentry
+    xloc/xloc
+    xwaveform/src/xwaveform
+    xsva/xsva
+    xcov/xcov
+    xverif_mcp/src/xverif_mcp
+    xverif_mcp/src/xverif_loop
+    xverif_mcp/src/mcp_ssh
+omit =
+    */tests/*
+    */test_*.py
+    */conftest.py
+
+[report]
+exclude_lines =
+    pragma: no cover
+    if __name__ == .__main__.:
+    raise NotImplementedError

@@ -1,4 +1,5 @@
 #include "action_support.h"
+#include "../common/clock_sample_parse.h"
 #include "../protocol/protocol.h"
 #include <cctype>
 #include <climits>
@@ -62,49 +63,13 @@ bool parse_clock_sample_config(const Json& j,
                                ClockSamplePointPolicy sample_point_policy,
                                ClockSampleSpec& spec,
                                std::string& err) {
-    static const char* legacy[] = {"clk", "sampling", "clock_edge", "posedge", "sample_offset", nullptr};
-    for (int i = 0; legacy[i]; ++i) {
-        if (j.contains(legacy[i])) {
-            err = std::string(owner) + " config uses legacy clock sampling field: " +
-                  legacy[i] + "; use clock, edge, and sample_point";
-            return false;
-        }
-    }
-    spec = ClockSampleSpec{};
-    if (!get_string(j, "clock", spec.clock) ||
-        spec.clock.empty()) {
-        err = std::string(owner) +
-              " config requires a non-empty clock string";
-        return false;
-    }
-    if (j.contains("edge") &&
-        (!j["edge"].is_string() ||
-         j["edge"].get<std::string>().empty())) {
-        err = std::string(owner) +
-              " config edge must be a non-empty string when present";
-        return false;
-    }
-    if (!parse_clock_edge_kind(string_or(j, "edge", "negedge"), spec.edge, err)) {
-        err = std::string("invalid ") + owner + " edge: " + err;
-        return false;
-    }
-    if (j.contains("sample_point")) {
-        if (!j["sample_point"].is_string()) {
-            err = std::string(owner) + " config sample_point must be before or after";
-            return false;
-        }
-        spec.has_sample_point = true;
-        if (!parse_clock_sample_point_kind(j["sample_point"].get<std::string>(),
-                                           spec.sample_point,
-                                           err)) {
-            err = std::string("invalid ") + owner + " sample_point: " + err;
-            return false;
-        }
-    }
-    if (sample_point_policy == ClockSamplePointPolicy::RejectForNegedge &&
-        spec.edge == ClockEdgeKind::Negedge &&
-        spec.has_sample_point) {
-        err = std::string(owner) + " config sample_point is only valid with edge:posedge or edge:dual";
+    ClockSampleParseOptions options;
+    options.owner = std::string(owner) + " config";
+    options.require_clock = true;
+    options.reject_sample_point_for_negedge =
+        sample_point_policy == ClockSamplePointPolicy::RejectForNegedge;
+    std::string failed_field;
+    if (!parse_clock_sample_fields(j, options, spec, failed_field, err)) {
         return false;
     }
     return true;
@@ -118,7 +83,7 @@ bool parse_apb_config(const Json& j, ApbConfig& c, std::string& err) {
             "APB",
             {"clock", "edge", "sample_point", "reset", "paddr",
              "psel", "penable", "pwrite", "pwdata", "prdata",
-             "pready", "pslverr"},
+             "pready", "pslverr", "pstrb", "pprot", "security_bit"},
             err)) {
         return false;
     }
@@ -128,12 +93,25 @@ bool parse_apb_config(const Json& j, ApbConfig& c, std::string& err) {
         {"prdata", &c.prdata}, {"pwrite", &c.pwrite},
         {"penable", &c.penable}, {"psel", &c.psel},
         {"pready", &c.pready}, {"pslverr", &c.pslverr},
+        {"pstrb", &c.pstrb}, {"pprot", &c.pprot},
     };
     for (const auto& field : apb_fields) {
         if (!read_optional_nonempty_string(
                 j, "APB", field.first, *field.second, err)) {
             return false;
         }
+    }
+    if (j.contains("security_bit")) {
+        if (!j["security_bit"].is_number_integer()) {
+            err = "APB config security_bit must be an integer";
+            return false;
+        }
+        const int bit = j["security_bit"].get<int>();
+        if (bit < 0 || bit > 2) {
+            err = "APB config security_bit must be 0, 1, or 2";
+            return false;
+        }
+        c.security_bit = bit;
     }
     if (!j.contains("reset") || !parse_reset_config(j["reset"], c.reset, err)) return false;
     if (!parse_clock_sample_config(
@@ -152,6 +130,50 @@ bool parse_apb_config(const Json& j, ApbConfig& c, std::string& err) {
     return true;
 }
 
+bool parse_ahb_config(const Json& j, AhbConfig& c, std::string& err) {
+    if (!reject_unknown_fields(
+            j,
+            "AHB",
+            {"clock", "edge", "sample_point", "reset", "haddr", "htrans",
+             "hwrite", "hready", "hresp", "hwdata", "hrdata", "hburst",
+             "hsize", "hprot", "hnonsec"},
+            err)) {
+        return false;
+    }
+    c = AhbConfig{};
+    const std::pair<const char*, std::string*> ahb_fields[] = {
+        {"haddr", &c.haddr},     {"htrans", &c.htrans},
+        {"hwrite", &c.hwrite},   {"hready", &c.hready},
+        {"hresp", &c.hresp},     {"hwdata", &c.hwdata},
+        {"hrdata", &c.hrdata},   {"hburst", &c.hburst},
+        {"hsize", &c.hsize},     {"hprot", &c.hprot},
+        {"hnonsec", &c.hnonsec},
+    };
+    for (const auto& field : ahb_fields) {
+        if (!read_optional_nonempty_string(
+                j, "AHB", field.first, *field.second, err)) {
+            return false;
+        }
+    }
+    if (!j.contains("reset") || !parse_reset_config(j["reset"], c.reset, err))
+        return false;
+    if (!parse_clock_sample_config(
+            j,
+            "AHB",
+            ClockSamplePointPolicy::RejectForNegedge,
+            c.clock_sample,
+            err)) {
+        return false;
+    }
+    if (c.haddr.empty() || c.htrans.empty() || c.hwrite.empty() ||
+        c.hready.empty() || c.hresp.empty() || c.hwdata.empty() ||
+        c.hrdata.empty() || c.clock_sample.clock.empty()) {
+        err = "missing required AHB config field";
+        return false;
+    }
+    return true;
+}
+
 bool parse_axi_config(const Json& j, AxiConfig& c, std::string& err) {
     if (!reject_unknown_fields(
             j,
@@ -162,7 +184,10 @@ bool parse_axi_config(const Json& j, AxiConfig& c, std::string& err) {
              "wstrb", "wlast", "bvalid", "bready", "bid", "bresp",
              "arvalid", "arready", "araddr", "arid", "arlen",
              "arsize", "arburst", "rvalid", "rready", "rdata",
-             "rid", "rresp", "rlast"},
+             "rid", "rresp", "rlast", "awprot", "awcache", "awlock",
+             "awqos", "awregion", "awuser", "arprot", "arcache",
+             "arlock", "arqos", "arregion", "aruser", "wuser",
+             "buser", "ruser", "security_bit"},
             err)) {
         return false;
     }
@@ -183,7 +208,27 @@ bool parse_axi_config(const Json& j, AxiConfig& c, std::string& err) {
         {"rdata", &c.rdata}, {"rresp", &c.rresp},
         {"rlast", &c.rlast}, {"rvalid", &c.rvalid},
         {"rready", &c.rready},
+        {"awprot", &c.awprot}, {"awcache", &c.awcache},
+        {"awlock", &c.awlock}, {"awqos", &c.awqos},
+        {"awregion", &c.awregion}, {"awuser", &c.awuser},
+        {"arprot", &c.arprot}, {"arcache", &c.arcache},
+        {"arlock", &c.arlock}, {"arqos", &c.arqos},
+        {"arregion", &c.arregion}, {"aruser", &c.aruser},
+        {"wuser", &c.wuser}, {"buser", &c.buser},
+        {"ruser", &c.ruser},
     };
+    if (j.contains("security_bit")) {
+        if (!j["security_bit"].is_number_integer()) {
+            err = "AXI config security_bit must be an integer";
+            return false;
+        }
+        const int bit = j["security_bit"].get<int>();
+        if (bit < 0 || bit > 2) {
+            err = "AXI config security_bit must be 0, 1, or 2";
+            return false;
+        }
+        c.security_bit = bit;
+    }
     for (const auto& field : axi_fields) {
         if (!read_optional_nonempty_string(
                 j, "AXI", field.first, *field.second, err)) {

@@ -19,6 +19,7 @@ from xverif_loop.logging import (
     argv_hash,
 )
 from xverif_loop.json_contract import strict_json_dumps, strict_json_loads
+from xverif_loop.sessions.scheduler import SchedulerCodec
 
 
 Json = Dict[str, Any]
@@ -130,6 +131,7 @@ class JsonlProcess:
     read_lock: threading.Lock = field(default_factory=threading.Lock)
     job_name: Optional[str] = None
     job_id: Optional[str] = None
+    scheduler: Optional[SchedulerCodec] = None
     submitted_queue: Optional[str] = None
     submitted_resource: Optional[str] = None
     submitted_wall_time: Optional[str] = None
@@ -149,6 +151,7 @@ class JsonlProcess:
         runtime: RuntimeConfig,
         logger: StructuredLogger,
         log_context: Optional[Json] = None,
+        scheduler: Optional[SchedulerCodec] = None,
     ) -> "JsonlProcess":
         args = list(argv)
         proc = subprocess.Popen(
@@ -162,6 +165,7 @@ class JsonlProcess:
             start_new_session=True,  # isolate process group for clean kill of children
         )
         item = cls(args, proc, runtime, logger)
+        item.scheduler = scheduler
         # Cache the process group once, while the leader is known to be alive.
         # Re-deriving it from the pid later races with reaping.
         try:
@@ -240,31 +244,45 @@ class JsonlProcess:
             **data,
         )
 
+    def _try_log_scheduler(
+        self,
+        phase: str,
+        ok: bool = True,
+        **fields: Any,
+    ) -> None:
+        if self.scheduler is not None and self.scheduler.name == "slurm":
+            data = self._common()
+            data.update(fields)
+            self.logger.try_slurm(
+                self.log_alias,
+                phase,
+                ok,
+                **data,
+            )
+            return
+        self._try_log_lsf(phase, ok, **fields)
+
     def _read_stdout(self) -> None:
         assert self.proc.stdout is not None
         stream = self.proc.stdout
-        from xverif_loop.lsf.bsub import (
-            is_lsf_scheduler_framing as _is_framing,
-            parse_lsf_job_id as _parse,
-        )
+        codec = self.scheduler
         try:
             for line in stream:
                 stripped = line.rstrip("\n")
-                jid = _parse(stripped)
+                jid = codec.parse_job_id(stripped) if codec else None
                 if jid and not self.job_id:
                     self.job_id = jid
-                    self._try_log_lsf(
+                    self._try_log_scheduler(
                         "job_id.detected",
                         True,
                         job_id=jid,
                     )
-                if self.log_launcher == "lsf" and (
-                    jid is not None or _is_framing(stripped)
+                if codec is not None and (
+                    jid is not None or codec.is_framing(stripped)
                 ):
-                    # LSF scheduler framing is never backend JSONL protocol
-                    # data, including lines emitted after the job id was
-                    # already seen.
-                    self._try_log_lsf("scheduler.framing", True)
+                    # Scheduler framing is never backend JSONL protocol data,
+                    # including lines emitted after the job id was seen.
+                    self._try_log_scheduler("scheduler.framing", True)
                     continue
                 self.stdout_queue.put(stripped)
         except ValueError:
@@ -275,17 +293,16 @@ class JsonlProcess:
     def _read_stderr(self) -> None:
         assert self.proc.stderr is not None
         stream = self.proc.stderr
-        # Lazy import to avoid circular dependency
-        from xverif_loop.lsf.bsub import parse_lsf_job_id as _parse
+        codec = self.scheduler
         try:
             for line in stream:
                 stripped = line.rstrip("\n")
                 self.stderr_tail.append(stripped)
-                if not self.job_id:
-                    jid = _parse(stripped)
+                if not self.job_id and codec is not None:
+                    jid = codec.parse_job_id(stripped)
                     if jid:
                         self.job_id = jid
-                        self._try_log_lsf(
+                        self._try_log_scheduler(
                             "job_id.detected",
                             True,
                             job_id=jid,

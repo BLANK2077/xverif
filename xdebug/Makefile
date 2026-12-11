@@ -13,7 +13,14 @@ NPI_LIB ?=
 BUILD_INFO = $(BUILD)/build_info.h
 ACTION_METADATA = src/api/generated_action_metadata.inc
 GENERATED_HELP_TEXT = src/api/generated_help_text.inc
-CXXFLAGS = $(COMMON_CXXFLAGS) $(NPI_CXXFLAGS) -pthread -I$(BUILD) -Isrc -Isrc/core -Isrc/engine -Isrc/design -Isrc/waveform -isystem third_party -isystem third_party/json-schema-validator/src
+# Code coverage instrumentation is opt-in; ordinary builds must not change.
+COVERAGE ?= 0
+ifeq ($(COVERAGE),1)
+COVERAGE_CXXFLAGS = --coverage -O0 -g
+else
+COVERAGE_CXXFLAGS =
+endif
+CXXFLAGS = $(COMMON_CXXFLAGS) $(NPI_CXXFLAGS) -pthread -I$(BUILD) -Isrc -Isrc/core -Isrc/engine -Isrc/design -Isrc/waveform -isystem third_party -isystem third_party/json-schema-validator/src $(COVERAGE_CXXFLAGS)
 LDFLAGS  = $(NPI_LDFLAGS) -pthread $(if $(NPI_LIB),-Xlinker -rpath -Xlinker $(NPI_LIB),)
 DEPFLAGS = -MMD -MP
 # Frontend does not need NPI (all NPI is in the engine subprocess).
@@ -88,6 +95,7 @@ ENGINE_SRCS = src/engine/main.cpp \
               src/engine/session/client.cpp \
               src/engine/service/engine_action_registry.cpp \
               src/engine/service/engine_action_handler.cpp \
+              src/engine/service/offset_args.cpp \
               src/engine/service/trace_source_path_formatter.cpp \
               src/engine/service/actions/combined/register_combined_handlers.cpp \
               src/engine/service/actions/combined/trace_active_driver.cpp \
@@ -99,6 +107,12 @@ ENGINE_SRCS = src/engine/main.cpp \
               src/engine/service/actions/design/signal_resolve.cpp \
               src/engine/service/actions/design/trace_driver.cpp \
               src/engine/service/actions/design/trace_load.cpp \
+              src/engine/service/actions/protocol/ahb_config_list.cpp \
+              src/engine/service/actions/protocol/ahb_config_load.cpp \
+              src/engine/service/actions/protocol/ahb_transaction_cursor.cpp \
+              src/engine/service/actions/protocol/ahb_export.cpp \
+              src/engine/service/actions/protocol/ahb_query.cpp \
+              src/engine/service/actions/protocol/ahb_statistics.cpp \
               src/engine/service/actions/protocol/apb_config_list.cpp \
               src/engine/service/actions/protocol/apb_config_load.cpp \
               src/engine/service/actions/protocol/apb_transaction_cursor.cpp \
@@ -123,6 +137,7 @@ ENGINE_SRCS = src/engine/main.cpp \
               src/engine/service/actions/stream/stream_query.cpp \
               src/engine/service/actions/stream/stream_describe.cpp \
               src/engine/service/actions/stream/stream_validate.cpp \
+              src/engine/service/actions/waveform/ahb_transfer_window.cpp \
               src/engine/service/actions/waveform/apb_transfer_window.cpp \
               src/engine/service/actions/waveform/axi_channel_stall.cpp \
               src/engine/service/actions/waveform/axi_latency_outlier.cpp \
@@ -187,13 +202,18 @@ WAVEFORM_SRCS = src/waveform/service/action_support.cpp \
                 src/waveform/service/rc_generator.cpp \
                 src/waveform/filter/value_filter.cpp \
                 src/waveform/server/service/context.cpp \
-                src/waveform/server/service/value_scope.cpp \
                 src/waveform/server/service/signal_analysis.cpp \
                 src/waveform/server/service/signal_inspect.cpp \
                 src/waveform/server/service/query_actions.cpp \
+                src/waveform/server/service/value_scope.cpp \
                 src/waveform/server/service/event_handlers.cpp \
-                src/waveform/server/fsdb_value_reader.cpp \
-                src/waveform/server/fsdb_scan_utils.cpp \
+                src/waveform/io/fsdb_value_reader.cpp \
+                src/waveform/io/fsdb_scan_utils.cpp \
+                src/waveform/io/offset.cpp \
+                src/waveform/io/edge_index.cpp \
+                src/waveform/io/cursor_pool.cpp \
+                src/waveform/io/signal_handles.cpp \
+                src/waveform/io/value_reader.cpp \
                 src/waveform/export/waveform_exporter.cpp \
                 src/waveform/value/value_collection.cpp \
                 src/waveform/list/list_manager.cpp \
@@ -203,7 +223,9 @@ WAVEFORM_SRCS = src/waveform/service/action_support.cpp \
                 src/waveform/common/versioned_json_store.cpp \
                 src/waveform/common/time_spec.cpp \
                 src/waveform/common/clock_sampling.cpp \
+                src/waveform/common/clock_sample_parse.cpp \
                 src/waveform/common/clock_sampling_response.cpp \
+                src/waveform/common/offset_args.cpp \
                 src/waveform/common/reset_config.cpp \
                 src/waveform/common/expression.cpp \
                 src/waveform/cache/analysis_probe.cpp \
@@ -212,6 +234,12 @@ WAVEFORM_SRCS = src/waveform/service/action_support.cpp \
                 src/waveform/apb/apb_manager.cpp \
                 src/waveform/apb/apb_analyzer.cpp \
                 src/waveform/apb/apb_exporter.cpp \
+                src/waveform/apb/apb_transaction_json.cpp \
+                src/waveform/ahb/ahb_phase_decoder.cpp \
+                src/waveform/ahb/ahb_manager.cpp \
+                src/waveform/ahb/ahb_analyzer.cpp \
+                src/waveform/ahb/ahb_transaction_json.cpp \
+                src/waveform/ahb/ahb_exporter.cpp \
                 src/waveform/axi/axi_manager.cpp \
                 src/waveform/axi/axi_transaction_tracker.cpp \
                 src/waveform/axi/axi_transaction_json.cpp \
@@ -223,7 +251,6 @@ WAVEFORM_SRCS = src/waveform/service/action_support.cpp \
                 src/waveform/stream/stream_config.cpp \
                 src/waveform/stream/stream_manager.cpp \
                 src/waveform/stream/stream_expr.cpp \
-                src/waveform/stream/stream_signal_values.cpp \
                 src/waveform/stream/stream_analyzer.cpp \
                 src/waveform/stream/stream_exporter.cpp
 
@@ -339,6 +366,7 @@ $(eval $(call CPP_UNIT_BINARY,test_session_json_line_reader,$(BUILD)/src/engine/
 $(eval $(call CPP_UNIT_BINARY,test_action_registry,$(CORE_OBJS) $(API_SUPPORT_OBJS) $(BUILD)/src/api/response.o,$(LDFLAGS)))
 $(eval $(call CPP_UNIT_BINARY,test_request_contract,$(CORE_OBJS) $(API_SUPPORT_OBJS) $(BUILD)/src/api/response.o,$(LDFLAGS)))
 $(eval $(call CPP_UNIT_BINARY,test_text_response_builder,$(BUILD)/src/api/text_response_builder.o $(BUILD)/src/api/xout_renderer.o $(BUILD)/src/core/value/logic_value.o,))
+$(eval $(call CPP_UNIT_BINARY,test_value_reader,$(BUILD)/src/waveform/io/offset.o $(BUILD)/src/waveform/io/edge_index.o $(BUILD)/src/waveform/io/cursor_pool.o $(BUILD)/src/waveform/io/signal_handles.o $(BUILD)/src/waveform/io/value_reader.o $(BUILD)/src/waveform/io/fsdb_scan_utils.o $(BUILD)/src/waveform/io/fsdb_value_reader.o $(CORE_OBJS),$(LDFLAGS)))
 $(eval $(call CPP_UNIT_BINARY,test_value_collection,$(BUILD)/src/waveform/value/value_collection.o $(BUILD)/src/waveform/stream/stream_expr.o $(BUILD)/src/core/value/logic_value.o,))
 $(eval $(call CPP_UNIT_BINARY,test_protocol_query_filter,$(BUILD)/src/engine/service/actions/protocol/protocol_query_filter.o $(BUILD)/src/waveform/filter/value_filter.o $(BUILD)/src/core/value/logic_value.o,))
 $(eval $(call CPP_UNIT_BINARY,test_protocol_statistics_filter,$(BUILD)/src/engine/service/actions/protocol/protocol_statistics_filter.o $(BUILD)/src/waveform/filter/value_filter.o $(BUILD)/src/core/value/logic_value.o $(BUILD)/src/api/text_response_builder.o,))
@@ -358,13 +386,17 @@ $(eval $(call CPP_UNIT_BINARY,test_axi_transaction_tracker,$(BUILD)/src/waveform
 $(eval $(call CPP_UNIT_BINARY,test_analysis_probe,$(BUILD)/src/waveform/cache/analysis_probe.o,))
 $(eval $(call CPP_UNIT_BINARY,test_analysis_repository,$(BUILD)/src/waveform/cache/analysis_repository.o $(BUILD)/src/waveform/cache/analysis_probe.o $(BUILD)/src/core/common/sha256.o,))
 $(eval $(call CPP_UNIT_BINARY,test_stream_base_analysis,$(BUILD)/src/waveform/cache/analysis_size_estimator.o,))
-$(eval $(call CPP_UNIT_BINARY,test_stream_manager,$(BUILD)/src/waveform/stream/stream_manager.o $(BUILD)/src/waveform/stream/stream_config.o $(BUILD)/src/waveform/common/xdebug_waveform_paths.o $(BUILD)/src/waveform/common/versioned_json_store.o $(BUILD)/src/waveform/common/clock_sampling.o $(BUILD)/src/waveform/common/reset_config.o $(BUILD)/src/waveform/server/fsdb_value_reader.o $(BUILD)/src/waveform/server/fsdb_scan_utils.o $(CORE_OBJS),$(LDFLAGS)))
-$(eval $(call CPP_UNIT_BINARY,test_apb_manager,$(BUILD)/src/waveform/apb/apb_manager.o $(BUILD)/src/waveform/common/xdebug_waveform_paths.o $(BUILD)/src/waveform/common/versioned_json_store.o $(BUILD)/src/waveform/common/clock_sampling.o $(BUILD)/src/waveform/common/reset_config.o $(BUILD)/src/waveform/server/fsdb_value_reader.o $(BUILD)/src/waveform/server/fsdb_scan_utils.o $(CORE_OBJS),$(LDFLAGS)))
+$(eval $(call CPP_UNIT_BINARY,test_stream_manager,$(BUILD)/src/waveform/stream/stream_manager.o $(BUILD)/src/waveform/stream/stream_config.o $(BUILD)/src/waveform/common/xdebug_waveform_paths.o $(BUILD)/src/waveform/common/versioned_json_store.o $(BUILD)/src/waveform/common/clock_sampling.o $(BUILD)/src/waveform/common/clock_sample_parse.o $(BUILD)/src/waveform/common/reset_config.o $(BUILD)/src/waveform/io/fsdb_value_reader.o $(BUILD)/src/waveform/io/fsdb_scan_utils.o $(BUILD)/src/waveform/io/offset.o $(BUILD)/src/waveform/io/edge_index.o $(BUILD)/src/waveform/io/cursor_pool.o $(BUILD)/src/waveform/io/signal_handles.o $(BUILD)/src/waveform/io/value_reader.o $(CORE_OBJS),$(LDFLAGS)))
+$(eval $(call CPP_UNIT_BINARY,test_apb_manager,$(BUILD)/src/waveform/apb/apb_manager.o $(BUILD)/src/waveform/common/xdebug_waveform_paths.o $(BUILD)/src/waveform/common/versioned_json_store.o $(BUILD)/src/waveform/common/clock_sampling.o $(BUILD)/src/waveform/common/clock_sample_parse.o $(BUILD)/src/waveform/common/reset_config.o $(BUILD)/src/waveform/io/fsdb_value_reader.o $(BUILD)/src/waveform/io/fsdb_scan_utils.o $(BUILD)/src/waveform/io/offset.o $(BUILD)/src/waveform/io/edge_index.o $(BUILD)/src/waveform/io/cursor_pool.o $(BUILD)/src/waveform/io/signal_handles.o $(BUILD)/src/waveform/io/value_reader.o $(CORE_OBJS),$(LDFLAGS)))
+$(eval $(call CPP_UNIT_BINARY,test_axi_manager,$(BUILD)/src/waveform/axi/axi_manager.o $(BUILD)/src/waveform/common/xdebug_waveform_paths.o $(BUILD)/src/waveform/common/versioned_json_store.o $(BUILD)/src/waveform/common/clock_sampling.o $(BUILD)/src/waveform/common/clock_sample_parse.o $(BUILD)/src/waveform/common/reset_config.o $(BUILD)/src/waveform/io/fsdb_value_reader.o $(BUILD)/src/waveform/io/fsdb_scan_utils.o $(BUILD)/src/waveform/io/offset.o $(BUILD)/src/waveform/io/edge_index.o $(BUILD)/src/waveform/io/cursor_pool.o $(BUILD)/src/waveform/io/signal_handles.o $(BUILD)/src/waveform/io/value_reader.o $(CORE_OBJS),$(LDFLAGS)))
+$(eval $(call CPP_UNIT_BINARY,test_axi_attributes,,))
+$(eval $(call CPP_UNIT_BINARY,test_ahb_phase_decoder,$(BUILD)/src/waveform/ahb/ahb_phase_decoder.o $(BUILD)/src/waveform/common/reset_config.o,))
+$(eval $(call CPP_UNIT_BINARY,test_ahb_manager,$(BUILD)/src/waveform/ahb/ahb_manager.o $(BUILD)/src/waveform/common/xdebug_waveform_paths.o $(BUILD)/src/waveform/common/versioned_json_store.o $(BUILD)/src/waveform/common/clock_sampling.o $(BUILD)/src/waveform/common/clock_sample_parse.o $(BUILD)/src/waveform/common/reset_config.o $(BUILD)/src/waveform/io/fsdb_value_reader.o $(BUILD)/src/waveform/io/fsdb_scan_utils.o $(BUILD)/src/waveform/io/offset.o $(BUILD)/src/waveform/io/edge_index.o $(BUILD)/src/waveform/io/cursor_pool.o $(BUILD)/src/waveform/io/signal_handles.o $(BUILD)/src/waveform/io/value_reader.o $(CORE_OBJS),$(LDFLAGS)))
 $(eval $(call CPP_UNIT_BINARY,test_cursor_manager,$(BUILD)/src/waveform/cursor/cursor_manager.o $(BUILD)/src/waveform/common/xdebug_waveform_paths.o $(BUILD)/src/waveform/common/versioned_json_store.o $(BUILD)/src/core/common/tool_config.o $(BUILD)/src/core/common/path_utils.o $(BUILD)/src/core/common/env_config.o,))
 $(eval $(call CPP_UNIT_BINARY,test_list_manager,$(BUILD)/src/waveform/list/list_manager.o $(BUILD)/src/waveform/common/xdebug_waveform_paths.o $(BUILD)/src/waveform/common/versioned_json_store.o $(BUILD)/src/core/common/tool_config.o $(BUILD)/src/core/common/path_utils.o $(BUILD)/src/core/common/env_config.o,))
 $(eval $(call CPP_UNIT_BINARY,test_versioned_json_store,$(BUILD)/src/waveform/common/versioned_json_store.o,))
 $(eval $(call CPP_UNIT_BINARY,test_atomic_artifact_publisher,$(BUILD)/src/waveform/common/atomic_artifact_publisher.o,))
-$(eval $(call CPP_UNIT_BINARY,test_clock_sampling_event_manager,$(BUILD)/src/waveform/service/action_support.o $(BUILD)/src/waveform/service/config_support.o $(BUILD)/src/waveform/event/event_manager.o $(BUILD)/src/waveform/common/xdebug_waveform_paths.o $(BUILD)/src/waveform/common/versioned_json_store.o $(BUILD)/src/waveform/common/clock_sampling.o $(BUILD)/src/waveform/common/clock_sampling_response.o $(BUILD)/src/waveform/common/reset_config.o $(BUILD)/src/waveform/server/fsdb_value_reader.o $(BUILD)/src/waveform/server/fsdb_scan_utils.o $(CORE_OBJS),$(LDFLAGS)))
+$(eval $(call CPP_UNIT_BINARY,test_clock_sampling_event_manager,$(BUILD)/src/waveform/service/action_support.o $(BUILD)/src/waveform/service/config_support.o $(BUILD)/src/waveform/event/event_manager.o $(BUILD)/src/waveform/common/xdebug_waveform_paths.o $(BUILD)/src/waveform/common/versioned_json_store.o $(BUILD)/src/waveform/common/clock_sampling.o $(BUILD)/src/waveform/common/clock_sample_parse.o $(BUILD)/src/waveform/common/clock_sampling_response.o $(BUILD)/src/waveform/common/reset_config.o $(BUILD)/src/waveform/io/fsdb_value_reader.o $(BUILD)/src/waveform/io/fsdb_scan_utils.o $(BUILD)/src/waveform/io/offset.o $(BUILD)/src/waveform/io/edge_index.o $(BUILD)/src/waveform/io/cursor_pool.o $(BUILD)/src/waveform/io/signal_handles.o $(BUILD)/src/waveform/io/value_reader.o $(CORE_OBJS),$(LDFLAGS)))
 
 cpp-unit-binaries: $(CPP_UNIT_BINARIES)
 

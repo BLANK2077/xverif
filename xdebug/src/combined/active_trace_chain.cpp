@@ -5,7 +5,7 @@
 #include "core/npi/time_contract.h"
 #include "runtime/work_dir.h"
 #include "waveform/common/clock_sampling.h"
-#include "waveform/server/fsdb_value_reader.h"
+#include "waveform/io/fsdb_value_reader.h"
 
 #include <algorithm>
 #include <set>

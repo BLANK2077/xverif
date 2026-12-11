@@ -126,17 +126,32 @@ modport/mpport 是侧向关系，计入 visited/object budget，但不增加 hie
 - `src/waveform/value/logic_value.*`
 - `src/waveform/common/time_spec.*`
 - `src/waveform/common/clock_sampling.*`
+- `src/waveform/common/clock_sample_parse.*`
+- `src/waveform/common/offset_args.*`
+- `src/waveform/io/`（FSDB 取值原语、边沿索引、游标池、SignalValueReader）
 - `src/core/npi/time_contract.*`
 
 职责：
 
 - 统一四态值、位宽、unknown、格式化。
 - 统一时间字符串、FSDB time、clock edge、sample point、time range。
+- 区间扫描统一走 `SignalValueReader::scan_changes`（单次 VCT + 零拷贝回调
+  `(time, values, changed_indices)`；需要 group 起点值的 scanner 自行维护增量
+  快照），点查/游标/扫描共用 `edge_transition_matches` 判沿；禁止在 action 层
+  再写 `TimeBasedVcIter` 值循环或逐 group 复制 ReaderCell 向量。
+- 统一 `clock`/`edge`/`sample_point`/`edge_semantics` 解析（action args 与
+  APB/AXI/AHB/stream/event config 共用 `parse_clock_sample_fields`）。
+- 统一 per-signal 时间偏移解析（`offset`/`entry_offsets` 只经
+  `common/offset_args.*`，action 层不得自行拼 duration/cycle）。
 
 要求：
 
 - 不在 action handler 中手写四态比较或时间单位换算。
 - clock sampling 行为变化必须配套 tests 和文档。
+- 新增 clock sampling 解析入口必须复用 `parse_clock_sample_fields`，不允许再写
+  第五份 legacy 字段检查或 sample_point 策略；`io/` 层不解析 JSON。
+- `edge_semantics` 只对 point-query（value.at/verify.conditions/expr.eval_at）公开；
+  扫描类和 config 不接受该字段。
 
 ## NPI C++ ABI Compatibility
 

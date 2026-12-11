@@ -133,12 +133,12 @@ class XcovSession:
         self.persisted_reason_revision = self.reason_revision
 
     def set_el_path(self, path: Optional[str]) -> None:
+        self.backend.set_summary_exclusion(path)
         self._el_path = path
         self._el_dirty = False
 
     def clear_exclusions(self) -> None:
-        self._el_path = None
-        self._el_dirty = False
+        self.set_el_path(None)
         self.exclusion_records.clear()
         self.loaded_el_without_reasons = False
         self.loaded_el_file_count = 0
@@ -164,9 +164,7 @@ class XcovSession:
                 self.cache_dir = tempfile.mkdtemp(prefix=".xcov-cache-")
             new_path = os.path.join(self.cache_dir, "current.el")
             self.backend.save_exclusions(new_path, test="merged")
-            self._el_path = new_path
-            self._el_dirty = False
-            self.backend.set_summary_exclusion(new_path)
+            self.set_el_path(new_path)
         return self._el_path
 
     def prepare_coverage_read(self) -> None:

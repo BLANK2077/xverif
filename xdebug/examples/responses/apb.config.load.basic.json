@@ -14,13 +14,19 @@
     "transport": "uds",
     "server_host": "localhost"
   },
-  "summary": {"name": "if0", "status": "loaded"},
+  "summary": {
+    "name": "if0",
+    "status": "loaded"
+  },
   "data": {
     "config": {
       "name": "if0",
       "sampling_mode": "clock_edge",
       "clock": "apb_vip_fixture_top.clk",
-      "reset": {"signal": "apb_vip_fixture_top.rst_n", "polarity": "active_low"},
+      "reset": {
+        "signal": "apb_vip_fixture_top.rst_n",
+        "polarity": "active_low"
+      },
       "edge": "posedge",
       "sample_point": "before",
       "paddr": "apb_vip_fixture_top.apb_if.paddr",
@@ -30,7 +36,9 @@
       "pwdata": "apb_vip_fixture_top.apb_if.pwdata",
       "prdata": "apb_vip_fixture_top.apb_if.prdata[0]",
       "pready": "apb_vip_fixture_top.apb_if.pready[0]",
-      "pslverr": "apb_vip_fixture_top.apb_if.pslverr[0]"
+      "pslverr": "apb_vip_fixture_top.apb_if.pslverr[0]",
+      "pstrb": "apb_vip_fixture_top.apb_if.pstrb",
+      "pprot": "apb_vip_fixture_top.apb_if.pprot"
     },
     "recommended_actions": [
       {

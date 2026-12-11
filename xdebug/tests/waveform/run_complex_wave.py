@@ -643,9 +643,11 @@ def compare_axi_export_to_log(export_data, expected_log, handshake_oracle,
     read_count_by_id = {normalize_sv_hex(k): v for k, v in meta["read_count_by_id"].items()}
     require(write_ids == set(expected_ids), "unexpected write id set: {}".format(meta["unique_write_ids"]))
     require(read_ids == set(expected_ids), "unexpected read id set: {}".format(meta["unique_read_ids"]))
+    # Each ID emits two extra paired exclusive transactions per direction.
+    expected_per_id = transactions_per_id + 2
     for axi_id in expected_ids:
-        require(write_count_by_id.get(axi_id) == transactions_per_id, "write count mismatch for {}".format(axi_id))
-        require(read_count_by_id.get(axi_id) == transactions_per_id, "read count mismatch for {}".format(axi_id))
+        require(write_count_by_id.get(axi_id) == expected_per_id, "write count mismatch for {}".format(axi_id))
+        require(read_count_by_id.get(axi_id) == expected_per_id, "read count mismatch for {}".format(axi_id))
     require(meta["max_total_write_outstanding"] >= min(num_ids, 4), "write outstanding pressure was not observed")
     require(meta["max_total_read_outstanding"] >= min(num_ids, 4), "read outstanding pressure was not observed")
     require(meta["beat_count_mismatch_count"] == 0, "beat count mismatch in export meta")
@@ -680,11 +682,20 @@ def make_axi_config(prefix, top="axi_vip_fixture_top", edge="posedge", sample_po
         "awburst": prefix + ".awburst",
         "awvalid": prefix + ".awvalid",
         "awready": prefix + ".awready",
+        "awprot": prefix + ".awprot",
+        "awcache": prefix + ".awcache",
+        "awlock": prefix + ".awlock",
+        "awqos": prefix + ".awqos",
+        "awregion": prefix + ".awregion",
+        "awuser": prefix + ".awuser",
         "wdata": prefix + ".wdata",
         "wstrb": prefix + ".wstrb",
         "wlast": prefix + ".wlast",
         "wvalid": prefix + ".wvalid",
         "wready": prefix + ".wready",
+        "wuser": prefix + ".wuser",
+        "buser": prefix + ".buser",
+        "ruser": prefix + ".ruser",
         "bid": prefix + ".bid",
         "bresp": prefix + ".bresp",
         "bvalid": prefix + ".bvalid",
@@ -696,6 +707,12 @@ def make_axi_config(prefix, top="axi_vip_fixture_top", edge="posedge", sample_po
         "arburst": prefix + ".arburst",
         "arvalid": prefix + ".arvalid",
         "arready": prefix + ".arready",
+        "arprot": prefix + ".arprot",
+        "arcache": prefix + ".arcache",
+        "arlock": prefix + ".arlock",
+        "arqos": prefix + ".arqos",
+        "arregion": prefix + ".arregion",
+        "aruser": prefix + ".aruser",
         "rid": prefix + ".rid",
         "rdata": prefix + ".rdata",
         "rresp": prefix + ".rresp",
@@ -1602,6 +1619,58 @@ def run_axi(xdebug, fsdb, sim_log=AXI_SIM_LOG, handshake_oracle_path=AXI_HANDSHA
                 all_statistics["summary"]["full_scan_count"] == 1,
                 "AXI unfiltered statistics mismatch")
 
+        attribute_summary = all_statistics["summary"]
+        require(
+            attribute_summary["matched_secure_count"] > 0 and
+            attribute_summary["matched_nonsecure_count"] > 0 and
+            attribute_summary["unresolved_security_count"] == 0 and
+            attribute_summary["matched_secure_count"] +
+            attribute_summary["matched_nonsecure_count"] ==
+            attribute_summary["matched_transaction_count"],
+            "AXI security grouping mismatch: {}".format(attribute_summary))
+        require(attribute_summary["matched_cacheable_count"] > 0,
+                "AXI cacheable count must be non-zero")
+        secure_only = r.query("axi.statistics", args={
+            "name": "axi0", "filter": {"security": "secure"}})
+        require(secure_only["summary"]["matched_transaction_count"] ==
+                attribute_summary["matched_secure_count"],
+                "AXI security filter disagrees with the grouping count")
+        exclusive_stats = r.query("axi.statistics", args={
+            "name": "axi0", "filter": {"exclusive": "yes"}})
+        require(
+            exclusive_stats["summary"]["matched_read_count"] == num_ids * 2 and
+            exclusive_stats["summary"]["matched_write_count"] == num_ids * 2 and
+            exclusive_stats["summary"]["matched_exclusive_count"] == num_ids * 4 and
+            exclusive_stats["summary"]["matched_transaction_count"] == num_ids * 4,
+            "AXI exclusive statistics mismatch: {}".format(exclusive_stats["summary"]))
+        exclusive_read = r.query("axi.query", args={
+            "name": "axi0",
+            "direction": "read",
+            "address": {"mode": "exact", "values": ["64'h10000"]},
+            "query": {"line_limit": 1}})
+        exclusive_txn = exclusive_read["data"]["transactions"][0]
+        require(exclusive_txn["address"]["lock"] == "2'h1" and
+                exclusive_txn.get("exclusive") is True and
+                exclusive_txn["security"] in ("secure", "non_secure"),
+                "AXI exclusive read did not expose lock/exclusive attributes")
+        cacheable_only = r.query("axi.statistics", args={
+            "name": "axi0", "filter": {"cacheable": "yes"}})
+        require(cacheable_only["summary"]["matched_transaction_count"] ==
+                attribute_summary["matched_cacheable_count"],
+                "AXI cacheable filter disagrees with the grouping count")
+        attribute_sample = r.query("axi.query", args={
+            "name": "axi0", "query": {"line_limit": 8}})
+        sample_transactions = attribute_sample["data"]["transactions"]
+        require(all("prot" in item["address"] and "security" in item
+                    for item in sample_transactions),
+                "AXI sample transactions lost sideband attributes")
+        require(len({item["address"]["prot"] for item in sample_transactions}) >= 2,
+                "AXI PROT did not vary across sampled transactions")
+        require(len({item["address"]["cache"] for item in sample_transactions}) >= 2,
+                "AXI CACHE did not vary across sampled transactions")
+        require(len({item["address"]["qos"] for item in sample_transactions}) >= 2,
+                "AXI QOS did not vary across sampled transactions")
+
         selected_ids = list(range(min(num_ids, 2)))
         selected_addresses = sorted({numeric_value(row["addr"]) for row in expected_records})[:2]
         exact_expected = sum(
@@ -1710,8 +1779,15 @@ def run_axi(xdebug, fsdb, sim_log=AXI_SIM_LOG, handshake_oracle_path=AXI_HANDSHA
                 require(loaded["data"]["config"]["sample_point"] == expected_sample_point,
                         "AXI config sample_point mismatch for {}".format(name))
 
-        r.query("axi.transaction.cursor", args={"name": "axi0", "op": "begin", "direction": "all"})
-        r.query("axi.transaction.cursor", args={"name": "axi0", "op": "next", "direction": "all"})
+        began = r.query("axi.transaction.cursor", args={"name": "axi0", "op": "begin", "direction": "all"})
+        advanced = r.query("axi.transaction.cursor", args={"name": "axi0", "op": "next", "direction": "all"})
+        returned = r.query("axi.transaction.cursor", args={"name": "axi0", "op": "prev", "direction": "all"})
+        require(began["summary"]["index"] == 1,
+                "AXI cursor begin index mismatch: {}".format(began["summary"]["index"]))
+        require(advanced["summary"]["index"] == 2,
+                "AXI cursor next index mismatch: {}".format(advanced["summary"]["index"]))
+        require(returned["summary"]["index"] == 1,
+                "AXI cursor prev index mismatch: {}".format(returned["summary"]["index"]))
         tr = {"begin": "0ns", "end": "200ms"}
         pair_cold = r.query(
             "axi.request_response_pair",
@@ -1752,6 +1828,29 @@ def run_axi(xdebug, fsdb, sim_log=AXI_SIM_LOG, handshake_oracle_path=AXI_HANDSHA
         require(slowest_latency == oracle_latencies[-1],
                 "AXI slowest transaction must match the transaction oracle maximum")
         r.query("axi.analysis", args={"name": "axi0", "analysis": "osd", "direction": "all"})
+        for bad_args, expected_codes in (
+            (
+                {"name": "axi0", "analysis": "bogus", "direction": "all"},
+                {"INVALID_REQUEST", "SCHEMA_INVALID", "INVALID_ARGUMENT"},
+            ),
+            (
+                {"name": "axi0", "analysis": "latency", "direction": "bogus"},
+                {"INVALID_REQUEST", "SCHEMA_INVALID", "INVALID_ARGUMENT"},
+            ),
+            (
+                {"name": "missing_axi", "analysis": "latency", "direction": "all"},
+                {"CONFIG_NOT_FOUND"},
+            ),
+        ):
+            rejected = r.query(
+                "axi.analysis", args=bad_args, expect_ok=False,
+            )
+            require(rejected.get("ok") is False,
+                    "AXI analysis must reject invalid request: {}".format(bad_args))
+            require(
+                (rejected.get("error") or {}).get("code") in expected_codes,
+                "AXI analysis unexpected error: {}".format(rejected.get("error")),
+            )
         pending = r.query(
             "axi.analysis",
             args={"name": "axi0", "analysis": "pending", "direction": "all"},
@@ -1779,7 +1878,9 @@ def run_axi(xdebug, fsdb, sim_log=AXI_SIM_LOG, handshake_oracle_path=AXI_HANDSHA
         stall = r.query("axi.channel_stall", args={"name": "axi0", "channel": "r", "time_range": tr, "rules": {"max_wait_cycles": 2}, "line_limit": 1000000})
         require(stall["summary"]["sample_count"] > 0, "AXI channel_stall did not sample")
 
-        require_axi_delay_matrix(sim_log, expected_count,
+        # The delay-profile matrix covers only the ordinary traffic; paired
+        # exclusive transactions do not emit a delay profile.
+        require_axi_delay_matrix(sim_log, num_ids * transactions_per_id,
                                  min_random_delay, max_random_delay)
         handshake_oracle = parse_axi_handshake_oracle(handshake_oracle_path)
         require_axi_handshake_queries(r, handshake_oracle)

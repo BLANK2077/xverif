@@ -1,0 +1,732 @@
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from runner import CliRunner, RunResult
+
+
+def _run(cli_runner: CliRunner, request: dict[str, Any]) -> dict[str, Any]:
+    result: RunResult = cli_runner.run(request, output_format="json")
+    assert result.ok, result.response
+    return result.response
+
+
+def _open_session(cli_runner: CliRunner, fsdb: Any, name: str) -> str:
+    response = _run(
+        cli_runner,
+        {
+            "api_version": "xdebug.v1",
+            "action": "session.open",
+            "target": {"fsdb": str(fsdb)},
+            "args": {"name": name},
+        },
+    )
+    return response["session"]["session_id"]
+
+
+def _close_session(cli_runner: CliRunner, session_id: str) -> None:
+    _run(
+        cli_runner,
+        {
+            "api_version": "xdebug.v1",
+            "action": "session.close",
+            "target": {"session_id": session_id},
+            "args": {"mode": "force"},
+        },
+    )
+
+
+def _value_at(
+    cli_runner: CliRunner,
+    session_id: str,
+    *,
+    signal: str,
+    time: str,
+    clock: str,
+    edge: str = "posedge",
+    sample_point: str = "before",
+    edge_semantics: str,
+) -> dict[str, Any]:
+    return _run(
+        cli_runner,
+        {
+            "api_version": "xdebug.v1",
+            "action": "value.at",
+            "target": {"session_id": session_id},
+            "args": {
+                "signal": signal,
+                "time": time,
+                "clock": clock,
+                "edge": edge,
+                "sample_point": sample_point,
+                "edge_semantics": edge_semantics,
+            },
+        },
+    )
+
+
+@pytest.fixture
+def edge_session(cli_runner: CliRunner, xverif_fixture: Any) -> Any:
+    fsdb = xverif_fixture("xdebug.edge_semantics") / "out" / "waves.fsdb"
+    assert fsdb.is_file(), fsdb
+    session_id = _open_session(cli_runner, fsdb, "edge_semantics")
+    try:
+        yield session_id
+    finally:
+        _close_session(cli_runner, session_id)
+
+
+def _context(response: dict[str, Any]) -> dict[str, Any]:
+    return response["data"]["samples"][0]["clock_context"]
+
+
+def _middle_bits(response: dict[str, Any]) -> str:
+    value = response["data"]["samples"][0]["values"][0]["value"]
+    return value["bits"]
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_clean_clock_strict_and_level1_agree(
+    cli_runner: CliRunner, edge_session: str
+) -> None:
+    for semantics in ("strict", "level1"):
+        response = _value_at(
+            cli_runner,
+            edge_session,
+            signal="edge_semantics_tb.data_a",
+            time="105ns",
+            clock="edge_semantics_tb.clk",
+            edge_semantics=semantics,
+        )
+        context = _context(response)
+        assert context["requested_target_edge_hit"] is True
+        assert context["clock_edge_kind"] == "posedge"
+        assert context["previous_sample_time"] == "95ns"
+        assert context["next_sample_time"] == "115ns"
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_strict_ignores_x_to_one_but_level1_counts(
+    cli_runner: CliRunner, edge_session: str
+) -> None:
+    strict = _context(
+        _value_at(
+            cli_runner,
+            edge_session,
+            signal="edge_semantics_tb.clk_x",
+            time="90ns",
+            clock="edge_semantics_tb.clk_x",
+            edge_semantics="strict",
+        )
+    )
+    assert strict["requested_target_edge_hit"] is False
+    assert strict["requested_any_edge_hit"] is False
+    assert strict["previous_sample_time"] == "50ns"
+    assert strict["next_sample_time"] == "120ns"
+
+    level1_response = _value_at(
+        cli_runner,
+        edge_session,
+        signal="edge_semantics_tb.clk_x",
+        time="90ns",
+        clock="edge_semantics_tb.clk_x",
+        edge_semantics="level1",
+    )
+    level1 = _context(level1_response)
+    assert level1["requested_target_edge_hit"] is True
+    assert level1["clock_edge_kind"] == "posedge"
+    assert level1["previous_sample_time"] == "50ns"
+    # level1 treats x->1 as a posedge, so sample_point=before reads just before
+    # the edge (value x) instead of the current value (1).
+    assert _middle_bits(level1_response) == "x"
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_strict_reads_current_value_at_non_edge(
+    cli_runner: CliRunner, edge_session: str
+) -> None:
+    response = _value_at(
+        cli_runner,
+        edge_session,
+        signal="edge_semantics_tb.clk_x",
+        time="90ns",
+        clock="edge_semantics_tb.clk_x",
+        edge_semantics="strict",
+    )
+    assert _middle_bits(response) == "1"
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_level1_counts_initial_high_value_as_posedge(
+    cli_runner: CliRunner, edge_session: str
+) -> None:
+    strict = _context(
+        _value_at(
+            cli_runner,
+            edge_session,
+            signal="edge_semantics_tb.clk_high0",
+            time="0ns",
+            clock="edge_semantics_tb.clk_high0",
+            edge_semantics="strict",
+        )
+    )
+    assert strict["requested_target_edge_hit"] is False
+    level1 = _context(
+        _value_at(
+            cli_runner,
+            edge_session,
+            signal="edge_semantics_tb.clk_high0",
+            time="0ns",
+            clock="edge_semantics_tb.clk_high0",
+            edge_semantics="level1",
+        )
+    )
+    assert level1["requested_target_edge_hit"] is True
+    assert level1["clock_edge_kind"] == "posedge"
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_gated_clock_counts_edges_not_periods(
+    cli_runner: CliRunner, edge_session: str
+) -> None:
+    response = _value_at(
+        cli_runner,
+        edge_session,
+        signal="edge_semantics_tb.data_a",
+        time="100ns",
+        clock="edge_semantics_tb.clk_gated",
+        edge_semantics="strict",
+    )
+    context = _context(response)
+    assert context["previous_sample_time"] == "65ns"
+    assert context["next_sample_time"] == "375ns"
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_x_transition_is_not_a_negedge(
+    cli_runner: CliRunner, edge_session: str
+) -> None:
+    for semantics in ("strict", "level1"):
+        context = _context(
+            _value_at(
+                cli_runner,
+                edge_session,
+                signal="edge_semantics_tb.clk_x",
+                time="70ns",
+                clock="edge_semantics_tb.clk_x",
+                edge="negedge",
+                edge_semantics=semantics,
+            )
+        )
+        assert context["requested_target_edge_hit"] is False
+
+
+def _wave_session(cli_runner: CliRunner, xverif_fixture: Any, name: str) -> str:
+    fsdb = xverif_fixture("xdebug.ai_complex_wave") / "out" / "waves.fsdb"
+    assert fsdb.is_file(), fsdb
+    return _open_session(cli_runner, fsdb, name)
+
+
+def _design_session(cli_runner: CliRunner, xverif_fixture: Any, name: str) -> str:
+    resources = xverif_fixture("xdebug.active_driver") / "out"
+    fsdb = resources / "waves.fsdb"
+    daidir = resources / "simv.daidir"
+    assert fsdb.is_file() and daidir.is_dir(), (fsdb, daidir)
+    response = _run(
+        cli_runner,
+        {
+            "api_version": "xdebug.v1",
+            "action": "session.open",
+            "target": {"fsdb": str(fsdb), "daidir": str(daidir)},
+            "args": {"name": name},
+        },
+    )
+    return response["session"]["session_id"]
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_value_at_cycle_offset_reports_origin(
+    cli_runner: CliRunner, xverif_fixture: Any
+) -> None:
+    session_id = _wave_session(cli_runner, xverif_fixture, "offset_cycle")
+    try:
+        plain = _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "value.at",
+                "target": {"session_id": session_id},
+                "args": {"signal": "ai_complex_top.sig_a", "time": "100ns"},
+            },
+        )
+        shifted = _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "value.at",
+                "target": {"session_id": session_id},
+                "args": {
+                    "signal": "ai_complex_top.sig_a",
+                    "time": "100ns",
+                    "offset": {
+                        "unit": "cycle",
+                        "cycles": 1,
+                        "clock": "ai_complex_top.clk",
+                    },
+                },
+            },
+        )
+        cell = shifted["data"]["samples"][0]["values"][0]
+        assert cell["origin_time"] == "105ns"
+        assert shifted["summary"]["offset"]["unit"] == "cycle"
+        assert shifted["summary"]["offset"]["cycles"] == 1
+        plain_cell = plain["data"]["samples"][0]["values"][0]
+        assert "origin_time" not in plain_cell
+        assert "offset" not in plain["summary"]
+    finally:
+        _close_session(cli_runner, session_id)
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_value_at_time_offset_clamps(
+    cli_runner: CliRunner, xverif_fixture: Any
+) -> None:
+    session_id = _wave_session(cli_runner, xverif_fixture, "offset_time")
+    try:
+        response = _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "value.at",
+                "target": {"session_id": session_id},
+                "args": {
+                    "signal": "ai_complex_top.sig_a",
+                    "time": "100ns",
+                    "clock": "ai_complex_top.clk",
+                    "offset": {"unit": "time", "duration": "-1000ns"},
+                },
+            },
+        )
+        cell = response["data"]["samples"][0]["values"][0]
+        assert cell["origin_time"] == "0ns"
+        assert cell["clamped"] is True
+        offset = response["summary"]["offset"]
+        assert offset["unit"] == "time"
+        assert offset["discouraged"] is True
+    finally:
+        _close_session(cli_runner, session_id)
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_value_at_cycle_offset_out_of_range(
+    cli_runner: CliRunner, xverif_fixture: Any
+) -> None:
+    session_id = _wave_session(cli_runner, xverif_fixture, "offset_oob")
+    try:
+        result = cli_runner.run(
+            {
+                "api_version": "xdebug.v1",
+                "action": "value.at",
+                "target": {"session_id": session_id},
+                "args": {
+                    "signal": "ai_complex_top.sig_a",
+                    "time": "995ns",
+                    "offset": {
+                        "unit": "cycle",
+                        "cycles": 100,
+                        "clock": "ai_complex_top.clk",
+                    },
+                },
+            },
+            output_format="json",
+        )
+        assert not result.ok
+        assert result.response["error"]["code"] == "OFFSET_OUT_OF_RANGE"
+    finally:
+        _close_session(cli_runner, session_id)
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_entry_offsets_apply_per_signal(
+    cli_runner: CliRunner, xverif_fixture: Any
+) -> None:
+    session_id = _wave_session(cli_runner, xverif_fixture, "offset_entries")
+    try:
+        _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "list.create",
+                "target": {"session_id": session_id},
+                "args": {
+                    "name": "offset_pair",
+                    "signals": [
+                        "ai_complex_top.sig_a",
+                        "ai_complex_top.sig_b",
+                    ],
+                },
+            },
+        )
+        response = _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "value.at",
+                "target": {"session_id": session_id},
+                "args": {
+                    "list": "offset_pair",
+                    "time": "100ns",
+                    "offset": {
+                        "unit": "cycle",
+                        "cycles": 1,
+                        "clock": "ai_complex_top.clk",
+                    },
+                    "entry_offsets": {
+                        "ai_complex_top.sig_b": {
+                            "unit": "cycle",
+                            "cycles": 2,
+                            "clock": "ai_complex_top.clk",
+                        }
+                    },
+                },
+            },
+        )
+        cells = response["data"]["samples"][0]["values"]
+        assert cells[0]["origin_time"] == "105ns"
+        assert cells[1]["origin_time"] == "115ns"
+        assert response["summary"]["entry_offset_count"] == 1
+    finally:
+        _close_session(cli_runner, session_id)
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_verify_and_expr_offsets_report_origin_times(
+    cli_runner: CliRunner, xverif_fixture: Any
+) -> None:
+    session_id = _wave_session(cli_runner, xverif_fixture, "offset_verify")
+    try:
+        verify = _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "verify.conditions",
+                "target": {"session_id": session_id},
+                "args": {
+                    "time": "100ns",
+                    "clock": "ai_complex_top.clk",
+                    "edge": "posedge",
+                    "sample_point": "before",
+                    "signals": {"a": "ai_complex_top.sig_a"},
+                    "conditions": [{"name": "nonzero", "expr": "a != 0"}],
+                    "offset": {
+                        "unit": "cycle",
+                        "cycles": 1,
+                        "clock": "ai_complex_top.clk",
+                    },
+                },
+            },
+        )
+        assert verify["data"]["origin_times"] == {"a": "105ns"}
+        expr = _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "expr.eval_at",
+                "target": {"session_id": session_id},
+                "args": {
+                    "time": "100ns",
+                    "expr": "a != 0",
+                    "clock": "ai_complex_top.clk",
+                    "edge": "posedge",
+                    "sample_point": "before",
+                    "signals": {"a": "ai_complex_top.sig_a"},
+                    "offset": {
+                        "unit": "cycle",
+                        "cycles": 1,
+                        "clock": "ai_complex_top.clk",
+                    },
+                },
+            },
+        )
+        assert expr["data"]["origin_times"] == {"a": "105ns"}
+    finally:
+        _close_session(cli_runner, session_id)
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_trace_active_driver_offset_reports_origin(
+    cli_runner: CliRunner, xverif_fixture: Any
+) -> None:
+    session_id = _design_session(cli_runner, xverif_fixture, "offset_trace")
+    try:
+        response = _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "trace.active_driver",
+                "target": {"session_id": session_id},
+                "args": {
+                    "signal": "active_driver_tb.q",
+                    "time": "50ns",
+                    "offset": {
+                        "unit": "cycle",
+                        "cycles": 1,
+                        "clock": "active_driver_tb.clk",
+                    },
+                },
+            },
+        )
+        assert response["summary"]["origin_time"] == "55ns"
+        assert response["summary"]["time"] == "50ns"
+        assert response["summary"]["offset"]["cycles"] == 1
+    finally:
+        _close_session(cli_runner, session_id)
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_invalid_offset_combinations_are_rejected(
+    cli_runner: CliRunner, xverif_fixture: Any
+) -> None:
+    session_id = _wave_session(cli_runner, xverif_fixture, "offset_invalid")
+    bad_offsets = [
+        {"unit": "cycle", "cycles": 1},
+        {"unit": "cycle", "cycles": 513, "clock": "ai_complex_top.clk"},
+        {"unit": "time", "duration": "5ns", "cycles": 1},
+        {"unit": "time", "duration": "5 cycle(ai_complex_top.clk)"},
+    ]
+    try:
+        for offset in bad_offsets:
+            result = cli_runner.run(
+                {
+                    "api_version": "xdebug.v1",
+                    "action": "value.at",
+                    "target": {"session_id": session_id},
+                    "args": {
+                        "signal": "ai_complex_top.sig_a",
+                        "time": "100ns",
+                        "offset": offset,
+                    },
+                },
+                output_format="json",
+            )
+            assert not result.ok, offset
+            assert result.response["error"]["code"] in {
+                "INVALID_ARGUMENT",
+                "INVALID_REQUEST",
+            }, (offset, result.response)
+    finally:
+        _close_session(cli_runner, session_id)
+
+
+def _set_cursor(
+    cli_runner: CliRunner, session_id: str, name: str, time: str
+) -> None:
+    _run(
+        cli_runner,
+        {
+            "api_version": "xdebug.v1",
+            "action": "waveform.cursor.set",
+            "target": {"session_id": session_id},
+            "args": {"name": name, "time": time},
+        },
+    )
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_cursor_cycle_offset_uses_edge_rank(
+    cli_runner: CliRunner, edge_session: str
+) -> None:
+    _set_cursor(cli_runner, edge_session, "c100", "100ns")
+    plus = _run(
+        cli_runner,
+        {
+            "api_version": "xdebug.v1",
+            "action": "value.at",
+            "target": {"session_id": edge_session},
+            "args": {
+                "signal": "edge_semantics_tb.data_a",
+                "time": "@c100+1cycle(edge_semantics_tb.clk_gated)",
+            },
+        },
+    )
+    assert plus["data"]["samples"][0]["time"] == "375ns"
+    minus = _run(
+        cli_runner,
+        {
+            "api_version": "xdebug.v1",
+            "action": "value.at",
+            "target": {"session_id": edge_session},
+            "args": {
+                "signal": "edge_semantics_tb.data_a",
+                "time": "@c100-1cycle(edge_semantics_tb.clk_gated)",
+            },
+        },
+    )
+    assert minus["data"]["samples"][0]["time"] == "65ns"
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_cursor_cycle_offset_uses_strict_edges(
+    cli_runner: CliRunner, edge_session: str
+) -> None:
+    _set_cursor(cli_runner, edge_session, "cx", "90ns")
+    response = _run(
+        cli_runner,
+        {
+            "api_version": "xdebug.v1",
+            "action": "value.at",
+            "target": {"session_id": edge_session},
+            "args": {
+                "signal": "edge_semantics_tb.data_a",
+                "time": "@cx+1cycle(edge_semantics_tb.clk_x)",
+            },
+        },
+    )
+    # strict ignores x->1 at 90ns, so the next posedge after the 50ns edge is
+    # 120ns; the legacy level1 semantics would have resolved 90ns.
+    assert response["data"]["samples"][0]["time"] == "120ns"
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_cursor_cycle_offset_out_of_range(
+    cli_runner: CliRunner, edge_session: str
+) -> None:
+    _set_cursor(cli_runner, edge_session, "c0", "5ns")
+    result = cli_runner.run(
+        {
+            "api_version": "xdebug.v1",
+            "action": "value.at",
+            "target": {"session_id": edge_session},
+            "args": {
+                "signal": "edge_semantics_tb.data_a",
+                "time": "@c0-1cycle(edge_semantics_tb.clk_gated)",
+            },
+        },
+        output_format="json",
+    )
+    assert not result.ok
+    assert result.response["error"]["code"] == "INVALID_TIME"
+    assert "TIME_OUT_OF_RANGE" in result.response["error"]["message"]
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_range_scanner_uses_strict_edges(
+    cli_runner: CliRunner, edge_session: str
+) -> None:
+    strict = _run(
+        cli_runner,
+        {
+            "api_version": "xdebug.v1",
+            "action": "signal.statistics",
+            "target": {"session_id": edge_session},
+            "args": {
+                "signal": "edge_semantics_tb.data_a",
+                "clock": "edge_semantics_tb.clk_x",
+                "edge": "posedge",
+                "time_range": {"begin": "80ns", "end": "100ns"},
+            },
+        },
+    )
+    # clk_x only has x->1 at 90ns in this window; strict must ignore it.
+    assert strict["summary"]["sample_count"] == 0
+    clean = _run(
+        cli_runner,
+        {
+            "api_version": "xdebug.v1",
+            "action": "signal.statistics",
+            "target": {"session_id": edge_session},
+            "args": {
+                "signal": "edge_semantics_tb.data_a",
+                "clock": "edge_semantics_tb.clk_x",
+                "edge": "posedge",
+                "time_range": {"begin": "40ns", "end": "60ns"},
+            },
+        },
+    )
+    assert clean["summary"]["sample_count"] == 1
+    point = _run(
+        cli_runner,
+        {
+            "api_version": "xdebug.v1",
+            "action": "value.at",
+            "target": {"session_id": edge_session},
+            "args": {
+                "signal": "edge_semantics_tb.data_a",
+                "time": "90ns",
+                "clock": "edge_semantics_tb.clk_x",
+                "edge": "posedge",
+            },
+        },
+    )
+    assert point["data"]["samples"][0]["clock_context"]["requested_target_edge_hit"] is False
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_entry_offsets_reject_unknown_key(
+    cli_runner: CliRunner, xverif_fixture: Any
+) -> None:
+    fsdb = xverif_fixture("xdebug.ai_complex_wave") / "out" / "waves.fsdb"
+    session_id = _open_session(cli_runner, fsdb, "offset_unknown")
+    try:
+        _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "list.create",
+                "target": {"session_id": session_id},
+                "args": {
+                    "name": "offset_pair",
+                    "signals": [
+                        "ai_complex_top.sig_a",
+                        "ai_complex_top.sig_b",
+                    ],
+                },
+            },
+        )
+        result = cli_runner.run(
+            {
+                "api_version": "xdebug.v1",
+                "action": "value.at",
+                "target": {"session_id": session_id},
+                "args": {
+                    "list": "offset_pair",
+                    "time": "100ns",
+                    "entry_offsets": {
+                        "ai_complex_top.missing": {
+                            "unit": "cycle",
+                            "cycles": 1,
+                            "clock": "ai_complex_top.clk",
+                        }
+                    },
+                },
+            },
+            output_format="json",
+        )
+        assert result.ok is False
+        error = result.response["error"]
+        assert error["code"] == "INVALID_ARGUMENT"
+        assert error["invalid_arg"] == "args.entry_offsets.ai_complex_top.missing"
+        assert "ai_complex_top.sig_a" in error["available_values"]
+        assert "ai_complex_top.sig_b" in error["available_values"]
+    finally:
+        _close_session(cli_runner, session_id)
+

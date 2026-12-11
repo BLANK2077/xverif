@@ -2828,3 +2828,43 @@ def test_safe_request_examples_execute_with_real_binary(
         / ("%s.response.schema.json" % action)
     )
     jsonschema.Draft202012Validator(response_schema).validate(result.response)
+
+
+@pytest.mark.contract
+def test_cursor_list_without_optional_args_returns_success(
+    cli_runner: CliRunner, xverif_fixture: Any
+) -> None:
+    fsdb = xverif_fixture("xdebug.ai_complex_wave") / "out" / "waves.fsdb"
+    assert fsdb.is_file()
+    opened = cli_runner.run(
+        {
+            "api_version": "xdebug.v1",
+            "action": "session.open",
+            "target": {"fsdb": str(fsdb)},
+            "args": {"name": "cursor_list_no_args"},
+        },
+        output_format="json",
+    )
+    assert opened.ok, opened.response
+    session_id = opened.response["session"]["session_id"]
+    try:
+        result = cli_runner.run(
+            {
+                "api_version": "xdebug.v1",
+                "action": "waveform.cursor.list",
+                "target": {"session_id": session_id},
+            },
+            output_format="json",
+        )
+        assert result.ok, result.response
+        assert result.response["summary"]["cursor_count"] == 0
+    finally:
+        cli_runner.run(
+            {
+                "api_version": "xdebug.v1",
+                "action": "session.close",
+                "target": {"session_id": session_id},
+                "args": {"mode": "force"},
+            },
+            output_format="json",
+        )

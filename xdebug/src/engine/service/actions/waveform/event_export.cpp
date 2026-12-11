@@ -5,13 +5,14 @@
 #include "event_action_helpers.h"
 
 #include "design/protocol/protocol.h"
-#include "waveform/server/fsdb_value_reader.h"
+#include "waveform/io/fsdb_value_reader.h"
 #include "waveform/event/event_manager.h"
 #include "waveform/event/event_analyzer.h"
 #include "waveform/list/list_manager.h"
 #include "waveform/list/signal_list.h"
 #include "waveform/export/waveform_exporter.h"
 #include "waveform/common/expression.h"
+#include "waveform/common/clock_sample_parse.h"
 #include "waveform/common/clock_sampling_response.h"
 #include "waveform/common/xdebug_waveform_paths.h"
 #include "waveform/service/action_support.h"
@@ -95,57 +96,44 @@ public:
                 return event_config_not_found_error(action_name(), name);
             if (!loaded.ok()) return make_config_store_error(loaded);
         } else {
-            static const char* legacy[] = {"clk", "sampling", "clock_edge", "posedge", "sample_offset", nullptr};
-            for (int i = 0; legacy[i]; ++i) {
-                if (args.contains(legacy[i])) {
+            Json clock_args = Json::object();
+            for (const char* key : {"clock", "edge", "sample_point"}) {
+                ContractJsonView value = args[key];
+                if (!value.exists()) continue;
+                if (!value.is_string()) {
                     return event_invalid_arg_error(
-                        action_name(),
-                        std::string("args.") + legacy[i],
-                        "legacy clock sampling field is not supported; use args.clock, args.edge, and args.sample_point",
-                        "args.clock, args.edge, and args.sample_point");
+                        action_name(), std::string("args.") + key,
+                        std::string("args.") + key + " must be a string",
+                        key == std::string("edge")
+                            ? "posedge, negedge, or dual"
+                            : (key == std::string("sample_point")
+                                   ? "before or after"
+                                   : "clock alias or signal path for inline event config"));
                 }
+                clock_args[key] = value.get<std::string>();
             }
-            std::string clock = args.value("clock", "");
-            if (clock.empty())
-                return event_missing_field_error(action_name(), "args.clock", "clock alias or signal path for inline event config");
-            config.clock_sample.clock = clock;
-            std::string edge_error;
-            ContractJsonView reset = args["reset"];
-            config.has_reset = reset.exists();
-            if (config.has_reset) {
-                Json reset_config = {
-                    {"signal", reset.value("signal", std::string())},
-                    {"polarity", reset.value("polarity", std::string())}
-                };
-                if (!parse_reset_config(
-                        reset_config,
-                        config.reset,
-                        edge_error)) {
-                    return event_invalid_arg_error(
-                        action_name(),
-                        "args.reset",
-                        edge_error,
-                        "reset object with signal and polarity");
+            for (const char* key :
+                 {"clk", "sampling", "clock_edge", "posedge", "sample_offset"}) {
+                ContractJsonView value = args[key];
+                if (value.exists()) clock_args[key] = "";
+            }
+            xdebug_waveform::ClockSampleParseOptions options;
+            options.require_clock = true;
+            std::string failed_field;
+            std::string parse_error;
+            if (!xdebug_waveform::parse_clock_sample_fields(clock_args, options,
+                                                    config.clock_sample, failed_field,
+                                           parse_error)) {
+                const std::string arg =
+                    failed_field.empty() ? "args.clock" : "args." + failed_field;
+                std::string expected = "clock alias or signal path for inline event config";
+                if (failed_field == "edge") {
+                    expected = "posedge, negedge, or dual";
+                } else if (failed_field == "sample_point") {
+                    expected = "before or after";
                 }
-            }
-            if (!parse_clock_edge_kind(args.value("edge", std::string("negedge")),
-                                       config.clock_sample.edge,
-                                       edge_error)) {
-                return event_invalid_enum_error(action_name(), "args.edge", edge_error,
-                                                Json::array({"posedge", "negedge", "dual"}));
-            }
-            if (args.contains("sample_point")) {
-                if (!args["sample_point"].is_string())
-                    return event_invalid_arg_error(action_name(), "args.sample_point",
-                                                   "args.sample_point must be before or after",
-                                                   "before or after",
-                                                   Json::array({"before", "after"}));
-                config.clock_sample.has_sample_point = true;
-                if (!parse_clock_sample_point_kind(args["sample_point"].get<std::string>(),
-                                                   config.clock_sample.sample_point,
-                                                   edge_error))
-                    return event_invalid_enum_error(action_name(), "args.sample_point", edge_error,
-                                                    Json::array({"before", "after"}));
+                return event_invalid_arg_error(action_name(), arg, parse_error,
+                                               expected);
             }
             ContractJsonView signals = args["signals"];
             Json sigs = signals.exists()

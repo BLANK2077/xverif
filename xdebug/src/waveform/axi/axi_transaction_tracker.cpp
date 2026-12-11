@@ -171,6 +171,7 @@ void AxiTransactionTracker::drain_w_beats() {
         }
         pending->data.push_back(std::move(beat.data));
         pending->wstrb.push_back(std::move(beat.strb));
+        pending->data_user.push_back(std::move(beat.user));
         pending->data_handshake_times.push_back(beat.time);
         pending->data_last.push_back(beat.last);
         pending->last_data_time = beat.time;
@@ -194,6 +195,7 @@ void AxiTransactionTracker::complete_write(const AxiSample& sample) {
     }
     pending->resp_time = sample.time;
     pending->resp = sample.bresp;
+    pending->resp_user = sample.buser;
     if (sample.time <= pending->addr_time || sample.time <= pending->last_data_time) {
         pending->response_dependency_violation = true;
         ++result_.diagnostics.response_dependency_violation_count;
@@ -217,9 +219,11 @@ void AxiTransactionTracker::complete_read(const AxiSample& sample) {
     }
     pending.data.push_back(sample.rdata);
     pending.data_resp.push_back(sample.rresp);
+    pending.data_user.push_back(sample.ruser);
     pending.data_handshake_times.push_back(sample.time);
     pending.data_last.push_back(sample.rlast);
     pending.resp = sample.rresp;
+    pending.resp_user = sample.ruser;
     pending.last_data_time = sample.time;
     if (!sample.rlast) return;
     pending.data_complete = true;
@@ -278,6 +282,12 @@ void AxiTransactionTracker::consume(const AxiSample& sample) {
         txn.len = sample.awlen;
         txn.size = sample.awsize;
         txn.burst = sample.awburst;
+        txn.prot = sample.awprot;
+        txn.cache = sample.awcache;
+        txn.lock = sample.awlock;
+        txn.qos = sample.awqos;
+        txn.region = sample.awregion;
+        txn.addr_user = sample.awuser;
         txn.expected_beat_count = axi_expected_beats(txn.len);
         inc_outstanding(write_outstanding_, write_outstanding_by_id_, txn.id);
         result_.diagnostics.max_total_write_outstanding =
@@ -301,6 +311,12 @@ void AxiTransactionTracker::consume(const AxiSample& sample) {
         txn.len = sample.arlen;
         txn.size = sample.arsize;
         txn.burst = sample.arburst;
+        txn.prot = sample.arprot;
+        txn.cache = sample.arcache;
+        txn.lock = sample.arlock;
+        txn.qos = sample.arqos;
+        txn.region = sample.arregion;
+        txn.addr_user = sample.aruser;
         txn.expected_beat_count = axi_expected_beats(txn.len);
         inc_outstanding(read_outstanding_, read_outstanding_by_id_, txn.id);
         result_.diagnostics.max_total_read_outstanding =
@@ -319,6 +335,7 @@ void AxiTransactionTracker::consume(const AxiSample& sample) {
         beat.has_valid_begin_time = w_valid_active_;
         beat.data = sample.wdata;
         beat.strb = sample.wstrb;
+        beat.user = sample.wuser;
         beat.last = sample.wlast;
         w_beats_.push_back(std::move(beat));
         w_valid_active_ = false;

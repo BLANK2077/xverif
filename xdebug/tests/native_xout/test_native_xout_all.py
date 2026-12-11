@@ -25,6 +25,7 @@ RESOURCE_PATHS = {
     "W": ("xdebug.ai_complex_wave", "out/waves.fsdb", "out/simv.daidir"),
     "C": ("xdebug.active_semantics", "out/waves.fsdb", "out/simv.daidir"),
     "X": ("xdebug.trace_x_xprop", "out/waves.fsdb", "out/simv.daidir"),
+    "H": ("xdebug.ahb_vip", "out/regression/test/ahb_vip_test/waves.fsdb", "out/regression/build/simv.daidir"),
     "P": ("xdebug.apb_vip", "out/regression/test/apb_vip_test/waves.fsdb", "out/regression/build/simv.daidir"),
     "A": ("xdebug.axi_vip", "out/regression/test/axi_multi_id_test/waves.fsdb", "out/regression/build/simv.daidir"),
     "S": ("xdebug.stream_v1", "out/waves.fsdb", "out/simv.daidir"),
@@ -127,8 +128,12 @@ class MatrixRuntime:
             "wdata", "wstrb", "wlast", "wvalid", "wready", "bid", "bresp",
             "bvalid", "bready", "araddr", "arid", "arlen", "arsize", "arburst",
             "arvalid", "arready", "rid", "rdata", "rresp", "rlast", "rvalid", "rready",
+            "awprot", "awcache", "awlock", "awqos", "awregion", "awuser",
+            "arprot", "arcache", "arlock", "arqos", "arregion", "aruser",
+            "wuser", "buser", "ruser",
         )}
-        axi.update({"clock": "axi_vip_fixture_top.clk",
+        axi.update({"security_bit": 1,
+                    "clock": "axi_vip_fixture_top.clk",
                     "reset": {"signal": "axi_vip_fixture_top.rst_n", "polarity": "active_low"},
                     "edge": "posedge"})
         stream_config_path = (
@@ -139,7 +144,25 @@ class MatrixRuntime:
             stream_config_path.read_text(encoding="utf-8")
         )["streams"][0]
         primary_stream["name"] = "native_primary_stream"
+        ahb_prefix = "ahb_vip_fixture_top.ahb_if"
+        ahb = {
+            "haddr": ahb_prefix + ".master_if[0].haddr",
+            "htrans": ahb_prefix + ".master_if[0].htrans",
+            "hwrite": ahb_prefix + ".master_if[0].hwrite",
+            "hburst": ahb_prefix + ".master_if[0].hburst",
+            "hsize": ahb_prefix + ".master_if[0].hsize",
+            "hprot": ahb_prefix + ".master_if[0].hprot",
+            "hnonsec": ahb_prefix + ".master_if[0].hnonsec",
+            "hready": ahb_prefix + ".slave_if[0].hready",
+            "hresp": ahb_prefix + ".slave_if[0].hresp",
+            "hwdata": ahb_prefix + ".master_if[0].hwdata",
+            "hrdata": ahb_prefix + ".slave_if[0].hrdata",
+            "clock": "ahb_vip_fixture_top.clk",
+            "reset": {"signal": "ahb_vip_fixture_top.rst_n", "polarity": "active_low"},
+            "edge": "posedge",
+        }
         return {
+            "$AHB_CONFIG": ahb,
             "$APB_CONFIG": apb,
             "$AXI_CONFIG": axi,
             "$TMP": str(self.tmp_path),
@@ -177,7 +200,10 @@ class MatrixRuntime:
         if key in self.setup_done:
             return
         target = {"session_id": self.session(code)}
-        if prerequisite == "apb":
+        if prerequisite == "ahb":
+            args = {"name": "ahb0", "config": self.replacements()["$AHB_CONFIG"]}
+            action = "ahb.config.load"
+        elif prerequisite == "apb":
             args = {"name": "apb0", "config": self.replacements()["$APB_CONFIG"]}
             action = "apb.config.load"
         elif prerequisite == "axi":
@@ -282,8 +308,8 @@ def test_all_runtime_actions_emit_native_xout(
     semantic_failures: list[str] = []
     matrix_complete = False
     try:
-        assert len(CASES) == 73
-        assert len({item.action for item in CASES}) == 73
+        assert len(CASES) == 80
+        assert len({item.action for item in CASES}) == 80
         assert set(FIRST_SECTION_REQUIRED) == {item.action for item in CASES}
         for case in CASES:
             runtime.ensure(case)
@@ -292,7 +318,9 @@ def test_all_runtime_actions_emit_native_xout(
             assert not result.timed_out
             if result.returncode != 0:
                 semantic_failures.append(
-                    f"{case.action}: runtime returncode={result.returncode}"
+                    f"{case.action}: runtime returncode={result.returncode}\n"
+                    f"stderr: {result.stderr.decode('utf-8', errors='replace')}\n"
+                    f"stdout: {result.stdout[:1000].decode('utf-8', errors='replace')}"
                 )
                 continue
             assert result.stdout.startswith(
@@ -475,7 +503,7 @@ def test_all_runtime_actions_emit_native_xout(
                 staged_report, runner.history,
                 semantic_failures=semantic_failures,
             )
-            expected = {runner.phase: 73}
+            expected = {runner.phase: 80}
             verify_report(staged_report, expected_primary_by_phase=expected)
             os.replace(staged_report, report_path)
     if runner.phase == "final":

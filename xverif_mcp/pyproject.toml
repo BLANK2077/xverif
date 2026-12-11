@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "xverif-mcp"
-version = "1.0.2"
+version = "1.0.8"
 description = "MCP server and SDK-free UDS loop runtime for xverif"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -16,6 +16,8 @@ dependencies = [
 xverif-mcp = "xverif_mcp.server:main"
 xdebug_lsf = "xverif_loop.native_cli:xdebug_main"
 xcov_lsf = "xverif_loop.native_cli:xcov_main"
+xdebug_slurm = "xverif_loop.native_cli:xdebug_slurm_main"
+xcov_slurm = "xverif_loop.native_cli:xcov_slurm_main"
 xverif_lsf_env_capture = "xverif_loop.env_config:capture_main"
 
 [tool.setuptools]

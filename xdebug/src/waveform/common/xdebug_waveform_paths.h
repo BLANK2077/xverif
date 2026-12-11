@@ -21,6 +21,8 @@ std::string xdebug_waveform_lists_path(int session_id);
 std::string xdebug_waveform_lists_path(const std::string& session_id);
 std::string xdebug_waveform_apb_path(int session_id);
 std::string xdebug_waveform_apb_path(const std::string& session_id);
+std::string xdebug_waveform_ahb_path(int session_id);
+std::string xdebug_waveform_ahb_path(const std::string& session_id);
 std::string xdebug_waveform_axi_path(int session_id);
 std::string xdebug_waveform_axi_path(const std::string& session_id);
 std::string xdebug_waveform_axi_exports_dir(const std::string& session_id);

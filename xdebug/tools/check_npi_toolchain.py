@@ -69,12 +69,13 @@ def abi_failure_hint(linker_output: str, dual_abi: str) -> str | None:
 
 
 def run_command(
-    command: Sequence[str], source: str
+    command: Sequence[str], source: str, cwd: str | None = None
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         list(command),
         input=source,
         text=True,
+        cwd=cwd,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         check=False,
@@ -122,7 +123,7 @@ def check_toolchain(
             *link_flags,
         ]
         try:
-            link_result = run_command(link_command, PROBE_SOURCE)
+            link_result = run_command(link_command, PROBE_SOURCE, cwd=tmp)
         except OSError as exc:
             return False, f"cannot execute compiler {compiler[0]!r}: {exc}"
 

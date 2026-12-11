@@ -2,7 +2,6 @@
 #include "combined/active_trace_common.h"
 #include "api/response.h"
 #include "core/ai/common_blocks.h"
-#include "core/npi/compat.h"
 #include "core/npi/time_contract.h"
 #include "runtime/work_dir.h"
 
@@ -111,17 +110,21 @@ Json value_map(npiFsdbFileHandle fsdb,
         limitations.push_back("can not convert time " + time_spec + " to FSDB time");
         return values;
     }
+    xdebug_waveform::SignalValueReader reader(fsdb, npiFsdbBinStrVal);
     for (const auto& signal : signals) {
-        npiFsdbSigHandle handle = npi_fsdb_sig_by_name(fsdb, signal.c_str(), nullptr);
-        std::string raw;
-        int rc = handle ? xdebug_core::npi_sig_hdl_value_at_compat(
-            handle, time, raw, npiFsdbBinStrVal) : 0;
-        if (!handle || !rc) {
+        xdebug_waveform::ReaderEntry entry;
+        entry.key = signal;
+        entry.path = signal;
+        xdebug_waveform::ReaderCell cell;
+        std::string read_error;
+        if (!reader.read_one(entry, time, xdebug_waveform::ReadMode::Current,
+                             cell, read_error) ||
+            cell.status != xdebug_waveform::CellStatus::Ok) {
             values[signal] = nullptr;
             continue;
         }
-        bool known = raw.find_first_of("xXzZ") == std::string::npos;
-        values[signal] = {{"value", raw}, {"known", known}};
+        bool known = cell.raw.find_first_of("xXzZ") == std::string::npos;
+        values[signal] = {{"value", cell.raw}, {"known", known}};
     }
     return values;
 }

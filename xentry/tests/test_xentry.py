@@ -228,7 +228,9 @@ class ContractTests(unittest.TestCase):
 class CliTests(unittest.TestCase):
     def run_cli_proc(self, *args, input_text=None, check=False):
         env = os.environ.copy()
-        env["PYTHONPATH"] = str(SRC)
+        env["PYTHONPATH"] = os.pathsep.join(
+            part for part in (str(SRC), env.get("PYTHONPATH", "")) if part
+        )
         return subprocess.run(
             [sys.executable, "-m", "xentry.cli", *args],
             cwd=str(ROOT),
@@ -271,7 +273,9 @@ class CliTests(unittest.TestCase):
     def test_xout_default(self):
         request = {"api_version": "xentry.v1", "action": "explain", "config": CONFIG}
         env = os.environ.copy()
-        env["PYTHONPATH"] = str(SRC)
+        env["PYTHONPATH"] = os.pathsep.join(
+            part for part in (str(SRC), env.get("PYTHONPATH", "")) if part
+        )
         proc = subprocess.run(
             [sys.executable, "-m", "xentry.cli", json.dumps(request)],
             cwd=str(ROOT),
@@ -282,6 +286,107 @@ class CliTests(unittest.TestCase):
             stderr=subprocess.PIPE,
         )
         self.assertTrue(proc.stdout.startswith("@xentry.explain.v1"))
+
+    def test_json_config_text_and_file(self):
+        cfg = load_config_text(json.dumps(CONFIG))
+        config, _ = normalize_config(cfg)
+        self.assertEqual(config.name, "entry")
+        self.assertEqual(len(config.fields), 3)
+
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".json", delete=False) as fh:
+            json.dump(CONFIG, fh)
+            path = fh.name
+        try:
+            request = {
+                "api_version": "xentry.v1", "action": "explain",
+                "config_path": path, "request_id": "req-json",
+            }
+            payload = self.run_cli("--json", "-", input_text=json.dumps(request))
+            self.assertTrue(payload["ok"])
+            self.assertEqual(payload["request_id"], "req-json")
+        finally:
+            os.unlink(path)
+
+    def test_yaml_comments_empty_lines_and_empty_scalar(self):
+        cfg = load_config_text(
+            """
+# leading comment
+name: entry
+version: 1
+
+total_bits: 8
+fragment_byte_order: msb_first
+bit_numbering: byte_lsb0
+fields:
+  # field comment
+  - name: low
+    bits: "[3:0]"
+    description:
+enabled: true
+"""
+        )
+        self.assertEqual(cfg["name"], "entry")
+        self.assertIn(cfg["fields"][0]["description"], ("", None))
+        self.assertIs(cfg["enabled"], True)
+
+    def test_error_xout_and_validate_xout(self):
+        payload = error_response(
+            FragmentError("valid_width must be positive", seq=0, valid_width=0),
+            action="decode",
+        )
+        output = to_xout(payload)
+        self.assertIn("@xentry.decode.v1", output)
+        self.assertIn("INVALID_FRAGMENT", output)
+
+        request = {"api_version": "xentry.v1", "action": "validate", "config": CONFIG}
+        proc = self.run_cli_proc(json.dumps(request))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue(proc.stdout.startswith("@xentry.validate.v1"))
+
+    def test_request_id_echo_on_error(self):
+        request = {
+            "api_version": "xentry.v1", "action": "decode",
+            "config": CONFIG, "fragments": [], "request_id": "req-error",
+        }
+        proc = self.run_cli_proc("--json", "-", input_text=json.dumps(request))
+        self.assertEqual(proc.returncode, 1)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["request_id"], "req-error")
+        self.assertFalse(payload["ok"])
+
+    def test_description_and_fragment_metadata_contract(self):
+        config = {
+            **CONFIG, "total_bits": 8,
+            "fields": [{"name": "byte", "bits": "[7:0]", "description": "payload byte"}],
+        }
+        payload = decode_entry(
+            config,
+            [{
+                "seq": 0, "data": "0xaa", "valid_lsb": 0, "valid_width": 8,
+                "entry_id": 7, "time": "10ns", "source": "monitor", "line": 3, "tag": "t1",
+            }],
+        )
+        field = payload["fields"]["byte"]
+        self.assertEqual(field["description"], "payload byte")
+        source = field["source"][0]
+        self.assertEqual(source["entry_id"], 7)
+        self.assertEqual(source["time"], "10ns")
+        self.assertEqual(source["source"], "monitor")
+        self.assertEqual(source["line"], 3)
+        self.assertEqual(source["tag"], "t1")
+
+    def test_validate_accepts_fragments(self):
+        request = {
+            "api_version": "xentry.v1", "action": "validate",
+            "config": {
+                **CONFIG, "total_bits": 8,
+                "fields": [{"name": "byte", "bits": "[7:0]"}],
+            },
+            "fragments": [{"seq": 0, "data": "0xaa", "valid_lsb": 0, "valid_width": 8}],
+        }
+        payload = self.run_cli("--json", "-", input_text=json.dumps(request))
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["action"], "validate")
 
     def test_request_output_is_rejected(self):
         request = {

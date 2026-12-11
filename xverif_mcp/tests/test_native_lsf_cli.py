@@ -396,3 +396,70 @@ def test_native_lsf_config_change_refuses_live_manager_session(tmp_path: Path) -
         "args": {},
     }, env)
     assert closed.returncode == 0, closed.stderr + closed.stdout
+
+def test_native_lsf_rejects_positional_and_missing_request_argument(tmp_path: Path) -> None:
+    env = _environment(tmp_path)
+    positional = subprocess.run(
+        [str(ROOT / "tools" / "xdebug_lsf"), "--json", "a", "b"],
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        env=env, cwd=ROOT, timeout=10, check=False,
+    )
+    assert positional.returncode == 2
+    assert "usage" in positional.stderr.lower()
+
+    missing = subprocess.run(
+        [str(ROOT / "tools" / "xcov_lsf"), "--request"],
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        env=env, cwd=ROOT, timeout=10, check=False,
+    )
+    assert missing.returncode == 2
+    assert "requires a file" in missing.stderr.lower()
+
+
+def test_native_lsf_accepts_xout_and_once(tmp_path: Path) -> None:
+    env = _environment(tmp_path)
+    request = {
+        "api_version": "xdebug.v1",
+        "request_id": "xout-open",
+        "action": "session.open",
+        "target": {"fsdb": "waves.fsdb"},
+        "args": {"name": "xout_case"},
+    }
+    xout = subprocess.run(
+        [str(ROOT / "tools" / "xdebug_lsf"), "--xout", "-"],
+        input=json.dumps(request) + "\n",
+        text=True, encoding="utf-8", stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        env=env, cwd=ROOT, timeout=20, check=False,
+    )
+    assert xout.returncode == 0, xout.stderr + xout.stdout
+    assert xout.stdout.startswith("@xdebug.")
+
+    cov_request = {
+        "api_version": "xcov.v1",
+        "request_id": "once-open",
+        "action": "session.open",
+        "target": {"vdb": "merged.vdb"},
+        "args": {"name": "once_case"},
+    }
+    once = subprocess.run(
+        [str(ROOT / "tools" / "xcov_lsf"), "--once", "--json", "-"],
+        input=json.dumps(cov_request) + "\n",
+        text=True, encoding="utf-8", stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        env=env, cwd=ROOT, timeout=20, check=False,
+    )
+    assert once.returncode == 0, once.stderr + once.stdout
+    assert json.loads(once.stdout)["action"] == "session.open"
+
+
+def test_native_lsf_rejects_non_object_json_request(tmp_path: Path) -> None:
+    env = _environment(tmp_path)
+    result = subprocess.run(
+        [str(ROOT / "tools" / "xdebug_lsf"), "--json", "-"],
+        input="[1]\n",
+        text=True, encoding="utf-8", stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        env=env, cwd=ROOT, timeout=20, check=False,
+    )
+    assert result.returncode != 0
+    combined = (result.stdout + result.stderr).lower()
+    assert "invalid" in combined or "object" in combined
+

@@ -1,47 +1,118 @@
 {
   "schema": "xdebug.analysis-cache-thresholds.v1",
-  "measurement_date": "2026-07-16",
+  "measurement_date": "2026-12-06",
   "sample_count": 3,
   "rss_measurement_tolerance_bytes": 65536,
   "phase0_baseline": {
     "apb": {
-      "cold_ms": [62, 68, 60],
-      "cold_p50_ms": 62,
-      "cold_p95_ms": 68,
-      "hot_ms": [59, 56, 59, 53, 55, 58],
-      "hot_p50_ms": 57,
-      "hot_p95_ms": 59,
-      "max_rss_delta_bytes": 2510848,
-      "max_estimated_bytes": 1772,
-      "scanner_invocations": [1, 1, 1]
+      "cold_ms": [
+        84,
+        134,
+        53
+      ],
+      "cold_p50_ms": 84,
+      "cold_p95_ms": 134,
+      "hot_ms": [
+        46,
+        55,
+        84,
+        38,
+        25,
+        48
+      ],
+      "hot_p50_ms": 47,
+      "hot_p95_ms": 84,
+      "max_rss_delta_bytes": 7561216,
+      "max_estimated_bytes": 2680480,
+      "scanner_invocations": [
+        1,
+        1,
+        1
+      ]
     },
     "axi": {
-      "cold_ms": [6368, 6688, 6997],
-      "cold_p50_ms": 6688,
-      "cold_p95_ms": 6997,
-      "hot_ms": [312, 306, 333, 349, 359, 347],
-      "hot_p50_ms": 340,
-      "hot_p95_ms": 359,
-      "max_rss_delta_bytes": 725323776,
-      "max_estimated_bytes": 828131739,
-      "scanner_invocations": [1, 1, 1]
+      "cold_ms": [
+        5558,
+        6311,
+        7074
+      ],
+      "cold_p50_ms": 6311,
+      "cold_p95_ms": 7074,
+      "hot_ms": [
+        63,
+        63,
+        52,
+        51,
+        63,
+        57
+      ],
+      "hot_p50_ms": 60,
+      "hot_p95_ms": 63,
+      "max_rss_delta_bytes": 556130304,
+      "max_estimated_bytes": 645707180,
+      "scanner_invocations": [
+        1,
+        1,
+        1
+      ]
     },
     "stream": {
-      "cold_ms": [854, 773, 778],
+      "cold_ms": [
+        854,
+        773,
+        778
+      ],
       "cold_p50_ms": 778,
       "cold_p95_ms": 854,
-      "hot_ms": [941, 811, 758, 727, 705, 775],
+      "hot_ms": [
+        941,
+        811,
+        758,
+        727,
+        705,
+        775
+      ],
       "hot_p50_ms": 766,
       "hot_p95_ms": 941,
       "max_rss_delta_bytes": 32563200,
       "max_estimated_bytes": 20166722,
-      "scanner_invocations": [4, 3, 3]
+      "scanner_invocations": [
+        4,
+        3,
+        3
+      ]
+    },
+    "ahb": {
+      "cold_ms": [
+        131,
+        181,
+        150
+      ],
+      "cold_p50_ms": 150,
+      "cold_p95_ms": 181,
+      "hot_ms": [
+        45,
+        44,
+        78,
+        66,
+        77,
+        61
+      ],
+      "hot_p50_ms": 63,
+      "hot_p95_ms": 78,
+      "max_rss_delta_bytes": 8220672,
+      "max_estimated_bytes": 3545133,
+      "scanner_invocations": [
+        1,
+        1,
+        1
+      ]
     }
   },
   "phase0_hard_regression_limits": {
     "apb": {
-      "max_rss_delta_bytes": 4194304,
-      "max_estimated_bytes": 4096,
+      "max_rss_delta_bytes": 12582912,
+      "max_estimated_bytes": 4194304,
       "max_canonical_entries": 1,
       "max_indexes": 0
     },
@@ -56,12 +127,31 @@
       "max_estimated_bytes": 25000000,
       "max_canonical_entries": 1,
       "max_indexes": 0
+    },
+    "ahb": {
+      "max_rss_delta_bytes": 16777216,
+      "max_estimated_bytes": 5242880,
+      "max_canonical_entries": 1,
+      "max_indexes": 0
     }
   },
   "phase0_latency_targets": {
-    "apb": {"cold_p95_ms": 500, "hot_p95_ms": 500},
-    "axi": {"cold_p95_ms": 8500, "hot_p95_ms": 500},
-    "stream": {"cold_p95_ms": 1200, "hot_p95_ms": 1200}
+    "apb": {
+      "cold_p95_ms": 400,
+      "hot_p95_ms": 400
+    },
+    "axi": {
+      "cold_p95_ms": 8500,
+      "hot_p95_ms": 500
+    },
+    "stream": {
+      "cold_p95_ms": 1200,
+      "hot_p95_ms": 1200
+    },
+    "ahb": {
+      "cold_p95_ms": 500,
+      "hot_p95_ms": 500
+    }
   },
   "frozen_cache_contract": {
     "estimator_safety_factor": 2.0,
@@ -76,9 +166,9 @@
       "hot_scanner_invocations": 0
     },
     "apb_repository": {
-      "cold_p95_ms": 80,
-      "hot_p95_ms": 80,
-      "max_rss_delta_bytes": 4194304,
+      "cold_p95_ms": 400,
+      "hot_p95_ms": 400,
+      "max_rss_delta_bytes": 12582912,
       "hot_scanner_invocations": 0
     },
     "stream_columnar": {
@@ -88,6 +178,12 @@
     },
     "stream_cached": {
       "hot_p95_ms": 400,
+      "hot_scanner_invocations": 0
+    },
+    "ahb_repository": {
+      "cold_p95_ms": 500,
+      "hot_p95_ms": 500,
+      "max_rss_delta_bytes": 16777216,
       "hot_scanner_invocations": 0
     }
   }

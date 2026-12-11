@@ -9,7 +9,7 @@
 #include "core/output/completeness.h"
 #include "waveform/apb/apb_analyzer.h"
 #include "waveform/apb/apb_exporter.h"
-#include "waveform/server/fsdb_value_reader.h"
+#include "waveform/io/fsdb_value_reader.h"
 
 #include <algorithm>
 #include <memory>

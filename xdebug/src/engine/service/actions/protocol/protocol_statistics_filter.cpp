@@ -51,7 +51,9 @@ bool populate_uint64_values(const std::vector<std::string>& bits,
 
 bool parse_statistics_filter(const Json& args, bool allow_ids,
                              StatisticsFilter& out,
-                             StatisticsFilterError& error) {
+                             StatisticsFilterError& error,
+                             bool allow_security,
+                             bool allow_axi_attributes) {
     out = StatisticsFilter();
     if (!args.contains("filter")) return true;
 
@@ -61,6 +63,59 @@ bool parse_statistics_filter(const Json& args, bool allow_ids,
     if (direction == "read") out.direction = StatisticsDirection::Read;
     else if (direction == "write") out.direction = StatisticsDirection::Write;
     else out.direction = StatisticsDirection::All;
+
+    if (filter.contains("security")) {
+        if (!allow_security) {
+            error = {"args.filter.security",
+                     "this statistics action does not model a security attribute",
+                     "omit security for this action"};
+            return false;
+        }
+        const std::string security =
+            filter.value("security", std::string("all"));
+        if (security == "secure") {
+            out.security = StatisticsSecurity::Secure;
+        } else if (security == "non_secure") {
+            out.security = StatisticsSecurity::NonSecure;
+        } else if (security == "all") {
+            out.security = StatisticsSecurity::All;
+        } else {
+            error = {"args.filter.security",
+                     "security must be all, secure, or non_secure",
+                     "one of all, secure, non_secure"};
+            return false;
+        }
+        out.has_security = true;
+    }
+
+    if (allow_axi_attributes && filter.contains("exclusive")) {
+        const std::string exclusive =
+            filter.value("exclusive", std::string("all"));
+        if (exclusive == "yes") out.exclusive = StatisticsAttribute::Yes;
+        else if (exclusive == "no") out.exclusive = StatisticsAttribute::No;
+        else if (exclusive == "all") out.exclusive = StatisticsAttribute::All;
+        else {
+            error = {"args.filter.exclusive",
+                     "exclusive must be all, yes, or no",
+                     "one of all, yes, no"};
+            return false;
+        }
+        out.has_exclusive = true;
+    }
+    if (allow_axi_attributes && filter.contains("cacheable")) {
+        const std::string cacheable =
+            filter.value("cacheable", std::string("all"));
+        if (cacheable == "yes") out.cacheable = StatisticsAttribute::Yes;
+        else if (cacheable == "no") out.cacheable = StatisticsAttribute::No;
+        else if (cacheable == "all") out.cacheable = StatisticsAttribute::All;
+        else {
+            error = {"args.filter.cacheable",
+                     "cacheable must be all, yes, or no",
+                     "one of all, yes, no"};
+            return false;
+        }
+        out.has_cacheable = true;
+    }
 
     if (filter.contains("ids")) {
         if (!allow_ids) {
@@ -128,6 +183,44 @@ StatisticsMatch match_statistics_transaction(
         result = tri_and(result, address_match);
     }
 
+    if (filter.has_security) {
+        StatisticsMatch security_match = StatisticsMatch::Yes;
+        if (transaction.security ==
+            xdebug_waveform::SecurityState::Unknown) {
+            security_match = StatisticsMatch::Unresolved;
+        } else {
+            const bool is_secure =
+                transaction.security == xdebug_waveform::SecurityState::Secure;
+            const bool want_secure =
+                filter.security == StatisticsSecurity::Secure;
+            const bool want_nonsecure =
+                filter.security == StatisticsSecurity::NonSecure;
+            security_match =
+                (want_secure && is_secure) ||
+                        (want_nonsecure && !is_secure)
+                    ? StatisticsMatch::Yes
+                    : StatisticsMatch::No;
+        }
+        result = tri_and(result, security_match);
+    }
+
+    const auto match_attribute = [](StatisticsAttribute want,
+                                    xdebug_waveform::AttributeState actual) {
+        if (want == StatisticsAttribute::All) return StatisticsMatch::Yes;
+        if (actual == xdebug_waveform::AttributeState::Unknown)
+            return StatisticsMatch::Unresolved;
+        const bool actual_yes = actual == xdebug_waveform::AttributeState::Yes;
+        return (want == StatisticsAttribute::Yes) == actual_yes
+            ? StatisticsMatch::Yes
+            : StatisticsMatch::No;
+    };
+    if (filter.has_exclusive)
+        result = tri_and(result,
+                         match_attribute(filter.exclusive, transaction.exclusive));
+    if (filter.has_cacheable)
+        result = tri_and(result,
+                         match_attribute(filter.cacheable, transaction.cacheable));
+
     if (filter.has_ids) {
         const xdebug_core::LogicValue id =
             xdebug_core::logic_value_from_fsdb_raw(transaction.id, 'h');
@@ -144,6 +237,23 @@ Json statistics_filter_json(const StatisticsFilter& filter, bool include_ids,
     out["direction"] = filter.direction == StatisticsDirection::Read
                            ? "read"
                            : filter.direction == StatisticsDirection::Write ? "write" : "all";
+    if (filter.has_exclusive) {
+        out["exclusive"] = filter.exclusive == StatisticsAttribute::Yes ? "yes"
+                           : filter.exclusive == StatisticsAttribute::No ? "no"
+                                                                          : "all";
+    }
+    if (filter.has_cacheable) {
+        out["cacheable"] = filter.cacheable == StatisticsAttribute::Yes ? "yes"
+                           : filter.cacheable == StatisticsAttribute::No ? "no"
+                                                                          : "all";
+    }
+    if (filter.has_security) {
+        out["security"] = filter.security == StatisticsSecurity::Secure
+                              ? "secure"
+                              : filter.security == StatisticsSecurity::NonSecure
+                                    ? "non_secure"
+                                    : "all";
+    }
     if (include_ids && filter.has_ids) {
         out["ids"] = Json::array();
         for (uint64_t id : filter.ids)

@@ -1,10 +1,10 @@
 #pragma once
 
 #include "api/json_types.h"
-#include "core/npi/compat.h"
 #include "core/npi/resource_guard.h"
 #include "core/npi/time_contract.h"
 #include "core/value/logic_value.h"
+#include "waveform/io/value_reader.h"
 
 #include "npi.h"
 #include "npi_fsdb.h"
@@ -64,12 +64,18 @@ inline std::string statement_kind(int type) {
 inline std::string fsdb_value_at(npiFsdbFileHandle fsdb,
                                   const std::string& sig, npiFsdbTime time) {
     if (!fsdb) return "";
-    npiFsdbSigHandle sh = npi_fsdb_sig_by_name(fsdb, sig.c_str(), nullptr);
-    if (!sh) return "";
-    std::string raw;
-    int rc = xdebug_core::npi_sig_hdl_value_at_compat(
-        sh, time, raw, npiFsdbBinStrVal);
-    return rc ? raw : "";
+    xdebug_waveform::SignalValueReader reader(fsdb, npiFsdbBinStrVal);
+    xdebug_waveform::ReaderEntry entry;
+    entry.key = sig;
+    entry.path = sig;
+    xdebug_waveform::ReaderCell cell;
+    std::string error;
+    if (!reader.read_one(entry, time, xdebug_waveform::ReadMode::Current, cell,
+                         error) ||
+        cell.status != xdebug_waveform::CellStatus::Ok) {
+        return "";
+    }
+    return cell.raw;
 }
 
 inline std::string format_value(const std::string& raw) {

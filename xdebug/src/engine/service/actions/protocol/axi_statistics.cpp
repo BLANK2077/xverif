@@ -3,7 +3,7 @@
 #include "service/engine_globals.h"
 #include "protocol_action_helpers.h"
 #include "protocol_statistics_filter.h"
-#include "waveform/server/fsdb_value_reader.h"
+#include "waveform/io/fsdb_value_reader.h"
 #include "core/output/completeness.h"
 
 #include "waveform/axi/axi_analyzer.h"
@@ -36,7 +36,7 @@ public:
                 "axi_statistics_filter_parser");
         }
         if (!parse_statistics_filter(
-                filter_args, true, filter, filter_error))
+                filter_args, true, filter, filter_error, true, true))
             return protocol_invalid_arg_error(
                 action_name(), filter_error.invalid_arg, filter_error.message,
                 filter_error.expected);
@@ -71,15 +71,39 @@ public:
 
         size_t matched_read = 0;
         size_t matched_write = 0;
+        size_t matched_secure = 0;
+        size_t matched_nonsecure = 0;
+        size_t matched_exclusive = 0;
+        size_t matched_cacheable = 0;
         size_t unresolved = 0;
+        size_t unresolved_security = 0;
         for (const AxiTransaction& transaction : result->all) {
+            const auto security = xdebug_waveform::security_from_bit(
+                transaction.prot, transaction.has_prot,
+                transaction.security_bit);
+            const auto exclusive = xdebug_waveform::attribute_from_bit(
+                transaction.lock, transaction.has_lock, 0);
+            const auto cacheable = xdebug_waveform::attribute_from_bit(
+                transaction.cache, transaction.has_cache, 1);
+            if (filter.has_security &&
+                security == xdebug_waveform::SecurityState::Unknown)
+                ++unresolved_security;
             const StatisticsMatch match = match_statistics_transaction(
-                filter, {transaction.is_write, transaction.addr, transaction.id});
+                filter, {transaction.is_write, transaction.addr, transaction.id,
+                         security, exclusive, cacheable});
             if (match == StatisticsMatch::Unresolved) {
                 ++unresolved;
             } else if (match == StatisticsMatch::Yes) {
                 if (transaction.is_write) ++matched_write;
                 else ++matched_read;
+                if (security == xdebug_waveform::SecurityState::Secure)
+                    ++matched_secure;
+                else if (security == xdebug_waveform::SecurityState::NonSecure)
+                    ++matched_nonsecure;
+                if (exclusive == xdebug_waveform::AttributeState::Yes)
+                    ++matched_exclusive;
+                if (cacheable == xdebug_waveform::AttributeState::Yes)
+                    ++matched_cacheable;
             }
         }
 
@@ -94,6 +118,11 @@ public:
             {"matched_read_count", matched_read},
             {"matched_write_count", matched_write},
             {"unresolved_transaction_count", unresolved},
+            {"matched_secure_count", matched_secure},
+            {"matched_nonsecure_count", matched_nonsecure},
+            {"unresolved_security_count", unresolved_security},
+            {"matched_exclusive_count", matched_exclusive},
+            {"matched_cacheable_count", matched_cacheable},
             {"filter_applied", filter.filter_applied},
             {"analysis_quality", ambiguous ? "ambiguous" : "complete"},
             {"full_scan_count", diagnostics.full_scan_count},

@@ -607,18 +607,45 @@ def test_pynpi_provenance_rejects_preloaded_module_outside_vendor_root(
     from types import ModuleType
     from xcov import eda
 
-    vendor_root = tmp_path / "vendor"
-    vendor_root.mkdir()
+    vendor_root = tmp_path / "share/NPI/python"
+    (vendor_root / "pynpi").mkdir(parents=True)
+    monkeypatch.setenv("XVERIF_XCOV_VERDI_HOME", str(tmp_path))
     attacker = tmp_path / "attacker.py"
     attacker.write_text("# not vendor pynpi\n", encoding="utf-8")
     fake = ModuleType("pynpi")
     fake.__file__ = str(attacker)
-    monkeypatch.setattr(eda, "get_npi_python_path", lambda: str(vendor_root))
     monkeypatch.setitem(sys.modules, "pynpi", fake)
 
     with pytest.raises(XcovError) as caught:
         eda.import_pynpi()
     assert caught.value.code == "EDA_PROVENANCE_INVALID"
+
+
+@pytest.mark.parametrize("external", [False, True])
+def test_pynpi_linked_package_origin(monkeypatch, tmp_path, external):
+    from xcov.eda import import_pynpi
+
+    home = tmp_path / "verdi"
+    entry = home / "share/NPI/python"
+    entry.mkdir(parents=True)
+    package = (tmp_path if external else home) / "share/NPI/lib/linux64/pynpi"
+    package.mkdir(parents=True)
+    for name in ("__init__", "cov", "npisys"):
+        (package / f"{name}.py").touch()
+    (entry / "pynpi").symlink_to(package, target_is_directory=True)
+    monkeypatch.setenv("XVERIF_XCOV_VERDI_HOME", str(home))
+    monkeypatch.setattr(sys, "modules", sys.modules.copy())
+    for name in tuple(sys.modules):
+        if name == "pynpi" or name.startswith("pynpi."):
+            del sys.modules[name]
+    if external:
+        with pytest.raises(XcovError, match="escapes"):
+            import_pynpi()
+    else:
+        cov, npisys = import_pynpi()
+        assert cov.__file__ and npisys.__file__
+        assert Path(cov.__file__).resolve() == package / "cov.py"
+        assert Path(npisys.__file__).resolve() == package / "npisys.py"
 
 
 def test_export_path_policy_rejects_absolute_escape_parent_and_symlink(
@@ -880,6 +907,16 @@ def test_urg_backend_initializes_npi_only_for_exclusion(monkeypatch, tmp_path):
     assert backend._urg_index is None
     assert created == []
     assert backend.npi_initialized is False
+
+    from xcov.session import XcovSession
+
+    sess = XcovSession("unit", "read-only.vdb", CanonicalCoverageBackend(backend), backend.worker_kind)
+    assert backend.summary()["test_count"] == 1
+    assert backend._summary_el_path == str(tmp_path / "working.el")
+    sess.clear_exclusions()
+    assert backend._summary_el_path is None
+    assert backend._urg_index is None
+    assert backend.cache_info is None
 
     backend.save_exclusions(str(tmp_path / "baseline.el"))
     backend.save_exclusions(str(tmp_path / "second.el"))
@@ -2798,3 +2835,165 @@ def test_x_npi_open_covdb_calls_new_interface_once(monkeypatch):
     helper.open_covdb("default.vdb")
     helper.open_covdb("strict.vdb", strict=True)
     assert calls == [("default.vdb", 0), ("strict.vdb", 7)]
+
+def test_cli_stdin_request_file_and_xout(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.pathsep.join(
+        part for part in (str(root), env.get("PYTHONPATH", "")) if part
+    )
+    request = {"api_version": "xcov.v1", "action": "actions", "args": {}}
+    command = [sys.executable, "-m", "xcov"]
+
+    stdin = subprocess.run(
+        [*command, "--json", "-"],
+        input=json.dumps(request) + "\n",
+        text=True, encoding="utf-8",
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        env=env, cwd=str(root.parent), timeout=30, check=False,
+    )
+    assert stdin.returncode == 0, stdin.stderr + stdin.stdout
+    payload = json.loads(stdin.stdout)
+    assert payload["ok"] is True
+    assert payload["action"] == "actions"
+
+    request_path = tmp_path / "request.json"
+    request_path.write_text(json.dumps(request), encoding="utf-8")
+    from_file = subprocess.run(
+        [*command, "--request", str(request_path), "--json"],
+        text=True, encoding="utf-8",
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        env=env, cwd=str(root.parent), timeout=30, check=False,
+    )
+    assert from_file.returncode == 0, from_file.stderr + from_file.stdout
+    assert json.loads(from_file.stdout)["action"] == "actions"
+
+    invalid = subprocess.run(
+        [*command, "--json", "-"],
+        input="not json\n",
+        text=True, encoding="utf-8",
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        env=env, cwd=str(root.parent), timeout=30, check=False,
+    )
+    assert invalid.returncode == 1
+    assert json.loads(invalid.stdout)["ok"] is False
+
+    xout = subprocess.run(
+        [*command, "-"],
+        input=json.dumps(request) + "\n",
+        text=True, encoding="utf-8",
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        env=env, cwd=str(root.parent), timeout=30, check=False,
+    )
+    assert xout.returncode == 0, xout.stderr + xout.stdout
+    assert "@xcov" in xout.stdout
+
+def test_query_sort_and_filter_contracts(tmp_path, monkeypatch):
+    from xcov import query
+
+    items = [
+        {"scope": "a", "coverage_pct": 50.0, "full_name": "top.a"},
+        {"scope": "b", "coverage_pct": 75.0, "full_name": "top.b"},
+    ]
+    sorted_items = query.sort_items(
+        "scope.summary", items, {"by": "coverage_pct", "order": "desc"}
+    )
+    assert [item["scope"] for item in sorted_items] == ["b", "a"]
+
+    assert query.filter_items(
+        items, {"include_patterns": ["top.*"], "match_field": "full_name"}
+    ) == items
+    assert [
+        item["scope"]
+        for item in query.filter_items(
+            items,
+            {"exclude_patterns": ["top.a"], "match_field": "full_name"},
+        )
+    ] == ["b"]
+
+    file_items = [
+        {"full_name": "x", "evidence": {"file": "a.sv"}},
+        {"full_name": "y", "evidence": {"file": "b.sv"}},
+    ]
+    assert query.filter_items(
+        file_items,
+        {"include_patterns": ["a.*"], "match_field": "file"},
+    ) == [file_items[0]]
+
+    monkeypatch.delenv("XVERIF_XCOV_CACHE_DIR", raising=False)
+    monkeypatch.chdir(tmp_path)
+    from xcov.urg_cache import default_cache_root
+
+    assert default_cache_root() == tmp_path / ".xverif" / "xcov" / "cache" / "urg-summary"
+
+
+def test_gap_payload_keeps_only_uncovered_leaf_bins(tmp_path):
+    from xcov.gap_export import build_gap_payload, parse_urg_gap_report
+
+    rows = [
+        {
+            "type": "npiCovCoverBin", "scope": "top", "name": "b1",
+            "full_name": "top::cg.b1", "covered": 0, "coverable": 1,
+            "evidence": {"file": "a.sv"},
+        },
+        {
+            "type": "npiCovCoverBin", "scope": "top", "name": "b2",
+            "full_name": "top::cg.b2", "covered": 1, "coverable": 1,
+            "evidence": {"file": "a.sv"},
+        },
+        {
+            "type": "npiCovCovergroup", "scope": "top", "name": "g1",
+            "full_name": "top::g1", "covered": 0, "coverable": 1,
+        },
+    ]
+    payload = build_gap_payload("functional", str(tmp_path / "x.vdb"), rows)
+    assert payload["gap_count"] == 1
+    assert payload["gaps"][0]["name"] == "b1"
+    assert payload["source_files"] == ["a.sv"]
+
+    report = tmp_path / "urg.txt"
+    report.write_text("no recognizable sections\n", encoding="utf-8")
+    assert parse_urg_gap_report("assert", report) == []
+
+def test_scope_actions_default_to_top_and_report_missing_scope():
+    from xcov.session import SessionManager
+
+    dispatcher = Dispatcher(SessionManager(backend_factory=_TestBackend))
+    opened = dispatcher.dispatch({
+        "api_version": "xcov.v1",
+        "request_id": "open-scope",
+        "action": "session.open",
+        "target": {"vdb": "scope.vdb"},
+        "args": {"name": "cov0"},
+    })
+    assert opened["ok"] is True, opened
+
+    summary = dispatcher.dispatch({
+        "api_version": "xcov.v1",
+        "request_id": "summary",
+        "action": "scope.summary",
+        "target": {"session_id": "cov0"},
+        "args": {},
+    })
+    assert summary["ok"] is True, summary
+    assert summary["data"]["items"]
+
+    children = dispatcher.dispatch({
+        "api_version": "xcov.v1",
+        "request_id": "children",
+        "action": "scope.children",
+        "target": {"session_id": "cov0"},
+        "args": {},
+    })
+    assert children["ok"] is True, children
+
+    missing = dispatcher.dispatch({
+        "api_version": "xcov.v1",
+        "request_id": "missing",
+        "action": "scope.summary",
+        "target": {"session_id": "cov0"},
+        "args": {"scope": "missing"},
+    })
+    assert missing["ok"] is False
+    assert missing["error"]["code"] == "SCOPE_NOT_FOUND"
+

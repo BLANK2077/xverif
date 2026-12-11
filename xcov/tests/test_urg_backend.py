@@ -304,3 +304,70 @@ def test_export_code_to_dir(xverif_fixture, tmp_path, monkeypatch):
         assert [path.name for path in (run_dir / "raw").iterdir()] == ["modinfo.urg.txt"]
     finally:
         sess.close()
+
+def test_backends_reuse_single_process_npi_init(xverif_fixture):
+    """Two live backends must not call npisys.init twice in one process.
+
+    NPI initializes once per process; a second init is ignored by the runtime
+    and previously surfaced as NPI_INIT_FAILED when another backend was still
+    open, or when npisys.end had not been reached first.
+    """
+    resources = xverif_fixture("xcov.comprehensive")
+    vdb = str(resources / "comprehensive.vdb")
+
+    from xcov.backend import NpiCoverageBackend
+
+    first = NpiCoverageBackend(vdb=vdb)
+    second = NpiCoverageBackend(vdb=vdb)
+    try:
+        assert first.db is not None
+        assert second.db is not None
+    finally:
+        first.close()
+        second.close()
+
+    # After the last close, a fresh backend must be able to initialize NPI again.
+    third = NpiCoverageBackend(vdb=vdb)
+    try:
+        assert third.db is not None
+    finally:
+        third.close()
+
+def test_backend_publishes_tests_top_scopes_and_xml_expansion(xverif_fixture):
+    resources = xverif_fixture("xcov.comprehensive")
+    vdb = resources / "comprehensive.vdb"
+
+    from xcov.backend import NpiCoverageBackend
+
+    backend = NpiCoverageBackend(vdb=str(vdb))
+    try:
+        tests = backend.tests()
+        assert tests
+        top_scopes = backend.top_scopes()
+        assert any(scope["full_name"] == "top" for scope in top_scopes)
+        expanded = backend.expand_xml_instances("top", True)
+        assert "top" in expanded
+    finally:
+        backend.close()
+
+
+def test_functional_exclusion_reference_round_trip(xverif_fixture):
+    resources = xverif_fixture("xcov.comprehensive")
+    vdb = resources / "comprehensive.vdb"
+
+    from xcov.backend import CanonicalCoverageBackend, NpiCoverageBackend
+
+    backend = CanonicalCoverageBackend(NpiCoverageBackend(str(vdb)))
+    try:
+        rows = backend.items(metrics=["functional"])
+        target = next(
+            row for row in rows
+            if (row.get("coverable") or 0) > (row.get("covered") or 0)
+        )
+        added = backend.set_exclusion(target["coverage_ref"], True)
+        assert added["status"] == "changed"
+        removed = backend.set_exclusion(target["coverage_ref"], False)
+        assert removed["status"] == "changed"
+    finally:
+        backend.close()
+

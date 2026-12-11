@@ -166,6 +166,7 @@ AnalysisRepository::AnalysisRepository(const AnalysisCacheConfig& config,
 AnalysisRepository::CanonicalStore*
 AnalysisRepository::canonical_store_for_protocol(const std::string& protocol) {
     if (protocol == "apb") return &apb_entries_;
+    if (protocol == "ahb") return &ahb_entries_;
     if (protocol == "axi") return &axi_entries_;
     if (protocol == "stream") return &stream_entries_;
     return nullptr;
@@ -175,6 +176,7 @@ const AnalysisRepository::CanonicalStore*
 AnalysisRepository::canonical_store_for_protocol(
     const std::string& protocol) const {
     if (protocol == "apb") return &apb_entries_;
+    if (protocol == "ahb") return &ahb_entries_;
     if (protocol == "axi") return &axi_entries_;
     if (protocol == "stream") return &stream_entries_;
     return nullptr;
@@ -487,8 +489,8 @@ void AnalysisRepository::evict_to_budget(
     }
 
     std::vector<AnalysisCacheKey> canonical_candidates;
-    for (const CanonicalStore* store : {&apb_entries_, &axi_entries_,
-                                        &stream_entries_}) {
+    for (const CanonicalStore* store : {&apb_entries_, &ahb_entries_,
+                                        &axi_entries_, &stream_entries_}) {
         for (const auto& item : *store) {
             if (item.second.state != ObjectState::Ready) continue;
             if (protected_canonical != nullptr &&
@@ -1075,8 +1077,8 @@ void AnalysisRepository::invalidate(const AnalysisCacheKey& key,
 }
 
 void AnalysisRepository::clear(const std::string& reason) {
-    for (CanonicalStore* store : {&apb_entries_, &axi_entries_,
-                                  &stream_entries_}) {
+    for (CanonicalStore* store : {&apb_entries_, &ahb_entries_,
+                                  &axi_entries_, &stream_entries_}) {
         while (!store->empty()) {
             xdebug_core::request_deadline_checkpoint();
             erase_canonical_internal(store->begin()->first, reason, true);
@@ -1165,8 +1167,8 @@ AnalysisRepositoryStats AnalysisRepository::debug_recomputed_stats() const {
         value.charged_bytes = saturating_add(value.charged_bytes,
                                              charge(bytes));
     };
-    for (const CanonicalStore* store : {&apb_entries_, &axi_entries_,
-                                        &stream_entries_}) {
+    for (const CanonicalStore* store : {&apb_entries_, &ahb_entries_,
+                                        &axi_entries_, &stream_entries_}) {
         for (const auto& item : *store) {
             if (item.second.state == ObjectState::Ready)
                 ++value.canonical_entry_count;

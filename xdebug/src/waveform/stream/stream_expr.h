@@ -77,10 +77,5 @@ private:
     bool plain_signal_ = false;
 };
 
-bool stream_collect_signal_values(npiFsdbFileHandle file,
-                                  const std::vector<std::string>& signals,
-                                  npiFsdbTime time,
-                                  std::map<std::string, StreamValue>& values,
-                                  std::string& error);
 
 } // namespace xdebug_waveform

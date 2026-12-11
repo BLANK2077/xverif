@@ -31,6 +31,17 @@
       "handshake_oracle": "out/regression/test/axi_fixed_delay/axi_handshake.jsonl"
     },
     {
+      "name": "vf_switch",
+      "seed": 7,
+      "num_ids": 4,
+      "transactions_per_id": 8,
+      "min_random_delay": 0,
+      "max_random_delay": 32,
+      "fsdb": "out/regression/test/axi_vf_switch/waves.vf",
+      "simulation_log": "out/regression/test/axi_vf_switch/sim.log",
+      "handshake_oracle": "out/regression/test/axi_vf_switch/axi_handshake.jsonl"
+    },
+    {
       "name": "random_seed_7",
       "seed": 7,
       "num_ids": 8,

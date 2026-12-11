@@ -97,6 +97,10 @@ __pycache__/
 /tools/xverif_lsf.env.json
 
 xdebug/build/
+xcov/build/
+xcov/bin/
+xcov/tests/capability_probes/build/
+xcov/tests/capability_probes/results/
 xverif_mcp/build/
 xdebug/xdebug
 xdebug/libexec/
@@ -111,3 +115,11 @@ not_push_skill.md
 
 *.log
 *~
+
+# Code coverage artifacts
+.coverage
+.coverage.*
+*.gcda
+*.gcno
+!tools/code_coverage/tests/
+!tools/code_coverage/tests/*.py

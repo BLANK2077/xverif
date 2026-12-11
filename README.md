@@ -5,7 +5,7 @@
 > [!IMPORTANT]
 > **Open-source scope and Synopsys proprietary dependencies**
 >
-> The MIT License in this repository applies only to source code and documentation independently developed by the xverif project. This repository does not include or license Synopsys Verdi NPI, FSDB Reader, coverage runtime, headers, libraries, or documentation.
+> The MIT License in this repository applies only to source code and documentation independently developed by the xverif project. This repository does not include or license Synopsys Verdi NPI, **UCAPI**, FSDB Reader, coverage runtime, headers, libraries, source, or documentation. The **default xcov `ucapi` backend** requires a user-built C++ binary and a separately installed Verdi/UCAPI runtime; the legacy Python/URG backend remains available with `XVERIF_XCOV_BACKEND=urg`. UCAPI source code and libraries are not part of this open-source repository.
 >
 > Some `xdebug` and `xcov` capabilities require users to separately obtain the applicable Synopsys license rights and install the required software locally. Setting `VERDI_HOME` or being able to access vendor files does not itself grant NPI/FSDB API usage or redistribution rights. Do not distribute `libNPI.so`, `libnpiL1.so`, `libnffr.so`, Synopsys headers/documentation, or binaries, packages, and container images containing those materials with this project. See [`THIRD_PARTY.md`](THIRD_PARTY.md) for the complete boundary.
 
@@ -108,19 +108,21 @@ tools/xsva explain --file xsva/tests/golden_ir/path_expand/input.sva --property 
 
 ### xcov
 
-`xcov` provides an AI/MCP-oriented query engine for VCS/Verdi coverage databases. It supports code and functional coverage, hierarchy summaries, holes, source mappings, and large-result export.
+`xcov` provides an AI/MCP-oriented query engine for VCS/Verdi coverage databases. It supports code and functional coverage, hierarchy summaries, holes, source mappings, and large-result export. The default backend is C++/UCAPI (`XVERIF_XCOV_BACKEND=ucapi`); build `xcov/bin/xcov` with `make -C xcov`. Set `XVERIF_XCOV_BACKEND=urg` only when you explicitly want the Python/URG path.
 
 ```bash
-printf '%s\n' '{"api_version":"xcov.v1","action":"session.open","target":{"vdb":"fake"},"args":{"name":"cov0","fake":true}}' | tools/xcov --json -
+printf '%s\n' '{"api_version":"xcov.v1","action":"session.open","target":{"vdb":"merged.vdb"},"args":{"name":"cov0"}}' | tools/xcov --json -
 tools/xcov --stdio-loop
 tools/xcov_lsf --json request.json   # only without MCP and when LSF is mandatory
+tools/xdebug_slurm --json request.json  # Slurm counterpart, same native envelope
+tools/xcov_slurm --json request.json
 ```
 
 Real NPI coverage queries require a locally licensed Synopsys environment. The project does not bundle or grant rights to the coverage runtime.
 
 ## Agent and MCP integration
 
-`tools/xverif-mcp` is the unified stdio MCP server (`python -m xverif_mcp.server`): xdebug and xcov are stateful backends for design/waveform and coverage queries, while xbit, xentry, xloc, and xsva are attached as stateless CLI adapters. When an AI client runs on a login host but NPI/FSDB queries must execute on an LSF compute node, set `XVERIF_MCP_BACKEND=lsf` and the MCP wrapper starts a per-session stdio-loop process inside the cluster through `bsub -I`. Different sessions run in parallel; one session runs serially. The MCP server always exposes every tool group, state mutation, and file output capability; configuration keys and migration from older releases are documented in the [MCP README](xverif_mcp/README.md). Without MCP, and when the login host cannot reach a compute node's TCP port, xdebug natively supports `transport:"file"`, which exchanges request and response through the shared filesystem in the session directory. Every MCP tool accepts the common `xverif_output_path` and `xverif_output_append` parameters to also write the response to a file; a failed file write returns `OUTPUT_WRITE_FAILED` and must not be treated as full success.
+`tools/xverif-mcp` is the unified stdio MCP server (`python -m xverif_mcp.server`): xdebug and xcov are stateful backends for design/waveform and coverage queries, while xbit, xentry, xloc, and xsva are attached as stateless CLI adapters. When an AI client runs on a login host but NPI/FSDB queries must execute on a compute node, set `XVERIF_MCP_BACKEND=lsf` (through `bsub -I`) or `XVERIF_MCP_BACKEND=slurm` (through `salloc`); the MCP wrapper starts a per-session stdio-loop process inside the cluster. Different sessions run in parallel; one session runs serially. The MCP server always exposes every tool group, state mutation, and file output capability; configuration keys and migration from older releases are documented in the [MCP README](xverif_mcp/README.md). Without MCP, and when the login host cannot reach a compute node's TCP port, xdebug natively supports `transport:"file"`, which exchanges request and response through the shared filesystem in the session directory. Every MCP tool accepts the common `xverif_output_path` and `xverif_output_append` parameters to also write the response to a file; a failed file write returns `OUTPUT_WRITE_FAILED` and must not be treated as full success.
 
 ## Recommended shell entry points
 
@@ -226,15 +228,25 @@ Makefiles remain responsible for builds. Tests have one public entry point: the 
 ```bash
 python3 tools/create_python_environment.py
 conda activate ./.conda-xverif
+
+# fast includes real NPI integration suites; enter the licensed host first.
+export XVERIF_TEST_EXECUTION_ENV=host
 python3 tools/check_test_environment.py --gate fast
 make -C xdebug
 pytest --xverif-gate fast
 
-# Set this only after entering the host environment outside a sandbox.
-export XVERIF_TEST_EXECUTION_ENV=host
 python3 tools/check_test_environment.py --gate regression
 pytest --xverif-gate regression -n auto
 pytest --xverif-gate nightly -n auto
+```
+
+Code coverage:
+
+```bash
+# Both profiles require the licensed host; full runs the nightly gate.
+make coverage-fast
+make coverage-full
+make coverage-check
 ```
 
 Explicit fixture preparation and validation:
@@ -257,14 +269,14 @@ wall-clock time and per-suite aggregate duration. The terminal summary lists the
 
 Dependency checks are isolated by suite: a focused suite never checks Vim/Neovim, NPI, VIP, VCS, or LSF dependencies belonging to other suites. Normal gates check only runtime dependencies and already published fixtures; VCS/VIP/XIF build dependencies are checked only before the matching prepare or validation. `xloc.nvim` requires `nvim` on `PATH`, so keep `~/.local/bin` visible after activating the Conda environment.
 
-Dependency checks are isolated by suite. The `fast` gate is hermetic and starts no external EDA process. Gates or fixture operations involving NPI, MCP processes, VCS, or real databases must run in a properly licensed host environment outside the sandbox. `XVERIF_TEST_EXECUTION_ENV=host` records execution evidence; it does not elevate privileges or switch environments. A missing required fixture is an error with an explicit preparation command; tests never silently prepare, skip, or switch backends. Bare `pytest` is a usage error. See [`doc/agents/xdebug/tests.md`](doc/agents/xdebug/tests.md) for the full contract.
+Dependency checks are isolated by suite. The `fast` gate now runs on a licensed host: it includes real NPI integration suites, C++ unit binaries and CLI smoke tests, so it requires `VERDI_HOME`, an NPI license, cached fixtures and a built xdebug. It never starts VCS or `simv`. Gates or fixture operations involving NPI, MCP processes, VCS, or real databases must run in a properly licensed host environment outside the sandbox. `XVERIF_TEST_EXECUTION_ENV=host` records execution evidence; it does not elevate privileges or switch environments. A missing required fixture is an error with an explicit preparation command; tests never silently prepare, skip, or switch backends. Bare `pytest` is a usage error. See [`doc/agents/xdebug/tests.md`](doc/agents/xdebug/tests.md) and [`doc/agents/code-coverage.md`](doc/agents/code-coverage.md) for the full contracts.
 
 ## Documentation
 
 - xdebug user guide: [`xdebug/README.md`](xdebug/README.md)
 - xverif capability-routing skill: [`skills/xverif/SKILL.md`](skills/xverif/SKILL.md)
 - xverif administration skill: [`skills/xverif-admin/SKILL.md`](skills/xverif-admin/SKILL.md)
-- x-npi agent skill: [`skills/x-npi/SKILL.md`](skills/x-npi/SKILL.md)
+- x-npi agent skill: [`skills/x-npi/SKILL.md`](skills/x-npi/SKILL.md); UCAPI probe subskill: [`skills/x-npi/ucapi/SKILL.md`](skills/x-npi/ucapi/SKILL.md)
 - xsimdebug live VCS/Xcelium skill: [`skills/xsimdebug/SKILL.md`](skills/xsimdebug/SKILL.md)
 - xdebug CLI reference: [`skills/xverif/references/xdebug/overview.md`](skills/xverif/references/xdebug/overview.md)
 - xdebug JSON API reference: [`skills/xverif/references/xdebug/json-api.md`](skills/xverif/references/xdebug/json-api.md)

@@ -1526,7 +1526,18 @@ class Dispatcher:
         if len(all_errors) > 10:
             summary["note"] += f" 另有 {len(all_errors) - 10} 条错误未显示。"
 
-        return ok_response(req, completeness_summary(len(shown), len(all_errors)), {"items": shown})
+        return ok_response(
+            req,
+            completeness_summary(
+                len(all_errors),
+                len(shown),
+                response_truncated=len(all_errors) > len(shown),
+                truncation_scopes=(
+                    ["data.items"] if len(all_errors) > len(shown) else []
+                ),
+            ),
+            {"items": shown},
+        )
 
     def _exclude_csv_apply(self, req: Json, sess) -> Json:
         documents, resolutions = _resolve_csv(req, sess)
@@ -1539,6 +1550,7 @@ class Dispatcher:
             )
         rows = _apply_csv_refs_transactionally(sess, resolutions)
         _record_csv_documents(sess, documents)
+        sess.mark_exclusion_dirty()
         return _items_ok(req, rows)
 
     def _exclude_csv_compile(self, req: Json, sess) -> Json:
@@ -1633,6 +1645,7 @@ class Dispatcher:
                 sess.backend.unload_exclusions(test="merged")
                 sess.backend.load_exclusions([str(baseline)], test="merged")
                 raise
+        sess.mark_exclusion_dirty()
         return _items_ok(req, published)
 
     def _exclude_csv_export(self, req: Json, sess) -> Json:
@@ -1869,15 +1882,21 @@ def _apply_csv_refs_transactionally(sess, resolutions: List[Json]) -> List[Json]
         rows: List[Json] = []
         try:
             for resolution in resolutions:
-                result = (
-                    sess.backend.set_exclusion_locator(
-                        resolution["locators"][0], True, test="merged",
+                if resolution["coverage_kind"] == "container":
+                    locator = resolution["locators"][0]
+                    result = sess.backend.set_exclusion_locator(
+                        locator, True, test="merged",
                     )
-                    if resolution["coverage_kind"] == "container"
-                    else sess.backend.set_exclusion(
+                    # Container locators do not own a session coverage_ref;
+                    # the response contract still requires a stable identity.
+                    result.setdefault(
+                        "coverage_ref",
+                        "container:" + str(locator.get("scope") or ""),
+                    )
+                else:
+                    result = sess.backend.set_exclusion(
                         resolution["coverage_refs"][0], True, test="merged",
                     )
-                )
                 result.pop("_csv_row", None)
                 rows.append(result)
                 if result["status"] == "failed":

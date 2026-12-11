@@ -832,6 +832,36 @@ def test_stream_v1_real_waveform_actions(
         assert Path(exported["summary"]["output"]["meta_path"]).is_file()
         assert exported["summary"]["row_count"] == expected["ready_stream"]["transfer_count"]
 
+        for bad_args, invalid_arg in (
+            (
+                {"kind": "bogus", "output": {"path": str(tmp_path / "bad-kind.tsv"), "file_format": "tsv"}},
+                "args.kind",
+            ),
+            (
+                {"kind": "transfer", "output": {"path": str(tmp_path / "bad-format.yaml"), "file_format": "yaml"}},
+                "args.output.file_format",
+            ),
+        ):
+            bad = cli_runner.run(
+                {
+                    "api_version": "xdebug.v1",
+                    "action": "stream.export",
+                    "target": target,
+                    "args": {
+                        "stream": "ready_stream",
+                        "time_range": {"begin": "0ns", "end": "250us"},
+                        **bad_args,
+                    },
+                },
+                timeout_sec=60,
+            )
+            assert bad.response is not None
+            assert bad.response["ok"] is False
+            assert bad.response["error"]["code"] in {
+                "INVALID_ARGUMENT", "INVALID_REQUEST", "SCHEMA_INVALID",
+            }
+            assert bad.response["error"].get("invalid_arg") == invalid_arg, bad.response
+
         packet_out = tmp_path / "ready_packet.tsv"
         packet_exported = _query(
             cli_runner,

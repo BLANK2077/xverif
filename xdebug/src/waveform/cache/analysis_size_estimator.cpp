@@ -1,6 +1,7 @@
 #include "analysis_size_estimator.h"
 
 #include "waveform/apb/apb_analyzer.h"
+#include "waveform/ahb/ahb_analyzer.h"
 #include "waveform/axi/axi_transaction_tracker.h"
 #include "waveform/stream/stream_analyzer.h"
 
@@ -33,11 +34,12 @@ std::size_t axi_transaction_bytes_impl(const AxiTransaction& txn) {
     std::size_t bytes = sizeof(AxiTransaction);
     const std::string* strings[] = {
         &txn.addr, &txn.id, &txn.len, &txn.size, &txn.burst, &txn.resp,
-        &txn.phase_order,
+        &txn.phase_order, &txn.prot, &txn.cache, &txn.lock, &txn.qos,
+        &txn.region, &txn.addr_user, &txn.resp_user,
     };
     for (const std::string* value : strings) bytes += value->capacity();
     const std::vector<std::string>* string_vectors[] = {
-        &txn.data, &txn.wstrb, &txn.data_resp,
+        &txn.data, &txn.wstrb, &txn.data_resp, &txn.data_user,
     };
     for (const std::vector<std::string>* values : string_vectors) {
         bytes += values->capacity() * sizeof(std::string);
@@ -94,6 +96,22 @@ std::size_t estimate_apb_result_bytes(const ApbResult& result) {
         bytes += values->capacity() * sizeof(ApbTransaction);
         for (const auto& txn : *values) {
             bytes += txn.addr.capacity() + txn.data.capacity();
+        }
+    }
+    return bytes;
+}
+
+std::size_t estimate_ahb_result_bytes(const AhbResult& result) {
+    std::size_t bytes = sizeof(AhbResult);
+    bytes += result.all.capacity() * sizeof(const AhbTransfer*);
+    const std::vector<AhbTransfer>* vectors[] = {&result.writes,
+                                                 &result.reads};
+    for (const auto* values : vectors) {
+        bytes += values->capacity() * sizeof(AhbTransfer);
+        for (const auto& txn : *values) {
+            bytes += txn.addr.capacity() + txn.data.capacity() +
+                     txn.burst.capacity() + txn.size.capacity() +
+                     txn.addr_signal.capacity() + txn.data_signal.capacity();
         }
     }
     return bytes;

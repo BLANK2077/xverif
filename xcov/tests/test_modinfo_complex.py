@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import re
+
+import pytest
 from pathlib import Path
 
 
@@ -416,3 +418,144 @@ def test_assert_and_functional_exports_are_structured_and_fully_excludable(
         )
     finally:
         session.close(confirm_discard_reasons=True)
+
+def test_functional_export_with_explicit_scope_filters_urg_report(
+    xverif_fixture, tmp_path, monkeypatch,
+):
+    import json
+
+    from xcov.actions import Dispatcher
+    from xcov.backend import UrgCoverageBackend
+    from xcov.session import SessionManager
+
+    resources = xverif_fixture("xcov.modinfo_complex")
+    vdb = resources / "complex.vdb"
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    sessions = SessionManager()
+    session = sessions.open(str(vdb), name="scoped_functional", cache_dir=str(tmp_path))
+    assert isinstance(session.backend._delegate, UrgCoverageBackend)
+    dispatcher = Dispatcher(sessions=sessions)
+    try:
+        full_output = tmp_path / "functional_full"
+        full = dispatcher.dispatch({
+            "api_version": "xcov.v1",
+            "request_id": "functional-full",
+            "action": "export.functional_coverage",
+            "target": {"session_id": session.session_id},
+            "args": {"output": {"path": str(full_output), "allow_absolute_path": True}},
+        })
+        assert full["ok"] is True, json.dumps(full, ensure_ascii=False, indent=2)
+        full_payload = json.loads(
+            (full_output / "functional.json").read_text(encoding="utf-8")
+        )
+        scope = full_payload["gaps"][0]["scope"]
+        assert scope
+
+        output = tmp_path / "functional_scope"
+        response = dispatcher.dispatch({
+            "api_version": "xcov.v1",
+            "request_id": "functional-scope",
+            "action": "export.functional_coverage",
+            "target": {"session_id": session.session_id},
+            "args": {
+                "scope": scope,
+                "output": {"path": str(output), "allow_absolute_path": True},
+            },
+        })
+        assert response["ok"] is True, json.dumps(response, ensure_ascii=False, indent=2)
+        payload = json.loads((output / "functional.json").read_text(encoding="utf-8"))
+        assert payload["gap_count"] > 0
+        assert all(
+            gap["scope"] == scope or gap["scope"].startswith(scope + ".")
+            for gap in payload["gaps"]
+        )
+    finally:
+        session.close(confirm_discard_reasons=True)
+
+def test_functional_container_add_remove_with_urg_backend(
+    xverif_fixture, tmp_path,
+):
+    from xcov.actions import Dispatcher
+    from xcov.backend import UrgCoverageBackend
+    from xcov.session import SessionManager
+
+    resources = xverif_fixture("xcov.modinfo_complex")
+    sessions = SessionManager()
+    session = sessions.open(
+        str(resources / "complex.vdb"), name="functional_container",
+        cache_dir=str(tmp_path),
+    )
+    assert isinstance(session.backend._delegate, UrgCoverageBackend)
+    dispatcher = Dispatcher(sessions=sessions)
+    try:
+        summary = dispatcher.dispatch({
+            "api_version": "xcov.v1",
+            "request_id": "functional-groups",
+            "action": "functional_coverage.summary",
+            "target": {"session_id": session.session_id},
+            "args": {"group_by": "covergroup", "limits": {"max_items": 1}},
+        })
+        assert summary["ok"] is True, summary
+        covergroup = summary["data"]["items"][0]["covergroup"]
+        scope = covergroup.split("::", 1)[0]
+        added = dispatcher.dispatch({
+            "api_version": "xcov.v1",
+            "request_id": "container-add",
+            "action": "exclude.functional.add",
+            "target": {"session_id": session.session_id},
+            "args": {"items": [{
+                "target_kind": "covergroup",
+                "scope": scope,
+                "covergroup": covergroup,
+                "reason": "容器排除 URG",
+            }]},
+        })
+        assert added["ok"] is True, added.get("error")
+        refs = [item["coverage_ref"] for item in added["data"]["items"]]
+        assert any(ref.startswith("container:") for ref in refs), refs
+
+        removed = dispatcher.dispatch({
+            "api_version": "xcov.v1",
+            "request_id": "container-remove",
+            "action": "exclude.functional.remove",
+            "target": {"session_id": session.session_id},
+            "args": {"items": [{
+                "target_kind": "covergroup",
+                "scope": scope,
+                "covergroup": covergroup,
+            }]},
+        })
+        assert removed["ok"] is True, removed.get("error")
+        assert removed["summary"]["changed_count"] >= 1
+    finally:
+        session.close(confirm_discard_reasons=True)
+
+def test_session_open_requires_existing_cache_directory(xverif_fixture, tmp_path):
+    from xcov.errors import XcovError
+    from xcov.session import SessionManager
+
+    resources = xverif_fixture("xcov.modinfo_complex")
+    cache = tmp_path / "nested" / "cache"
+    sessions = SessionManager()
+    with pytest.raises(XcovError) as raised:
+        sessions.open(
+            str(resources / "complex.vdb"), name="nested_cache", cache_dir=str(cache),
+        )
+    assert raised.value.code == "CACHE_DIR_NOT_FOUND"
+    assert "create it before session.open" in str(raised.value)
+
+def test_session_open_accepts_existing_cache_directory(xverif_fixture, tmp_path):
+    from xcov.session import SessionManager
+
+    resources = xverif_fixture("xcov.modinfo_complex")
+    cache = tmp_path / "existing-cache"
+    cache.mkdir()
+    sessions = SessionManager()
+    session = sessions.open(
+        str(resources / "complex.vdb"), name="existing_cache", cache_dir=str(cache),
+    )
+    try:
+        assert session.session_id == "existing_cache"
+    finally:
+        session.close(confirm_discard_reasons=True)
+

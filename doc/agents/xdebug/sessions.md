@@ -157,4 +157,4 @@ MCP coverage 工具使用对称的 `xverif_cov_session_open/list/doctor/close/ki
 - `xverif_mcp/tests/test_session_errors.py`
 - `xverif_mcp/tests/test_stdio_loop_session_lifecycle.py`
 
-真实 LSF 或 license 相关 session 测试按根目录 `AGENTS.md` 在沙箱外执行。
+真实 LSF/Slurm 或 license 相关 session 测试按根目录 `AGENTS.md` 在沙箱外执行。

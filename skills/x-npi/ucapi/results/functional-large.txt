@@ -1,0 +1,14 @@
+test='<fixture-cache>/xcov.large_summary/versions/3b7173e6723e8f55739587aca4c4a47e50ae2731e70590ea2d0d3713fce83ac6-prepare-dei8t3z3/resources/large_summary.vdb/large_summary'
+VARIANT 'top.u_leaf_0000::leaf_cg'
+ INSTANCE 'coverage'
+GAP inst cross=mode_x_state bintype=UcapiAutoBin bin='missing' covered=0 coverable=1
+    COMP name='[modes_1]' id=1 low=1 high=1 cov=0 cab=1
+    COMP name='[active_LOAD]' id=0 low=0 high=0 cov=0 cab=1
+    CHILD name='[modes_1|active_LOAD]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=1
+GAP inst cross=mode_x_state bintype=UcapiAutoBin bin='missing' covered=0 coverable=2
+    COMP name='[modes_2 , modes_3]' id=-1 low=2 high=3 cov=0 cab=2
+    COMP name='[active_EXECUTE]' id=1 low=1 high=1 cov=0 cab=1
+    CHILD name='[modes_2|active_EXECUTE]' type=UcapiAutoBin cov=0 cab=1
+    CHILD name='[modes_3|active_EXECUTE]' type=UcapiAutoBin cov=0 cab=1
+    CHILD_COUNT=2

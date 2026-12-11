@@ -42,6 +42,34 @@ fixtures:
       - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --text-glob, complex.vdb/.vdb_version]
     tool_env: [VERDI_HOME]
 
+  - id: xcov.strict_policy
+    build_capabilities: [make, vcs, npi]
+    source_dir: xcov/fixtures/strict_policy
+    inputs: [Makefile, design.sv]
+    builder:
+      argv: [make, fixture, "RUN_DIR={resources}"]
+      cwd: "{source}"
+      timeout_sec: 1200
+    outputs:
+      - {name: vdb, path: strict_policy.vdb, kind: dir}
+    probes:
+      - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --text-glob, strict_policy.vdb/.vdb_version]
+    tool_env: [VERDI_HOME]
+
+  - id: xcov.functional_multi_instance
+    build_capabilities: [make, vcs, npi]
+    source_dir: xcov/fixtures/functional_multi_instance
+    inputs: [Makefile, design.sv]
+    builder:
+      argv: [make, fixture, "RUN_DIR={resources}"]
+      cwd: "{source}"
+      timeout_sec: 1200
+    outputs:
+      - {name: vdb, path: functional_multi_instance.vdb, kind: dir}
+    probes:
+      - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --text-glob, functional_multi_instance.vdb/.vdb_version]
+    tool_env: [VERDI_HOME]
+
   - id: xcov.modinfo_edge_layouts
     build_capabilities: [make, vcs, npi]
     source_dir: xcov/fixtures/edge_cases
@@ -162,10 +190,58 @@ fixtures:
       - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --xdebug, "{repo}/tools/xdebug", --fsdb-glob, out/waves.fsdb, --daidir-glob, out/simv.daidir, --text-glob, out/xprop.log]
     tool_env: [VERDI_HOME]
 
+  - id: xdebug.time_scale
+    build_capabilities: [make, npi]
+    source_dir: xdebug/testdata/waveform/time_scale
+    inputs: [Makefile, "*.vcd"]
+    builder:
+      argv: [make, run, "RUN_DIR={resources}/out"]
+      cwd: "{source}"
+      timeout_sec: 180
+    outputs:
+      - {name: fsdb_1ps, path: out/waves_1ps.fsdb, kind: file, min_bytes: 512}
+      - {name: fsdb_10ps, path: out/waves_10ps.fsdb, kind: file, min_bytes: 512}
+      - {name: fsdb_1fs, path: out/waves_1fs.fsdb, kind: file, min_bytes: 512}
+    probes:
+      - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --xdebug, "{repo}/tools/xdebug", --fsdb-glob, "out/waves_*.fsdb"]
+    tool_env: [VERDI_HOME]
+
   - id: xdebug.ai_complex_wave
     build_capabilities: [make, vcs, npi]
     source_dir: xdebug/testdata/waveform/ai_complex_wave
     inputs: [Makefile, "tb/**/*.sv", "*.tcl"]
+    builder:
+      argv: [make, run, "RUN_DIR={resources}/out"]
+      cwd: "{source}"
+      timeout_sec: 600
+    outputs:
+      - {name: fsdb, path: out/waves.fsdb, kind: file, min_bytes: 1024}
+      - {name: daidir, path: out/simv.daidir, kind: dir}
+    probes:
+      - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --xdebug, "{repo}/tools/xdebug", --fsdb-glob, out/waves.fsdb, --daidir-glob, out/simv.daidir]
+    tool_env: [VERDI_HOME]
+
+  - id: xdebug.ai_complex_wave_vf
+    build_capabilities: [make, vcs, npi]
+    source_dir: xdebug/testdata/waveform/ai_complex_wave
+    inputs: [Makefile, "tb/**/*.sv", "*.tcl"]
+    builder:
+      argv: [make, run, "RUN_DIR={resources}/out", "VF=1"]
+      cwd: "{source}"
+      timeout_sec: 600
+    outputs:
+      - {name: vf, path: out/waves.vf, kind: file, min_bytes: 1}
+      - {name: first_segment, path: out/waves_000.fsdb, kind: file, min_bytes: 1024}
+      - {name: switch_log, path: out/waves.log, kind: file, min_bytes: 1}
+      - {name: daidir, path: out/simv.daidir, kind: dir}
+    probes:
+      - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --xdebug, "{repo}/tools/xdebug", --fsdb-glob, out/waves.vf, --daidir-glob, out/simv.daidir]
+    tool_env: [VERDI_HOME]
+
+  - id: xdebug.edge_semantics
+    build_capabilities: [make, vcs, npi]
+    source_dir: xdebug/testdata/waveform/edge_semantics
+    inputs: [Makefile, "tb/**/*.sv"]
     builder:
       argv: [make, run, "RUN_DIR={resources}/out"]
       cwd: "{source}"
@@ -241,6 +317,22 @@ fixtures:
       - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --executable-glob, "out/bin/npi_daidir_fsdb_sva_probe"]
     tool_env: [VERDI_HOME]
 
+  - id: xdebug.ahb_vip
+    build_capabilities: [make, vcs, npi, vip_ahb]
+    source_dir: xdebug/testdata/waveform/ahb_vip_real
+    inputs: [Makefile, manifest.json, "config/*.json", "**/*.sv", "**/*.svi"]
+    builder:
+      argv: [make, run, "OUTPUT_ROOT={resources}/out"]
+      cwd: "{source}"
+      timeout_sec: 1800
+    outputs:
+      - {name: fsdb, path: out/regression/test/ahb_vip_test/waves.fsdb, kind: file, min_bytes: 1024}
+      - {name: daidir, path: out/regression/build/simv.daidir, kind: dir}
+      - {name: simulation_log, path: out/regression/test/ahb_vip_test/sim.log, kind: file, min_bytes: 1}
+    probes:
+      - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --xdebug, "{repo}/tools/xdebug", --fsdb-glob, out/regression/test/ahb_vip_test/waves.fsdb, --daidir-glob, out/regression/build/simv.daidir, --text-glob, out/regression/test/ahb_vip_test/sim.log, --uvm-zero]
+    tool_env: [VERDI_HOME, DESIGNWARE_HOME, SVT_AMBA_VIP_HOME, SVT_COMMON_HOME]
+
   - id: xdebug.apb_vip
     build_capabilities: [make, vcs, npi, vip_apb]
     source_dir: xdebug/testdata/waveform/apb_vip_real
@@ -304,6 +396,9 @@ fixtures:
       - {name: seed73_fsdb, path: out/regression/test/axi_random_seed_73/waves.fsdb, kind: file, min_bytes: 1024}
       - {name: seed73_log, path: out/regression/test/axi_random_seed_73/sim.log, kind: file, min_bytes: 1}
       - {name: seed73_oracle, path: out/regression/test/axi_random_seed_73/axi_handshake.jsonl, kind: file, min_bytes: 1}
+      - {name: vf, path: out/regression/test/axi_vf_switch/waves.vf, kind: file, min_bytes: 1}
+      - {name: vf_log, path: out/regression/test/axi_vf_switch/sim.log, kind: file, min_bytes: 1}
+      - {name: vf_oracle, path: out/regression/test/axi_vf_switch/axi_handshake.jsonl, kind: file, min_bytes: 1}
     probes:
       - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --xdebug, "{repo}/tools/xdebug", --fsdb-glob, out/regression/test/axi_multi_id_test/waves.fsdb, --daidir-glob, out/regression/build/simv.daidir, --text-glob, out/regression/test/axi_multi_id_test/sim.log, --uvm-zero]
     tool_env: [VERDI_HOME]

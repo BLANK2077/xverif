@@ -103,10 +103,17 @@ std::string xdebug_waveform_apb_path(const std::string& session_id) {
     return xdebug_waveform_session_dir(session_id) + "/apb.json";
 }
 
+std::string xdebug_waveform_ahb_path(int session_id) {
+    return xdebug_waveform_ahb_path(std::to_string(session_id));
+}
+
+std::string xdebug_waveform_ahb_path(const std::string& session_id) {
+    return xdebug_waveform_session_dir(session_id) + "/ahb.json";
+}
+
 std::string xdebug_waveform_axi_path(int session_id) {
     return xdebug_waveform_axi_path(std::to_string(session_id));
 }
-
 std::string xdebug_waveform_axi_path(const std::string& session_id) {
     return xdebug_waveform_session_dir(session_id) + "/axi.json";
 }

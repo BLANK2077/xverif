@@ -1,8 +1,6 @@
 {
   "name": "apb_vip_real",
   "kind": "synthetic-vip",
-  "environment_reference": "<xring-root>/dv",
-  "compile_reference": "<xring-root>/dv/cfg/Makefile",
   "top": "apb_vip_fixture_top",
   "interface": "apb_vip_fixture_top.apb_if",
   "testcase": "apb_vip_test",
@@ -13,13 +11,25 @@
     "simulation_log": "out/regression/test/apb_vip_test/sim.log"
   },
   "expected": {
-    "writes": 5,
-    "reads": 5,
-    "errors": 1,
-    "wait_cycles": [0, 1, 2, 3]
+    "transactions": 5000,
+    "writes": 2500,
+    "reads": 2500,
+    "errors": 27,
+    "wait_cycles": [
+      0,
+      1,
+      2,
+      3
+    ]
   },
   "required_env": [
     "SVT_VIP_INCDIR",
     "SVT_VIP_SRCDIR"
-  ]
+  ],
+  "performance": {
+    "build_sec": 54,
+    "sim_time_ns": 100225,
+    "fsdb_bytes": 470303,
+    "fsdb_max_bytes": 5242880
+  }
 }

@@ -88,6 +88,12 @@ def complex_wave_fsdb(xverif_fixture) -> Path:
 
 
 @pytest.fixture
+def time_scale_fsdb(xverif_fixture) -> dict[str, Path]:
+    root = xverif_fixture("xdebug.time_scale")
+    return {scale: root / f"out/waves_{scale}.fsdb" for scale in ("1ps", "10ps", "1fs")}
+
+
+@pytest.fixture
 def stream_wave_fsdb(xverif_fixture) -> Path:
     return xverif_fixture("xdebug.stream_v1") / "out/waves.fsdb"
 

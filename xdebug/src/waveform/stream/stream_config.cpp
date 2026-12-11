@@ -1,5 +1,7 @@
 #include "stream_config.h"
 
+#include "waveform/common/clock_sample_parse.h"
+
 #include "core/common/sha256.h"
 
 #include <cctype>
@@ -161,14 +163,6 @@ bool parse_stream_config_json(const Json& item, StreamConfig& config, std::strin
         }
     }
     config = StreamConfig();
-    static const char* legacy[] = {"clk", "sampling", "clock_edge", "posedge", "sample_offset", nullptr};
-    for (int i = 0; legacy[i]; ++i) {
-        if (item.contains(legacy[i])) {
-            error = std::string("stream config uses legacy clock sampling field: ") +
-                    legacy[i] + "; use clock, edge, and sample_point";
-            return false;
-        }
-    }
     if (!get_nonempty_string_if_present(
             item, "<unnamed>", "name", config.name, error)) {
         return false;
@@ -210,38 +204,17 @@ bool parse_stream_config_json(const Json& item, StreamConfig& config, std::strin
         return false;
     }
 
-    std::string edge;
-    if (!get_nonempty_string_if_present(
-            item, config.name, "edge", edge, error)) {
+    ClockSampleParseOptions options;
+    options.owner = "stream " + config.name;
+    options.require_clock = false;
+    options.reject_sample_point_for_negedge = true;
+    ClockSampleSpec parsed_sample;
+    std::string failed_field;
+    if (!parse_clock_sample_fields(item, options, parsed_sample,
+                                   failed_field, error)) {
         return false;
     }
-    if (!parse_clock_edge_kind(edge.empty() ? "negedge" : edge, config.clock_sample.edge, error)) {
-        error = "invalid stream edge for " + config.name + ": " + error;
-        return false;
-    }
-    std::string sample_point;
-    if (item.contains("sample_point")) {
-        if (!get_nonempty_string_if_present(
-                item,
-                config.name,
-                "sample_point",
-                sample_point,
-                error)) {
-            return false;
-        }
-        config.clock_sample.has_sample_point = true;
-        if (!parse_clock_sample_point_kind(sample_point,
-                                           config.clock_sample.sample_point,
-                                           error)) {
-            error = "invalid stream sample_point for " + config.name + ": " + error;
-            return false;
-        }
-    }
-    if (config.clock_sample.edge == ClockEdgeKind::Negedge &&
-        config.clock_sample.has_sample_point) {
-        error = "stream " + config.name + " sample_point is only valid with edge:posedge or edge:dual";
-        return false;
-    }
+    config.clock_sample = parsed_sample;
 
     if (config.clock_sample.clock.empty()) {
         error = "stream " + config.name + " requires clock";

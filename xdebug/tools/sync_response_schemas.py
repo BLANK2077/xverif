@@ -100,6 +100,22 @@ VALUE_ACTIONS = {
     "window.verify",
 }
 
+OFFSET_ACTIONS = {
+    "expr.eval_at",
+    "trace.active_driver",
+    "trace.active_driver_chain",
+    "trace.x_origin",
+    "value.at",
+    "verify.conditions",
+}
+
+OFFSET_ENTRY_ACTIONS = {"expr.eval_at", "value.at", "verify.conditions"}
+OFFSET_ORIGIN_SUMMARY_ACTIONS = {
+    "trace.active_driver",
+    "trace.active_driver_chain",
+    "trace.x_origin",
+}
+
 CLOCK_CONTEXT_ACTIONS = {
     "expr.eval_at",
     "value.at",
@@ -1202,6 +1218,7 @@ def clock_context_schema() -> dict[str, Any]:
             "minLength": 1,
         },
         "bracket_complete": {"type": "boolean"},
+        "edge_semantics": {"enum": ["strict", "level1"]},
     }
     schema = closed(
         properties,
@@ -2068,6 +2085,18 @@ def value_at_data_schema() -> dict[str, Any]:
             "status": {"const": "ok"},
             "value": {"$ref": "#/$defs/logicValue"},
             "xbit_hints": {"$ref": "#/$defs/xbitHints"},
+            "origin_time": {"type": "string", "minLength": 1},
+            "origin_times": {
+                "type": "object",
+                "minProperties": 1,
+                "x-dynamic-map": True,
+                "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+                "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+            },
+            "clamped": {"type": "boolean"},
         },
         ("key", "status", "value"),
     )
@@ -2477,7 +2506,7 @@ def add_common_blocks_to_data_schema(
     action: str,
     schema: dict[str, Any],
 ) -> dict[str, Any]:
-    result = copy.deepcopy(schema)
+    result = add_offset_data_fields(action, schema)
     if action not in COMMON_BLOCK_ACTIONS:
         return result
 
@@ -3700,12 +3729,102 @@ def find_legacy_completeness(value: Any, pointer: str = "") -> list[str]:
     return errors
 
 
+def offset_echo_schema() -> dict[str, Any]:
+    return closed(
+        {
+            "unit": {"enum": ["cycle", "time"]},
+            "cycles": {"type": "integer"},
+            "clock": {"type": "string", "minLength": 1},
+            "edge": {"enum": ["posedge", "negedge", "dual"]},
+            "duration": {"type": "string", "minLength": 1},
+            "discouraged": {"type": "boolean"},
+            "suggestion": {"type": "string", "minLength": 1},
+        },
+        ("unit",),
+    )
+
+
+def add_offset_summary_fields(
+    action: str,
+    schema: dict[str, Any],
+) -> dict[str, Any]:
+    if action not in OFFSET_ACTIONS:
+        return schema
+    result = copy.deepcopy(schema)
+
+    def add_to_root(node: dict[str, Any]) -> None:
+        if node.get("type") == "object" and isinstance(
+            node.get("properties"), dict
+        ):
+            offset_ref = (
+                "#/$defs/nonSamplingOffset"
+                if action in NON_SAMPLING_RESPONSE_ACTIONS
+                else "#/$defs/offsetEcho"
+            )
+            node["properties"]["offset"] = {"$ref": offset_ref}
+            if action in OFFSET_ENTRY_ACTIONS:
+                node["properties"]["entry_offset_count"] = {
+                    "type": "integer"
+                }
+            if action in OFFSET_ORIGIN_SUMMARY_ACTIONS:
+                node["properties"]["origin_time"] = {
+                    "type": "string",
+                    "minLength": 1,
+                }
+            return
+        for keyword in ("allOf", "anyOf", "oneOf"):
+            variants = node.get(keyword)
+            if not isinstance(variants, list):
+                continue
+            for variant in variants:
+                if isinstance(variant, dict):
+                    add_to_root(variant)
+
+    add_to_root(result)
+    return result
+
+
+def add_offset_data_fields(
+    action: str,
+    schema: dict[str, Any],
+) -> dict[str, Any]:
+    if action not in OFFSET_ENTRY_ACTIONS or action == "value.at":
+        return schema
+    result = copy.deepcopy(schema)
+
+    def add_to_root(node: dict[str, Any]) -> None:
+        if node.get("type") == "object" and isinstance(
+            node.get("properties"), dict
+        ):
+            node["properties"]["origin_times"] = {
+                "type": "object",
+                "minProperties": 1,
+                "x-dynamic-map": True,
+                "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+                "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+            }
+            return
+        for keyword in ("allOf", "anyOf", "oneOf"):
+            variants = node.get(keyword)
+            if not isinstance(variants, list):
+                continue
+            for variant in variants:
+                if isinstance(variant, dict):
+                    add_to_root(variant)
+
+    add_to_root(result)
+    return result
+
+
 def add_shared_success_fields(
     action: str,
     summary: dict[str, Any],
 ) -> dict[str, Any]:
     if action not in VALUE_ACTIONS:
-        return summary
+        return add_offset_summary_fields(action, summary)
     result = copy.deepcopy(summary)
 
     def add_to_root(node: dict[str, Any]) -> None:
@@ -3725,7 +3844,7 @@ def add_shared_success_fields(
                     add_to_root(branch)
 
     add_to_root(result)
-    return result
+    return add_offset_summary_fields(action, result)
 
 
 def schema_object_fields(schema: dict[str, Any]) -> list[str]:
@@ -4096,6 +4215,8 @@ def response_schema(
                 ),
             }
         )
+    if action in OFFSET_ACTIONS:
+        definitions["offsetEcho"] = offset_echo_schema()
     if action == "value.at":
         definitions["xbitHints"] = xbit_hints_schema()
     if action == "verify.conditions":

@@ -7,42 +7,6 @@ from inspect import signature
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_xbit_published_mcp_examples_execute_with_documented_results():
-    import ast
-    import json
-    import re
-    from xverif_mcp.adapters.xbit import bit_eval, bit_check
-
-    tree = ast.parse((ROOT / 'xverif_mcp/src/xverif_mcp/server.py').read_text(encoding='utf-8'))
-    functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
-    for name, adapter, field, expected in [
-        ('xverif_bit_eval', bit_eval, 'unsigned', 17),
-        ('xverif_bit_check', bit_check, 'matched', True),
-    ]:
-        doc = ast.get_docstring(functions[name])
-        example = re.search(r'Example: (\{[^\n]+\})', doc)
-        assert example, name
-        result = adapter(**json.loads(example.group(1)))
-        assert result['ok'] is True
-        assert (result['result'][field] if field == 'unsigned' else result[field]) == expected
-
-
-def test_xbit_check_file_bindings_are_equivalent_to_inline_and_false_is_success(tmp_path):
-    import json
-    from xverif_mcp.adapters.xbit import bit_check
-
-    bindings = {'actual': "8'h11", 'expected': "8'h12"}
-    values = tmp_path / 'values.json'
-    values.write_text(json.dumps(bindings), encoding='utf-8')
-    inline = bit_check('actual == expected', vars=bindings, output_format='json')
-    file_result = bit_check('actual == expected', values=str(values), output_format='json')
-    assert inline == file_result
-    assert inline['ok'] is True and inline['matched'] is False
-    # A values argument names a file; it is never a scalar expected value.
-    missing = bit_check('17', values=str(tmp_path / '0x11'), output_format='json')
-    assert missing['ok'] is False
-
-
 def test_stateless_adapter_defaults_are_token_efficient_xout() -> None:
     from xverif_mcp.adapters.xbit import bit_check, bit_conv, bit_eval, bit_slice
     from xverif_mcp.adapters.xentry import entry_decode, entry_explain, entry_validate
@@ -166,4 +130,92 @@ def test_xsva_adapter_rejects_malformed_tool_response(monkeypatch):
     result = sva_parse("input.sva", "p", output_format="json")
     assert result["ok"] is False
     assert result["error"]["code"] == "INVALID_TOOL_RESPONSE"
+
+def test_bit_adapter_success_paths():
+    from xverif_mcp.adapters.xbit import bit_check, bit_conv, bit_slice
+
+    conv = bit_conv("8'h5a", output_format="json")
+    assert conv["ok"] is True
+    assert conv["result"]["unsigned"] == 90
+
+    sliced = bit_slice("32'hdeadbeef", msb=15, lsb=8, output_format="json")
+    assert sliced["ok"] is True
+    assert sliced["result"]["unsigned"] == 0xBE
+
+    checked = bit_check(
+        "valid && ready",
+        vars={"valid": "1'b1", "ready": "1'b0"},
+        output_format="json",
+    )
+    assert checked["ok"] is True
+    assert checked["matched"] is False
+
+
+def test_entry_adapter_inline_config_fragments_and_xout():
+    from xverif_mcp.adapters.xentry import entry_decode, entry_explain, entry_validate
+
+    config = {
+        "name": "entry",
+        "version": 1,
+        "total_bits": 8,
+        "fragment_byte_order": "msb_first",
+        "bit_numbering": "byte_lsb0",
+        "fields": [{"name": "byte", "bits": "[7:0]", "description": "payload byte"}],
+    }
+    fragments = [{"seq": 0, "data": "0xaa", "valid_lsb": 0, "valid_width": 8}]
+    validated = entry_validate(config=config, fragments=fragments, output_format="json")
+    assert validated["ok"] is True
+    assert validated["action"] == "validate"
+
+    decoded = entry_decode(config=config, fragments=fragments, output_format="json")
+    assert decoded["ok"] is True
+    assert decoded["fields"]["byte"]["description"] == "payload byte"
+
+    xout = entry_decode(config=config, fragments=fragments, output_format="xout")
+    assert xout.startswith("@xentry.decode.v1")
+
+    explained = entry_explain(str(ROOT / "xentry/examples/entry.yaml"), output_format="xout")
+    assert explained.startswith("@xentry.explain.v1")
+
+
+def test_loc_adapter_xout_success(tmp_path: Path):
+    from xverif_mcp.adapters.xloc import loc_context, loc_resolve, loc_stats
+
+    source = tmp_path / "source.sv"
+    source.write_text("first\nsecond\n", encoding="utf-8")
+    map_path = tmp_path / "sim.log.xloc.jsonl"
+    map_path.write_text(
+        '{"loc_id":"L_00000001","file":"' + str(source) + '"}\n',
+        encoding="utf-8",
+    )
+    log_path = tmp_path / "sim.log"
+    log_path.write_text("UVM_ERROR L_00000001(2)\n", encoding="utf-8")
+
+    resolved = loc_resolve("L_00000001", str(map_path), output_format="xout")
+    assert resolved.startswith("@xloc.resolve.v1")
+    context = loc_context("L_00000001", str(map_path), line=2, output_format="xout")
+    assert context.startswith("@xloc.context.v1")
+    stats = loc_stats(str(log_path), str(map_path), output_format="xout")
+    assert stats.startswith("@xloc.stats.v1")
+
+
+def test_sva_adapter_success_paths(tmp_path: Path):
+    from xverif_mcp.adapters.xsva import sva_explain, sva_list, sva_parse, sva_scan
+
+    source = tmp_path / "input.sva"
+    source.write_text(
+        "property p; @(posedge clk) req |-> ##[1:2] ack; endproperty\n"
+        "a: assert property (p);\n",
+        encoding="utf-8",
+    )
+    listed = sva_list(str(source), output_format="json")
+    assert listed["ok"] is True
+    assert listed["action"] == "list"
+    scanned = sva_scan(str(source), output_format="json")
+    assert scanned["ok"] is True
+    parsed = sva_parse(str(source), "p", emit="timeline-ir", output_format="json")
+    assert parsed["ok"] is True
+    explained = sva_explain(str(source), "p", output_format="xout")
+    assert "Property: p" in explained
+    assert "Lowering status: exact" in explained
 

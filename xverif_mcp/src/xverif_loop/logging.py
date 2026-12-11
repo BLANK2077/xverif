@@ -463,6 +463,23 @@ class StructuredLogger:
             ),
         )
 
+    def slurm(
+        self,
+        alias: Optional[str],
+        phase: str,
+        ok: bool = True,
+        **fields: Any,
+    ) -> None:
+        self._append(
+            self.session_log_path(alias, "slurm"),
+            self._base(
+                phase,
+                ok,
+                alias=_safe_name(alias),
+                **fields,
+            ),
+        )
+
     def uds(self, phase: str, ok: bool = True, **fields: Any) -> None:
         self._append(
             self.root / "owners" / self._identity.get() /
@@ -517,6 +534,19 @@ class StructuredLogger:
     ) -> Optional[Json]:
         try:
             self.lsf(alias, phase, ok, **fields)
+        except StructuredLoggingError as exc:
+            return dict(exc.failure_evidence)
+        return None
+
+    def try_slurm(
+        self,
+        alias: Optional[str],
+        phase: str,
+        ok: bool = True,
+        **fields: Any,
+    ) -> Optional[Json]:
+        try:
+            self.slurm(alias, phase, ok, **fields)
         except StructuredLoggingError as exc:
             return dict(exc.failure_evidence)
         return None

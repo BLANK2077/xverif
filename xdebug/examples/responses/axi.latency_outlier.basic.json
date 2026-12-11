@@ -30,16 +30,32 @@
     "method": "top_n",
     "classification": "slowest_ranking",
     "top_n": 1,
-    "outliers": [{
-      "direction": "write", "latency": "40ns", "phase_order": "aw_before_w",
-      "response_dependency_violation": false, "match_time": "100ns",
-      "address": {
-        "channel": "aw", "handshake_time": "100ns",
-        "addr": "32'h000000f0", "id": "4'h1",
-        "len": "8'h00", "size": "3'h2", "burst": "2'h1"
-      },
-      "response": {"channel": "b", "handshake_time": "140ns", "resp": "2'h0"}
-    }]
+    "outliers": [
+      {
+        "direction": "write",
+        "latency": "40ns",
+        "phase_order": "aw_before_w",
+        "response_dependency_violation": false,
+        "match_time": "100ns",
+        "address": {
+          "channel": "aw",
+          "handshake_time": "100ns",
+          "addr": "32'h000000f0",
+          "id": "4'h1",
+          "len": "8'h00",
+          "size": "3'h2",
+          "burst": "2'h1"
+        },
+        "response": {
+          "channel": "b",
+          "handshake_time": "140ns",
+          "resp": "2'h0"
+        },
+        "security": "secure",
+        "privileged": "privileged",
+        "instruction": "data"
+      }
+    ]
   },
   "error": null
 }

@@ -310,6 +310,7 @@ class XdebugLoopSession:
         cleanup: Json = {
             "source": source,
             "subprocess": "not_started",
+            "scheduler_job": "not_applicable",
             "lsf_job": "not_applicable",
             "backend_cleanup": (
                 "unconfirmed"
@@ -325,6 +326,7 @@ class XdebugLoopSession:
                 return {
                     "source": source,
                     "subprocess": "already_detached",
+                    "scheduler_job": "not_applicable",
                     "lsf_job": "not_applicable",
                     "backend_cleanup": "superseded_by_lifecycle_operation",
                 }
@@ -353,7 +355,9 @@ class XdebugLoopSession:
                 cleanup["subprocess"] = "terminated"
                 cleanup["termination"] = termination
                 if getattr(handle, "job_id", None) or getattr(handle, "job_name", None):
-                    cleanup["lsf_job"] = "confirmed"
+                    cleanup["scheduler_job"] = "confirmed"
+                    if self.launcher.mode == "lsf":
+                        cleanup["lsf_job"] = "confirmed"
             except Exception as exc:
                 cleanup["subprocess"] = "cleanup_failed"
                 cleanup["cleanup_error"] = str(exc)
@@ -393,9 +397,9 @@ class XdebugLoopSession:
             reason = (
                 "session lost due to timeout — "
                 "possible causes: large FSDB / deep trace / complex query, "
-                "or LSF queue congestion delaying job start. "
+                "or scheduler queue congestion delaying job start. "
                 "If caused by large data, try narrowing time_range or limits. "
-                "If caused by LSF queue delay, consider increasing "
+                "If caused by scheduler queue delay, consider increasing "
                 "XVERIF_MCP_STARTUP_TIMEOUT_SEC (session open, default 180s) "
                 "or XVERIF_MCP_REQUEST_TIMEOUT_SEC (query, default 360s). "
                 "Close or gc the stale session, then open a new session before retrying."
@@ -581,19 +585,19 @@ class XdebugLoopSession:
         native_open_started = False
         try:
             self.scheduler_status = (
-                "submitting" if self.launcher.mode == "lsf"
+                "submitting" if self.launcher.scheduled
                 else "not_applicable"
             )
             self.handle = self.launcher.start(cfg)
             self._lifecycle_generation += 1
-            if self.launcher.mode == "lsf":
+            if self.launcher.scheduled:
                 self.scheduler_status = "submitted"
                 self._capture_scheduler_handle(self.handle)
             ready = self.handle.wait_ready(
                 self.ready_protocol,
                 self.runtime.startup_timeout_sec,
             )
-            if self.launcher.mode == "lsf":
+            if self.launcher.scheduled:
                 self.scheduler_status = "ready"
                 self._capture_scheduler_handle(self.handle)
             self.pid = int(ready.get("pid") or 0)
@@ -734,7 +738,7 @@ class XdebugLoopSession:
                 observability_cursor,
             )
         except Exception as exc:
-            if self.launcher.mode == "lsf":
+            if self.launcher.scheduled:
                 message = str(exc).lower()
                 self.scheduler_status = (
                     "startup_timeout" if "timeout" in message
@@ -824,6 +828,8 @@ class XdebugLoopSession:
             "backend_close": "skipped",
             "stdio_quit": "skipped",
             "terminate": "skipped",
+            "scheduler_job": "not_applicable",
+            "lsf_job": "not_applicable",
         }
         errors: Json = {}
         self.refresh_state()
@@ -932,6 +938,12 @@ class XdebugLoopSession:
                 termination = self.launcher.terminate(self.handle)
                 cleanup["terminate"] = "ok"
                 cleanup["termination"] = termination
+                if getattr(self.handle, "job_id", None) or getattr(
+                    self.handle, "job_name", None
+                ):
+                    cleanup["scheduler_job"] = "confirmed"
+                    if self.launcher.mode == "lsf":
+                        cleanup["lsf_job"] = "confirmed"
             except Exception as exc:
                 cleanup["terminate"] = "failed"
                 errors["terminate"] = str(exc)
@@ -942,7 +954,7 @@ class XdebugLoopSession:
                 )
         self.last_cleanup = cleanup
         if errors:
-            if self.launcher.mode == "lsf":
+            if self.launcher.scheduled:
                 self.scheduler_status = "cleanup_partial"
             cleanup["errors"] = errors
             self.logger.try_session(
@@ -967,7 +979,7 @@ class XdebugLoopSession:
                 observability_cursor,
             )
         self.state = "closed"
-        if self.launcher.mode == "lsf":
+        if self.launcher.scheduled:
             self.scheduler_status = "closed"
         self.logger.try_session(
             self.alias,
@@ -1073,6 +1085,7 @@ class XdebugLoopSession:
                 else "pending"
             ),
             "loop_terminate": "not_started",
+            "scheduler_job": "not_applicable",
             "lsf_job": "not_applicable",
         }
         errors: Json = {}
@@ -1108,7 +1121,9 @@ class XdebugLoopSession:
                     getattr(handle, "job_id", None)
                     or getattr(handle, "job_name", None)
                 ):
-                    stages["lsf_job"] = "confirmed"
+                    stages["scheduler_job"] = "confirmed"
+                    if self.launcher.mode == "lsf":
+                        stages["lsf_job"] = "confirmed"
             except Exception as exc:
                 stages["loop_terminate"] = "failed"
                 errors["loop_terminate"] = {
@@ -1177,7 +1192,7 @@ class XdebugLoopSession:
                     if capability.backend_survives_loop
                     else "cleanup_partial"
                 )
-                if self.launcher.mode == "lsf":
+                if self.launcher.scheduled:
                     self.scheduler_status = "cleanup_partial"
             result = _error(
                 "SESSION_CLEANUP_PARTIAL_FAILURE",
@@ -1201,7 +1216,7 @@ class XdebugLoopSession:
             )
         with self._lifecycle_lock:
             self.state = "closed"
-            if self.launcher.mode == "lsf":
+            if self.launcher.scheduled:
                 self.scheduler_status = "closed"
         self.logger.try_session(
             self.alias,

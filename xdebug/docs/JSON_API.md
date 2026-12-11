@@ -115,6 +115,25 @@ file transport directory:
 }
 ```
 
+点查支持时间偏移。`offset` 只改变读取时刻 `r`，响应 `time` 仍是锚点：
+
+```json
+{
+  "api_version": "xdebug.v1",
+  "action": "value.at",
+  "target": {"session_id": "wave_tcp"},
+  "args": {
+    "signal": "top.u.data",
+    "time": "100ns",
+    "offset": {"unit": "cycle", "cycles": 2, "clock": "top.u.clk", "edge": "posedge"}
+  }
+}
+```
+
+成功响应的 ok cell 增加 `origin_time:"120ns"`，`summary.offset` 回显请求的偏移；
+`entry_offsets` 可为每个条目单独覆盖。绝对时间偏移（`unit:"time"`）在请求带 clock
+上下文时返回 `discouraged:true`。默认（无 offset）响应字段不变。
+
 `session.open` 使用 file transport：
 
 ```json
@@ -143,7 +162,7 @@ file transport directory:
 | 窗口保持 0/1 | `window.verify` 或 `signal.statistics` |
 | first/last occurrence | `event.find` 或 `signal.changes` 的 head/tail |
 | 临时事件表达式 | `event.find` with `expr` + `clock` + `signals`；默认 `edge:"negedge"`，posedge/dual 场景可用 `sample_point:"before"`，支持布尔组合、相等比较和大小比较 |
-| packed value 切字段 | `value.at`/`value.batch_at` with `slice_hint`，再调用 `tools/xbit` |
+| packed value 切字段 | `value.at` with `slice_hint`，再调用 `tools/xbit` |
 
 ## 输出档位
 

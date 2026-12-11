@@ -51,7 +51,7 @@ def _surrogate_references(node: ast.AST) -> set[str]:
     return references
 
 
-def test_behavior_surrogates_are_limited_to_fault_injection_and_lsf() -> None:
+def test_behavior_surrogates_are_limited_to_fault_injection_and_schedulers() -> None:
     policy = json.loads(POLICY.read_text(encoding="utf-8"))
     file_exceptions = policy["file_exceptions"]
     test_exceptions = policy["test_exceptions"]
@@ -67,7 +67,9 @@ def test_behavior_surrogates_are_limited_to_fault_injection_and_lsf() -> None:
                 continue
             for test in _test_functions(tree):
                 references = _surrogate_references(test)
-                if not references or "lsf" in test.name.lower():
+                if not references or any(
+                    marker in test.name.lower() for marker in ("lsf", "slurm")
+                ):
                     continue
                 qualified = f"{relative}::{test.name}"
                 if qualified in test_exceptions:
@@ -77,6 +79,6 @@ def test_behavior_surrogates_are_limited_to_fault_injection_and_lsf() -> None:
                 )
 
     assert not violations, (
-        "正常测试不得使用 fake/mock/dummy/stub 行为替身；仅允许在精确登记的故障注入测试或 LSF 测试中使用。\n"
+        "正常测试不得使用 fake/mock/dummy/stub 行为替身；仅允许在精确登记的故障注入测试或 LSF/Slurm 调度器测试中使用。\n"
         + "\n".join(violations)
     )

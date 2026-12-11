@@ -2,7 +2,7 @@
 
 先选能力，再选表面与环境。
 
-本文是**路由的唯一权威**：其它 skill 只保留各自特有约束（如 SDK-free 固定 LSF、不提供
+本文是**路由的唯一权威**：其它 skill 只保留各自特有约束（如 SDK-free 固定 LSF/Slurm、不提供
 direct），不再各自复述整套路由。新增任何入口时只改这里。
 
 ## 环境维度
@@ -21,15 +21,16 @@ direct），不再各自复述整套路由。新增任何入口时只改这里�
 
 1. 当前 agent 已配置 xverif MCP 时优先 [MCP](../surfaces/mcp.md)。
 2. 一次性 shell、脚本和完整 envelope 使用 [CLI](../surfaces/cli.md)。
-3. 没有可用 MCP 且必须经 LSF 运行时，使用
-   [SDK-free LSF CLI](../surfaces/sdk-free-loop.md)，并读取 `xverif-admin`。
-   无 LSF 限制时仍使用原生 CLI。
+3. 没有可用 MCP 且必须经调度器运行时，使用
+   [SDK-free LSF/Slurm CLI](../surfaces/sdk-free-loop.md)，并读取 `xverif-admin`。
+   LSF 用 `xdebug_lsf`/`xcov_lsf`，Slurm 用 `xdebug_slurm`/`xcov_slurm`；
+   无调度器限制时仍使用原生 CLI。
 4. MCP、CLI 和 SDK-free 只改变外层包装，不改变 action 语义。精确字段查询 runtime tool/action schema。
 5. 不因调用失败自动切换表面、环境、transport、backend 或数据源：远端 MCP 不可达时报错并由
    用户决定，不静默改走本地 CLI 或 SDK-free。
 
 xdebug 进入任何具体 action 前先完整读取一次 action guide：MCP 调用无参数
-`xverif_tools`；原生 CLI 或 SDK-free LSF 调用 `actions` 并设置
+`xverif_tools`；原生 CLI 或 SDK-free LSF/Slurm 调用 `actions` 并设置
 `args.output.view="guide"`。三个 surface 读取同一 native guide；之后只对选定 action
 查询 schema。关键接口/信号组先生成
 schema-valid JSON，通过 `list.load`、`stream.config.load`、`axi.config.load` 或

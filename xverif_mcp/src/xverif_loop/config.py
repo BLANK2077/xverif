@@ -31,7 +31,9 @@ class RuntimeEnvNames:
     request_timeout: str
     close_timeout: str
     bkill_timeout: str
+    scancel_timeout: str
     fake_lsf: str
+    fake_slurm: str
     log_dir: str
 
 
@@ -46,12 +48,19 @@ class RuntimeConfig:
     request_timeout_sec: float
     close_timeout_sec: float
     bkill_timeout_sec: float
+    scancel_timeout_sec: float
     fake_lsf: bool
+    fake_slurm: bool
     lsf_bsub_command: str
     lsf_bkill_command: str
+    slurm_salloc_command: str
+    slurm_scancel_command: str
+    slurm_squeue_command: str
     session_queue: str
     session_resource: str | None
+    slurm_session_partition: str | None
     lsf_session_wall_time_sec: float
+    slurm_session_wall_time_sec: float
     log_root: Path
 
     def with_overrides(
@@ -95,7 +104,9 @@ MCP_ENV_NAMES = RuntimeEnvNames(
     request_timeout="XVERIF_MCP_REQUEST_TIMEOUT_SEC",
     close_timeout="XVERIF_MCP_CLOSE_TIMEOUT_SEC",
     bkill_timeout="XVERIF_MCP_BKILL_TIMEOUT_SEC",
+    scancel_timeout="XVERIF_MCP_SCANCEL_TIMEOUT_SEC",
     fake_lsf="XVERIF_MCP_FAKE_LSF",
+    fake_slurm="XVERIF_MCP_FAKE_SLURM",
     log_dir="XVERIF_MCP_LOG_DIR",
 )
 
@@ -105,14 +116,16 @@ LOOP_WRAPPER_ENV_NAMES = RuntimeEnvNames(
     request_timeout="XVERIF_LOOP_REQUEST_TIMEOUT_SEC",
     close_timeout="XVERIF_LOOP_CLOSE_TIMEOUT_SEC",
     bkill_timeout="XVERIF_LOOP_BKILL_TIMEOUT_SEC",
+    scancel_timeout="XVERIF_LOOP_SCANCEL_TIMEOUT_SEC",
     fake_lsf="XVERIF_LOOP_FAKE_LSF",
+    fake_slurm="XVERIF_LOOP_FAKE_SLURM",
     log_dir="XVERIF_LOOP_LOG_DIR",
 )
 
 
 def validate_backend(value: str, *, source: str = "backend") -> str:
-    if value not in {"direct", "lsf"}:
-        raise ConfigError(source, value, "'direct' or 'lsf'")
+    if value not in {"direct", "lsf", "slurm"}:
+        raise ConfigError(source, value, "'direct', 'lsf' or 'slurm'")
     return value
 
 
@@ -129,28 +142,70 @@ LSF_SESSION_WALL_TIME_ENV = "XVERIF_LSF_SESSION_WALL_TIME_SEC"
 DEFAULT_LSF_SESSION_WALL_TIME_SEC = 7200.0
 MAX_LSF_SESSION_WALL_TIME_SEC = 31536000.0
 
+SLURM_SESSION_WALL_TIME_ENV = "XVERIF_SLURM_SESSION_WALL_TIME_SEC"
+DEFAULT_SLURM_SESSION_WALL_TIME_SEC = 7200.0
+MAX_SLURM_SESSION_WALL_TIME_SEC = 31536000.0
+
 
 def _wall_time_expected(maximum: float) -> str:
     return f"a finite positive number of seconds in (0, {maximum:g}]"
 
 
+def _validate_wall_time_sec(
+    value: object,
+    *,
+    source: str,
+    maximum: float,
+) -> float:
+    result = validate_positive_timeout(value, source=source)
+    if result > maximum:
+        raise ConfigError(source, str(value), _wall_time_expected(maximum))
+    return result
+
+
 def validate_lsf_session_wall_time_sec(value: object, *, source: str) -> float:
     """Validate one LSF session wall-clock limit in seconds."""
 
-    result = validate_positive_timeout(value, source=source)
-    if result > MAX_LSF_SESSION_WALL_TIME_SEC:
-        raise ConfigError(source, str(value), _wall_time_expected(MAX_LSF_SESSION_WALL_TIME_SEC))
-    return result
+    return _validate_wall_time_sec(
+        value,
+        source=source,
+        maximum=MAX_LSF_SESSION_WALL_TIME_SEC,
+    )
+
+
+def validate_slurm_session_wall_time_sec(value: object, *, source: str) -> float:
+    """Validate one Slurm session wall-clock limit in seconds."""
+
+    return _validate_wall_time_sec(
+        value,
+        source=source,
+        maximum=MAX_SLURM_SESSION_WALL_TIME_SEC,
+    )
+
+
+def _scheduler_wall_time_minutes(value_sec: float, *, source: str, maximum: float) -> str:
+    seconds = _validate_wall_time_sec(value_sec, source=source, maximum=maximum)
+    return str(max(1, math.ceil(seconds / 60.0)))
 
 
 def lsf_wall_time_minutes(value_sec: float) -> str:
     """Convert a resolved wall-clock limit into the LSF ``-W`` minute token."""
 
-    seconds = validate_lsf_session_wall_time_sec(
+    return _scheduler_wall_time_minutes(
         value_sec,
         source=LSF_SESSION_WALL_TIME_ENV,
+        maximum=MAX_LSF_SESSION_WALL_TIME_SEC,
     )
-    return str(max(1, math.ceil(seconds / 60.0)))
+
+
+def slurm_wall_time_minutes(value_sec: float) -> str:
+    """Convert a resolved wall-clock limit into the Slurm ``-t`` minute token."""
+
+    return _scheduler_wall_time_minutes(
+        value_sec,
+        source=SLURM_SESSION_WALL_TIME_ENV,
+        maximum=MAX_SLURM_SESSION_WALL_TIME_SEC,
+    )
 
 
 def _env_float(
@@ -269,6 +324,32 @@ def _resolved_lsf_commands(
     )
 
 
+def _resolved_slurm_commands(
+    environ: Mapping[str, str],
+    *,
+    fake_slurm: bool,
+) -> tuple[str, str, str]:
+    if fake_slurm:
+        default_salloc = shlex.join(
+            [sys.executable, "-m", "xverif_loop.slurm.fake_salloc"]
+        )
+        default_scancel = shlex.join(
+            [sys.executable, "-m", "xverif_loop.slurm.fake_scancel"]
+        )
+        default_squeue = shlex.join(
+            [sys.executable, "-m", "xverif_loop.slurm.fake_squeue"]
+        )
+    else:
+        default_salloc = "salloc"
+        default_scancel = "scancel"
+        default_squeue = "squeue"
+    return (
+        _env_command(environ, "XVERIF_SLURM_SALLOC", default_salloc),
+        _env_command(environ, "XVERIF_SLURM_SCANCEL", default_scancel),
+        _env_command(environ, "XVERIF_SLURM_SQUEUE", default_squeue),
+    )
+
+
 def _resolve_runtime_config(
     *,
     owner: str,
@@ -278,9 +359,18 @@ def _resolve_runtime_config(
 ) -> RuntimeConfig:
     snapshot = dict(os.environ if environ is None else environ)
     fake_lsf = _env_bool(snapshot, names.fake_lsf)
+    fake_slurm = _env_bool(snapshot, names.fake_slurm)
     lsf_bsub_command, lsf_bkill_command = _resolved_lsf_commands(
         snapshot,
         fake_lsf=fake_lsf,
+    )
+    (
+        slurm_salloc_command,
+        slurm_scancel_command,
+        slurm_squeue_command,
+    ) = _resolved_slurm_commands(
+        snapshot,
+        fake_slurm=fake_slurm,
     )
     return RuntimeConfig(
         owner=owner,
@@ -301,9 +391,14 @@ def _resolve_runtime_config(
         ),
         close_timeout_sec=_env_float(snapshot, names.close_timeout, 30.0),
         bkill_timeout_sec=_env_float(snapshot, names.bkill_timeout, 30.0),
+        scancel_timeout_sec=_env_float(snapshot, names.scancel_timeout, 30.0),
         fake_lsf=fake_lsf,
+        fake_slurm=fake_slurm,
         lsf_bsub_command=lsf_bsub_command,
         lsf_bkill_command=lsf_bkill_command,
+        slurm_salloc_command=slurm_salloc_command,
+        slurm_scancel_command=slurm_scancel_command,
+        slurm_squeue_command=slurm_squeue_command,
         session_queue=_env_text(
             snapshot,
             "XVERIF_LSF_SESSION_QUEUE",
@@ -314,11 +409,22 @@ def _resolve_runtime_config(
             "XVERIF_LSF_SESSION_RESOURCE",
             None,
         ),
+        slurm_session_partition=_env_text(
+            snapshot,
+            "XVERIF_SLURM_SESSION_PARTITION",
+            None,
+        ),
         lsf_session_wall_time_sec=_env_float(
             snapshot,
             LSF_SESSION_WALL_TIME_ENV,
             DEFAULT_LSF_SESSION_WALL_TIME_SEC,
             maximum=MAX_LSF_SESSION_WALL_TIME_SEC,
+        ),
+        slurm_session_wall_time_sec=_env_float(
+            snapshot,
+            SLURM_SESSION_WALL_TIME_ENV,
+            DEFAULT_SLURM_SESSION_WALL_TIME_SEC,
+            maximum=MAX_SLURM_SESSION_WALL_TIME_SEC,
         ),
         log_root=_resolved_log_root(
             snapshot,

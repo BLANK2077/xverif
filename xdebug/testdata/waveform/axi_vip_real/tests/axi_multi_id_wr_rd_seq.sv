@@ -28,6 +28,9 @@ class axi_multi_id_master_seq extends svt_axi_master_base_sequence;
   rand int min_burst_len = 2;
   rand int max_burst_len = 16;
 
+  // Deterministic CACHE rotation so the waveform carries more than one value.
+  int attr_cache_profile;
+
   // Every four writes cover AW-before-W, W-before-AW, same-cycle and
   // fixed-seed randomized ordering.  The simulator seed makes profile 3
   // deterministic across fixture rebuilds.
@@ -130,6 +133,8 @@ class axi_multi_id_master_seq extends svt_axi_master_base_sequence;
 
       xact = svt_axi_master_transaction::type_id::create($sformatf("write_xact_%0d_%0d", id, issued));
       xact.set_cfg(cfg);
+      attr_cache_profile = (id + issued) % 4;
+
       order_profile = (issued + id) % 4;
       status = xact.randomize() with {
         xact_type == svt_axi_transaction::WRITE;
@@ -138,7 +143,10 @@ class axi_multi_id_master_seq extends svt_axi_master_base_sequence;
         burst_length == local::burst_len;
         burst_type == svt_axi_transaction::INCR;
         burst_size == svt_axi_transaction::BURST_SIZE_64BIT;
-        cache_type == 4'b0011;  // Normal, non-cacheable, bufferable
+        cache_type == (local::attr_cache_profile == 0) ? 4'b0011 :
+                         (local::attr_cache_profile == 1) ? 4'b0000 :
+                         (local::attr_cache_profile == 2) ? 4'b1111 : 4'b0010;
+        atomic_type == svt_axi_transaction::NORMAL;
         // Explicitly size dynamic arrays for O-2018.09 VIP
         data.size() == local::burst_len;
         wstrb.size() == local::burst_len;
@@ -271,6 +279,8 @@ class axi_multi_id_master_seq extends svt_axi_master_base_sequence;
 
       xact = svt_axi_master_transaction::type_id::create($sformatf("read_xact_%0d_%0d", id, issued));
       xact.set_cfg(cfg);
+      attr_cache_profile = (id + issued) % 4;
+
       status = xact.randomize() with {
         xact_type == svt_axi_transaction::READ;
         id == local::id;
@@ -278,7 +288,10 @@ class axi_multi_id_master_seq extends svt_axi_master_base_sequence;
         burst_length == local::burst_len;
         burst_type == svt_axi_transaction::INCR;
         burst_size == svt_axi_transaction::BURST_SIZE_64BIT;
-        cache_type == 4'b0011;
+        cache_type == (local::attr_cache_profile == 0) ? 4'b0011 :
+                         (local::attr_cache_profile == 1) ? 4'b0000 :
+                         (local::attr_cache_profile == 2) ? 4'b1111 : 4'b0010;
+        atomic_type == svt_axi_transaction::NORMAL;
         // Explicitly size dynamic arrays for O-2018.09 VIP
         data.size() == local::burst_len;
         rresp.size() == local::burst_len;

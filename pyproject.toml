@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "xverif-testinfra"
-version = "1.0.2"
+version = "1.0.8"
 description = "Catalog-driven pytest infrastructure for xverif"
 requires-python = ">=3.11"
 dependencies = [
@@ -36,6 +36,7 @@ pythonpath = [
 testpaths = [
   "skills/tests",
   "testinfra/tests",
+  "tools/code_coverage/tests",
   "xbit/tests",
   "xentry/tests",
   "xloc/tests",
@@ -54,6 +55,7 @@ markers = [
   "waveform: legacy marker retained only during catalog migration",
   "combined: legacy marker retained only during catalog migration",
   "active_trace: legacy marker retained only during catalog migration",
+  "ahb: legacy marker retained only during catalog migration",
   "apb: legacy marker retained only during catalog migration",
   "axi: legacy marker retained only during catalog migration",
   "stream: legacy marker retained only during catalog migration",
@@ -64,6 +66,9 @@ markers = [
   "mcp_direct: legacy marker retained only during catalog migration",
   "mcp_fake_lsf: legacy marker retained only during catalog migration",
   "mcp_real_lsf: legacy marker retained only during catalog migration",
+  "mcp_fake_slurm: legacy marker retained only during catalog migration",
+  "mcp_real_slurm: legacy marker retained only during catalog migration",
+  "optional_slurm: legacy marker retained only during catalog migration",
   "optional_lsf: legacy marker retained only during catalog migration",
   "realdata: legacy marker retained only during catalog migration",
   "smoke: legacy marker retained only during catalog migration",

@@ -11,6 +11,7 @@ import uvm_pkg::*;
 `include "axi_base_test.sv"
 `include "axi_multi_id_wr_rd_seq.sv"
 `include "axi_slave_mem_delayed_seq.sv"
+`include "axi_exclusive_pair_seq.sv"
 `include "axi_multi_id_test.sv"
 
 `endif

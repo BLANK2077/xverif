@@ -203,7 +203,7 @@ def publish_final_report(source: Path, target: Path = REPORT_PATH) -> None:
     bodies = read_report_bodies(source)
     if not bodies or any(item.phase != "final" for item in bodies):
         raise ValueError("source report must contain only final-phase bodies")
-    verify_report(source, expected_primary_by_phase={"final": 73})
+    verify_report(source, expected_primary_by_phase={"final": 80})
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
         mode="wb",

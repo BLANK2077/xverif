@@ -2,7 +2,7 @@
 name: xverif
 description: >
   用于芯片验证中的确定性事实查询和计算：daidir/FSDB debug、coverage、
-  SystemVerilog bit 计算、entry 解码、日志位置恢复、SVA 解释和波形渲染。
+  SystemVerilog bit 计算、entry 解码、日志位置恢复、SVA 解释、波形渲染和已采样数据流对拍。
   先按任务选择能力，再按环境选择 MCP 或 CLI。批量 pynpi 分析用 x-npi，
   运维用 xverif-admin，持续知识用 xwiki。
 ---
@@ -17,8 +17,10 @@ description: >
 > assert/function exclusion 先读取结构化 XOUT/JSON 的 `Axxxx`/`FCxxxx` gap；禁止使用已删除的
 > exclusion selector 参数。关闭或丢失 session 后，尚未导出的 reason 无法恢复。
 > Instance/covergroup/coverpoint/cross 容器使用专用 `exclude.instance.*` 与
-> `exclude.functional.*` action；不支持 module selector。递归 instance 只依据 URG XML 真实层次，
-> remove 只依据 session 已记录的 exact ownership。
+> `exclude.functional.*` action；不支持 module selector。递归 instance 只依据 VDB/URG XML
+> 真实层次，remove 只依据 session 已记录的 exact ownership。
+> xcov 默认 `XVERIF_XCOV_BACKEND=ucapi`（C++，直接读 UCAPI，需自行构建
+> `xcov/bin/xcov` 并自备 Verdi/UCAPI）；显式 `urg` 保留 Python/URG + pynpi 旧路径。
 
 ## 任务路由
 
@@ -30,6 +32,7 @@ description: >
 | entry/descriptor/header fields | [xentry](references/xentry.md) |
 | 恢复 `L_XXXXXXXX` 源码位置 | [xloc](references/xloc.md) |
 | SVA temporal semantics | [xsva](references/xsva.md) |
+| 按项目采样规则取得 TSV，按顺序查第一笔差异 | [xwaveform compare 工作流](references/workflows/waveform-compare.md) |
 | `list.export` 后渲染 JPG/stats | [xwaveform workflow](references/workflows/waveform-render.md) |
 | 全量 xdebug action 的用途和合同入口 | [全量 action 索引](references/generated/xdebug-actions.md) |
 | MCP/CLI 请求包装 | [surface 选择](references/core/execution-model.md) |
@@ -37,16 +40,17 @@ description: >
 | 统一证据字段和完整性判定 | [证据合同](references/core/evidence-contract.md) |
 | 同一 canonical example 的三种请求包装 | [生成的 surface 示例](references/generated/surface-examples.md) |
 
-批量 FSDB 扫描或自定义报告使用 `x-npi`；coverage 读取即使通过 x-npi 编写离线脚本也应使用
-其固定 full64 URG helper，不能启动 NPI 全树遍历。x-npi 的 coverage NPI 仅用于 exclusion target
-必要遍历和 EL load/set/save/unload。安装、LSF、transport、timeout、session 运维使用
+批量 FSDB 扫描或自定义报告使用 `x-npi`；用 x-npi 编写离线 coverage 脚本时使用其固定
+full64 URG helper，不能启动 NPI 全树遍历。xcov 默认 `ucapi` 后端本身不依赖 URG/pynpi；
+需要直接 UCAPI/C++ probe 时读 x-npi 的 `ucapi/SKILL.md`。x-npi 的 coverage NPI 仅用于
+exclusion target 必要遍历和 EL load/set/save/unload。安装、LSF/Slurm、transport、timeout、session 运维使用
 `xverif-admin`；项目长期知识使用 `xwiki`。
 
 ## 标准流程
 
 1. 明确问题和必须保留的证据。
 2. 任何 xdebug 任务先读取一次完整 action guide：MCP 调用无参数
-   `xverif_tools`；原生 CLI 或 SDK-free LSF 提交 `actions` request，并设置
+   `xverif_tools`；原生 CLI 或 SDK-free LSF/Slurm 提交 `actions` request，并设置
    `args.output.view="guide"`。guide 每行只有 action 名和精简 purpose，不含 status；
    不能按记忆、前缀或局部搜索猜 action。随后查询选定 action schema 获取精确参数
    和使用指导，并读取对应 capability/workflow；离线全量索引用于复核。

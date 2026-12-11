@@ -83,6 +83,105 @@
         "time"
       ],
       "properties": {
+        "offset": {
+          "type": "object",
+          "description": "逐信号时间偏移。unit=cycle 按 clock+edge 的沿 rank 计数（推荐，|cycles|<=512）；unit=time 用 duration 绝对时间并按 FSDB 范围夹取。偏移只改取值时刻，不改锚点时间。",
+          "properties": {
+            "unit": {
+              "type": "string",
+              "enum": [
+                "cycle",
+                "time"
+              ],
+              "default": "cycle",
+              "description": "偏移单位：cycle 按参考时钟沿 rank 计数，time 使用绝对时间。"
+            },
+            "cycles": {
+              "type": "integer",
+              "minimum": -512,
+              "maximum": 512,
+              "description": "cycle 偏移拍数，可负；绝对值不超过 512。"
+            },
+            "duration": {
+              "type": "string",
+              "minLength": 1,
+              "description": "time 偏移的绝对时间字符串，例如 5ns 或 -2ns。"
+            },
+            "clock": {
+              "type": "string",
+              "minLength": 1,
+              "description": "cycle 偏移使用的参考时钟信号路径。"
+            },
+            "edge": {
+              "type": "string",
+              "enum": [
+                "posedge",
+                "negedge",
+                "dual"
+              ],
+              "default": "posedge",
+              "description": "cycle 偏移的参考沿：posedge、negedge 或 dual。"
+            }
+          },
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "description": "cycle offset: cycles + clock, optional edge",
+              "properties": {
+                "unit": {
+                  "enum": [
+                    "cycle"
+                  ],
+                  "description": "cycle offset unit"
+                }
+              },
+              "required": [
+                "cycles",
+                "clock"
+              ],
+              "not": {
+                "required": [
+                  "duration"
+                ]
+              }
+            },
+            {
+              "description": "absolute time offset: duration only",
+              "properties": {
+                "unit": {
+                  "const": "time",
+                  "description": "absolute time offset unit"
+                }
+              },
+              "required": [
+                "duration"
+              ],
+              "allOf": [
+                {
+                  "not": {
+                    "required": [
+                      "cycles"
+                    ]
+                  }
+                },
+                {
+                  "not": {
+                    "required": [
+                      "clock"
+                    ]
+                  }
+                },
+                {
+                  "not": {
+                    "required": [
+                      "edge"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
         "render_time_unit": {
           "type": "string",
           "enum": [
@@ -157,7 +256,7 @@
   "x-purpose": "展开 active driver 链。",
   "x-how_it_works": "从 signal/time 递归追溯 active driver；value_format 支持 hex、bin、dec 并统一控制链上采样值显示，默认 hex；深度限制写 top-level limits.max_depth，默认 8。遇到多个 active assignments 或多个 RHS sources 时在精确 active_time 返回前后值证据并停止。因 max_depth 停止时读取 data.depth_frontiers 与 suggested_next_actions，可从 frontier 续查或提高深度重跑。",
   "x-when_to_use": "给出跨级根因链及 ambiguous RHS 现场。",
-  "x-arg_contract_notes": "required: signal, time; limits: max_depth(default 8), max_nodes(default 50), max_trace_signals(default 64); do not use args.depth, args.clk_period or limits.max_alias_candidates",
+  "x-arg_contract_notes": "required: signal, time; limits: max_depth(default 8), max_nodes(default 50), max_trace_signals(default 64); optional: offset; do not use args.depth, args.clk_period or limits.max_alias_candidates",
   "x-description-zh": "展开 active driver 链。",
   "x-agent": {
     "use_when": [
@@ -173,7 +272,7 @@
       }
     ],
     "constraints": [
-      "required: signal, time; limits: max_depth(default 8), max_nodes(default 50), max_trace_signals(default 64); do not use args.depth, args.clk_period or limits.max_alias_candidates"
+      "required: signal, time; limits: max_depth(default 8), max_nodes(default 50), max_trace_signals(default 64); optional: offset; do not use args.depth, args.clk_period or limits.max_alias_candidates"
     ]
   }
 }

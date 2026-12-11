@@ -31,6 +31,15 @@ int main() {
     std::string second_tree;
     assert(xdebug_core::sha256_directory_tree(directory, second_tree, error));
     assert(first_tree != second_tree);
+    const std::string nested = directory + "/nested";
+    mkdir(nested.c_str(), 0700);
+    const std::string nested_member = nested + "/member";
+    output = std::fopen(nested_member.c_str(), "wb");
+    assert(output); std::fputs("three", output); std::fclose(output);
+    std::string nested_tree;
+    assert(xdebug_core::sha256_directory_tree(directory, nested_tree, error));
+    assert(nested_tree != second_tree);
+    std::remove(nested_member.c_str()); rmdir(nested.c_str());
     std::remove(member.c_str()); rmdir(directory.c_str()); rmdir(root);
     return 0;
 }

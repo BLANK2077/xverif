@@ -4,7 +4,7 @@
   "title": "apb.statistics response",
   "description": "Count completed APB transactions with optional direction and address filters.",
   "x-description-zh": "按方向和地址过滤统计已完成 APB 事务。",
-  "x-output_notes": "apb.statistics 成功响应的 summary 字段为 summary.analysis_complete, summary.analysis_quality, summary.filter_applied, summary.full_scan_count, summary.matched_read_count, summary.matched_transaction_count, summary.matched_write_count, summary.name, summary.response_truncated, summary.returned_count, summary.scan_complete, summary.scanned_transaction_count, summary.total_count, summary.truncation_scopes, summary.unresolved_transaction_count, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.filter, data.notes。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+  "x-output_notes": "apb.statistics 成功响应的 summary 字段为 summary.analysis_complete, summary.analysis_quality, summary.filter_applied, summary.full_scan_count, summary.matched_nonsecure_count, summary.matched_read_count, summary.matched_secure_count, summary.matched_transaction_count, summary.matched_write_count, summary.name, summary.response_truncated, summary.returned_count, summary.scan_complete, summary.scanned_transaction_count, summary.total_count, summary.truncation_scopes, summary.unresolved_security_count, summary.unresolved_transaction_count, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.filter, data.notes。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -112,6 +112,18 @@
             ]
           }
         },
+        "matched_secure_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "matched_nonsecure_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unresolved_security_count": {
+          "type": "integer",
+          "minimum": 0
+        },
         "scan_complete": {
           "type": "boolean"
         },
@@ -143,7 +155,9 @@
         "analysis_quality",
         "filter_applied",
         "full_scan_count",
+        "matched_nonsecure_count",
         "matched_read_count",
+        "matched_secure_count",
         "matched_transaction_count",
         "matched_write_count",
         "name",
@@ -153,6 +167,7 @@
         "scanned_transaction_count",
         "total_count",
         "truncation_scopes",
+        "unresolved_security_count",
         "unresolved_transaction_count"
       ]
     },
@@ -170,6 +185,13 @@
                     "read",
                     "write"
                   ]
+                },
+                "security": {
+                  "enum": [
+                    "all",
+                    "secure",
+                    "non_secure"
+                  ]
                 }
               },
               "additionalProperties": false,
@@ -185,6 +207,13 @@
                     "all",
                     "read",
                     "write"
+                  ]
+                },
+                "security": {
+                  "enum": [
+                    "all",
+                    "secure",
+                    "non_secure"
                   ]
                 },
                 "address": {
@@ -225,6 +254,13 @@
                     "write"
                   ]
                 },
+                "security": {
+                  "enum": [
+                    "all",
+                    "secure",
+                    "non_secure"
+                  ]
+                },
                 "address": {
                   "type": "object",
                   "properties": {
@@ -262,6 +298,13 @@
                     "all",
                     "read",
                     "write"
+                  ]
+                },
+                "security": {
+                  "enum": [
+                    "all",
+                    "secure",
+                    "non_secure"
                   ]
                 },
                 "address": {
@@ -1784,6 +1827,18 @@
             ]
           }
         },
+        "matched_secure_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "matched_nonsecure_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unresolved_security_count": {
+          "type": "integer",
+          "minimum": 0
+        },
         "scan_complete": {
           "type": "boolean"
         },
@@ -1815,7 +1870,9 @@
         "analysis_quality",
         "filter_applied",
         "full_scan_count",
+        "matched_nonsecure_count",
         "matched_read_count",
+        "matched_secure_count",
         "matched_transaction_count",
         "matched_write_count",
         "name",
@@ -1825,6 +1882,7 @@
         "scanned_transaction_count",
         "total_count",
         "truncation_scopes",
+        "unresolved_security_count",
         "unresolved_transaction_count"
       ]
     },
@@ -1842,6 +1900,13 @@
                     "read",
                     "write"
                   ]
+                },
+                "security": {
+                  "enum": [
+                    "all",
+                    "secure",
+                    "non_secure"
+                  ]
                 }
               },
               "additionalProperties": false,
@@ -1857,6 +1922,13 @@
                     "all",
                     "read",
                     "write"
+                  ]
+                },
+                "security": {
+                  "enum": [
+                    "all",
+                    "secure",
+                    "non_secure"
                   ]
                 },
                 "address": {
@@ -1897,6 +1969,13 @@
                     "write"
                   ]
                 },
+                "security": {
+                  "enum": [
+                    "all",
+                    "secure",
+                    "non_secure"
+                  ]
+                },
                 "address": {
                   "type": "object",
                   "properties": {
@@ -1934,6 +2013,13 @@
                     "all",
                     "read",
                     "write"
+                  ]
+                },
+                "security": {
+                  "enum": [
+                    "all",
+                    "secure",
+                    "non_secure"
                   ]
                 },
                 "address": {

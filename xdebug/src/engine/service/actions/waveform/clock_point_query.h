@@ -15,6 +15,7 @@ using Json = xdebug::Json;
 struct PointSignalSpec {
     std::string label;
     std::string path;
+    xdebug_waveform::Offset offset;
 };
 
 struct ClockPointQueryResult {
@@ -36,6 +37,7 @@ bool build_clock_point_query(npiFsdbFileHandle fsdb,
                              char value_prefix,
                              const std::string& action,
                              const std::string& invalid_arg,
+                             xdebug_waveform::SignalValueReader* reader,
                              ClockPointQueryResult& out,
                              Json& error);
 

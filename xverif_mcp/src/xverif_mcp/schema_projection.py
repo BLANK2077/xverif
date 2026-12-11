@@ -24,8 +24,8 @@ _SESSION_TOOL_CONTRACTS: dict[str, Json] = {
         "daidir": {"type": "string", "description": "Optional simulation daidir path."},
         "fsdb": {"type": "string", "description": "Optional waveform FSDB path."},
         "run_manifest": {"type": "string", "description": "Optional published run-manifest path to verify before opening."},
-        "queue": {"type": "string", "description": "Optional backend queue selection."},
-        "resource": {"type": "string", "description": "Optional backend resource request."},
+        "queue": {"type": "string", "description": "Optional LSF queue or Slurm partition selection."},
+        "resource": {"type": "string", "description": "Optional LSF resource request (-R); rejected by the Slurm backend."},
     }},
     "session.list": {"tool": "xverif_debug_session_list", "properties": {
         "include_tombstones": {"type": "boolean", "default": False, "description": "Include terminal tombstone records."},

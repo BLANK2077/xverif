@@ -28,27 +28,107 @@
     "preview_row_count": 8,
     "sample_count": 200,
     "full_scan_count": 1,
-    "requested_range": {"begin": "0ns", "end": "1000ns"},
-    "scanned_range": {"begin": "5ns", "end": "995ns"},
+    "requested_range": {
+      "begin": "0ns",
+      "end": "1000ns"
+    },
+    "scanned_range": {
+      "begin": "5ns",
+      "end": "995ns"
+    },
     "scan_complete": true,
     "analysis_complete": true,
     "response_truncated": true,
     "total_count": 10,
     "returned_count": 8,
-    "truncation_scopes": ["response_preview"],
+    "truncation_scopes": [
+      "response_preview"
+    ],
     "value_width_complete": true,
     "width_diagnostics": []
   },
   "data": {
     "preview": [
-      {"time": "15ns", "direction": "write", "addr": "32'h00001000", "data": "32'h00000012", "has_error": false},
-      {"time": "35ns", "direction": "read", "addr": "32'h00001004", "data": "32'h00000034", "has_error": false},
-      {"time": "55ns", "direction": "write", "addr": "32'h00001008", "data": "32'h00000056", "has_error": false},
-      {"time": "75ns", "direction": "read", "addr": "32'h0000100c", "data": "32'h00000078", "has_error": false},
-      {"time": "95ns", "direction": "write", "addr": "32'h00001010", "data": "32'h0000009a", "has_error": false},
-      {"time": "115ns", "direction": "read", "addr": "32'h00001014", "data": "32'h000000bc", "has_error": false},
-      {"time": "135ns", "direction": "write", "addr": "32'h00001018", "data": "32'h000000de", "has_error": false},
-      {"time": "155ns", "direction": "read", "addr": "32'h0000101c", "data": "32'h000000f0", "has_error": true}
+      {
+        "time": "15ns",
+        "direction": "write",
+        "addr": "32'h00001000",
+        "data": "32'h00000012",
+        "has_error": false,
+        "pstrb": "4'hf",
+        "pprot": "3'h0",
+        "security": "secure"
+      },
+      {
+        "time": "35ns",
+        "direction": "read",
+        "addr": "32'h00001004",
+        "data": "32'h00000034",
+        "has_error": false,
+        "pstrb": "4'hf",
+        "pprot": "3'h0",
+        "security": "secure"
+      },
+      {
+        "time": "55ns",
+        "direction": "write",
+        "addr": "32'h00001008",
+        "data": "32'h00000056",
+        "has_error": false,
+        "pstrb": "4'hf",
+        "pprot": "3'h0",
+        "security": "secure"
+      },
+      {
+        "time": "75ns",
+        "direction": "read",
+        "addr": "32'h0000100c",
+        "data": "32'h00000078",
+        "has_error": false,
+        "pstrb": "4'hf",
+        "pprot": "3'h0",
+        "security": "secure"
+      },
+      {
+        "time": "95ns",
+        "direction": "write",
+        "addr": "32'h00001010",
+        "data": "32'h0000009a",
+        "has_error": false,
+        "pstrb": "4'hf",
+        "pprot": "3'h0",
+        "security": "secure"
+      },
+      {
+        "time": "115ns",
+        "direction": "read",
+        "addr": "32'h00001014",
+        "data": "32'h000000bc",
+        "has_error": false,
+        "pstrb": "4'hf",
+        "pprot": "3'h0",
+        "security": "secure"
+      },
+      {
+        "time": "135ns",
+        "direction": "write",
+        "addr": "32'h00001018",
+        "data": "32'h000000de",
+        "has_error": false,
+        "pstrb": "4'hf",
+        "pprot": "3'h0",
+        "security": "secure"
+      },
+      {
+        "time": "155ns",
+        "direction": "read",
+        "addr": "32'h0000101c",
+        "data": "32'h000000f0",
+        "has_error": true,
+        "pstrb": "4'hf",
+        "pprot": "3'h0",
+        "security": "secure"
+      }
     ]
   },
   "error": null

@@ -4,6 +4,7 @@
 #include "waveform_action_error_helpers.h"
 
 #include "core/npi/time_contract.h"
+#include "waveform/ahb/ahb_analyzer.h"
 #include "waveform/apb/apb_analyzer.h"
 #include "waveform/axi/axi_analyzer.h"
 
@@ -48,6 +49,11 @@ public:
                 !xdebug_waveform::g_apb_analyzer.last_cache_error().empty()) {
                 return make_analysis_cache_error(
                     xdebug_waveform::g_apb_analyzer.last_cache_error());
+            }
+            if (options_.cache_error == TypedWaveformCacheError::Ahb &&
+                !xdebug_waveform::g_ahb_analyzer.last_cache_error().empty()) {
+                return make_analysis_cache_error(
+                    xdebug_waveform::g_ahb_analyzer.last_cache_error());
             }
             if (options_.cache_error == TypedWaveformCacheError::Axi &&
                 !xdebug_waveform::g_axi_analyzer.last_cache_error().empty()) {

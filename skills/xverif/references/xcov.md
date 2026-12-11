@@ -20,24 +20,40 @@ tools/xcov --stdio-loop
 tools/xcov_lsf --json -  # 仅无 MCP 且必须经 LSF 时
 ```
 
+## 后端
+
+`tools/xcov` 由 `XVERIF_XCOV_BACKEND` 选择实现，公共 `xcov.v1` envelope/schema/XOUT 不变：
+
+| 取值 | 实现 | 读取 | exclusion | 依赖 |
+| --- | --- | --- | --- | --- |
+| `ucapi`（默认） | C++ `xcov/bin/xcov` | UCAPI 直接读 VDB | UCAPI `covdb_*` | Verdi UCAPI runtime/license |
+| `urg`（显式旧路径） | Python `xcov/xcov` | 固定 URG summary/text report | pynpi `cov` | URG + Python NPI/license |
+
+默认 `ucapi` 需要自行构建 C++ 二进制并安装 Verdi/UCAPI，仓库不分发 UCAPI 源码或库。
+`ucapi` 二进制不存在时 `tools/xcov` 直接报错，不自动切 Python。构建：`make -C xcov`。
+C++/UCAPI 不启动 URG 子进程、不 import pynpi；显式 `urg` 路径使用 URG，详细 URG/pynpi
+说明仅适用 `XVERIF_XCOV_BACKEND=urg`。
+
 一个 native stdio-loop 最多一个 live xcov session；需要多个 VDB session 时，由 MCP 或
 `xcov_lsf` 内部 manager 为每个 session 启动独立 loop（LSF 下即独立 `bsub -I` job）。
 
 本文件只讲原生 `xcov.v1` JSON envelope。MCP tool 参数和 MCP session 请使用
 `xverif-mcp`；SDK-free LSF 的同 envelope 入口见 `xverif-admin`。
 
-普通 coverage 查询与三类 gap 导出固定使用 URG，不加载 NPI。只有 exclusion
-处理才惰性加载 pynpi、打开 VDB 并执行必要遍历；真实 exclusion 需要 Synopsys
-license，受限沙箱内 license 可能不可达。
+显式 `urg` 后端使用固定 URG summary/text report 读取 coverage，并仅在 exclusion 时惰性
+加载 pynpi、打开 VDB；受限沙箱内 license 可能不可达。默认 `ucapi` 后端
+（`XVERIF_XCOV_BACKEND=ucapi`）直接打开 VDB 读取 coverage 并处理 exclusion，不启动 URG、
+不加载 pynpi，但任何 coverage 或 exclusion 操作都需要可用的 Verdi UCAPI runtime/license。
 
-离线 Python 自定义 coverage 报告也使用 x-npi 的 `x_npi.urg`：固定命令为
+离线 Python 自定义 coverage 报告（无论 xcov 后端）可使用 x-npi 的 `x_npi.urg`：固定命令为
 `$VCS_HOME/bin/urg -full64 -dir <vdb> -report <staging> -xml_verbose -format text -show summary`，
 已有 exclusion 时只追加 `-elfile <el>`。Python NPI coverage wrapper 没有 bulk summary，必须按
 instance/metric/object/bin 全树遍历且容易重复计入 aggregate/leaf，因此不再用于 coverage read。
 x-npi 的 NPI coverage helper 只保留 exclusion target 遍历和 EL load/set/save/unload；CSV→EL
 内建 indexed resolver，不依赖项目模块或 xcov。code/assertion 按 scope+metric 裁剪，functional
-受 pynpi 限制扫描该类全树；每个非空 kind 固定预检、应用两遍，不按 CSV 行重扫。CSV reason
-是 sidecar，原生 EL 无法无损转换回带 reason 的 CSV。`+` 仅能用于 URG help 明确声明的 metric
+受 pynpi 限制扫描该类全树；每个非空 kind 固定预检、应用两遍，不按 CSV 行重扫。Python/NPI
+路径的 CSV reason 是 sidecar，不能从 EL 补回；C++/ucapi 路径会解析 EL Format v2 的
+`ANNOTATION`，但 Block 源码行号/URG full name 仍可能不可恢复。`+` 仅能用于 URG help 明确声明的 metric
 list（如 `-show brief line+cond`），不能写成 `-show summary+tests` 组合多个信息类别。
 
 ## Exclusion 关键生命周期
@@ -62,9 +78,10 @@ Coverage 分析和 exclusion 的标准顺序：
 7. 调用 `exclude.csv.export` 原子合并 reason-bearing CSV；随后调用 `export.exclude` 保存 EL。
 8. 确认 CSV 和 EL 均成功落盘后，才允许关闭 session。
 
-EL 不保存 reason。从 EL 加载的既有 exclusion 无法补回原因；`exclude.csv.export` 会明确告警，
-并只导出当前 session 中已知 reason 且具有可移植 CSV 身份的条目。CSV 是 reason 的持久化来源，
-EL 是 Synopsys 原生 exclusion 状态的持久化来源，两者都应在关闭前导出。
+EL 没有独立的 reason 字段。C++/ucapi 后端会从 EL 文本的 `ANNOTATION` 恢复 code/assert/
+functional/container 行；Python/NPI 路径仍把 EL 导入视为没有 reason。没有 `ANNOTATION` 的
+条目通过 `el_reason_unknown=true` 告警且不写 CSV。CSV 是 reason 的持久化来源，EL 是
+Synopsys 原生 exclusion 状态的持久化来源，两者都应在关闭前导出。
 `export.exclude.summary.native_entry_count_known=false` 表示当前 NPI save 接口不能返回 EL 内
 原生条目数；不要把 `session_reason_record_count` 或 `loaded_el_file_count` 解释为排除条目数。
 
@@ -82,18 +99,21 @@ assert summary：
 {"api_version":"xcov.v1","action":"assert.summary","target":{"session_id":"cov0"}}
 ```
 
-code coverage export（首次读取同一 VDB/selection/EL 时生成并缓存固定 URG summary；
-后续命中缓存，不再次调用 URG）：
+code coverage export（默认 `ucapi` 直接经 UCAPI 读取；显式 `urg` 后端首次读取同一
+VDB/selection/EL 时生成并缓存固定 URG summary）：
 
 ```json
 {"api_version":"xcov.v1","action":"export.code_coverage","target":{"session_id":"cov0"},"args":{"scopes":["uart_tb.u_uart"],"metrics":["line","toggle"],"output":{"path":"coverage_artifacts"}}}
 ```
 
-按导出 gap 添加 exclusion；每个条目必须单独给出原因：
+按导出 gap 的 `coverage_ref` 添加 exclusion；每个条目必须单独给出原因：
 
 ```json
-{"api_version":"xcov.v1","action":"exclude.add","target":{"session_id":"cov0"},"args":{"exports":[{"path":"/abs/path/branch.json","items":[{"gap_id":"B0001","reason":"规格禁止该模式组合"},{"gap_id":"B0002","reason":"该分支仅用于失效保护"}]}]}}
+{"api_version":"xcov.v1","action":"exclude.add","target":{"session_id":"cov0"},"args":{"coverage_refs":[{"coverage_ref":"xcovref.v1:<sha256>","reason":"规格禁止该模式组合"}]}}
 ```
+
+`exports` 形式在 `ucapi` 与显式 `urg` 后端均支持；优先使用结构化 `exports`，需要稳定
+单对象身份时使用 `coverage_refs`。
 
 关闭 session 前先导出 reason-bearing CSV，再导出原生 EL：
 
@@ -167,16 +187,19 @@ assert export（输出目录内保留 `asserts.txt`，并生成 `assert.json`、
   的 `0/1` 同样直接表示 false/true 分支。
 - fsm 使用 `xcov.code_coverage.fsm.v2`：实例内不同 FSM 分段输出，每段先给出 transition
   coverage，再以 `gap_id/kind/object/at` 表格逐行列出 state、transition 或 sequence 缺口。
-- `exclude.add.args.exports` 接受 metric JSON 绝对路径及 `items` 数组；每项必须包含
+- Python 参考后端的 `exclude.add.args.exports` 接受 metric JSON 绝对路径及 `items` 数组；每项必须包含
   `gap_id` 和非空 `reason`。JSON 只包含 `xcov.urg_semantic.v1` 语义身份，导出阶段
   不启动 NPI。真正执行 `exclude.add` 时先用 URG hierarchy 拒绝未知 scope，再惰性
   打开 NPI 并做必要遍历，将所选语义 gap 唯一解析为临时 target；非 FSM 失败整批回滚，
   只有 FSM 允许返回明确的 `partial_success` 和逐 gap 失败原因。
-- `exports` 支持 code、assert 与 functional 的结构化 JSON；不持久化 NPI handle、
+- `ucapi` 与显式 `urg` 后端都支持 `exports`，返回 code、assert 与 functional 的结构化
+  JSON；需要稳定单对象身份时使用 `coverage_refs`。不持久化 NPI handle、
   traversal path 或数据库内部唯一 ID。旧 artifact 对应的对象若已被排除并从 NPI score
   视图隐藏，应重新导出当前 gap，不能绕过 wrapper 调低层 `handle_by_name` 猜测对象。
   不要构造或发送已删除的 `args.selectors`。`coverage_ref` 只在生成它的 session 内有效。
 - 容器 action 全部先预检再原子设置。递归 instance 的 reason 展开为 exact target metadata；
+  默认策略下每个 exact instance 一次 instance-level report-time status 设置，EL 为
+  `ANNOTATION:` + `INSTANCE:`（不保证逐 leaf object 行）；strict 仍逐 leaf 预检。
   remove 只按已记录 ownership 移除，不根据当前 XML 重新扩大范围。同一 exact target 若被不同
   reason 或 expansion root 请求，返回 `TARGET_OWNERSHIP_CONFLICT`。
 - `container_exclusions.csv` 是可选第四份 sidecar，保存 instance/group/point/cross exact target；
@@ -194,8 +217,11 @@ assert export（输出目录内保留 `asserts.txt`，并生成 `assert.json`、
 
 ## 排障
 
-- 普通查询失败：检查 URG、VDB 和固定六件套错误，不要切换到 NPI fallback。
-- URG summary 默认缓存于 `.xverif/xcov/cache/urg-summary`；可用
+- 普通查询失败：先确认当前后端。默认 `ucapi` 检查 `xcov/bin/xcov`、Verdi UCAPI
+  runtime/license 与 VDB；显式 `urg` 检查 URG、VDB 和固定六件套。不要自动切换后端或转
+  NPI fallback。
+- 以下 URG cache/LSF 条目仅适用显式 `XVERIF_XCOV_BACKEND=urg`。URG summary 默认缓存于
+  `.xverif/xcov/cache/urg-summary`；可用
   `XVERIF_XCOV_CACHE_DIR` 指定共享可见的绝对缓存根。`session.status` 的
   `cached_indexes.state/key/hit/urg_execution` 可区分尚未读取、cold miss、warm hit 与
   direct/LSF job；warm hit 的 `submitted=false`。
@@ -218,3 +244,12 @@ assert export（输出目录内保留 `asserts.txt`，并生成 `assert.json`、
 - action 参数不确定：先用原生 `actions` 和 `schema` action 查询。
 - 大结果：设置 limit，必要时 `overflow:"to_file"` 或 output path。
 - MCP/LSF/session 问题：改用 `xverif-mcp` 对应 troubleshooting。
+
+## 已知限制
+
+- `exclude.add exports` 在 `ucapi` 与显式 `urg` 后端均支持；外部 loaded EL 回灌依赖 source
+  EL 仍存在，否则返回 `EXCLUSION_RESOLVE_FAILED`。
+- loaded EL 重放会复活 EL 中已有 exclusion（Python 同行为）；EL 源文件删除后 reload
+  可能丢失该文件贡献；多 family remove 存在 O(K²) 重放；0-coverable instance 的
+  add/remove 不对称；事务级 baseline 在 TMPDIR 不可用时 fail-closed。
+- 完整清单以 `doc/agents/xcov-ucapi-plan-v2.md` 的“剩余已知限制”为准。

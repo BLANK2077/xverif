@@ -13,6 +13,7 @@ from xcov.backend import NpiCoverageBackend
 from xcov.errors import XcovError
 from xcov.exclusions_csv import (
     format_document,
+    format_directory,
     parse_directory,
     parse_document,
     resolve_documents,
@@ -79,7 +80,7 @@ def _npi_dispatcher(policy: str = "default") -> Dispatcher:
         "target": {"vdb": vdb},
         "args": {"name": "cov", "exclusion_policy": policy},
     })
-    assert response["ok"] is True, response
+    assert response["ok"] is True, response.get("error")
     _NPI_DISPATCHER = dispatcher
     return dispatcher
 
@@ -415,8 +416,12 @@ response = dispatcher.dispatch({
 })
 print("XCOV_TEST_RESULT=" + json.dumps(response))
 '''
+    package_dir = str(Path(__file__).resolve().parents[1])
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, (package_dir, env.get("PYTHONPATH"))))
     result = subprocess.run(
         [sys.executable, "-c", script, _exclusion_vdb()],
+        env=env,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -480,13 +485,17 @@ def test_csv_compile_publishes_four_files_and_loads_union(tmp_path, monkeypatch)
             "allow_absolute_path": True,
         },
     )
-    assert response["ok"] is True, response
+    assert response["ok"] is True, response.get("error")
     assert {path.name for path in output.iterdir()} == {
         "code.el",
         "functional.el",
         "assertion.el",
         "container.el",
     }
+    session = dispatcher.sessions.get("cov")
+    assert session._el_dirty
+    working_el = session.ensure_el_ready()
+    assert working_el and Path(working_el).stat().st_size > 0
 
 
 def test_csv_apply_resolves_and_returns_setter_outcomes(tmp_path):
@@ -498,12 +507,16 @@ def test_csv_apply_resolves_and_returns_setter_outcomes(tmp_path):
         "exclude.csv.apply",
         {"directory": str(root)},
     )
-    assert response["ok"] is True, response
+    assert response["ok"] is True, response.get("error")
     assert [row["status"] for row in response["data"]["items"]] == [
         "changed",
         "changed",
         "changed",
     ]
+    session = dispatcher.sessions.get("cov")
+    assert session._el_dirty
+    working_el = session.ensure_el_ready()
+    assert working_el and Path(working_el).stat().st_size > 0
 
 
 def test_csv_compile_failure_does_not_publish_partial_artifacts(tmp_path, monkeypatch):
@@ -593,3 +606,92 @@ def test_exclusion_action_xout_is_human_readable(tmp_path):
     output = render_xout(response)
     assert "summary:\n" in output
     assert "pointer\tkind\tvalue" not in output
+
+def test_format_directory_check_write_and_idempotent(tmp_path):
+    root = tmp_path / "coverage_exclusions"
+    _write_csvs(root)
+    before = {
+        path.name: path.read_bytes()
+        for path in root.glob("*.csv")
+    }
+    checked = format_directory(str(root), write=False)
+    assert {item["status"] for item in checked} <= {"needs_format", "current"}
+    assert {
+        path.name: path.read_bytes()
+        for path in root.glob("*.csv")
+    } == before
+
+    written = format_directory(str(root), write=True)
+    assert any(item["status"] == "formatted" for item in written)
+    for path in root.glob("*.csv"):
+        content = path.read_text(encoding="utf-8")
+        assert "\r\n" not in content
+
+    current = format_directory(str(root), write=True)
+    assert all(item["status"] == "current" for item in current)
+
+def test_csv_validate_reports_object_errors_and_truncation(tmp_path):
+    root = tmp_path / "coverage_exclusions"
+    _write_csvs(root)
+    code = root / "code_exclusions.csv"
+    code.write_text(
+        code.read_text(encoding="utf-8")
+        + "".join(
+            f"top,line,{99990 + index},,,unreachable\n"
+            for index in range(12)
+        ),
+        encoding="utf-8",
+    )
+
+    response = _request(
+        _dispatcher(),
+        "exclude.csv.validate",
+        {"directory": str(root)},
+    )
+    assert response["ok"] is True, response.get("error")
+    summary = response["summary"]
+    assert summary["total_count"] >= 11
+    assert summary["returned_count"] == 10
+    assert summary["response_truncated"] is True
+    assert summary["truncation_scopes"] == ["data.items"]
+    assert len(response["data"]["items"]) == 10
+
+
+def test_format_directory_check_write_and_idempotent(tmp_path):
+    root = tmp_path / "coverage_exclusions"
+    _write_csvs(root)
+    before = {
+        path.name: path.read_bytes()
+        for path in root.glob("*.csv")
+    }
+    checked = format_directory(str(root), write=False)
+    assert {item["status"] for item in checked} <= {"needs_format", "current"}
+    assert {
+        path.name: path.read_bytes()
+        for path in root.glob("*.csv")
+    } == before
+
+    written = format_directory(str(root), write=True)
+    assert any(item["status"] == "formatted" for item in written)
+    for path in root.glob("*.csv"):
+        content = path.read_text(encoding="utf-8")
+        assert "\r\n" not in content
+
+    current = format_directory(str(root), write=True)
+    assert all(item["status"] == "current" for item in current)
+
+def test_exclude_add_stale_reference_rolls_back_atomically():
+    dispatcher = _dispatcher()
+    stale = "xcovref.v1:" + "0" * 64
+    response = _request(
+        dispatcher,
+        "exclude.add",
+        {"coverage_refs": [{"coverage_ref": stale, "reason": "stale"}]},
+    )
+    assert response["ok"] is False
+    error = response["error"]
+    assert error["code"] == "EXCLUSION_APPLY_FAILED"
+    assert error["detail.atomic_result"] == "none_applied"
+    assert error["detail.rollback_performed"] is True
+    assert error["detail.successful_count"] == 0
+

@@ -15,10 +15,11 @@ agent / MCP client
   └─ xverif-mcp（MCP stdio server，长驻；拥有若干 managed session）
        ├─ direct: tools/xdebug|x|cov --stdio-loop（独立进程组）
        │    └─ xdebug detached engine（setsid，持有 FSDB/NPI 句柄）
-       └─ lsf:    bsub -I ... --stdio-loop（独立进程组 + LSF job，带 -W）
-  └─ xdebug_lsf / xcov_lsf（SDK-free CLI，短命）
+       ├─ lsf:    bsub -I ... --stdio-loop（独立进程组 + LSF job，带 -W）
+       └─ slurm:  salloc ... -- xdebug|x|cov --stdio-loop（独立进程组 + Slurm job，带 -t）
+  └─ xdebug_lsf / xcov_lsf / xdebug_slurm / xcov_slurm（SDK-free CLI，短命）
        └─ manager（UDS 守护进程，start_new_session，idle 后退出）
-            └─ 同上的 direct/LSF loop
+            └─ 同上的 direct/LSF/Slurm loop
   └─ 原生 CLI（tools/xdebug、tools/xcov）one-shot：不经过 loop
 ```
 
@@ -28,18 +29,20 @@ agent / MCP client
 
 ## 2. timeout 清单
 
-### 2.1 MCP 层（`xverif_mcp/src/xverif_loop/config.py:91-109`）
+### 2.1 MCP 层（`xverif_mcp/src/xverif_loop/config.py`）
 
 | 名称 | 环境变量 | 默认 | 作用 | 超时后 |
 | --- | --- | --- | --- | --- |
 | one-shot CLI | `XVERIF_MCP_TIMEOUT_SEC` | 360s | xbit/xentry/xloc/xsva 与 xdebug/xcov resource-free one-shot | `terminate_process_group`：SIGTERM → 5s → SIGKILL（整组），返回 `XVERIF_TOOL_TIMEOUT` |
-| session open | `XVERIF_MCP_STARTUP_TIMEOUT_SEC` | 180s | loop ready envelope + native `session.open` | `abort()` → 进程组终止 + bkill；返回 `SESSION_OPEN_FAILED`（LSF 下 `scheduler.status=startup_timeout`） |
-| query | `XVERIF_MCP_REQUEST_TIMEOUT_SEC` | 360s | 已 open session 的每次 query | `abort()` → 终止 + bkill；返回 `SESSION_LOST` |
-| close | `XVERIF_MCP_CLOSE_TIMEOUT_SEC` | 30s | `session.close`、`stdio.quit`（用其 1/2） | 继续走 terminate+bkill；结果不完整时 `SESSION_CLEANUP_PARTIAL_FAILURE` + tombstone |
-| bkill | `XVERIF_MCP_BKILL_TIMEOUT_SEC` | 30s | `bkill` 子进程 | `LauncherTerminationError` → `cleanup_partial`/`orphan_suspected` tombstone |
+| session open | `XVERIF_MCP_STARTUP_TIMEOUT_SEC` | 180s | loop ready envelope + native `session.open` | `abort()` → 进程组终止 + bkill/scancel；返回 `SESSION_OPEN_FAILED`（scheduler 下 `status=startup_timeout`） |
+| query | `XVERIF_MCP_REQUEST_TIMEOUT_SEC` | 360s | 已 open session 的每次 query | `abort()` → 终止 + bkill/scancel；返回 `SESSION_LOST` |
+| close | `XVERIF_MCP_CLOSE_TIMEOUT_SEC` | 30s | `session.close`、`stdio.quit`（用其 1/2） | 继续走 terminate+bkill/scancel；结果不完整时 `SESSION_CLEANUP_PARTIAL_FAILURE` + tombstone |
+| bkill | `XVERIF_MCP_BKILL_TIMEOUT_SEC` | 30s | LSF `bkill` 子进程 | `LauncherTerminationError` → `cleanup_partial`/`orphan_suspected` tombstone |
+| scancel | `XVERIF_MCP_SCANCEL_TIMEOUT_SEC` | 30s | Slurm `scancel` / `squeue` 核验子进程 | 同 bkill；核验窗口内仍存活则 `scheduler.status=still_present` |
 | LSF session wall time | `XVERIF_LSF_SESSION_WALL_TIME_SEC` | 7200s（→ `-W 120`） | 提交给 LSF 的 runtime limit | LSF 终止 job，客户端看到 loop 提前退出（`SESSION_LOST`/`startup_rejected`） |
+| Slurm session wall time | `XVERIF_SLURM_SESSION_WALL_TIME_SEC` | 7200s（→ `-t 120`） | 提交给 Slurm 的 runtime limit | Slurm 结束 job，客户端看到 loop 提前退出 |
 
-### 2.2 SDK-free wrapper / manager（`XVERIF_LOOP_*`，由 `XVERIF_LSF_CLI_*` 映射）
+### 2.2 SDK-free wrapper / manager（`XVERIF_LOOP_*`，由 `XVERIF_LSF_CLI_*` / `XVERIF_SLURM_CLI_*` 映射）
 
 | 名称 | 环境变量 | 默认 | 说明 |
 | --- | --- | --- | --- |
@@ -47,6 +50,8 @@ agent / MCP client
 | manager idle | `XVERIF_LSF_CLI_IDLE_TIMEOUT_SEC` | 5s | 三个条件同时满足才退出：idle 到期 + 无 in-flight 请求 + 无 live/unresolved session；**有 live session 时永不退出** |
 | manager 启动 | `XVERIF_LSF_CLI_STARTUP_TIMEOUT_SEC` | 180s | 等待 manager 写 `READY\n`；失败走有界 killpg 阶梯 |
 | LSF session wall time | `XVERIF_LSF_SESSION_WALL_TIME_SEC` | 7200s | 与 MCP 共用，提交为 `-W <分钟>` |
+| Slurm session wall time | `XVERIF_SLURM_SESSION_WALL_TIME_SEC` | 7200s | 与 MCP 共用，提交为 `-t <分钟>` |
+| Slurm 阶段超时 | `XVERIF_SLURM_CLI_STARTUP/REQUEST/CLOSE/SCANCEL_TIMEOUT_SEC` | 180/360/30/30 | 与 MCP 走同一 `RuntimeConfig` 代码路径；Slurm 不启用 LSF 的 env 指纹/JSON |
 
 ### 2.3 native xdebug（C++，`xdebug/src/core/common/env_config.cpp`）
 
@@ -65,31 +70,33 @@ agent / MCP client
 
 | 名称 | 环境变量 | 默认 | 超时后 |
 | --- | --- | --- | --- |
-| URG 启动 | `XVERIF_XCOV_URG_STARTUP_TIMEOUT_SEC` | 120s | `bkill <job_id>`/`bkill -J` + 本地 bsub 进程组 killpg |
-| URG 运行 | `XVERIF_XCOV_URG_RUN_TIMEOUT_SEC` | 600s | direct：整组 SIGTERM→5s→SIGKILL，`scheduler.cleanup` 记录结果；LSF：bkill + killpg |
-| URG wall time | `XVERIF_XCOV_URG_WALL_TIME_SEC` | 7200s（→ `-W 120`） | 内层 `bsub -K` job 的 LSF runtime limit |
+| URG 启动 | `XVERIF_XCOV_URG_STARTUP_TIMEOUT_SEC` | 120s | LSF：`bkill <job_id>`/`bkill -J` + bsub 进程组 killpg；Slurm：`scancel` + salloc 进程组 killpg |
+| URG 运行 | `XVERIF_XCOV_URG_RUN_TIMEOUT_SEC` | 600s | direct：整组 SIGTERM→5s→SIGKILL；LSF：bkill + killpg；Slurm：scancel + killpg + `squeue` 核验 |
+| URG wall time | `XVERIF_XCOV_URG_WALL_TIME_SEC` | 7200s（→ `-W 120` / `-t 120`） | 内层 `bsub -K` / `salloc` job 的 runtime limit |
 | cache 构建权等待 | 无（硬编码） | 300s | 抛 `XCOV_CACHE_CLAIM_TIMEOUT`，不杀持锁者 |
 | cache 陈旧隔离 | `ABANDONED_STAGING_SECONDS` | 24h | claim/staging 移入 `quarantine/` 或删除 |
 
 ### 2.5 硬编码但不属于 timeout 的常量
 
-`JsonlProcess.terminate` 的 5s+5s、`_run_bkill` 的 `bkill_timeout_sec`、`bkill` 自身的 30s、
+`JsonlProcess.terminate` 的 5s+5s、`_run_bkill`/`_run_scancel` 的 timeout、`bkill`/`scancel` 子进程 30s、Slurm `squeue -h -j <id> -o %i` 核验窗口、
 xdebug helper 的 200ms grace、`xdebug log bundle` 的 30s、`mcp_ssh` 的 `ConnectTimeout=10`
 （连接后无 keepalive、无整体超时）。
 
-## 3. `-W`：唯一的硬杀兜底
+## 3. `-W` / `-t`：调度器侧硬杀兜底
 
-- 变量：`XVERIF_LSF_SESSION_WALL_TIME_SEC`（session job，MCP 与 SDK-free 共用）与
-  `XVERIF_XCOV_URG_WALL_TIME_SEC`（内层 URG job），单位**秒**，默认 7200。
-- 语义：无首尾空白的有限正数，上限 31536000（一年），向上取整到 LSF `-W` 的分钟粒度
-  （7200 → `-W 120`）。不提供 `off`/无限语法；需要更长会话时显式调大数值。
-- 隔离：`XVERIF_LSF_BSUB` 自带 `-W` 时 MCP 提交与 xcov URG 都 fail-closed，禁止静默双写。
+- 变量：`XVERIF_LSF_SESSION_WALL_TIME_SEC` / `XVERIF_SLURM_SESSION_WALL_TIME_SEC`（session job，
+  MCP 与 SDK-free 共用）与 `XVERIF_XCOV_URG_WALL_TIME_SEC`（内层 URG job），单位**秒**，默认 7200。
+- 语义：无首尾空白的有限正数，上限 31536000（一年），向上取整到分钟粒度
+  （7200 → LSF `-W 120` / Slurm `-t 120`）。不提供 `off`/无限语法；需要更长会话时显式调大数值。
+- 隔离：`XVERIF_LSF_BSUB` 自带 `-W`、`XVERIF_SLURM_SALLOC` 自带 `-t/-p/-J/-N/-n/--` 时
+  MCP 提交与 xcov URG 都 fail-closed，禁止静默双写。
 - 可观测：session record 发布 `scheduler.requested/effective.wall_time_sec` 与
   `scheduler.submitted.wall_time_minutes`；URG 发布 `scheduler.wall_time_minutes`。
-- 为什么必须有：见第 4 节「硬杀路径」——本地清理链需要调停者存活，`-W` 是唯一在调停者
-  被 SIGKILL 后仍能回收 LSF 资源的机制。
-- **未实测**：本机无 LSF，`-W` 在站点 interactive 队列/esub 上的接受度、到期后的结束帧
-  文本与 bsub 退出码尚未实测；目前不对结束帧做字符串映射，只保留通用错误 + 结构化字段。
+- 为什么必须有：见第 4 节「硬杀路径」——本地清理链需要调停者存活，`-W`/`-t` 是唯一在调停者
+  被 SIGKILL 后仍能回收调度器资源的机制。
+- **未实测**：本机无真实站点的 LSF interactive 队列/esub 与 Slurm partition/QOS 策略；
+  `-W`/`-t` 的接受度、到期结束帧文本与退出码未在站点实测；目前不对结束帧做字符串映射，
+  Slurm 清理额外用 `squeue` 核验，避免把 `scancel` 的 0 退出码当成已清除。
 
 ## 4. 进程所有权与孤儿边界
 
@@ -99,7 +106,7 @@ xdebug helper 的 200ms grace、`xdebug log bundle` 的 30s、`mcp_ssh` 的 `Con
 | --- | --- | --- |
 | 正常 | stdin EOF、正常退出、显式 close | MCP lifespan + `atexit` → `close_all`；manager `_shutdown_cleanup` → `close_all` |
 | 信号 | SIGTERM | MCP：handler 起 daemon 线程执行有界 `close_all`（预算 `close_timeout + bkill_timeout`，默认 60s，上限 300s）后 `os._exit(128+15)`；manager：handler 置 `_stop` 让 accept 循环退出 → `finally` 清理，另有无条件 watchdog |
-| 硬杀 | SIGKILL、OOM、终端断连 | 本地清理**不会**执行。LSF：由 `-W` 兜底；direct：loop 读到 stdin EOF 自行退出；detached engine：`XDEBUG_SESSION_IDLE_TIMEOUT_SEC`（默认 24h）或后续 `session.gc` |
+| 硬杀 | SIGKILL、OOM、终端断连 | 本地清理**不会**执行。LSF：由 `-W` 兜底；Slurm：由 `-t` 兜底；direct：loop 读到 stdin EOF 自行退出；detached engine：`XDEBUG_SESSION_IDLE_TIMEOUT_SEC`（默认 24h）或后续 `session.gc` |
 
 ### 4.2 终止语义（必须 fail-closed）
 

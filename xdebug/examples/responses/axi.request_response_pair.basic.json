@@ -42,20 +42,39 @@
       "orphan_r_beat_count": 0,
       "response_dependency_violation_count": 0
     },
-    "transactions": [{
-      "direction": "write", "latency": "40ns", "phase_order": "w_before_aw",
-      "response_dependency_violation": false, "match_time": "100ns",
-      "address": {
-        "channel": "aw", "handshake_time": "100ns",
-        "addr": "32'h000000f0", "id": "4'h1",
-        "len": "8'h00", "size": "3'h2", "burst": "2'h1"
-      },
-      "data": {
-        "channel": "w", "first_handshake_time": "90ns", "last_handshake_time": "110ns",
-        "beat_count": 1, "expected_beat_count": 1
-      },
-      "response": {"channel": "b", "handshake_time": "140ns", "resp": "2'h0"}
-    }]
+    "transactions": [
+      {
+        "direction": "write",
+        "latency": "40ns",
+        "phase_order": "w_before_aw",
+        "response_dependency_violation": false,
+        "match_time": "100ns",
+        "address": {
+          "channel": "aw",
+          "handshake_time": "100ns",
+          "addr": "32'h000000f0",
+          "id": "4'h1",
+          "len": "8'h00",
+          "size": "3'h2",
+          "burst": "2'h1"
+        },
+        "data": {
+          "channel": "w",
+          "first_handshake_time": "90ns",
+          "last_handshake_time": "110ns",
+          "beat_count": 1,
+          "expected_beat_count": 1
+        },
+        "response": {
+          "channel": "b",
+          "handshake_time": "140ns",
+          "resp": "2'h0"
+        },
+        "security": "secure",
+        "privileged": "privileged",
+        "instruction": "data"
+      }
+    ]
   },
   "error": null
 }

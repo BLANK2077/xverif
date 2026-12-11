@@ -1,0 +1,37 @@
+{
+  "name": "ahb_vip_real",
+  "kind": "synthetic-vip",
+  "top": "ahb_vip_fixture_top",
+  "interface": "ahb_vip_fixture_top.ahb_if",
+  "testcase": "ahb_vip_test",
+  "seed": 11,
+  "resources": {
+    "fsdb": "out/regression/test/ahb_vip_test/waves.fsdb",
+    "daidir": "out/regression/build/simv.daidir",
+    "simulation_log": "out/regression/test/ahb_vip_test/sim.log"
+  },
+  "expected": {
+    "total_transfers": 5000,
+    "writes": 2508,
+    "reads": 2492,
+    "errors": 27,
+    "total_wait_cycles": 64,
+    "wait_cycles": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "required_env": [
+    "SVT_AMBA_VIP_HOME",
+    "SVT_COMMON_HOME",
+    "DESIGNWARE_HOME"
+  ],
+  "performance": {
+    "build_sec": 82,
+    "sim_time_ns": 101935,
+    "fsdb_bytes": 109031,
+    "fsdb_max_bytes": 5242880
+  }
+}

@@ -4,7 +4,7 @@
   "title": "verify.conditions response",
   "description": "Verify multiple conditions at one sampled time.",
   "x-description-zh": "在单个时间验证条件集合。",
-  "x-output_notes": "verify.conditions 成功响应的 summary 字段为 summary.all_passed, summary.condition_count, summary.execution_ok, summary.failed, summary.passed, summary.time, summary.unknown, summary.value_width_complete, summary.verdict, summary.width_diagnostics；data 字段为 data.checks, data.clock_context。未知字段会被拒绝。",
+  "x-output_notes": "verify.conditions 成功响应的 summary 字段为 summary.all_passed, summary.condition_count, summary.entry_offset_count, summary.execution_ok, summary.failed, summary.offset, summary.passed, summary.time, summary.unknown, summary.value_width_complete, summary.verdict, summary.width_diagnostics；data 字段为 data.checks, data.clock_context, data.origin_times。未知字段会被拒绝。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -98,6 +98,12 @@
               "signal"
             ]
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/offsetEcho"
+        },
+        "entry_offset_count": {
+          "type": "integer"
         }
       },
       "additionalProperties": false,
@@ -123,6 +129,16 @@
         },
         "clock_context": {
           "$ref": "#/$defs/clockContext"
+        },
+        "origin_times": {
+          "type": "object",
+          "minProperties": 1,
+          "x-dynamic-map": true,
+          "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
       "additionalProperties": false,
@@ -1868,6 +1884,12 @@
         },
         "bracket_complete": {
           "type": "boolean"
+        },
+        "edge_semantics": {
+          "enum": [
+            "strict",
+            "level1"
+          ]
         }
       },
       "additionalProperties": false,
@@ -2504,6 +2526,46 @@
         }
       ]
     },
+    "offsetEcho": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "enum": [
+            "cycle",
+            "time"
+          ]
+        },
+        "cycles": {
+          "type": "integer"
+        },
+        "clock": {
+          "type": "string",
+          "minLength": 1
+        },
+        "edge": {
+          "enum": [
+            "posedge",
+            "negedge",
+            "dual"
+          ]
+        },
+        "duration": {
+          "type": "string",
+          "minLength": 1
+        },
+        "discouraged": {
+          "type": "boolean"
+        },
+        "suggestion": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit"
+      ]
+    },
     "verifyCheck": {
       "oneOf": [
         {
@@ -2746,6 +2808,12 @@
               "signal"
             ]
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/offsetEcho"
+        },
+        "entry_offset_count": {
+          "type": "integer"
         }
       },
       "additionalProperties": false,
@@ -2771,6 +2839,16 @@
         },
         "clock_context": {
           "$ref": "#/$defs/clockContext"
+        },
+        "origin_times": {
+          "type": "object",
+          "minProperties": 1,
+          "x-dynamic-map": true,
+          "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
       "additionalProperties": false,

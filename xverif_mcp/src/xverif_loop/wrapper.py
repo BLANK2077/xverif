@@ -21,6 +21,7 @@ from xverif_loop.config import (
     lsf_wall_time_minutes,
     repo_root,
     resolve_loop_wrapper_runtime_config,
+    slurm_wall_time_minutes,
 )
 from xverif_loop.logging import (
     StructuredLogger,
@@ -28,8 +29,7 @@ from xverif_loop.logging import (
     resolve_logger,
 )
 from xverif_loop.json_contract import strict_json_dumps, strict_json_loads
-from xverif_loop.lsf.bsub import BsubRunner
-from xverif_loop.sessions.launchers import LaunchConfig, LsfLauncher
+from xverif_loop.sessions.launchers import LaunchConfig, build_launcher
 from xverif_loop.sessions.session_manager import McpSessionManager
 from xverif_loop.xdebug_errors import (
     forbidden_native_session_error,
@@ -257,6 +257,7 @@ class LoopWrapperService:
         runtime: RuntimeConfig | None = None,
         logger: StructuredLogger | None = None,
         sdk_free_lsf_manager: bool = False,
+        sdk_free_scheduler_manager: bool | None = None,
     ) -> None:
         self.runtime = (
             runtime or resolve_loop_wrapper_runtime_config()
@@ -267,9 +268,16 @@ class LoopWrapperService:
         )
         self.logger = logger or resolve_logger(self.runtime)
         self.mode = self.runtime.backend
+        scheduler_manager = (
+            sdk_free_lsf_manager
+            if sdk_free_scheduler_manager is None
+            else sdk_free_scheduler_manager
+        )
+        self.sdk_free_scheduler_manager = scheduler_manager
+        self.sdk_free_lsf_manager = scheduler_manager
         lsf_environment_fingerprint = (
             os.environ.get("XVERIF_LSF_ENV_FINGERPRINT")
-            if sdk_free_lsf_manager
+            if scheduler_manager and self.mode == "lsf"
             else None
         )
         self.debug = McpSessionManager(
@@ -294,14 +302,13 @@ class LoopWrapperService:
             logger=self.logger,
             lsf_environment_fingerprint=lsf_environment_fingerprint,
         )
-        self.sdk_free_lsf_manager = sdk_free_lsf_manager
         self.logger.server("wrapper.service.init", True, launcher=self.mode)
         self.config_fingerprint = (
             os.environ.get("XVERIF_LSF_CLI_CONFIG_FINGERPRINT")
-            if sdk_free_lsf_manager
+            if scheduler_manager and self.mode == "lsf"
             else None
         )
-        if sdk_free_lsf_manager and self.config_fingerprint is not None:
+        if scheduler_manager and self.config_fingerprint is not None:
             self.logger.server(
                 "sdk_free.lsf_environment.loaded",
                 True,
@@ -341,7 +348,7 @@ class LoopWrapperService:
                 "pong": True,
                 "mode": self.mode,
             }
-            if self.sdk_free_lsf_manager:
+            if self.sdk_free_scheduler_manager:
                 result.update({
                     "config_fingerprint": self.config_fingerprint,
                     "has_live_or_unresolved_sessions": self.has_live_or_unresolved_sessions(),
@@ -349,7 +356,7 @@ class LoopWrapperService:
             return result
         if method == "server.shutdown":
             return {"ok": True, "shutdown": True}
-        if method == "server.shutdown_if_idle" and self.sdk_free_lsf_manager:
+        if method == "server.shutdown_if_idle" and self.sdk_free_scheduler_manager:
             if self.has_live_or_unresolved_sessions():
                 return _error(
                     "CONFIG_MISMATCH",
@@ -590,7 +597,7 @@ class LoopWrapperService:
     ) -> Json:
         backend = tool
         tool_bin = default_xdebug_bin() if tool == "xdebug" else default_xcov_bin()
-        launcher = LsfLauncher(BsubRunner(self.runtime.lsf_bsub_command))
+        launcher = build_launcher(self.runtime)
         alias = f"adhoc_{tool}_{uuid.uuid4().hex[:12]}"
         cfg = LaunchConfig(
             alias=alias,
@@ -598,17 +605,30 @@ class LoopWrapperService:
             tool_bin=tool_bin,
             runtime=self.runtime,
             backend=backend,
-            queue=self.runtime.session_queue,
-            resource=self.runtime.session_resource,
+            queue=(
+                self.runtime.session_queue
+                if self.runtime.backend == "lsf"
+                else self.runtime.slurm_session_partition
+            ),
+            resource=(
+                self.runtime.session_resource
+                if self.runtime.backend == "lsf"
+                else None
+            ),
             job_name=f"xverif_{alias}",
-            wall_time=lsf_wall_time_minutes(
-                self.runtime.lsf_session_wall_time_sec
+            wall_time=(
+                lsf_wall_time_minutes(self.runtime.lsf_session_wall_time_sec)
+                if self.runtime.backend == "lsf"
+                else slurm_wall_time_minutes(
+                    self.runtime.slurm_session_wall_time_sec
+                )
             ),
             startup_timeout_sec=self.runtime.startup_timeout_sec,
             logger=self.logger,
             lsf_environment_fingerprint=(
                 os.environ.get("XVERIF_LSF_ENV_FINGERPRINT")
-                if self.sdk_free_lsf_manager
+                if self.sdk_free_scheduler_manager
+                and self.runtime.backend == "lsf"
                 else None
             ),
         )
@@ -642,17 +662,20 @@ class LoopWrapperService:
                 pass
             response = transport
         except Exception as exc:
-            error_code = (
-                "LSF_ENV_MISMATCH"
-                if "LSF_ENV_MISMATCH" in str(exc)
-                else "LSF_STDIO_LOOP_FAILED"
-            )
+            if "LSF_ENV_MISMATCH" in str(exc):
+                error_code = "LSF_ENV_MISMATCH"
+            elif self.runtime.backend == "slurm":
+                error_code = "SLURM_STDIO_LOOP_FAILED"
+            else:
+                error_code = "LSF_STDIO_LOOP_FAILED"
             response = self._transport_error(
                 tool=tool,
                 request=request,
                 error={
                     "code": error_code,
-                    "message": f"temporary LSF stdio-loop failed: {exc}",
+                    "message": (
+                        f"temporary {self.runtime.backend} stdio-loop failed: {exc}"
+                    ),
                 },
             )
         finally:
@@ -1126,7 +1149,7 @@ def _required_str(params: Json, key: str) -> str:
 def server_main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Run the xverif SDK-free loop wrapper server")
     parser.add_argument("--socket", default=default_socket_path())
-    parser.add_argument("--backend", choices=("direct", "lsf"), default=None)
+    parser.add_argument("--backend", choices=("direct", "lsf", "slurm"), default=None)
     args = parser.parse_args(argv)
     if args.backend:
         os.environ["XVERIF_LOOP_BACKEND"] = args.backend

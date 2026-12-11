@@ -225,6 +225,30 @@ def _apb_config(manifest: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _ahb_config(manifest: dict[str, Any]) -> dict[str, Any]:
+    prefix = manifest["interface"]
+    config = {
+        name: prefix + ".slave_if[0]." + name
+        for name in (
+            "hready", "hresp", "hrdata",
+        )
+    }
+    config.update({
+        name: prefix + ".master_if[0]." + name
+        for name in ("haddr", "htrans", "hwrite", "hburst", "hsize",
+                     "hprot", "hnonsec", "hwdata")
+    })
+    config.update({
+        "clock": manifest["top"] + ".clk",
+        "reset": {
+            "signal": manifest["top"] + ".rst_n",
+            "polarity": "active_low",
+        },
+        "edge": "posedge",
+    })
+    return config
+
+
 def _axi_config(manifest: dict[str, Any]) -> dict[str, Any]:
     prefix = manifest["interface"]
     config = {
@@ -297,11 +321,15 @@ def test_analysis_cache_phase0_baseline(
     assert thresholds["schema"] == "xdebug.analysis-cache-thresholds.v1"
     assert thresholds["sample_count"] == SAMPLE_COUNT
     apb_resources = xverif_fixture("xdebug.apb_vip")
+    ahb_manifest = json.loads(
+        (xdebug_root / "testdata/waveform/ahb_vip_real/manifest.json").read_text()
+    )
     axi_resources = xverif_fixture("xdebug.axi_vip")
+    ahb_resources = xverif_fixture("xdebug.ahb_vip")
     stream_resources = xverif_fixture("xdebug.stream_v1")
 
     metrics: dict[str, dict[str, Any]] = {}
-    for protocol in ("apb", "axi", "stream"):
+    for protocol in ("apb", "ahb", "axi", "stream"):
         cold_ms: list[int] = []
         hot_ms: list[int] = []
         rss_delta_bytes: list[int] = []
@@ -313,6 +341,8 @@ def test_analysis_cache_phase0_baseline(
         for sample in range(SAMPLE_COUNT):
             if protocol == "apb":
                 fsdb = apb_resources / apb_manifest["resources"]["fsdb"]
+            elif protocol == "ahb":
+                fsdb = ahb_resources / ahb_manifest["resources"]["fsdb"]
             elif protocol == "axi":
                 fsdb = axi_resources / axi_manifest["runs"][0]["fsdb"]
             else:
@@ -324,6 +354,13 @@ def test_analysis_cache_phase0_baseline(
                 if protocol == "apb":
                     action = "apb.query"
                     args = {"name": "apb0", "direction": "all"}
+                    warmup_args = {
+                        "name": "__analysis_cache_validator_warmup__",
+                        "direction": "all",
+                    }
+                elif protocol == "ahb":
+                    action = "ahb.query"
+                    args = {"name": "ahb0", "direction": "all"}
                     warmup_args = {
                         "name": "__analysis_cache_validator_warmup__",
                         "direction": "all",
@@ -375,6 +412,11 @@ def test_analysis_cache_phase0_baseline(
                     _query(
                         cli_runner, "apb.config.load", target=target,
                         args={"name": "apb0", "config": _apb_config(apb_manifest)},
+                    )
+                elif protocol == "ahb":
+                    _query(
+                        cli_runner, "ahb.config.load", target=target,
+                        args={"name": "ahb0", "config": _ahb_config(ahb_manifest)},
                     )
                 elif protocol == "axi":
                     _query(
@@ -434,6 +476,7 @@ def test_analysis_cache_phase0_baseline(
     # A total of one scan per engine means every hot request, including the
     # Stream XOUT projection, added zero scanner invocations.
     assert metrics["apb"]["scanner_invocations"] == [1, 1, 1]
+    assert metrics["ahb"]["scanner_invocations"] == [1, 1, 1]
     assert metrics["axi"]["scanner_invocations"] == [1, 1, 1]
     assert metrics["stream"]["scanner_invocations"] == [1, 1, 1]
     for protocol, values in metrics.items():

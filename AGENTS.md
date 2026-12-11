@@ -187,4 +187,10 @@ xdebug 代码架构、添加 action 流程、统一组件、通信协议、log�
 - 可提交文档中的用户目录统一写为 `$HOME`、仓库相对路径或占位符；本机绝对路径只用于执行与检查。（09-07）
 - 测试会捕获、映射或发布环境变量的函数时，先用 monkeypatch 把 `os.environ` 替换为独立副本，避免派生变量跨测试泄漏。（09-07）
 - 复现 MCP stdio server 时把配置环境变量显式绑定到 server/`timeout` 命令一侧或用 `env ... <server>`；先验证 module import 再解释握手结果。（07-16）
-- pynpi coverage：`handle_by_name` 只用于 database instance fullname，不用 L0 绕过 wrapper 查 signal/bin；probe 用仓库 conda Python 并通过 backend 的 handle release helper 清理。（08-11）
+- pynpi coverage：`handle_by_name` 只用于 database instance fullname，不用 L0 绕过 wrapper 查 signal/bin；probe 应使用与厂商 PyNPI 匹配的 CPython 并通过 backend 的 handle release helper 清理。（08-11、12-09）
+
+### 2026-12-09 环境错误复盘
+
+- 错误现象：真实 PyNPI 来源校验修复后，仓库 CPython 3.14.6 在打开 coverage VDB 时收到 SIGSEGV。
+- 误判原因：原探针只确认 vendor 模块能够导入，未覆盖 `_cov_l0.so` 的字符串参数转换。
+- 以后规则：在独立进程用目标解释器验证真实 `cov.open`。ai01 上 Verdi Y-2026.03-SP1 已验证随附的 CPython 3.11.8；运行整套 gate 时把同一虚拟环境的 `bin` 置于 `PATH` 首位。

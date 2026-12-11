@@ -107,7 +107,31 @@ class axi_multi_id_test extends axi_base_test;
     join_any
     disable fork;
 
-    // Stop slave sequence
+    // Exclusive access phase: the slave response sequence passes the
+    // pre-computed exclusive responses through, while this side issues
+    // protocol-legal paired exclusive read/write traffic.
+    begin
+      svt_axi_slave_exclusive_sequence excl_slave_seq;
+      axi_exclusive_pair_seq excl_master_seq;
+
+      #100;
+      excl_slave_seq = svt_axi_slave_exclusive_sequence::type_id::create(
+          "excl_slave_seq");
+      fork
+        excl_slave_seq.start(env.sequencer.slave_sequencer);
+      join_none
+      #100;
+      excl_master_seq = axi_exclusive_pair_seq::type_id::create(
+          "excl_master_seq");
+      excl_master_seq.num_ids = num_ids;
+      excl_master_seq.pairs_per_id = 2;
+      excl_master_seq.start(env.sequencer.master_sequencer);
+      #200;
+      excl_slave_seq.kill();
+    end
+
+    // Stop the ordinary slave sequence before handing the sequencer over to
+    // the VIP exclusive response sequence.
     slave_seq.kill();
 
     `uvm_info("TEST", "=============================================", UVM_LOW)

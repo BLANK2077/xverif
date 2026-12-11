@@ -1,0 +1,28 @@
+{
+  "api_version": "xdebug.v1",
+  "action": "ahb.config.load",
+  "target": {
+    "session_id": "case_a"
+  },
+  "args": {
+    "name": "if0",
+    "config": {
+      "clock": "ahb_vip_fixture_top.hclk",
+      "reset": {
+        "signal": "ahb_vip_fixture_top.hresetn",
+        "polarity": "active_low"
+      },
+      "edge": "posedge",
+      "sample_point": "before",
+      "haddr": "ahb_vip_fixture_top.ahb_if.haddr",
+      "htrans": "ahb_vip_fixture_top.ahb_if.htrans",
+      "hwrite": "ahb_vip_fixture_top.ahb_if.hwrite",
+      "hready": "ahb_vip_fixture_top.ahb_if.hready",
+      "hresp": "ahb_vip_fixture_top.ahb_if.hresp",
+      "hwdata": "ahb_vip_fixture_top.ahb_if.hwdata",
+      "hrdata": "ahb_vip_fixture_top.ahb_if.hrdata",
+      "hburst": "ahb_vip_fixture_top.ahb_if.hburst",
+      "hsize": "ahb_vip_fixture_top.ahb_if.hsize"
+    }
+  }
+}

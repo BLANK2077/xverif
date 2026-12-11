@@ -2,10 +2,12 @@
 #include "service/engine_action_registry.h"
 #include "service/engine_globals.h"
 #include "clock_point_query.h"
+#include "service/offset_args.h"
 #include "waveform_action_error_helpers.h"
 
 #include "design/protocol/protocol.h"
-#include "waveform/server/fsdb_value_reader.h"
+#include "waveform/io/fsdb_value_reader.h"
+#include "waveform/io/value_reader.h"
 #include "waveform/event/event_manager.h"
 #include "waveform/event/event_analyzer.h"
 #include "waveform/list/list_manager.h"
@@ -36,7 +38,7 @@ namespace {
 
 Json point_clock_args_json(const ContractJsonView& args) {
     Json clock_args = Json::object();
-    for (const char* key : {"clock", "edge", "sample_point"}) {
+    for (const char* key : {"clock", "edge", "sample_point", "edge_semantics"}) {
         ContractJsonView value = args[key];
         if (value.exists()) {
             clock_args[key] = value.get<std::string>();
@@ -86,6 +88,52 @@ public:
             return waveform_time_error(action_name(), "args.time",
                                        time_error.empty() ? time_str : time_error);
         std::string formatted_time = xdebug_core::format_time(g_fsdb_file, fsdb_time);
+        xdebug_waveform::Offset default_offset;
+        bool has_offset = false;
+        ContractJsonView offset_view = args["offset"];
+        if (offset_view.exists()) {
+            Json raw = offset_view.consume_subtree(
+                "verify_conditions_offset_parser");
+            Json offset_error;
+            if (!parse_offset_object(g_fsdb_file, raw, "args.offset",
+                                     default_offset, offset_error)) {
+                return offset_error;
+            }
+            has_offset = true;
+        }
+        std::map<std::string, xdebug_waveform::Offset> entry_offsets;
+        bool has_entry_offsets = false;
+        ContractJsonView entry_offsets_view = args["entry_offsets"];
+        if (entry_offsets_view.exists()) {
+            Json raw = entry_offsets_view.consume_subtree(
+                "verify_conditions_entry_offsets_parser");
+            if (!raw.is_object() || raw.empty()) {
+                return waveform_invalid_arg_error(
+                    action_name(), "args.entry_offsets",
+                    "entry_offsets must be a non-empty object",
+                    "map signal alias to a structured offset object");
+            }
+            for (auto it = raw.begin(); it != raw.end(); ++it) {
+                if (!signals.contains(it.key())) {
+                    return waveform_invalid_arg_error(
+                        action_name(),
+                        "args.entry_offsets." + it.key(),
+                        "entry_offsets key is not a declared signal alias: " +
+                            it.key(),
+                        "one of the aliases in args.signals");
+                }
+                xdebug_waveform::Offset parsed;
+                Json offset_error;
+                if (!parse_offset_object(
+                        g_fsdb_file, it.value(),
+                        "args.entry_offsets." + it.key(), parsed,
+                        offset_error)) {
+                    return offset_error;
+                }
+                entry_offsets[it.key()] = parsed;
+            }
+            has_entry_offsets = true;
+        }
         std::vector<PointSignalSpec> signal_specs;
         for (auto it = signals.begin(); it != signals.end(); ++it) {
             if (it.key().empty() || !it.value().is_string() ||
@@ -96,7 +144,11 @@ public:
                     "invalid parameter args.signals",
                     "object mapping non-empty alias to non-empty signal path");
             }
-            signal_specs.push_back({it.key(), it.value().get<std::string>()});
+            xdebug_waveform::Offset offset = default_offset;
+            auto found = entry_offsets.find(it.key());
+            if (found != entry_offsets.end()) offset = found->second;
+            signal_specs.push_back(
+                {it.key(), it.value().get<std::string>(), offset});
         }
         std::vector<xdebug_waveform::Expression> parsed_conditions;
         std::set<std::string> referenced_aliases;
@@ -160,6 +212,8 @@ public:
                     "only aliases referenced by conditions[].expr");
             }
         }
+        xdebug_waveform::SignalValueReader value_reader(
+            g_fsdb_file, npiFsdbBinStrVal);
         ClockPointQueryResult point;
         Json point_error;
         if (!build_clock_point_query(g_fsdb_file,
@@ -171,6 +225,7 @@ public:
                                      'b',
                                      action_name(),
                                      "args.signals",
+                                     &value_reader,
                                      point,
                                      point_error)) {
             return point_error;
@@ -235,6 +290,27 @@ public:
         };
         out["checks"] = results;
         out["clock_context"] = point.clock_context;
+        Json origin_times = Json::object();
+        for (const auto& row : point.rows) {
+            if (!row.is_object()) continue;
+            const std::string alias = row.value("signal", std::string());
+            const Json middle = row.value("middle", Json::object());
+            if (alias.empty() || !middle.is_object()) continue;
+            if (!middle.contains("origin_time") ||
+                !middle["origin_time"].is_string()) {
+                continue;
+            }
+            origin_times[alias] = middle["origin_time"];
+        }
+        if (!origin_times.empty()) out["origin_times"] = origin_times;
+        if (has_offset) {
+            out["summary"]["offset"] = offset_echo_json(
+                default_offset, !clock_spec.clock.empty());
+        }
+        if (has_entry_offsets) {
+            out["summary"]["entry_offset_count"] =
+                static_cast<int>(entry_offsets.size());
+        }
         return out;
     }
 };

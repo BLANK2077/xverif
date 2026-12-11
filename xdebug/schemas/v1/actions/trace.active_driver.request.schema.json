@@ -83,6 +83,105 @@
         "time"
       ],
       "properties": {
+        "offset": {
+          "type": "object",
+          "description": "逐信号时间偏移。unit=cycle 按 clock+edge 的沿 rank 计数（推荐，|cycles|<=512）；unit=time 用 duration 绝对时间并按 FSDB 范围夹取。偏移只改取值时刻，不改锚点时间。",
+          "properties": {
+            "unit": {
+              "type": "string",
+              "enum": [
+                "cycle",
+                "time"
+              ],
+              "default": "cycle",
+              "description": "偏移单位：cycle 按参考时钟沿 rank 计数，time 使用绝对时间。"
+            },
+            "cycles": {
+              "type": "integer",
+              "minimum": -512,
+              "maximum": 512,
+              "description": "cycle 偏移拍数，可负；绝对值不超过 512。"
+            },
+            "duration": {
+              "type": "string",
+              "minLength": 1,
+              "description": "time 偏移的绝对时间字符串，例如 5ns 或 -2ns。"
+            },
+            "clock": {
+              "type": "string",
+              "minLength": 1,
+              "description": "cycle 偏移使用的参考时钟信号路径。"
+            },
+            "edge": {
+              "type": "string",
+              "enum": [
+                "posedge",
+                "negedge",
+                "dual"
+              ],
+              "default": "posedge",
+              "description": "cycle 偏移的参考沿：posedge、negedge 或 dual。"
+            }
+          },
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "description": "cycle offset: cycles + clock, optional edge",
+              "properties": {
+                "unit": {
+                  "enum": [
+                    "cycle"
+                  ],
+                  "description": "cycle offset unit"
+                }
+              },
+              "required": [
+                "cycles",
+                "clock"
+              ],
+              "not": {
+                "required": [
+                  "duration"
+                ]
+              }
+            },
+            {
+              "description": "absolute time offset: duration only",
+              "properties": {
+                "unit": {
+                  "const": "time",
+                  "description": "absolute time offset unit"
+                }
+              },
+              "required": [
+                "duration"
+              ],
+              "allOf": [
+                {
+                  "not": {
+                    "required": [
+                      "cycles"
+                    ]
+                  }
+                },
+                {
+                  "not": {
+                    "required": [
+                      "clock"
+                    ]
+                  }
+                },
+                {
+                  "not": {
+                    "required": [
+                      "edge"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
         "render_time_unit": {
           "type": "string",
           "enum": [
@@ -151,9 +250,9 @@
   "additionalProperties": false,
   "description": "Find active driver evidence at a specific waveform time.",
   "x-purpose": "在指定时间找 active driver。",
-  "x-how_it_works": "结合 waveform 当前值和 design 依赖，定位 time 的有效驱动证据。",
+  "x-how_it_works": "结合 waveform 当前值和 design 依赖，定位 time 的有效驱动证据；offset 只移动值读取时刻。",
   "x-when_to_use": "回答“此刻是谁真正驱动了它”。",
-  "x-arg_contract_notes": "required: signal, time",
+  "x-arg_contract_notes": "required: signal, time; optional: offset; δ≠0 时 summary 返回 origin_time 与 offset",
   "x-description-zh": "在指定时间找 active driver。",
   "x-agent": {
     "use_when": [
@@ -177,7 +276,7 @@
       }
     ],
     "constraints": [
-      "required: signal, time"
+      "required: signal, time; optional: offset; δ≠0 时 summary 返回 origin_time 与 offset"
     ]
   }
 }

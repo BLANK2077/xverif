@@ -40,6 +40,335 @@
       ]
     },
     {
+      "name": "ahb.config.list",
+      "category": "waveform",
+      "status": "stable",
+      "requires": "waveform",
+      "handler_kind": "engine_forward",
+      "schemas": {
+        "request": "schemas/v1/actions/ahb.config.list.request.schema.json",
+        "response": "schemas/v1/actions/ahb.config.list.response.schema.json"
+      },
+      "examples": {
+        "request": [
+          "examples/requests/ahb.config.list.basic.json"
+        ],
+        "response": [
+          "examples/responses/ahb.config.list.basic.json"
+        ]
+      },
+      "description_en": "List saved AHB interface configurations.",
+      "description_zh": "列出 AHB 配置。",
+      "purposes": [
+        "discover"
+      ],
+      "use_when": [
+        "Need to discover saved AHB interface names before selecting one, without decoding transfers."
+      ],
+      "do_not_use_when": [
+        "Do not use it to register a configuration or inspect AHB transfers."
+      ],
+      "alternatives": [
+        {
+          "action": "ahb.config.load",
+          "when": "Register or replace an AHB interface configuration."
+        },
+        {
+          "action": "ahb.query",
+          "when": "Inspect decoded AHB transfers."
+        }
+      ]
+    },
+    {
+      "name": "ahb.config.load",
+      "category": "waveform",
+      "status": "stable",
+      "requires": "waveform",
+      "handler_kind": "engine_forward",
+      "schemas": {
+        "request": "schemas/v1/actions/ahb.config.load.request.schema.json",
+        "response": "schemas/v1/actions/ahb.config.load.response.schema.json"
+      },
+      "examples": {
+        "request": [
+          "examples/requests/ahb.config.load.basic.json"
+        ],
+        "response": [
+          "examples/responses/ahb.config.load.basic.json"
+        ]
+      },
+      "required_args": [
+        "name"
+      ],
+      "required_arg_groups": [
+        [
+          "config"
+        ],
+        [
+          "config_path"
+        ]
+      ],
+      "recommended_actions": [
+        "value.at",
+        "ahb.query",
+        "ahb.export",
+        "ahb.transaction.cursor",
+        "ahb.statistics",
+        "ahb.transfer_window"
+      ],
+      "description_en": "Load and validate an AHB interface configuration.",
+      "description_zh": "加载 AHB 配置。",
+      "purposes": [
+        "configure"
+      ],
+      "use_when": [
+        "Have an inline AHB signal mapping or config file that must be registered and validated before querying transfers."
+      ],
+      "do_not_use_when": [
+        "Do not use it to enumerate saved names or query decoded AHB activity."
+      ],
+      "alternatives": [
+        {
+          "action": "ahb.config.list",
+          "when": "Discover saved AHB configuration names."
+        },
+        {
+          "action": "ahb.query",
+          "when": "Inspect transfers from a loaded interface."
+        }
+      ]
+    },
+    {
+      "name": "ahb.query",
+      "category": "waveform",
+      "status": "stable",
+      "requires": "waveform",
+      "handler_kind": "engine_forward",
+      "schemas": {
+        "request": "schemas/v1/actions/ahb.query.request.schema.json",
+        "response": "schemas/v1/actions/ahb.query.response.schema.json"
+      },
+      "examples": {
+        "request": [
+          "examples/requests/ahb.query.basic.json"
+        ],
+        "response": [
+          "examples/responses/ahb.query.basic.json"
+        ]
+      },
+      "required_args": [
+        "name"
+      ],
+      "description_en": "Query completed AHB transfers with direction and exact, range, or mask address filters.",
+      "description_zh": "按方向以及 exact、range 或 mask 地址条件查询已完成 AHB transfer。",
+      "purposes": [
+        "query"
+      ],
+      "use_when": [
+        "Need completed AHB transfer counts or rows filtered by direction and a canonical exact/range/mask address object."
+      ],
+      "do_not_use_when": [
+        "Do not use it for AXI channel semantics, custom valid-ready fields, or a focused signal window around one AHB transfer."
+      ],
+      "alternatives": [
+        {
+          "action": "ahb.export",
+          "when": "Persist the complete filtered AHB transaction set as TSV or CSV."
+        },
+        {
+          "action": "ahb.statistics",
+          "when": "Need aggregate AHB counts and unresolved-filter diagnostics without transaction rows."
+        },
+        {
+          "action": "ahb.transfer_window",
+          "when": "Inspect signal evidence around one AHB transfer."
+        }
+      ]
+    },
+    {
+      "name": "ahb.statistics",
+      "category": "waveform",
+      "status": "stable",
+      "requires": "waveform",
+      "handler_kind": "engine_forward",
+      "schemas": {
+        "request": "schemas/v1/actions/ahb.statistics.request.schema.json",
+        "response": "schemas/v1/actions/ahb.statistics.response.schema.json"
+      },
+      "examples": {
+        "request": [
+          "examples/requests/ahb.statistics.basic.json"
+        ],
+        "response": [
+          "examples/responses/ahb.statistics.basic.json"
+        ]
+      },
+      "required_args": [
+        "name"
+      ],
+      "required_target": [
+        "session_id"
+      ],
+      "description_en": "Count completed AHB transfers with optional direction and address filters.",
+      "description_zh": "按方向和地址过滤统计已完成 AHB transfer。",
+      "purposes": [
+        "analyze"
+      ],
+      "use_when": [
+        "Count completed AHB read and write transfers after applying protocol filters."
+      ],
+      "do_not_use_when": [
+        "Inspecting individual AHB transaction payloads or pending transfers."
+      ],
+      "alternatives": [
+        {
+          "action": "ahb.query",
+          "when": "Inspect individual filtered AHB transactions and payloads."
+        },
+        {
+          "action": "ahb.export",
+          "when": "Persist the complete filtered AHB transaction set as TSV or CSV."
+        },
+        {
+          "action": "ahb.transfer_window",
+          "when": "Inspect raw signal evidence around one selected AHB transfer."
+        }
+      ]
+    },
+    {
+      "name": "ahb.transaction.cursor",
+      "category": "waveform",
+      "status": "stable",
+      "requires": "waveform",
+      "handler_kind": "engine_forward",
+      "schemas": {
+        "request": "schemas/v1/actions/ahb.transaction.cursor.request.schema.json",
+        "response": "schemas/v1/actions/ahb.transaction.cursor.response.schema.json"
+      },
+      "examples": {
+        "request": [
+          "examples/requests/ahb.transaction.cursor.basic.json"
+        ],
+        "response": [
+          "examples/responses/ahb.transaction.cursor.basic.json"
+        ]
+      },
+      "required_args": [
+        "name",
+        "op"
+      ],
+      "description_en": "Move a cursor across AHB transfers.",
+      "description_zh": "在 AHB transfer 间移动游标。",
+      "purposes": [
+        "query"
+      ],
+      "use_when": [
+        "Need stateful begin/next/prev navigation through decoded AHB transfers one item at a time."
+      ],
+      "do_not_use_when": [
+        "Do not use it for arbitrary waveform time bookmarks or bulk AHB filtering."
+      ],
+      "alternatives": [
+        {
+          "action": "waveform.cursor.set",
+          "when": "Store an arbitrary waveform time bookmark."
+        },
+        {
+          "action": "ahb.query",
+          "when": "Filter or enumerate AHB transfers."
+        }
+      ]
+    },
+    {
+      "name": "ahb.export",
+      "category": "waveform",
+      "status": "stable",
+      "requires": "waveform",
+      "handler_kind": "engine_forward",
+      "schemas": {
+        "request": "schemas/v1/actions/ahb.export.request.schema.json",
+        "response": "schemas/v1/actions/ahb.export.response.schema.json"
+      },
+      "examples": {
+        "request": [
+          "examples/requests/ahb.export.basic.json",
+          "examples/requests/ahb.export.written.json"
+        ],
+        "response": [
+          "examples/responses/ahb.export.basic.json",
+          "examples/responses/ahb.export.written.json"
+        ]
+      },
+      "required_args": [
+        "name",
+        "time_range"
+      ],
+      "description_en": "Preview or export filtered AHB transactions from one complete time range.",
+      "description_zh": "预览或导出完整时间范围内过滤后的 AHB 事务。",
+      "purposes": [
+        "export"
+      ],
+      "use_when": [
+        "Need a bounded in-response AHB preview or one complete TSV/CSV transaction artifact plus metadata."
+      ],
+      "do_not_use_when": [
+        "Do not use it for aggregate-only AHB counts, interactive transaction selection, AXI semantics, or generic valid-ready streams."
+      ],
+      "alternatives": [
+        {
+          "action": "ahb.query",
+          "when": "Interactively select or inspect AHB transactions without creating an artifact."
+        },
+        {
+          "action": "ahb.statistics",
+          "when": "Need only aggregate AHB counts and unresolved-filter diagnostics."
+        }
+      ]
+    },
+    {
+      "name": "ahb.transfer_window",
+      "category": "waveform",
+      "status": "experimental",
+      "requires": "waveform",
+      "handler_kind": "engine_forward",
+      "schemas": {
+        "request": "schemas/v1/actions/ahb.transfer_window.request.schema.json",
+        "response": "schemas/v1/actions/ahb.transfer_window.response.schema.json"
+      },
+      "examples": {
+        "request": [
+          "examples/requests/ahb.transfer_window.basic.json"
+        ],
+        "response": [
+          "examples/responses/ahb.transfer_window.basic.json"
+        ]
+      },
+      "required_args": [
+        "name"
+      ],
+      "description_en": "Inspect the waveform window around an AHB transfer.",
+      "description_zh": "实验性 AHB 窗口分析。",
+      "purposes": [
+        "analyze"
+      ],
+      "use_when": [
+        "Have one AHB transfer index and need the surrounding raw-signal timing evidence."
+      ],
+      "do_not_use_when": [
+        "Do not use it to enumerate many AHB transfers or return aggregate protocol counts."
+      ],
+      "alternatives": [
+        {
+          "action": "ahb.query",
+          "when": "Select AHB transfers by direction, address, or index."
+        },
+        {
+          "action": "ahb.statistics",
+          "when": "Return aggregate AHB counts."
+        }
+      ]
+    },
+    {
       "name": "apb.config.list",
       "category": "waveform",
       "status": "stable",

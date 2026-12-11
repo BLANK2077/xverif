@@ -1,0 +1,103 @@
+{
+  "request": {
+    "api_version": "xdebug.v1",
+    "action": "ahb.config.load",
+    "target": {
+      "session_id": "case_a"
+    },
+    "args": {
+      "name": "if0",
+      "config": {
+        "clock": "ahb_vip_fixture_top.hclk",
+        "reset": {
+          "signal": "ahb_vip_fixture_top.hresetn",
+          "polarity": "active_low"
+        },
+        "edge": "posedge",
+        "sample_point": "before",
+        "haddr": "ahb_vip_fixture_top.ahb_if.haddr",
+        "htrans": "ahb_vip_fixture_top.ahb_if.htrans",
+        "hwrite": "ahb_vip_fixture_top.ahb_if.hwrite",
+        "hready": "ahb_vip_fixture_top.ahb_if.hready",
+        "hresp": "ahb_vip_fixture_top.ahb_if.hresp",
+        "hwdata": "ahb_vip_fixture_top.ahb_if.hwdata",
+        "hrdata": "ahb_vip_fixture_top.ahb_if.hrdata",
+        "hburst": "ahb_vip_fixture_top.ahb_if.hburst",
+        "hsize": "ahb_vip_fixture_top.ahb_if.hsize"
+      }
+    }
+  },
+  "response": {
+    "api_version": "xdebug.v1",
+    "ok": true,
+    "action": "ahb.config.load",
+    "tool": {
+      "name": "xdebug",
+      "version": "1.0.2"
+    },
+    "session": {
+      "session_id": "case_a",
+      "mode": "waveform",
+      "fsdb": "waves.fsdb",
+      "socket_path": "session-endpoints/case_a.sock",
+      "transport": "uds",
+      "server_host": "localhost"
+    },
+    "summary": {
+      "name": "if0",
+      "status": "loaded"
+    },
+    "data": {
+      "config": {
+        "name": "if0",
+        "sampling_mode": "clock_edge",
+        "clock": "ahb_vip_fixture_top.hclk",
+        "reset": {
+          "signal": "ahb_vip_fixture_top.hresetn",
+          "polarity": "active_low"
+        },
+        "edge": "posedge",
+        "sample_point": "before",
+        "haddr": "ahb_vip_fixture_top.ahb_if.haddr",
+        "htrans": "ahb_vip_fixture_top.ahb_if.htrans",
+        "hwrite": "ahb_vip_fixture_top.ahb_if.hwrite",
+        "hready": "ahb_vip_fixture_top.ahb_if.hready",
+        "hresp": "ahb_vip_fixture_top.ahb_if.hresp",
+        "hwdata": "ahb_vip_fixture_top.ahb_if.hwdata",
+        "hrdata": "ahb_vip_fixture_top.ahb_if.hrdata",
+        "hburst": "ahb_vip_fixture_top.ahb_if.hburst",
+        "hsize": "ahb_vip_fixture_top.ahb_if.hsize",
+        "hprot": "ahb_vip_fixture_top.ahb_if.master_if[0].hprot",
+        "hnonsec": "ahb_vip_fixture_top.ahb_if.master_if[0].hnonsec"
+      },
+      "recommended_actions": [
+        {
+          "action": "value.at",
+          "purpose": "按一个或多个指定时间读取单信号、命名信号列表或接口配置维护的值。"
+        },
+        {
+          "action": "ahb.query",
+          "purpose": "按方向以及 exact、range 或 mask 地址条件查询已完成 AHB transfer。"
+        },
+        {
+          "action": "ahb.export",
+          "purpose": "预览或导出完整时间范围内过滤后的 AHB 事务。"
+        },
+        {
+          "action": "ahb.transaction.cursor",
+          "purpose": "在 AHB transfer 间移动游标。"
+        },
+        {
+          "action": "ahb.statistics",
+          "purpose": "按方向和地址过滤统计已完成 AHB transfer。"
+        },
+        {
+          "action": "ahb.transfer_window",
+          "purpose": "实验性 AHB 窗口分析。"
+        }
+      ]
+    },
+    "error": null
+  },
+  "stderr": ""
+}

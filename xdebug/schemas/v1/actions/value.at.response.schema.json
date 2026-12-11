@@ -4,7 +4,7 @@
   "title": "value.at response",
   "description": "Read a signal or every value maintained by a named list, APB, stream, or AXI configuration at one or more exact waveform times.",
   "x-description-zh": "按一个或多个指定时间读取单信号、命名信号列表或接口配置维护的值。",
-  "x-output_notes": "value.at 成功响应的 summary 字段为 summary.entry_count, summary.sampling_mode, summary.source_kind, summary.source_name, summary.time_count, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.entries, data.samples。未知字段会被拒绝。",
+  "x-output_notes": "value.at 成功响应的 summary 字段为 summary.entry_count, summary.entry_offset_count, summary.offset, summary.sampling_mode, summary.source_kind, summary.source_name, summary.time_count, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.entries, data.samples。未知字段会被拒绝。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -91,6 +91,12 @@
                   "signal"
                 ]
               }
+            },
+            "offset": {
+              "$ref": "#/$defs/offsetEcho"
+            },
+            "entry_offset_count": {
+              "type": "integer"
             }
           },
           "additionalProperties": false,
@@ -152,6 +158,12 @@
                   "signal"
                 ]
               }
+            },
+            "offset": {
+              "$ref": "#/$defs/offsetEcho"
+            },
+            "entry_offset_count": {
+              "type": "integer"
             }
           },
           "additionalProperties": false,
@@ -264,6 +276,23 @@
                                 },
                                 "xbit_hints": {
                                   "$ref": "#/$defs/xbitHints"
+                                },
+                                "origin_time": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "origin_times": {
+                                  "type": "object",
+                                  "minProperties": 1,
+                                  "x-dynamic-map": true,
+                                  "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+                                  "additionalProperties": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "clamped": {
+                                  "type": "boolean"
                                 }
                               },
                               "additionalProperties": false,
@@ -373,6 +402,23 @@
                                 },
                                 "xbit_hints": {
                                   "$ref": "#/$defs/xbitHints"
+                                },
+                                "origin_time": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "origin_times": {
+                                  "type": "object",
+                                  "minProperties": 1,
+                                  "x-dynamic-map": true,
+                                  "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+                                  "additionalProperties": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "clamped": {
+                                  "type": "boolean"
                                 }
                               },
                               "additionalProperties": false,
@@ -553,6 +599,23 @@
                                 },
                                 "xbit_hints": {
                                   "$ref": "#/$defs/xbitHints"
+                                },
+                                "origin_time": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "origin_times": {
+                                  "type": "object",
+                                  "minProperties": 1,
+                                  "x-dynamic-map": true,
+                                  "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+                                  "additionalProperties": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "clamped": {
+                                  "type": "boolean"
                                 }
                               },
                               "additionalProperties": false,
@@ -662,6 +725,23 @@
                                 },
                                 "xbit_hints": {
                                   "$ref": "#/$defs/xbitHints"
+                                },
+                                "origin_time": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "origin_times": {
+                                  "type": "object",
+                                  "minProperties": 1,
+                                  "x-dynamic-map": true,
+                                  "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+                                  "additionalProperties": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "clamped": {
+                                  "type": "boolean"
                                 }
                               },
                               "additionalProperties": false,
@@ -2490,6 +2570,12 @@
         },
         "bracket_complete": {
           "type": "boolean"
+        },
+        "edge_semantics": {
+          "enum": [
+            "strict",
+            "level1"
+          ]
         }
       },
       "additionalProperties": false,
@@ -3126,6 +3212,46 @@
         }
       ]
     },
+    "offsetEcho": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "enum": [
+            "cycle",
+            "time"
+          ]
+        },
+        "cycles": {
+          "type": "integer"
+        },
+        "clock": {
+          "type": "string",
+          "minLength": 1
+        },
+        "edge": {
+          "enum": [
+            "posedge",
+            "negedge",
+            "dual"
+          ]
+        },
+        "duration": {
+          "type": "string",
+          "minLength": 1
+        },
+        "discouraged": {
+          "type": "boolean"
+        },
+        "suggestion": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit"
+      ]
+    },
     "xbitHints": {
       "type": "object",
       "properties": {
@@ -3240,6 +3366,12 @@
               "signal"
             ]
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/offsetEcho"
+        },
+        "entry_offset_count": {
+          "type": "integer"
         }
       },
       "additionalProperties": false,
@@ -3348,6 +3480,23 @@
                             },
                             "xbit_hints": {
                               "$ref": "#/$defs/xbitHints"
+                            },
+                            "origin_time": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "origin_times": {
+                              "type": "object",
+                              "minProperties": 1,
+                              "x-dynamic-map": true,
+                              "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+                              "additionalProperties": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "clamped": {
+                              "type": "boolean"
                             }
                           },
                           "additionalProperties": false,
@@ -3457,6 +3606,23 @@
                             },
                             "xbit_hints": {
                               "$ref": "#/$defs/xbitHints"
+                            },
+                            "origin_time": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "origin_times": {
+                              "type": "object",
+                              "minProperties": 1,
+                              "x-dynamic-map": true,
+                              "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+                              "additionalProperties": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "clamped": {
+                              "type": "boolean"
                             }
                           },
                           "additionalProperties": false,
@@ -3590,6 +3756,12 @@
               "signal"
             ]
           }
+        },
+        "offset": {
+          "$ref": "#/$defs/offsetEcho"
+        },
+        "entry_offset_count": {
+          "type": "integer"
         }
       },
       "additionalProperties": false,
@@ -3698,6 +3870,23 @@
                             },
                             "xbit_hints": {
                               "$ref": "#/$defs/xbitHints"
+                            },
+                            "origin_time": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "origin_times": {
+                              "type": "object",
+                              "minProperties": 1,
+                              "x-dynamic-map": true,
+                              "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+                              "additionalProperties": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "clamped": {
+                              "type": "boolean"
                             }
                           },
                           "additionalProperties": false,
@@ -3807,6 +3996,23 @@
                             },
                             "xbit_hints": {
                               "$ref": "#/$defs/xbitHints"
+                            },
+                            "origin_time": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "origin_times": {
+                              "type": "object",
+                              "minProperties": 1,
+                              "x-dynamic-map": true,
+                              "description": "Read time r per expression dependency alias; only offset dependencies appear.",
+                              "additionalProperties": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "clamped": {
+                              "type": "boolean"
                             }
                           },
                           "additionalProperties": false,

@@ -1,5 +1,31 @@
 # xdebug 架构说明书维护日志
 
+## 2026-12-06 取值中间件 S5：区间扫描与 trace/list 收口
+
+- `ClockSampleScanner`/`ClockExpressionSampleScanner` 改为
+  `SignalValueReader::scan_changes` 单次变更流；点查、游标、扫描共用
+  `edge_transition_matches` 的 strict 判沿，x/z 时钟上 `x→1` 在扫描类 action 中
+  也不再计沿（与点查一致）。
+- `signal.changes`/`signal.statistics(raw)`/`signal.stability`/`signal.xz_verify`
+  改用 reader 变更流；combined trace 值读取与 X onset 回溯改走 reader，删除
+  `SignalChangeCursor`。
+- `list.first_change`/`list.export`/sampled pulse 初值改走 reader；删除无调用者的
+  `value_scope` handler、`stream_signal_values.cpp` 与 `read_sig_*` 遗留 helper。
+- 性能修复：`scan_changes` 改为零拷贝回调（`time, values, changed_indices`），
+  scanner 只维护上一 group 的 clock raw 与按 changed 增量更新的字符串快照；
+  消除长波形首扫的每-group `ReaderCell` 向量拷贝（AXI VIP 6.1s→19.1s 退化恢复为 6.2s）。
+
+## 2026-12-06 取值中间件与点查时间偏移
+
+- 新增 `src/waveform/io/` 取值中间件（Offset/EdgeIndex/CursorPool/SignalHandles/
+  SignalValueReader）；FSDB 取值原语迁移到该层，删除死代码 `SampleCache`，
+  点查三列共用同一边沿索引。
+- `value.at`/`verify.conditions`/`expr.eval_at` 与 trace 点查支持
+  `offset`/`entry_offsets`；δ≠0 才输出 `origin_time`/`origin_times`/`clamped`，
+  δ=0 响应逐字节不变；cycle 偏移按 clock+edge 的沿 rank 计数，strict 为默认沿语义。
+- `@name±Kcycle(clock)` 游标偏移共用 EdgeIndex 单次定位；5 处 clock sample 解析
+  统一到 `clock_sample_parse.*`。
+
 ## 2026-09-07 MCP 环境配置清理
 
 - MCP 始终注册全部工具并提供状态修改、通用输出和 batch；移除工具权限判断与输出根目录限制。
@@ -154,5 +180,5 @@
 - 将精简 action guide 下沉到 native `actions` 的 `args.output.view="guide"`：每行仅
   `name: description_en`，不含 status/`use_when`，并由 runtime 执行 10,000 UTF-8
   byte hard limit。
-- MCP `xverif_tools` 改为原样返回 native guide；SDK-free LSF CLI 透明转发相同
+- MCP `xverif_tools` 改为原样返回 native guide；SDK-free LSF/Slurm CLI 透明转发相同
   envelope，不新增 wrapper 参数或格式化逻辑。

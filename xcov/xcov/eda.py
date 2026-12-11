@@ -139,10 +139,39 @@ def _module_path(module: ModuleType, vendor_root: Path) -> Path:
     return actual
 
 
+def _check_pynpi_abi(home: Path, package: Path) -> None:
+    # Linux platform SWIG modules are untagged and can crash in cov.open()
+    # after a successful import under a different CPython minor version.
+    if package.parent != (home / "share/NPI/lib/linux64").resolve():
+        return
+    python = home / "platform/linux64/Python/bin/python3"
+    if not python.is_file():
+        return
+    expected = python.resolve().name.removeprefix("python").split(".")
+    if len(expected) == 2 and all(n.isdecimal() for n in expected):
+        current = [str(sys.version_info.major), str(sys.version_info.minor)]
+        if expected != current:
+            raise XcovError(
+                "NPI_INIT_FAILED",
+                f"Verdi pynpi requires CPython {'.'.join(expected)}; running {'.'.join(current)}. "
+                f"Use {python} or a compatible virtual environment.",
+            )
+
+
 def import_pynpi():
     """Import pynpi from the exact configured vendor root and verify origin."""
 
-    vendor_root = Path(get_npi_python_path())
+    import_root = Path(get_npi_python_path())
+    # Verdi can expose pynpi via a symlink into its platform library directory.
+    try:
+        vendor_root = (import_root / "pynpi").resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise XcovError("EDA_PROVENANCE_INVALID", "cannot resolve vendor pynpi package") from exc
+    home = Path(resolve_verdi_home())
+    if not vendor_root.is_dir() or not _is_within(vendor_root, home):
+        raise XcovError("EDA_PROVENANCE_INVALID", "pynpi package escapes the configured VERDI_HOME")
+
+    _check_pynpi_abi(home, vendor_root)
     with _IMPORT_LOCK:
         for name, module in tuple(sys.modules.items()):
             if name != "pynpi" and not name.startswith("pynpi."):
@@ -152,7 +181,7 @@ def import_pynpi():
 
         original_path = list(sys.path)
         try:
-            sys.path.insert(0, str(vendor_root))
+            sys.path.insert(0, str(import_root))
             importlib.invalidate_caches()
             package = importlib.import_module("pynpi")
             cov = importlib.import_module("pynpi.cov")

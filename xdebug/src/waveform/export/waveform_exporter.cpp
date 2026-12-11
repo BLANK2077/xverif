@@ -1,7 +1,10 @@
 #include "waveform_exporter.h"
 
-#include "../server/fsdb_value_reader.h"
-#include "../server/fsdb_scan_utils.h"
+#include "core/npi/time_contract.h"
+
+#include "../io/fsdb_value_reader.h"
+#include "../io/value_reader.h"
+#include "../io/fsdb_scan_utils.h"
 #include "../server/server_internal.h"
 
 #include <cerrno>
@@ -168,11 +171,19 @@ bool collect_rows(npiFsdbFileHandle file,
                   std::string& error) {
     rows.clear();
     width = 0;
-    std::string begin_value;
-    if (!read_sig_value_at(file, signal.c_str(), begin, 'B', begin_value)) {
+    SignalValueReader reader(file, npiFsdbBinStrVal);
+    ReaderEntry begin_entry;
+    begin_entry.key = signal;
+    begin_entry.path = signal;
+    ReaderCell begin_cell;
+    std::string read_error;
+    if (!reader.read_one(begin_entry, begin, ReadMode::Current, begin_cell,
+                         read_error) ||
+        begin_cell.status != CellStatus::Ok) {
         error = "failed to read begin value for signal: " + signal;
         return false;
     }
+    std::string begin_value = begin_cell.raw;
     rows.push_back({begin, bits_only(begin_value)});
     width = std::max(width, rows.back().bits.size());
 
@@ -225,6 +236,18 @@ bool export_signal_list(npiFsdbFileHandle file,
     auto range = format_time_range(options.begin, options.end);
     manifest["begin"] = range.first;
     manifest["end"] = range.second;
+    if (format == "u64bin") {
+        npiFsdbTime integer_fs = 0;
+        std::string decimal_fs;
+        if (!xdebug_core::exact_tick_femtoseconds(file, integer_fs, decimal_fs)) {
+            error = "failed to read FSDB tick duration in fs";
+            return false;
+        }
+        manifest["begin_tick"] = options.begin;
+        manifest["end_tick"] = options.end_tick;
+        // Keep fractional or oversized scales exact across JSON readers using binary64.
+        manifest["tick_fs"] = decimal_fs.empty() ? Json(integer_fs) : Json(decimal_fs);
+    }
     manifest["row_layout"] = format == "u64bin"
         ? "uint64_le: time_tick, value_words, known_mask_words"
         : "tsv: time, value_hex, known_hex";

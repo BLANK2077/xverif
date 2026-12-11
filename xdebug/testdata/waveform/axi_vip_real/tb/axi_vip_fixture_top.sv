@@ -106,7 +106,11 @@ module axi_vip_fixture_top;
   end
 
   initial begin
-    $fsdbDumpfile("waves.fsdb");
+    if ($test$plusargs("fsdb_vf")) begin
+      $fsdbAutoSwitchDumpfile(5000, "waves.fsdb", 100, "+by_sim_period+ns");
+    end else begin
+      $fsdbDumpfile("waves.fsdb");
+    end
     $fsdbDumpvars("+all");
     $fsdbDumpSVA();
     $fsdbDumpMDA(0, axi_vip_fixture_top);

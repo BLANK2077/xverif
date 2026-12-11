@@ -7,7 +7,7 @@
 使用 file transport：
 
 - 用户明确要求使用 file transport，或项目文档明确要求该路径。
-- LSF / batch 计算节点上的 daemon 不能被登录机 TCP 直连。
+- LSF / Slurm 批处理计算节点上的 daemon 不能被登录机 TCP 直连。
 - UDS socket 不能跨节点或跨 namespace 使用。
 - 用户明确说明共享文件系统可见。
 

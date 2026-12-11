@@ -2,12 +2,12 @@
 
 `xverif_mcp` 是 `tools/xverif-mcp` 的 Python 实现，基于 FastMCP SDK。它是 xverif 工具体系统一 MCP 入口：
 
-- **xdebug**：stateful backend，通过 `tools/xdebug --stdio-loop` 提供设计/波形查询能力，支持 direct/LSF 模式。
-- **xcov**：stateful backend，通过 `tools/xcov --stdio-loop` 提供 VCS/Verdi coverage database 查询能力，支持 direct/LSF 模式。
+- **xdebug**：stateful backend，通过 `tools/xdebug --stdio-loop` 提供设计/波形查询能力，支持 direct/LSF/Slurm 模式。
+- **xcov**：stateful backend，通过 `tools/xcov --stdio-loop` 提供 VCS/Verdi coverage database 查询能力，支持 direct/LSF/Slurm 模式。
 - **xbit / xentry / xloc**：stateless in-process adapter，调用各工具公开 Python contract。
 - **xsva**：stateless CLI adapter，只调用 `tools/xsva` 公开 CLI；JSON 按公开合同校验，command-specific XOUT 领域文本原样传递，不导入 private serializer。
 
-xdebug/xcov direct 和 LSF 共用 stdio-loop session manager，只在 `Launcher` 层分离。每 session 独立进程，同 session 的 query 通过独立 request lane 串行，多 session 可并行；生命周期状态锁不跨越阻塞的 backend request。
+xdebug/xcov direct、LSF 和 Slurm 共用 stdio-loop session manager，只在 `Launcher` 层分离。每 session 独立进程，同 session 的 query 通过独立 request lane 串行，多 session 可并行；生命周期状态锁不跨越阻塞的 backend request。
 
 阻塞 query 不会阻塞 recovery lane：`kill` 会先原子摘除 loop handle，再终止进程，并按 backend 能力通过独立 fixed native admin path 完成条件清理；旧 query 的迟到异常不能覆盖最终 lifecycle 状态。普通 `close` 若 request lane 正忙，会立即返回可重试的 `SESSION_BUSY` 并保留 session；`doctor` 不等待 busy lane，xdebug 改走 fixed native admin path，无法独立探测的 backend 则明确报告 health unknown。
 
@@ -48,7 +48,7 @@ coverage database session、VDB/NPI handle、scope/cache/query 状态由 xcov �
 | request_lock per sess   |  | request_lock per sess   |  +-------------------------+
 +------------+------------+  +------------+------------+
              |                            |
-             | direct or LSF launcher     | direct or LSF launcher
+             | direct/LSF/Slurm launcher  | direct/LSF/Slurm launcher
              v                            v
 +-------------------------+  +-------------------------+
 | tools/xdebug            |  | tools/xcov              |
@@ -89,8 +89,11 @@ xverif-mcp
 ```bash
 tools/xverif-mcp
 tools/xverif-lsf-doctor
+tools/xverif-slurm-doctor
 tools/xdebug_lsf
 tools/xcov_lsf
+tools/xdebug_slurm
+tools/xcov_slurm
 tools/xverif_lsf_env_capture
 ```
 
@@ -106,6 +109,11 @@ server/client、不指定 socket，也不传 `--stdio-loop`。没有 LSF 限制�
 `bsub -env all`。计算节点会在启动 native stdio-loop 前校验环境指纹，避免
 登录节点配置未完整传到 LSF job。MCP direct/LSF backend 不读取这个文件，
 不启用 `-env all` 或环境指纹合同。
+
+`tools/xdebug_slurm` / `tools/xcov_slurm` 是 Slurm 侧的平行入口，只用于
+“没有 MCP 且必须经 Slurm”的场景。它们透明启动
+`salloc -- … tools/xdebug|x|cov --stdio-loop`，不读取 `xverif_lsf.env.json`，
+也不做环境指纹；环境由 Slurm 继承。`tools/xverif-slurm-doctor --fake` 可做本地自检。
 
 ## MCP 配置
 
@@ -167,7 +175,36 @@ server/client、不指定 socket，也不传 `--stdio-loop`。没有 LSF 限制�
 }
 ```
 
-> **环境继承**：由 IDE 或客户端启动的 MCP server 不一定继承当前交互 shell 的配置。请在客户端的 MCP `env` 中显式配置站点必需变量；server 启动工具子进程时使用自己实际获得的环境。LSF 作业还受站点提交策略影响，`PATH` 必须能找到 `bsub`、`bkill`。MCP 不读取 SDK-free 的 `xverif_lsf.env.json`。
+**Slurm 模式：**
+
+```json
+{
+  "mcpServers": {
+    "xverif": {
+      "type": "stdio",
+      "command": "<conda-env>/bin/python",
+      "args": ["-m", "xverif_mcp.server"],
+      "env": {
+        "PYTHONPATH": "<xverif>/xverif_mcp/src:<xverif>",
+        "XVERIF_HOME": "<xverif>",
+        "XVERIF_MCP_BACKEND": "slurm",
+        "XVERIF_SLURM_SESSION_PARTITION": "debug",
+        "VERDI_HOME": "<verdi-install>",
+        "LD_LIBRARY_PATH": "<verdi-install>/share/NPI/lib/LINUX64",
+        "PATH": "<你的完整 PATH>",
+        "SNPSLMD_LICENSE_FILE": "<synopsys-license>",
+        "LM_LICENSE_FILE": "<cadence-license>",
+        "MGLS_LICENSE_FILE": "<mentor-license>",
+        "CDS_LIC_FILE": "<cadence-license>",
+        "CDS_LIC_ONLY": "1",
+        "DW_WAIT_LICENSE": "1"
+      }
+    }
+  }
+}
+```
+
+> **环境继承**：由 IDE 或客户端启动的 MCP server 不一定继承当前交互 shell 的配置。请在客户端的 MCP `env` 中显式配置站点必需变量；server 启动工具子进程时使用自己实际获得的环境。LSF 作业还受站点提交策略影响，`PATH` 必须能找到 `bsub`、`bkill`；Slurm 作业需要 `salloc`、`scancel`、`squeue`。MCP 不读取 SDK-free 的 `xverif_lsf.env.json`，Slurm 后端也不使用该配置。
 
 如果 FSDB/daidir 较大、LSF 排队或 Verdi/NPI 初始化较慢，配置 MCP 时也建议在
 `.mcp.json` 的 `env` 中显式提高 timeout。MCP 层主要看

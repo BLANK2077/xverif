@@ -274,3 +274,197 @@ def test_render_time_unit_runtime_matches_schema_exactly(
             timeout_sec=120,
         )
         assert closed.ok, closed.stdout_raw + closed.stderr_raw
+
+
+@pytest.mark.contract
+def test_list_export_distinguishes_adjacent_large_ticks(
+    cli_runner: CliRunner, complex_wave_fsdb: Path,
+) -> None:
+    """Preview exercises explicit request bounds without scanning beyond the fixture."""
+    def request(action, target, args):
+        return cli_runner.run(
+            {"api_version": "xdebug.v1", "action": action, "target": target, "args": args},
+            output_format="json",
+            timeout_sec=120,
+        )
+
+    opened = request("session.open", {"fsdb": str(complex_wave_fsdb)}, {"name": "large_tick_contract"})
+    assert opened.ok, opened.stdout_raw + opened.stderr_raw
+    target = {"session_id": opened.response["session"]["session_id"]}
+    try:
+        created = request("list.create", target, {"name": "ticks", "signals": ["ai_complex_top.sig_a"]})
+        assert created.ok, created.stdout_raw + created.stderr_raw
+        # This fixture uses 1 ps ticks. At 2**53 ps a double loses the low bit.
+        begin_ps = 2**53
+        end = f"{begin_ps + 256_000}ps"
+
+        def preview(begin):
+            return request("list.export", target, {"name": "ticks", "time_range": {"begin": begin, "end": end}})
+
+        short = preview(f"{begin_ps + 1}ps")
+        assert not short.ok, short.stdout_raw
+        assert short.response["error"]["code"] == "TIME_RANGE_TOO_SMALL"
+        exact = preview(f"{begin_ps}ps")
+        assert exact.ok, exact.stdout_raw + exact.stderr_raw
+        canonical = exact.response["summary"]["begin"]
+        assert canonical == "9007199254740.992ns"
+        repeated = preview(canonical)
+        assert repeated.ok and repeated.response["summary"]["begin"] == canonical
+    finally:
+        closed = request("session.close", target, {"mode": "graceful"})
+        assert closed.ok, closed.stdout_raw + closed.stderr_raw
+
+
+@pytest.mark.contract
+def test_list_export_threshold_uses_file_time_scale(
+    cli_runner: CliRunner, time_scale_fsdb: dict[str, Path],
+) -> None:
+    def request(action, target, args):
+        return cli_runner.run(
+            {"api_version": "xdebug.v1", "action": action, "target": target, "args": args},
+            output_format="json",
+            timeout_sec=120,
+        )
+
+    def open_scale(scale: str):
+        opened = request(
+            "session.open",
+            {"fsdb": str(time_scale_fsdb[scale])},
+            {"name": f"threshold_{scale}"},
+        )
+        assert opened.ok, opened.stdout_raw + opened.stderr_raw
+        target = {"session_id": opened.response["session"]["session_id"]}
+        created = request("list.create", target, {"name": "p", "signals": ["top.sig"]})
+        assert created.ok, created.stdout_raw + created.stderr_raw
+        return target
+
+    def preview(target, end: str):
+        return request(
+            "list.export",
+            target,
+            {"name": "p", "time_range": {"begin": "0ns", "end": end}},
+        )
+
+    ps = open_scale("1ps")
+    try:
+        assert preview(ps, "256ns").ok
+    finally:
+        request("session.close", ps, {"mode": "graceful"})
+
+    ten = open_scale("10ps")
+    try:
+        short = preview(ten, "255.99ns")
+        assert not short.ok
+        assert short.response["error"]["code"] == "TIME_RANGE_TOO_SMALL"
+        assert preview(ten, "256ns").ok
+        assert preview(ten, "256.01ns").ok
+    finally:
+        request("session.close", ten, {"mode": "graceful"})
+
+    fs = open_scale("1fs")
+    try:
+        short = preview(fs, "255ns")
+        assert not short.ok
+        assert short.response["error"]["code"] == "TIME_RANGE_TOO_SMALL"
+        assert preview(fs, "256ns").ok
+    finally:
+        request("session.close", fs, {"mode": "graceful"})
+
+
+@pytest.mark.contract
+def test_list_export_manifest_records_file_time_scale(
+    cli_runner: CliRunner, time_scale_fsdb: dict[str, Path], tmp_path: Path,
+) -> None:
+    def request(action, target, args):
+        return cli_runner.run(
+            {"api_version": "xdebug.v1", "action": action, "target": target, "args": args},
+            output_format="json",
+            timeout_sec=120,
+        )
+
+    opened = request(
+        "session.open", {"fsdb": str(time_scale_fsdb["10ps"])}, {"name": "manifest_10ps"},
+    )
+    assert opened.ok, opened.stdout_raw + opened.stderr_raw
+    target = {"session_id": opened.response["session"]["session_id"]}
+    try:
+        created = request("list.create", target, {"name": "p", "signals": ["top.sig"]})
+        assert created.ok, created.stdout_raw + created.stderr_raw
+        out = tmp_path / "out"
+        exported = request(
+            "list.export",
+            target,
+            {
+                "name": "p",
+                "time_range": {"begin": "0ns", "end": "5120ns"},
+                "output": {"file_format": "u64bin", "path": str(out)},
+            },
+        )
+        assert exported.ok, exported.stdout_raw + exported.stderr_raw
+        manifest_path = Path(exported.response["summary"]["output"]["manifest_path"])
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        assert (manifest["begin_tick"], manifest["end_tick"], manifest["tick_fs"]) == (
+            0,
+            512000,
+            10000,
+        )
+        assert manifest["signals"][0]["columns"] == 3
+        data = (out / "0001_top_sig.u64bin").read_bytes()
+        assert len(data) % 24 == 0
+        ticks = [int.from_bytes(data[i:i + 8], "little") for i in range(0, len(data), 24)]
+        assert ticks == [0, 256000]
+    finally:
+        request("session.close", target, {"mode": "graceful"})
+
+
+@pytest.mark.contract
+def test_list_export_uint64_end_bounds(
+    cli_runner: CliRunner, complex_wave_fsdb: Path, tmp_path: Path,
+) -> None:
+    def request(action, target, args):
+        return cli_runner.run(
+            {"api_version": "xdebug.v1", "action": action, "target": target, "args": args},
+            output_format="json",
+            timeout_sec=120,
+        )
+
+    opened = request(
+        "session.open", {"fsdb": str(complex_wave_fsdb)}, {"name": "uint64_bounds"},
+    )
+    assert opened.ok, opened.stdout_raw + opened.stderr_raw
+    target = {"session_id": opened.response["session"]["session_id"]}
+    try:
+        created = request("list.create", target, {"name": "p", "signals": ["ai_complex_top.sig_a"]})
+        assert created.ok, created.stdout_raw + created.stderr_raw
+
+        def export(tag: str, end: str):
+            out = tmp_path / tag
+            response = request(
+                "list.export",
+                target,
+                {
+                    "name": "p",
+                    "time_range": {"begin": "0ns", "end": end},
+                    "output": {"file_format": "u64bin", "path": str(out)},
+                },
+            )
+            manifest = {}
+            if (out / "manifest.json").is_file():
+                manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            return response, manifest
+
+        max_tick = 2**64 - 1
+        exact, manifest = export("max_minus_one", f"{max_tick - 1}ps")
+        assert exact.ok, exact.stdout_raw + exact.stderr_raw
+        assert manifest["end_tick"] == max_tick - 1
+
+        clamped, manifest = export("max", f"{max_tick}ps")
+        assert clamped.ok, clamped.stdout_raw + clamped.stderr_raw
+        assert manifest["end"] == "max"
+        assert 0 < manifest["end_tick"] < max_tick - 1
+
+        overflow, manifest = export("overflow", f"{max_tick + 1}ps")
+        assert not overflow.ok
+        assert overflow.response["error"]["code"] == "INVALID_TIME"
+    finally:
+        request("session.close", target, {"mode": "graceful"})

@@ -32,6 +32,7 @@ std::unique_ptr<EngineActionHandler> make_window_verify_handler();
 std::unique_ptr<EngineActionHandler> make_signal_sampled_pulse_inspect_handler();
 std::unique_ptr<EngineActionHandler> make_signal_anomaly_inspect_handler();
 std::unique_ptr<EngineActionHandler> make_protocol_handshake_inspect_handler();
+std::unique_ptr<EngineActionHandler> make_ahb_transfer_window_handler();
 std::unique_ptr<EngineActionHandler> make_apb_transfer_window_handler();
 std::unique_ptr<EngineActionHandler> make_axi_channel_stall_handler();
 std::unique_ptr<EngineActionHandler> make_axi_outstanding_timeline_handler();
@@ -71,6 +72,7 @@ void register_waveform_handlers(EngineActionRegistry& r) {
     r.add(make_signal_sampled_pulse_inspect_handler());
     r.add(make_signal_anomaly_inspect_handler());
     r.add(make_protocol_handshake_inspect_handler());
+    r.add(make_ahb_transfer_window_handler());
     r.add(make_apb_transfer_window_handler());
     r.add(make_axi_channel_stall_handler());
     r.add(make_axi_outstanding_timeline_handler());

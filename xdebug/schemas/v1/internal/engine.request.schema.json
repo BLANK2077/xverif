@@ -37,6 +37,2120 @@
         "action": {
           "type": "string",
           "enum": [
+            "ahb.config.list"
+          ]
+        },
+        "observability": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "trace_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "span_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "parent_span_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "routing": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved engine session destination."
+            },
+            "daidir": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved design database path used to open an engine."
+            },
+            "fsdb": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved waveform database path used to open an engine."
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "design",
+                "waveform",
+                "combined"
+              ],
+              "description": "Resource mode derived by the frontend from resolved resources."
+            },
+            "transport_auth_token": {
+              "type": "string",
+              "minLength": 1,
+              "description": "TCP transport credential; never part of xdebug.v1."
+            }
+          },
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "fsdb",
+                "mode"
+              ],
+              "properties": {
+                "mode": {
+                  "const": "waveform"
+                }
+              },
+              "not": {
+                "required": [
+                  "daidir"
+                ]
+              }
+            },
+            {
+              "required": [
+                "daidir",
+                "fsdb",
+                "mode"
+              ],
+              "properties": {
+                "mode": {
+                  "const": "combined"
+                }
+              }
+            }
+          ]
+        },
+        "target": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "fsdb": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "oneOf": [
+            {
+              "required": [
+                "session_id"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "fsdb"
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "session_id"
+                ]
+              },
+              "required": [
+                "fsdb"
+              ]
+            }
+          ],
+          "additionalProperties": false
+        },
+        "args": {
+          "type": "object",
+          "required": [],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+            }
+          },
+          "additionalProperties": false
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647,
+              "description": "Positive public frontend-to-engine request timeout in milliseconds. Omit limits.timeout_ms to disable the public watchdog."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": [
+        "api_version",
+        "action",
+        "args",
+        "target",
+        "routing"
+      ],
+      "properties": {
+        "api_version": {
+          "type": "string",
+          "enum": [
+            "xdebug.internal.v1"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "ahb.config.load"
+          ]
+        },
+        "observability": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "trace_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "span_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "parent_span_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "routing": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved engine session destination."
+            },
+            "daidir": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved design database path used to open an engine."
+            },
+            "fsdb": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved waveform database path used to open an engine."
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "design",
+                "waveform",
+                "combined"
+              ],
+              "description": "Resource mode derived by the frontend from resolved resources."
+            },
+            "transport_auth_token": {
+              "type": "string",
+              "minLength": 1,
+              "description": "TCP transport credential; never part of xdebug.v1."
+            }
+          },
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "fsdb",
+                "mode"
+              ],
+              "properties": {
+                "mode": {
+                  "const": "waveform"
+                }
+              },
+              "not": {
+                "required": [
+                  "daidir"
+                ]
+              }
+            },
+            {
+              "required": [
+                "daidir",
+                "fsdb",
+                "mode"
+              ],
+              "properties": {
+                "mode": {
+                  "const": "combined"
+                }
+              }
+            }
+          ]
+        },
+        "target": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "fsdb": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "oneOf": [
+            {
+              "required": [
+                "session_id"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "fsdb"
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "session_id"
+                ]
+              },
+              "required": [
+                "fsdb"
+              ]
+            }
+          ],
+          "additionalProperties": false
+        },
+        "args": {
+          "type": "object",
+          "required": [
+            "name"
+          ],
+          "properties": {
+            "config": {
+              "type": "object",
+              "description": "内联配置对象。",
+              "properties": {
+                "clock": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "采样、统计或协议检查使用的 clock 信号路径。"
+                },
+                "haddr": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "AHB HADDR 地址总线信号路径。"
+                },
+                "htrans": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "AHB HTRANS 传输类型信号路径（IDLE/BUSY/NONSEQ/SEQ）。"
+                },
+                "hwrite": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "AHB HWRITE 方向信号路径。"
+                },
+                "hready": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "AHB HREADY 传输完成/等待信号路径。"
+                },
+                "hresp": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "AHB HRESP 响应状态信号路径。"
+                },
+                "hwdata": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "AHB HWDATA 写数据总线信号路径。"
+                },
+                "hrdata": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "AHB HRDATA 读数据总线信号路径。"
+                },
+                "hburst": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 AHB HBURST burst 类型信号路径。"
+                },
+                "hsize": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 AHB HSIZE 传输大小信号路径。"
+                },
+                "hprot": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 AHB HPROT 保护属性信号路径。"
+                },
+                "hnonsec": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 AHB HNONSEC 安全属性信号路径；1 表示 non-secure、0 表示 secure。"
+                },
+                "edge": {
+                  "type": "string",
+                  "enum": [
+                    "posedge",
+                    "negedge",
+                    "dual"
+                  ],
+                  "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
+                },
+                "sample_point": {
+                  "type": "string",
+                  "enum": [
+                    "before",
+                    "after"
+                  ],
+                  "description": "Before/after observation point for posedge or dual sampling; it does not change the raw waveform range."
+                },
+                "reset": {
+                  "type": "object",
+                  "required": [
+                    "signal",
+                    "polarity"
+                  ],
+                  "properties": {
+                    "signal": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "One-bit final waveform signal path used as reset."
+                    },
+                    "polarity": {
+                      "type": "string",
+                      "enum": [
+                        "active_low",
+                        "active_high"
+                      ],
+                      "description": "Level that asserts reset. X, Z, and unavailable samples are conservatively treated as asserted."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Reset definition. Both signal and polarity are required when reset is supplied."
+                }
+              },
+              "required": [
+                "clock",
+                "haddr",
+                "htrans",
+                "hwrite",
+                "hready",
+                "hresp",
+                "hwdata",
+                "hrdata",
+                "reset"
+              ],
+              "additionalProperties": false
+            },
+            "config_path": {
+              "type": "string",
+              "minLength": 1,
+              "description": "输入配置文件路径。"
+            },
+            "name": {
+              "type": "string",
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+            }
+          },
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "config"
+              ]
+            },
+            {
+              "required": [
+                "config_path"
+              ]
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647,
+              "description": "Positive public frontend-to-engine request timeout in milliseconds. Omit limits.timeout_ms to disable the public watchdog."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": [
+        "api_version",
+        "action",
+        "args",
+        "target",
+        "routing"
+      ],
+      "properties": {
+        "api_version": {
+          "type": "string",
+          "enum": [
+            "xdebug.internal.v1"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "ahb.export"
+          ]
+        },
+        "observability": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "trace_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "span_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "parent_span_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "routing": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved engine session destination."
+            },
+            "daidir": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved design database path used to open an engine."
+            },
+            "fsdb": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved waveform database path used to open an engine."
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "design",
+                "waveform",
+                "combined"
+              ],
+              "description": "Resource mode derived by the frontend from resolved resources."
+            },
+            "transport_auth_token": {
+              "type": "string",
+              "minLength": 1,
+              "description": "TCP transport credential; never part of xdebug.v1."
+            }
+          },
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "fsdb",
+                "mode"
+              ],
+              "properties": {
+                "mode": {
+                  "const": "waveform"
+                }
+              },
+              "not": {
+                "required": [
+                  "daidir"
+                ]
+              }
+            },
+            {
+              "required": [
+                "daidir",
+                "fsdb",
+                "mode"
+              ],
+              "properties": {
+                "mode": {
+                  "const": "combined"
+                }
+              }
+            }
+          ]
+        },
+        "target": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "fsdb": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "oneOf": [
+            {
+              "required": [
+                "session_id"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "fsdb"
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "session_id"
+                ]
+              },
+              "required": [
+                "fsdb"
+              ]
+            }
+          ],
+          "additionalProperties": false
+        },
+        "args": {
+          "type": "object",
+          "required": [
+            "name",
+            "time_range"
+          ],
+          "properties": {
+            "address": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "description": "Exact-match branch: at least one listed value must equal the sampled field value.",
+                  "required": [
+                    "mode",
+                    "values"
+                  ],
+                  "properties": {
+                    "mode": {
+                      "const": "exact",
+                      "description": "Action processing or return mode. Its legal values, default, and interactions are action-specific."
+                    },
+                    "values": {
+                      "type": "array",
+                      "minItems": 1,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "oneOf": [
+                          {
+                            "pattern": "^[0-9]+$",
+                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                          },
+                          {
+                            "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                          },
+                          {
+                            "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                          },
+                          {
+                            "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                          }
+                        ],
+                        "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                      },
+                      "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "description": "Inclusive-range branch: the sampled field value must lie between begin and end.",
+                  "required": [
+                    "mode",
+                    "begin",
+                    "end"
+                  ],
+                  "properties": {
+                    "mode": {
+                      "const": "range",
+                      "description": "Action processing or return mode. Its legal values, default, and interactions are action-specific."
+                    },
+                    "begin": {
+                      "type": "string",
+                      "minLength": 1,
+                      "oneOf": [
+                        {
+                          "pattern": "^[0-9]+$",
+                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                        }
+                      ],
+                      "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                    },
+                    "end": {
+                      "type": "string",
+                      "minLength": 1,
+                      "oneOf": [
+                        {
+                          "pattern": "^[0-9]+$",
+                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                        }
+                      ],
+                      "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "description": "Masked-match branch: compare only the bits selected by mask against value.",
+                  "required": [
+                    "mode",
+                    "value",
+                    "mask"
+                  ],
+                  "properties": {
+                    "mode": {
+                      "const": "mask",
+                      "description": "Action processing or return mode. Its legal values, default, and interactions are action-specific."
+                    },
+                    "value": {
+                      "type": "string",
+                      "minLength": 1,
+                      "oneOf": [
+                        {
+                          "pattern": "^[0-9]+$"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                        }
+                      ],
+                      "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                    },
+                    "mask": {
+                      "type": "string",
+                      "minLength": 1,
+                      "oneOf": [
+                        {
+                          "pattern": "^[0-9]+$"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                        }
+                      ],
+                      "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ],
+              "description": "Exactly one address filtering mode: exact queue, inclusive range, or value/mask."
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "write",
+                "read",
+                "all"
+              ],
+              "description": "协议 transaction 的方向过滤；read/write/all 的可用性以本 action enum 为准。"
+            },
+            "name": {
+              "type": "string",
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Output path prefix; omit it to return at most eight AHB transactions in data.preview."
+                },
+                "file_format": {
+                  "type": "string",
+                  "enum": [
+                    "tsv",
+                    "csv"
+                  ],
+                  "default": "tsv",
+                  "description": "AHB transaction artifact file format."
+                }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "required": [
+                      "file_format"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "path"
+                    ]
+                  },
+                  "description": "Export destination and rendering controls. path, file_format, and verbose are supported only where this action declares them."
+                }
+              ],
+              "additionalProperties": false,
+              "description": "Export destination and rendering controls. path, file_format, and verbose are supported only where this action declares them."
+            },
+            "render_time_unit": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ps",
+                "ns",
+                "us"
+              ],
+              "description": "Controls only canonical response time rendering: auto, ps, ns, or us. It never changes input parsing, sampling, filtering, or ordering."
+            },
+            "time_range": {
+              "type": "object",
+              "minProperties": 1,
+              "properties": {
+                "begin": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                },
+                "end": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                }
+              },
+              "additionalProperties": false,
+              "description": "Closed analysis interval. begin and end may be omitted independently to use the available waveform bounds.",
+              "required": [
+                "begin",
+                "end"
+              ]
+            },
+            "value_format": {
+              "type": "string",
+              "enum": [
+                "hex",
+                "bin",
+                "dec"
+              ],
+              "default": "hex",
+              "description": "返回 LogicValue 的显示格式；不改变比较、采样或底层四态值。"
+            }
+          },
+          "additionalProperties": false
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647,
+              "description": "Positive public frontend-to-engine request timeout in milliseconds. Omit limits.timeout_ms to disable the public watchdog."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": [
+        "api_version",
+        "action",
+        "args",
+        "target",
+        "routing"
+      ],
+      "properties": {
+        "api_version": {
+          "type": "string",
+          "enum": [
+            "xdebug.internal.v1"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "ahb.query"
+          ]
+        },
+        "observability": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "trace_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "span_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "parent_span_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "routing": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved engine session destination."
+            },
+            "daidir": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved design database path used to open an engine."
+            },
+            "fsdb": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved waveform database path used to open an engine."
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "design",
+                "waveform",
+                "combined"
+              ],
+              "description": "Resource mode derived by the frontend from resolved resources."
+            },
+            "transport_auth_token": {
+              "type": "string",
+              "minLength": 1,
+              "description": "TCP transport credential; never part of xdebug.v1."
+            }
+          },
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "fsdb",
+                "mode"
+              ],
+              "properties": {
+                "mode": {
+                  "const": "waveform"
+                }
+              },
+              "not": {
+                "required": [
+                  "daidir"
+                ]
+              }
+            },
+            {
+              "required": [
+                "daidir",
+                "fsdb",
+                "mode"
+              ],
+              "properties": {
+                "mode": {
+                  "const": "combined"
+                }
+              }
+            }
+          ]
+        },
+        "target": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "fsdb": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "oneOf": [
+            {
+              "required": [
+                "session_id"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "fsdb"
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "session_id"
+                ]
+              },
+              "required": [
+                "fsdb"
+              ]
+            }
+          ],
+          "additionalProperties": false
+        },
+        "args": {
+          "type": "object",
+          "required": [
+            "name"
+          ],
+          "properties": {
+            "address": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "description": "Exact-match branch: at least one listed value must equal the sampled field value.",
+                  "required": [
+                    "mode",
+                    "values"
+                  ],
+                  "properties": {
+                    "mode": {
+                      "const": "exact",
+                      "description": "Action processing or return mode. Its legal values, default, and interactions are action-specific."
+                    },
+                    "values": {
+                      "type": "array",
+                      "minItems": 1,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "oneOf": [
+                          {
+                            "pattern": "^[0-9]+$",
+                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                          },
+                          {
+                            "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                          },
+                          {
+                            "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                          },
+                          {
+                            "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                          }
+                        ],
+                        "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                      },
+                      "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "description": "Inclusive-range branch: the sampled field value must lie between begin and end.",
+                  "required": [
+                    "mode",
+                    "begin",
+                    "end"
+                  ],
+                  "properties": {
+                    "mode": {
+                      "const": "range",
+                      "description": "Action processing or return mode. Its legal values, default, and interactions are action-specific."
+                    },
+                    "begin": {
+                      "type": "string",
+                      "minLength": 1,
+                      "oneOf": [
+                        {
+                          "pattern": "^[0-9]+$",
+                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                        }
+                      ],
+                      "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                    },
+                    "end": {
+                      "type": "string",
+                      "minLength": 1,
+                      "oneOf": [
+                        {
+                          "pattern": "^[0-9]+$",
+                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                        }
+                      ],
+                      "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "description": "Masked-match branch: compare only the bits selected by mask against value.",
+                  "required": [
+                    "mode",
+                    "value",
+                    "mask"
+                  ],
+                  "properties": {
+                    "mode": {
+                      "const": "mask",
+                      "description": "Action processing or return mode. Its legal values, default, and interactions are action-specific."
+                    },
+                    "value": {
+                      "type": "string",
+                      "minLength": 1,
+                      "oneOf": [
+                        {
+                          "pattern": "^[0-9]+$"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                        }
+                      ],
+                      "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                    },
+                    "mask": {
+                      "type": "string",
+                      "minLength": 1,
+                      "oneOf": [
+                        {
+                          "pattern": "^[0-9]+$"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                        },
+                        {
+                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                        }
+                      ],
+                      "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ],
+              "description": "Exactly one address filtering mode: exact queue, inclusive range, or value/mask."
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "write",
+                "read",
+                "all"
+              ],
+              "description": "协议 transaction 的方向过滤；read/write/all 的可用性以本 action enum 为准。"
+            },
+            "last": {
+              "const": true,
+              "description": "Select the final transaction matching the other transaction filters."
+            },
+            "name": {
+              "type": "string",
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+            },
+            "query": {
+              "type": "object",
+              "minProperties": 1,
+              "properties": {
+                "line_limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Limits returned evidence rows only, not scanning, aggregation, or the verdict; read completeness fields as well."
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "One-based query, cursor, or list position; the action schema defines its exact reference set."
+                }
+              },
+              "anyOf": [
+                {
+                  "required": [
+                    "line_limit"
+                  ],
+                  "description": "Closed query selector; use only the index, channel, time, or filter branches declared by this action's schema."
+                },
+                {
+                  "required": [
+                    "index"
+                  ],
+                  "description": "Closed query selector; use only the index, channel, time, or filter branches declared by this action's schema."
+                }
+              ],
+              "additionalProperties": false,
+              "description": "Protocol query controls; use 1-based query.index and query.line_limit; legacy quantity fields are rejected."
+            },
+            "render_time_unit": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ps",
+                "ns",
+                "us"
+              ],
+              "description": "Controls only canonical response time rendering: auto, ps, ns, or us. It never changes input parsing, sampling, filtering, or ordering."
+            },
+            "value_format": {
+              "type": "string",
+              "enum": [
+                "hex",
+                "bin",
+                "dec"
+              ],
+              "default": "hex",
+              "description": "返回 LogicValue 的显示格式；不改变比较、采样或底层四态值。"
+            }
+          },
+          "additionalProperties": false
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647,
+              "description": "Positive public frontend-to-engine request timeout in milliseconds. Omit limits.timeout_ms to disable the public watchdog."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "api_version": {
+          "type": "string",
+          "enum": [
+            "xdebug.internal.v1"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "ahb.statistics"
+          ]
+        },
+        "observability": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "trace_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "span_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "parent_span_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "routing": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved engine session destination."
+            },
+            "daidir": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved design database path used to open an engine."
+            },
+            "fsdb": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved waveform database path used to open an engine."
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "design",
+                "waveform",
+                "combined"
+              ],
+              "description": "Resource mode derived by the frontend from resolved resources."
+            },
+            "transport_auth_token": {
+              "type": "string",
+              "minLength": 1,
+              "description": "TCP transport credential; never part of xdebug.v1."
+            }
+          },
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "fsdb",
+                "mode"
+              ],
+              "properties": {
+                "mode": {
+                  "const": "waveform"
+                }
+              },
+              "not": {
+                "required": [
+                  "daidir"
+                ]
+              }
+            },
+            {
+              "required": [
+                "daidir",
+                "fsdb",
+                "mode"
+              ],
+              "properties": {
+                "mode": {
+                  "const": "combined"
+                }
+              }
+            }
+          ]
+        },
+        "target": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "session_id"
+          ],
+          "additionalProperties": false
+        },
+        "args": {
+          "type": "object",
+          "required": [
+            "name"
+          ],
+          "properties": {
+            "filter": {
+              "type": "object",
+              "properties": {
+                "direction": {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "read",
+                    "write"
+                  ],
+                  "default": "all",
+                  "description": "Transaction direction filter."
+                },
+                "address": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "description": "Exact-match branch: at least one listed value must equal the sampled field value.",
+                      "required": [
+                        "mode",
+                        "values"
+                      ],
+                      "properties": {
+                        "mode": {
+                          "const": "exact",
+                          "description": "Action processing or return mode. Its legal values, default, and interactions are action-specific."
+                        },
+                        "values": {
+                          "type": "array",
+                          "minItems": 1,
+                          "uniqueItems": true,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "oneOf": [
+                              {
+                                "pattern": "^[0-9]+$",
+                                "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                              },
+                              {
+                                "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                                "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                              },
+                              {
+                                "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                                "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                              },
+                              {
+                                "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                                "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                              }
+                            ],
+                            "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                          },
+                          "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "description": "Inclusive-range branch: the sampled field value must lie between begin and end.",
+                      "required": [
+                        "mode",
+                        "begin",
+                        "end"
+                      ],
+                      "properties": {
+                        "mode": {
+                          "const": "range",
+                          "description": "Action processing or return mode. Its legal values, default, and interactions are action-specific."
+                        },
+                        "begin": {
+                          "type": "string",
+                          "minLength": 1,
+                          "oneOf": [
+                            {
+                              "pattern": "^[0-9]+$",
+                              "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                            },
+                            {
+                              "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                              "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                            },
+                            {
+                              "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                              "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                            },
+                            {
+                              "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                              "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                            }
+                          ],
+                          "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                        },
+                        "end": {
+                          "type": "string",
+                          "minLength": 1,
+                          "oneOf": [
+                            {
+                              "pattern": "^[0-9]+$",
+                              "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                            },
+                            {
+                              "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                              "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                            },
+                            {
+                              "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                              "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                            },
+                            {
+                              "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                              "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                            }
+                          ],
+                          "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "description": "Masked-match branch: compare only the bits selected by mask against value.",
+                      "required": [
+                        "mode",
+                        "value",
+                        "mask"
+                      ],
+                      "properties": {
+                        "mode": {
+                          "const": "mask",
+                          "description": "Action processing or return mode. Its legal values, default, and interactions are action-specific."
+                        },
+                        "value": {
+                          "type": "string",
+                          "minLength": 1,
+                          "oneOf": [
+                            {
+                              "pattern": "^[0-9]+$"
+                            },
+                            {
+                              "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                            },
+                            {
+                              "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                            },
+                            {
+                              "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                            }
+                          ],
+                          "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                        },
+                        "mask": {
+                          "type": "string",
+                          "minLength": 1,
+                          "oneOf": [
+                            {
+                              "pattern": "^[0-9]+$"
+                            },
+                            {
+                              "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                            },
+                            {
+                              "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                            },
+                            {
+                              "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                            }
+                          ],
+                          "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ],
+                  "description": "Exactly one address filtering mode: exact queue, inclusive range, or value/mask."
+                },
+                "security": {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "secure",
+                    "non_secure"
+                  ],
+                  "default": "all",
+                  "description": "Security-attribute filter derived from PPROT[0] or HNONSEC."
+                }
+              },
+              "additionalProperties": false,
+              "description": "Completed-transaction filters; direction, IDs, and address are combined with AND."
+            },
+            "name": {
+              "type": "string",
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+            },
+            "value_format": {
+              "type": "string",
+              "enum": [
+                "hex",
+                "bin",
+                "dec"
+              ],
+              "default": "hex",
+              "description": "返回 LogicValue 的显示格式；不改变比较、采样或底层四态值。"
+            }
+          },
+          "additionalProperties": false
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647,
+              "description": "Positive public frontend-to-engine request timeout in milliseconds. Omit limits.timeout_ms to disable the public watchdog."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "api_version",
+        "action",
+        "args",
+        "target",
+        "routing"
+      ]
+    },
+    {
+      "type": "object",
+      "required": [
+        "api_version",
+        "action",
+        "args",
+        "target",
+        "routing"
+      ],
+      "properties": {
+        "api_version": {
+          "type": "string",
+          "enum": [
+            "xdebug.internal.v1"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "ahb.transaction.cursor"
+          ]
+        },
+        "observability": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "trace_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "span_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "parent_span_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "routing": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved engine session destination."
+            },
+            "daidir": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved design database path used to open an engine."
+            },
+            "fsdb": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved waveform database path used to open an engine."
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "design",
+                "waveform",
+                "combined"
+              ],
+              "description": "Resource mode derived by the frontend from resolved resources."
+            },
+            "transport_auth_token": {
+              "type": "string",
+              "minLength": 1,
+              "description": "TCP transport credential; never part of xdebug.v1."
+            }
+          },
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "fsdb",
+                "mode"
+              ],
+              "properties": {
+                "mode": {
+                  "const": "waveform"
+                }
+              },
+              "not": {
+                "required": [
+                  "daidir"
+                ]
+              }
+            },
+            {
+              "required": [
+                "daidir",
+                "fsdb",
+                "mode"
+              ],
+              "properties": {
+                "mode": {
+                  "const": "combined"
+                }
+              }
+            }
+          ]
+        },
+        "target": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "fsdb": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "oneOf": [
+            {
+              "required": [
+                "session_id"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "fsdb"
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "session_id"
+                ]
+              },
+              "required": [
+                "fsdb"
+              ]
+            }
+          ],
+          "additionalProperties": false
+        },
+        "args": {
+          "type": "object",
+          "required": [
+            "name",
+            "op"
+          ],
+          "properties": {
+            "direction": {
+              "type": "string",
+              "enum": [
+                "write",
+                "read",
+                "all"
+              ],
+              "description": "协议 transaction 的方向过滤；read/write/all 的可用性以本 action enum 为准。"
+            },
+            "name": {
+              "type": "string",
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+            },
+            "op": {
+              "type": "string",
+              "enum": [
+                "begin",
+                "next",
+                "prev",
+                "pre",
+                "last"
+              ],
+              "description": "游标移动或协议浏览操作。"
+            },
+            "render_time_unit": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ps",
+                "ns",
+                "us"
+              ],
+              "description": "Controls only canonical response time rendering: auto, ps, ns, or us. It never changes input parsing, sampling, filtering, or ordering."
+            },
+            "value_format": {
+              "type": "string",
+              "enum": [
+                "hex",
+                "bin",
+                "dec"
+              ],
+              "default": "hex",
+              "description": "返回 LogicValue 的显示格式；不改变比较、采样或底层四态值。"
+            }
+          },
+          "additionalProperties": false
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647,
+              "description": "Positive public frontend-to-engine request timeout in milliseconds. Omit limits.timeout_ms to disable the public watchdog."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": [
+        "api_version",
+        "action",
+        "args",
+        "target",
+        "routing"
+      ],
+      "properties": {
+        "api_version": {
+          "type": "string",
+          "enum": [
+            "xdebug.internal.v1"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "ahb.transfer_window"
+          ]
+        },
+        "observability": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "trace_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "span_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "parent_span_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "routing": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved engine session destination."
+            },
+            "daidir": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved design database path used to open an engine."
+            },
+            "fsdb": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved waveform database path used to open an engine."
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "design",
+                "waveform",
+                "combined"
+              ],
+              "description": "Resource mode derived by the frontend from resolved resources."
+            },
+            "transport_auth_token": {
+              "type": "string",
+              "minLength": 1,
+              "description": "TCP transport credential; never part of xdebug.v1."
+            }
+          },
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "fsdb",
+                "mode"
+              ],
+              "properties": {
+                "mode": {
+                  "const": "waveform"
+                }
+              },
+              "not": {
+                "required": [
+                  "daidir"
+                ]
+              }
+            },
+            {
+              "required": [
+                "daidir",
+                "fsdb",
+                "mode"
+              ],
+              "properties": {
+                "mode": {
+                  "const": "combined"
+                }
+              }
+            }
+          ]
+        },
+        "target": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "fsdb": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "oneOf": [
+            {
+              "required": [
+                "session_id"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "fsdb"
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "session_id"
+                ]
+              },
+              "required": [
+                "fsdb"
+              ]
+            }
+          ],
+          "additionalProperties": false
+        },
+        "args": {
+          "type": "object",
+          "required": [
+            "name"
+          ],
+          "properties": {
+            "line_limit": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Limits returned evidence rows only, not scanning, aggregation, or the verdict; read completeness fields as well."
+            },
+            "name": {
+              "type": "string",
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+            },
+            "render_time_unit": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ps",
+                "ns",
+                "us"
+              ],
+              "description": "Controls only canonical response time rendering: auto, ps, ns, or us. It never changes input parsing, sampling, filtering, or ordering."
+            },
+            "time_range": {
+              "type": "object",
+              "minProperties": 1,
+              "properties": {
+                "begin": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                },
+                "end": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                }
+              },
+              "additionalProperties": false,
+              "description": "Closed analysis interval. begin and end may be omitted independently to use the available waveform bounds."
+            },
+            "value_format": {
+              "type": "string",
+              "enum": [
+                "hex",
+                "bin",
+                "dec"
+              ],
+              "default": "hex",
+              "description": "返回 LogicValue 的显示格式；不改变比较、采样或底层四态值。"
+            }
+          },
+          "additionalProperties": false
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647,
+              "description": "Positive public frontend-to-engine request timeout in milliseconds. Omit limits.timeout_ms to disable the public watchdog."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": [
+        "api_version",
+        "action",
+        "target",
+        "routing"
+      ],
+      "properties": {
+        "api_version": {
+          "type": "string",
+          "enum": [
+            "xdebug.internal.v1"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
             "apb.config.list"
           ]
         },
@@ -414,6 +2528,16 @@
                   "minLength": 1,
                   "description": "APB PSLVERR 信号路径；接口不实现错误响应时可按 config schema 省略。"
                 },
+                "pstrb": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 APB4/APB5 PSTRB 写字节选通信号路径。"
+                },
+                "pprot": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 APB4/APB5 PPROT 保护属性信号路径；bit0 为 0 表示 secure、1 表示 non-secure。"
+                },
                 "reset": {
                   "type": "object",
                   "required": [
@@ -437,6 +2561,16 @@
                   },
                   "additionalProperties": false,
                   "description": "Reset definition. Both signal and polarity are required when reset is supplied."
+                },
+                "security_bit": {
+                  "type": "integer",
+                  "enum": [
+                    0,
+                    1,
+                    2
+                  ],
+                  "default": 0,
+                  "description": "Which PPROT bit carries the secure/non-secure attribute. Arm APB uses bit 0; some VIP interfaces expose it on another bit."
                 }
               },
               "required": [
@@ -1635,6 +3769,16 @@
                     }
                   ],
                   "description": "Exactly one address filtering mode: exact queue, inclusive range, or value/mask."
+                },
+                "security": {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "secure",
+                    "non_secure"
+                  ],
+                  "default": "all",
+                  "description": "Security-attribute filter derived from PPROT[0] or HNONSEC."
                 }
               },
               "additionalProperties": false,
@@ -3077,6 +5221,81 @@
                   "minLength": 1,
                   "description": "AXI RLAST 最后一拍指示信号路径。"
                 },
+                "awprot": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 AXI AWPROT 保护属性信号路径。"
+                },
+                "awcache": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 AXI AWCACHE 缓存属性信号路径。"
+                },
+                "awlock": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 AXI AWLOCK 锁定/独占属性信号路径。"
+                },
+                "awqos": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 AXI AWQOS 服务质量信号路径。"
+                },
+                "awregion": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 AXI AWREGION 区域信号路径。"
+                },
+                "awuser": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 AXI AWUSER 地址用户信号路径。"
+                },
+                "arprot": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 AXI ARPROT 保护属性信号路径。"
+                },
+                "arcache": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 AXI ARCACHE 缓存属性信号路径。"
+                },
+                "arlock": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 AXI ARLOCK 锁定/独占属性信号路径。"
+                },
+                "arqos": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 AXI ARQOS 服务质量信号路径。"
+                },
+                "arregion": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 AXI ARREGION 区域信号路径。"
+                },
+                "aruser": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 AXI ARUSER 地址用户信号路径。"
+                },
+                "wuser": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 AXI WUSER 写数据用户信号路径。"
+                },
+                "buser": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 AXI BUSER 写响应用户信号路径。"
+                },
+                "ruser": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "可选 AXI RUSER 读数据用户信号路径。"
+                },
                 "edge": {
                   "type": "string",
                   "enum": [
@@ -3117,6 +5336,16 @@
                   },
                   "additionalProperties": false,
                   "description": "Reset definition. Both signal and polarity are required when reset is supplied."
+                },
+                "security_bit": {
+                  "type": "integer",
+                  "enum": [
+                    0,
+                    1,
+                    2
+                  ],
+                  "default": 1,
+                  "description": "Which AxPROT bit carries the secure/non-secure attribute. Arm AXI uses bit 1."
                 }
               },
               "required": [
@@ -5108,6 +7337,36 @@
                   ],
                   "description": "Exactly one address filtering mode: exact queue, inclusive range, or value/mask."
                 },
+                "security": {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "secure",
+                    "non_secure"
+                  ],
+                  "default": "all",
+                  "description": "Security-attribute filter derived from PPROT[0] or HNONSEC."
+                },
+                "exclusive": {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "yes",
+                    "no"
+                  ],
+                  "default": "all",
+                  "description": "AXI exclusive access (AxLOCK[0])."
+                },
+                "cacheable": {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "yes",
+                    "no"
+                  ],
+                  "default": "all",
+                  "description": "AXI cacheable attribute (AxCACHE[1])."
+                },
                 "ids": {
                   "type": "array",
                   "minItems": 1,
@@ -7044,9 +9303,222 @@
               "type": "string",
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
+            "edge_semantics": {
+              "type": "string",
+              "enum": [
+                "strict",
+                "level1"
+              ],
+              "description": "时钟沿检测语义：strict 只认 0/1 跳变（默认，扫描类 action 一致），level1 使用 NPI 电平语义并计初始值为沿（仅 point-query 可选）。"
+            },
+            "entry_offsets": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "type": "object",
+                "description": "Value for a caller-defined entry_offsets key.",
+                "properties": {
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "cycle",
+                      "time"
+                    ],
+                    "default": "cycle",
+                    "description": "偏移单位：cycle 按参考时钟沿 rank 计数，time 使用绝对时间。"
+                  },
+                  "cycles": {
+                    "type": "integer",
+                    "minimum": -512,
+                    "maximum": 512,
+                    "description": "cycle 偏移拍数，可负；绝对值不超过 512。"
+                  },
+                  "duration": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "time 偏移的绝对时间字符串，例如 5ns 或 -2ns。"
+                  },
+                  "clock": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "cycle 偏移使用的参考时钟信号路径。"
+                  },
+                  "edge": {
+                    "type": "string",
+                    "enum": [
+                      "posedge",
+                      "negedge",
+                      "dual"
+                    ],
+                    "default": "posedge",
+                    "description": "cycle 偏移的参考沿：posedge、negedge 或 dual。"
+                  }
+                },
+                "additionalProperties": false,
+                "oneOf": [
+                  {
+                    "description": "cycle offset: cycles + clock, optional edge",
+                    "properties": {
+                      "unit": {
+                        "enum": [
+                          "cycle"
+                        ],
+                        "description": "cycle offset unit"
+                      }
+                    },
+                    "required": [
+                      "cycles",
+                      "clock"
+                    ],
+                    "not": {
+                      "required": [
+                        "duration"
+                      ]
+                    }
+                  },
+                  {
+                    "description": "absolute time offset: duration only",
+                    "properties": {
+                      "unit": {
+                        "const": "time",
+                        "description": "absolute time offset unit"
+                      }
+                    },
+                    "required": [
+                      "duration"
+                    ],
+                    "allOf": [
+                      {
+                        "not": {
+                          "required": [
+                            "cycles"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "clock"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "edge"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "description": "按条目 key（协议/stream 为 alias，signal/list 为信号路径）覆盖 args.offset；未列出的条目继承默认偏移。",
+              "x-dynamic-map": true,
+              "x-dynamic-contract": "The property name is caller-defined; the value must follow this declared schema."
+            },
             "expr": {
               "type": "string",
               "description": "在指定采样语义下求值或匹配的表达式。"
+            },
+            "offset": {
+              "type": "object",
+              "description": "逐信号时间偏移。unit=cycle 按 clock+edge 的沿 rank 计数（推荐，|cycles|<=512）；unit=time 用 duration 绝对时间并按 FSDB 范围夹取。偏移只改取值时刻，不改锚点时间。",
+              "properties": {
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "cycle",
+                    "time"
+                  ],
+                  "default": "cycle",
+                  "description": "偏移单位：cycle 按参考时钟沿 rank 计数，time 使用绝对时间。"
+                },
+                "cycles": {
+                  "type": "integer",
+                  "minimum": -512,
+                  "maximum": 512,
+                  "description": "cycle 偏移拍数，可负；绝对值不超过 512。"
+                },
+                "duration": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "time 偏移的绝对时间字符串，例如 5ns 或 -2ns。"
+                },
+                "clock": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "cycle 偏移使用的参考时钟信号路径。"
+                },
+                "edge": {
+                  "type": "string",
+                  "enum": [
+                    "posedge",
+                    "negedge",
+                    "dual"
+                  ],
+                  "default": "posedge",
+                  "description": "cycle 偏移的参考沿：posedge、negedge 或 dual。"
+                }
+              },
+              "additionalProperties": false,
+              "oneOf": [
+                {
+                  "description": "cycle offset: cycles + clock, optional edge",
+                  "properties": {
+                    "unit": {
+                      "enum": [
+                        "cycle"
+                      ],
+                      "description": "cycle offset unit"
+                    }
+                  },
+                  "required": [
+                    "cycles",
+                    "clock"
+                  ],
+                  "not": {
+                    "required": [
+                      "duration"
+                    ]
+                  }
+                },
+                {
+                  "description": "absolute time offset: duration only",
+                  "properties": {
+                    "unit": {
+                      "const": "time",
+                      "description": "absolute time offset unit"
+                    }
+                  },
+                  "required": [
+                    "duration"
+                  ],
+                  "allOf": [
+                    {
+                      "not": {
+                        "required": [
+                          "cycles"
+                        ]
+                      }
+                    },
+                    {
+                      "not": {
+                        "required": [
+                          "clock"
+                        ]
+                      }
+                    },
+                    {
+                      "not": {
+                        "required": [
+                          "edge"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
             },
             "render_time_unit": {
               "type": "string",
@@ -14848,6 +17320,105 @@
             "time"
           ],
           "properties": {
+            "offset": {
+              "type": "object",
+              "description": "逐信号时间偏移。unit=cycle 按 clock+edge 的沿 rank 计数（推荐，|cycles|<=512）；unit=time 用 duration 绝对时间并按 FSDB 范围夹取。偏移只改取值时刻，不改锚点时间。",
+              "properties": {
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "cycle",
+                    "time"
+                  ],
+                  "default": "cycle",
+                  "description": "偏移单位：cycle 按参考时钟沿 rank 计数，time 使用绝对时间。"
+                },
+                "cycles": {
+                  "type": "integer",
+                  "minimum": -512,
+                  "maximum": 512,
+                  "description": "cycle 偏移拍数，可负；绝对值不超过 512。"
+                },
+                "duration": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "time 偏移的绝对时间字符串，例如 5ns 或 -2ns。"
+                },
+                "clock": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "cycle 偏移使用的参考时钟信号路径。"
+                },
+                "edge": {
+                  "type": "string",
+                  "enum": [
+                    "posedge",
+                    "negedge",
+                    "dual"
+                  ],
+                  "default": "posedge",
+                  "description": "cycle 偏移的参考沿：posedge、negedge 或 dual。"
+                }
+              },
+              "additionalProperties": false,
+              "oneOf": [
+                {
+                  "description": "cycle offset: cycles + clock, optional edge",
+                  "properties": {
+                    "unit": {
+                      "enum": [
+                        "cycle"
+                      ],
+                      "description": "cycle offset unit"
+                    }
+                  },
+                  "required": [
+                    "cycles",
+                    "clock"
+                  ],
+                  "not": {
+                    "required": [
+                      "duration"
+                    ]
+                  }
+                },
+                {
+                  "description": "absolute time offset: duration only",
+                  "properties": {
+                    "unit": {
+                      "const": "time",
+                      "description": "absolute time offset unit"
+                    }
+                  },
+                  "required": [
+                    "duration"
+                  ],
+                  "allOf": [
+                    {
+                      "not": {
+                        "required": [
+                          "cycles"
+                        ]
+                      }
+                    },
+                    {
+                      "not": {
+                        "required": [
+                          "clock"
+                        ]
+                      }
+                    },
+                    {
+                      "not": {
+                        "required": [
+                          "edge"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
             "render_time_unit": {
               "type": "string",
               "enum": [
@@ -15065,6 +17636,105 @@
             "time"
           ],
           "properties": {
+            "offset": {
+              "type": "object",
+              "description": "逐信号时间偏移。unit=cycle 按 clock+edge 的沿 rank 计数（推荐，|cycles|<=512）；unit=time 用 duration 绝对时间并按 FSDB 范围夹取。偏移只改取值时刻，不改锚点时间。",
+              "properties": {
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "cycle",
+                    "time"
+                  ],
+                  "default": "cycle",
+                  "description": "偏移单位：cycle 按参考时钟沿 rank 计数，time 使用绝对时间。"
+                },
+                "cycles": {
+                  "type": "integer",
+                  "minimum": -512,
+                  "maximum": 512,
+                  "description": "cycle 偏移拍数，可负；绝对值不超过 512。"
+                },
+                "duration": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "time 偏移的绝对时间字符串，例如 5ns 或 -2ns。"
+                },
+                "clock": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "cycle 偏移使用的参考时钟信号路径。"
+                },
+                "edge": {
+                  "type": "string",
+                  "enum": [
+                    "posedge",
+                    "negedge",
+                    "dual"
+                  ],
+                  "default": "posedge",
+                  "description": "cycle 偏移的参考沿：posedge、negedge 或 dual。"
+                }
+              },
+              "additionalProperties": false,
+              "oneOf": [
+                {
+                  "description": "cycle offset: cycles + clock, optional edge",
+                  "properties": {
+                    "unit": {
+                      "enum": [
+                        "cycle"
+                      ],
+                      "description": "cycle offset unit"
+                    }
+                  },
+                  "required": [
+                    "cycles",
+                    "clock"
+                  ],
+                  "not": {
+                    "required": [
+                      "duration"
+                    ]
+                  }
+                },
+                {
+                  "description": "absolute time offset: duration only",
+                  "properties": {
+                    "unit": {
+                      "const": "time",
+                      "description": "absolute time offset unit"
+                    }
+                  },
+                  "required": [
+                    "duration"
+                  ],
+                  "allOf": [
+                    {
+                      "not": {
+                        "required": [
+                          "cycles"
+                        ]
+                      }
+                    },
+                    {
+                      "not": {
+                        "required": [
+                          "clock"
+                        ]
+                      }
+                    },
+                    {
+                      "not": {
+                        "required": [
+                          "edge"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
             "render_time_unit": {
               "type": "string",
               "enum": [
@@ -15631,6 +18301,105 @@
             "time"
           ],
           "properties": {
+            "offset": {
+              "type": "object",
+              "description": "逐信号时间偏移。unit=cycle 按 clock+edge 的沿 rank 计数（推荐，|cycles|<=512）；unit=time 用 duration 绝对时间并按 FSDB 范围夹取。偏移只改取值时刻，不改锚点时间。",
+              "properties": {
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "cycle",
+                    "time"
+                  ],
+                  "default": "cycle",
+                  "description": "偏移单位：cycle 按参考时钟沿 rank 计数，time 使用绝对时间。"
+                },
+                "cycles": {
+                  "type": "integer",
+                  "minimum": -512,
+                  "maximum": 512,
+                  "description": "cycle 偏移拍数，可负；绝对值不超过 512。"
+                },
+                "duration": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "time 偏移的绝对时间字符串，例如 5ns 或 -2ns。"
+                },
+                "clock": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "cycle 偏移使用的参考时钟信号路径。"
+                },
+                "edge": {
+                  "type": "string",
+                  "enum": [
+                    "posedge",
+                    "negedge",
+                    "dual"
+                  ],
+                  "default": "posedge",
+                  "description": "cycle 偏移的参考沿：posedge、negedge 或 dual。"
+                }
+              },
+              "additionalProperties": false,
+              "oneOf": [
+                {
+                  "description": "cycle offset: cycles + clock, optional edge",
+                  "properties": {
+                    "unit": {
+                      "enum": [
+                        "cycle"
+                      ],
+                      "description": "cycle offset unit"
+                    }
+                  },
+                  "required": [
+                    "cycles",
+                    "clock"
+                  ],
+                  "not": {
+                    "required": [
+                      "duration"
+                    ]
+                  }
+                },
+                {
+                  "description": "absolute time offset: duration only",
+                  "properties": {
+                    "unit": {
+                      "const": "time",
+                      "description": "absolute time offset unit"
+                    }
+                  },
+                  "required": [
+                    "duration"
+                  ],
+                  "allOf": [
+                    {
+                      "not": {
+                        "required": [
+                          "cycles"
+                        ]
+                      }
+                    },
+                    {
+                      "not": {
+                        "required": [
+                          "clock"
+                        ]
+                      }
+                    },
+                    {
+                      "not": {
+                        "required": [
+                          "edge"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
             "render_time_unit": {
               "type": "string",
               "enum": [
@@ -15877,10 +18646,223 @@
               "type": "string",
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
+            "edge_semantics": {
+              "type": "string",
+              "enum": [
+                "strict",
+                "level1"
+              ],
+              "description": "时钟沿检测语义：strict 只认 0/1 跳变（默认，扫描类 action 一致），level1 使用 NPI 电平语义并计初始值为沿（仅 point-query 可选）。"
+            },
+            "entry_offsets": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "type": "object",
+                "description": "Value for a caller-defined entry_offsets key.",
+                "properties": {
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "cycle",
+                      "time"
+                    ],
+                    "default": "cycle",
+                    "description": "偏移单位：cycle 按参考时钟沿 rank 计数，time 使用绝对时间。"
+                  },
+                  "cycles": {
+                    "type": "integer",
+                    "minimum": -512,
+                    "maximum": 512,
+                    "description": "cycle 偏移拍数，可负；绝对值不超过 512。"
+                  },
+                  "duration": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "time 偏移的绝对时间字符串，例如 5ns 或 -2ns。"
+                  },
+                  "clock": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "cycle 偏移使用的参考时钟信号路径。"
+                  },
+                  "edge": {
+                    "type": "string",
+                    "enum": [
+                      "posedge",
+                      "negedge",
+                      "dual"
+                    ],
+                    "default": "posedge",
+                    "description": "cycle 偏移的参考沿：posedge、negedge 或 dual。"
+                  }
+                },
+                "additionalProperties": false,
+                "oneOf": [
+                  {
+                    "description": "cycle offset: cycles + clock, optional edge",
+                    "properties": {
+                      "unit": {
+                        "enum": [
+                          "cycle"
+                        ],
+                        "description": "cycle offset unit"
+                      }
+                    },
+                    "required": [
+                      "cycles",
+                      "clock"
+                    ],
+                    "not": {
+                      "required": [
+                        "duration"
+                      ]
+                    }
+                  },
+                  {
+                    "description": "absolute time offset: duration only",
+                    "properties": {
+                      "unit": {
+                        "const": "time",
+                        "description": "absolute time offset unit"
+                      }
+                    },
+                    "required": [
+                      "duration"
+                    ],
+                    "allOf": [
+                      {
+                        "not": {
+                          "required": [
+                            "cycles"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "clock"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "edge"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "description": "按条目 key（协议/stream 为 alias，signal/list 为信号路径）覆盖 args.offset；未列出的条目继承默认偏移。",
+              "x-dynamic-map": true,
+              "x-dynamic-contract": "The property name is caller-defined; the value must follow this declared schema."
+            },
             "list": {
               "type": "string",
               "minLength": 1,
               "description": "Name of a loaded waveform signal list."
+            },
+            "offset": {
+              "type": "object",
+              "description": "逐信号时间偏移。unit=cycle 按 clock+edge 的沿 rank 计数（推荐，|cycles|<=512）；unit=time 用 duration 绝对时间并按 FSDB 范围夹取。偏移只改取值时刻，不改锚点时间。",
+              "properties": {
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "cycle",
+                    "time"
+                  ],
+                  "default": "cycle",
+                  "description": "偏移单位：cycle 按参考时钟沿 rank 计数，time 使用绝对时间。"
+                },
+                "cycles": {
+                  "type": "integer",
+                  "minimum": -512,
+                  "maximum": 512,
+                  "description": "cycle 偏移拍数，可负；绝对值不超过 512。"
+                },
+                "duration": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "time 偏移的绝对时间字符串，例如 5ns 或 -2ns。"
+                },
+                "clock": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "cycle 偏移使用的参考时钟信号路径。"
+                },
+                "edge": {
+                  "type": "string",
+                  "enum": [
+                    "posedge",
+                    "negedge",
+                    "dual"
+                  ],
+                  "default": "posedge",
+                  "description": "cycle 偏移的参考沿：posedge、negedge 或 dual。"
+                }
+              },
+              "additionalProperties": false,
+              "oneOf": [
+                {
+                  "description": "cycle offset: cycles + clock, optional edge",
+                  "properties": {
+                    "unit": {
+                      "enum": [
+                        "cycle"
+                      ],
+                      "description": "cycle offset unit"
+                    }
+                  },
+                  "required": [
+                    "cycles",
+                    "clock"
+                  ],
+                  "not": {
+                    "required": [
+                      "duration"
+                    ]
+                  }
+                },
+                {
+                  "description": "absolute time offset: duration only",
+                  "properties": {
+                    "unit": {
+                      "const": "time",
+                      "description": "absolute time offset unit"
+                    }
+                  },
+                  "required": [
+                    "duration"
+                  ],
+                  "allOf": [
+                    {
+                      "not": {
+                        "required": [
+                          "cycles"
+                        ]
+                      }
+                    },
+                    {
+                      "not": {
+                        "required": [
+                          "clock"
+                        ]
+                      }
+                    },
+                    {
+                      "not": {
+                        "required": [
+                          "edge"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
             },
             "render_time_unit": {
               "type": "string",
@@ -16376,6 +19358,219 @@
             "edge": {
               "type": "string",
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
+            },
+            "edge_semantics": {
+              "type": "string",
+              "enum": [
+                "strict",
+                "level1"
+              ],
+              "description": "时钟沿检测语义：strict 只认 0/1 跳变（默认，扫描类 action 一致），level1 使用 NPI 电平语义并计初始值为沿（仅 point-query 可选）。"
+            },
+            "entry_offsets": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "type": "object",
+                "description": "Value for a caller-defined entry_offsets key.",
+                "properties": {
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "cycle",
+                      "time"
+                    ],
+                    "default": "cycle",
+                    "description": "偏移单位：cycle 按参考时钟沿 rank 计数，time 使用绝对时间。"
+                  },
+                  "cycles": {
+                    "type": "integer",
+                    "minimum": -512,
+                    "maximum": 512,
+                    "description": "cycle 偏移拍数，可负；绝对值不超过 512。"
+                  },
+                  "duration": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "time 偏移的绝对时间字符串，例如 5ns 或 -2ns。"
+                  },
+                  "clock": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "cycle 偏移使用的参考时钟信号路径。"
+                  },
+                  "edge": {
+                    "type": "string",
+                    "enum": [
+                      "posedge",
+                      "negedge",
+                      "dual"
+                    ],
+                    "default": "posedge",
+                    "description": "cycle 偏移的参考沿：posedge、negedge 或 dual。"
+                  }
+                },
+                "additionalProperties": false,
+                "oneOf": [
+                  {
+                    "description": "cycle offset: cycles + clock, optional edge",
+                    "properties": {
+                      "unit": {
+                        "enum": [
+                          "cycle"
+                        ],
+                        "description": "cycle offset unit"
+                      }
+                    },
+                    "required": [
+                      "cycles",
+                      "clock"
+                    ],
+                    "not": {
+                      "required": [
+                        "duration"
+                      ]
+                    }
+                  },
+                  {
+                    "description": "absolute time offset: duration only",
+                    "properties": {
+                      "unit": {
+                        "const": "time",
+                        "description": "absolute time offset unit"
+                      }
+                    },
+                    "required": [
+                      "duration"
+                    ],
+                    "allOf": [
+                      {
+                        "not": {
+                          "required": [
+                            "cycles"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "clock"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "edge"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "description": "按条目 key（协议/stream 为 alias，signal/list 为信号路径）覆盖 args.offset；未列出的条目继承默认偏移。",
+              "x-dynamic-map": true,
+              "x-dynamic-contract": "The property name is caller-defined; the value must follow this declared schema."
+            },
+            "offset": {
+              "type": "object",
+              "description": "逐信号时间偏移。unit=cycle 按 clock+edge 的沿 rank 计数（推荐，|cycles|<=512）；unit=time 用 duration 绝对时间并按 FSDB 范围夹取。偏移只改取值时刻，不改锚点时间。",
+              "properties": {
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "cycle",
+                    "time"
+                  ],
+                  "default": "cycle",
+                  "description": "偏移单位：cycle 按参考时钟沿 rank 计数，time 使用绝对时间。"
+                },
+                "cycles": {
+                  "type": "integer",
+                  "minimum": -512,
+                  "maximum": 512,
+                  "description": "cycle 偏移拍数，可负；绝对值不超过 512。"
+                },
+                "duration": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "time 偏移的绝对时间字符串，例如 5ns 或 -2ns。"
+                },
+                "clock": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "cycle 偏移使用的参考时钟信号路径。"
+                },
+                "edge": {
+                  "type": "string",
+                  "enum": [
+                    "posedge",
+                    "negedge",
+                    "dual"
+                  ],
+                  "default": "posedge",
+                  "description": "cycle 偏移的参考沿：posedge、negedge 或 dual。"
+                }
+              },
+              "additionalProperties": false,
+              "oneOf": [
+                {
+                  "description": "cycle offset: cycles + clock, optional edge",
+                  "properties": {
+                    "unit": {
+                      "enum": [
+                        "cycle"
+                      ],
+                      "description": "cycle offset unit"
+                    }
+                  },
+                  "required": [
+                    "cycles",
+                    "clock"
+                  ],
+                  "not": {
+                    "required": [
+                      "duration"
+                    ]
+                  }
+                },
+                {
+                  "description": "absolute time offset: duration only",
+                  "properties": {
+                    "unit": {
+                      "const": "time",
+                      "description": "absolute time offset unit"
+                    }
+                  },
+                  "required": [
+                    "duration"
+                  ],
+                  "allOf": [
+                    {
+                      "not": {
+                        "required": [
+                          "cycles"
+                        ]
+                      }
+                    },
+                    {
+                      "not": {
+                        "required": [
+                          "clock"
+                        ]
+                      }
+                    },
+                    {
+                      "not": {
+                        "required": [
+                          "edge"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
             },
             "render_time_unit": {
               "type": "string",
@@ -17907,6 +21102,13 @@
     }
   ],
   "x-internal-actions": [
+    "ahb.config.list",
+    "ahb.config.load",
+    "ahb.export",
+    "ahb.query",
+    "ahb.statistics",
+    "ahb.transaction.cursor",
+    "ahb.transfer_window",
     "apb.config.list",
     "apb.config.load",
     "apb.export",

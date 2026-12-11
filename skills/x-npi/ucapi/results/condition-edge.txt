@@ -1,0 +1,25 @@
+test='<fixture-cache>/xcov.modinfo_edge_layouts/versions/c3593f709bde233b12dceb014238a36b00a72dfc0954819691e71598c33af070-prepare-8dhehss9/resources/edge_cases.vdb/edge'
+scope=route_matrix.u_only.g_lane[0].u_leaf
+ROOT name='logical conditions' covered=29 coverable=52
+ROOT name='non-logical conditions' covered=0 coverable=0
+ROOT name='event conditions' covered=0 coverable=0
+GROUP id=1   kind=CondSpecDefault  line=23   arms= 2 covered= 1 coverable= 2 missing_arms= 1 name='(data_i == 4'(ID))'
+GROUP id=3   kind=ExprMonitored    line=36   arms= 3 covered= 2 coverable= 3 missing_arms= 1 name='(enable && data_i[0])'
+GROUP id=4   kind=ExprMonitored    line=36   arms= 3 covered= 2 coverable= 3 missing_arms= 1 name='(data_i[1] && ((!data_i[2])))'
+GROUP id=2   kind=CondSpecDefault  line=36   arms= 3 covered= 2 coverable= 3 missing_arms= 1 name='((enable && data_i[0]) || (data_i[1] && ((!data_i[2]))))'
+GROUP id=6   kind=ExprMonitored    line=44   arms= 3 covered= 2 coverable= 3 missing_arms= 1 name='(enable && data_i[0])'
+GROUP id=7   kind=ExprMonitored    line=44   arms= 3 covered= 2 coverable= 3 missing_arms= 1 name='(data_i[1] && ((!data_i[2])))'
+GROUP id=5   kind=CondSpecDefault  line=44   arms= 3 covered= 2 coverable= 3 missing_arms= 1 name='((enable && data_i[0]) || (data_i[1] && ((!data_i[2]))))'
+GROUP id=10  kind=ExprMonitored    line=48   arms= 3 covered= 1 coverable= 3 missing_arms= 2 name='(enable && data_i[0])'
+GROUP id=9   kind=ExprMonitored    line=48   arms= 3 covered= 2 coverable= 3 missing_arms= 1 name='((enable && data_i[0]) || (accumulator > data_i))'
+GROUP id=13  kind=ExprMonitored    line=48   arms= 3 covered= 1 coverable= 3 missing_arms= 2 name='(data_i[3] && ((!enable)))'
+GROUP id=12  kind=ExprMonitored    line=48   arms= 3 covered= 1 coverable= 3 missing_arms= 2 name='((data_i[3] && ((!enable))) || (accumulator < data_i))'
+GROUP id=16  kind=ExprMonitored    line=48   arms= 3 covered= 0 coverable= 3 missing_arms= 3 name='(((|data_i)) && ((^accumulator)))'
+GROUP id=15  kind=ExprMonitored    line=48   arms= 3 covered= 1 coverable= 3 missing_arms= 2 name='((((|data_i)) && ((^accumulator))) || (data_i >= 4'(8)))'
+GROUP id=19  kind=ExprMonitored    line=48   arms= 3 covered= 2 coverable= 3 missing_arms= 1 name='(((&data_i)) || ((!rst_n)))'
+GROUP id=18  kind=ExprMonitored    line=48   arms= 3 covered= 2 coverable= 3 missing_arms= 1 name='((((&data_i)) || ((!rst_n))) && (accumulator <= data_i))'
+GROUP id=17  kind=ExprMonitored    line=48   arms= 2 covered= 2 coverable= 2 missing_arms= 0 name='(((((&data_i)) || ((!rst_n))) && (accumulator <= data_i)) ? ((data_i ^ accumulat'
+GROUP id=14  kind=ExprMonitored    line=48   arms= 2 covered= 1 coverable= 2 missing_arms= 1 name='(((((|data_i)) && ((^accumulator))) || (data_i >= 4'(8))) ? ((data_i + accumulat'
+GROUP id=11  kind=ExprMonitored    line=48   arms= 2 covered= 1 coverable= 2 missing_arms= 1 name='(((data_i[3] && ((!enable))) || (accumulator < data_i)) ? ((~accumulator)) : ((('
+GROUP id=8   kind=CondSpecDefault  line=48   arms= 2 covered= 2 coverable= 2 missing_arms= 0 name='(((enable && data_i[0]) || (accumulator > data_i)) ? accumulator : (((data_i[3] '
+SUMMARY roots=3 groups=19 gap_groups=17 direct_covered=29 direct_coverable=52 direct_missing=23 root_covered=29 root_coverable=52

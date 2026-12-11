@@ -3103,6 +3103,30 @@
                 "burst": {
                   "type": "string",
                   "minLength": 1
+                },
+                "prot": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "cache": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "lock": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "qos": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "region": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "user": {
+                  "type": "string",
+                  "minLength": 1
                 }
               },
               "additionalProperties": false,
@@ -3165,6 +3189,10 @@
                       "wstrb": {
                         "type": "string",
                         "minLength": 1
+                      },
+                      "user": {
+                        "type": "string",
+                        "minLength": 1
                       }
                     },
                     "additionalProperties": false,
@@ -3195,6 +3223,10 @@
                       "type": "boolean"
                     },
                     "wstrb": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "user": {
                       "type": "string",
                       "minLength": 1
                     }
@@ -3230,6 +3262,10 @@
                 "resp": {
                   "type": "string",
                   "minLength": 1
+                },
+                "user": {
+                  "type": "string",
+                  "minLength": 1
                 }
               },
               "additionalProperties": false,
@@ -3238,6 +3274,51 @@
                 "handshake_time",
                 "resp"
               ]
+            },
+            "security": {
+              "enum": [
+                "secure",
+                "non_secure",
+                "unknown"
+              ]
+            },
+            "privileged": {
+              "enum": [
+                "privileged",
+                "unprivileged",
+                "unknown"
+              ]
+            },
+            "instruction": {
+              "enum": [
+                "data",
+                "instruction",
+                "unknown"
+              ]
+            },
+            "bufferable": {
+              "type": "boolean"
+            },
+            "cacheable": {
+              "type": "boolean"
+            },
+            "read_allocate": {
+              "type": "boolean"
+            },
+            "write_allocate": {
+              "type": "boolean"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "crosses_4kb": {
+              "type": "boolean"
+            },
+            "is_narrow": {
+              "type": "boolean"
+            },
+            "is_unaligned": {
+              "type": "boolean"
             },
             "phase_order": {
               "enum": [
@@ -3252,10 +3333,13 @@
           "required": [
             "address",
             "direction",
+            "instruction",
             "latency",
             "phase_order",
+            "privileged",
             "response",
-            "response_dependency_violation"
+            "response_dependency_violation",
+            "security"
           ]
         },
         {
@@ -3302,6 +3386,30 @@
                   "minLength": 1
                 },
                 "burst": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "prot": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "cache": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "lock": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "qos": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "region": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "user": {
                   "type": "string",
                   "minLength": 1
                 }
@@ -3366,6 +3474,10 @@
                       "resp": {
                         "type": "string",
                         "minLength": 1
+                      },
+                      "user": {
+                        "type": "string",
+                        "minLength": 1
                       }
                     },
                     "additionalProperties": false,
@@ -3396,6 +3508,10 @@
                       "type": "boolean"
                     },
                     "resp": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "user": {
                       "type": "string",
                       "minLength": 1
                     }
@@ -3431,6 +3547,10 @@
                 "resp": {
                   "type": "string",
                   "minLength": 1
+                },
+                "user": {
+                  "type": "string",
+                  "minLength": 1
                 }
               },
               "additionalProperties": false,
@@ -3439,15 +3559,63 @@
                 "handshake_time",
                 "resp"
               ]
+            },
+            "security": {
+              "enum": [
+                "secure",
+                "non_secure",
+                "unknown"
+              ]
+            },
+            "privileged": {
+              "enum": [
+                "privileged",
+                "unprivileged",
+                "unknown"
+              ]
+            },
+            "instruction": {
+              "enum": [
+                "data",
+                "instruction",
+                "unknown"
+              ]
+            },
+            "bufferable": {
+              "type": "boolean"
+            },
+            "cacheable": {
+              "type": "boolean"
+            },
+            "read_allocate": {
+              "type": "boolean"
+            },
+            "write_allocate": {
+              "type": "boolean"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "crosses_4kb": {
+              "type": "boolean"
+            },
+            "is_narrow": {
+              "type": "boolean"
+            },
+            "is_unaligned": {
+              "type": "boolean"
             }
           },
           "additionalProperties": false,
           "required": [
             "address",
             "direction",
+            "instruction",
             "latency",
+            "privileged",
             "response",
-            "response_dependency_violation"
+            "response_dependency_violation",
+            "security"
           ]
         }
       ]

@@ -87,10 +87,223 @@
           "type": "string",
           "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
         },
+        "edge_semantics": {
+          "type": "string",
+          "enum": [
+            "strict",
+            "level1"
+          ],
+          "description": "时钟沿检测语义：strict 只认 0/1 跳变（默认，扫描类 action 一致），level1 使用 NPI 电平语义并计初始值为沿（仅 point-query 可选）。"
+        },
+        "entry_offsets": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "object",
+            "description": "Value for a caller-defined entry_offsets key.",
+            "properties": {
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "cycle",
+                  "time"
+                ],
+                "default": "cycle",
+                "description": "偏移单位：cycle 按参考时钟沿 rank 计数，time 使用绝对时间。"
+              },
+              "cycles": {
+                "type": "integer",
+                "minimum": -512,
+                "maximum": 512,
+                "description": "cycle 偏移拍数，可负；绝对值不超过 512。"
+              },
+              "duration": {
+                "type": "string",
+                "minLength": 1,
+                "description": "time 偏移的绝对时间字符串，例如 5ns 或 -2ns。"
+              },
+              "clock": {
+                "type": "string",
+                "minLength": 1,
+                "description": "cycle 偏移使用的参考时钟信号路径。"
+              },
+              "edge": {
+                "type": "string",
+                "enum": [
+                  "posedge",
+                  "negedge",
+                  "dual"
+                ],
+                "default": "posedge",
+                "description": "cycle 偏移的参考沿：posedge、negedge 或 dual。"
+              }
+            },
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "description": "cycle offset: cycles + clock, optional edge",
+                "properties": {
+                  "unit": {
+                    "enum": [
+                      "cycle"
+                    ],
+                    "description": "cycle offset unit"
+                  }
+                },
+                "required": [
+                  "cycles",
+                  "clock"
+                ],
+                "not": {
+                  "required": [
+                    "duration"
+                  ]
+                }
+              },
+              {
+                "description": "absolute time offset: duration only",
+                "properties": {
+                  "unit": {
+                    "const": "time",
+                    "description": "absolute time offset unit"
+                  }
+                },
+                "required": [
+                  "duration"
+                ],
+                "allOf": [
+                  {
+                    "not": {
+                      "required": [
+                        "cycles"
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "required": [
+                        "clock"
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "required": [
+                        "edge"
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "description": "按条目 key（协议/stream 为 alias，signal/list 为信号路径）覆盖 args.offset；未列出的条目继承默认偏移。",
+          "x-dynamic-map": true,
+          "x-dynamic-contract": "The property name is caller-defined; the value must follow this declared schema."
+        },
         "list": {
           "type": "string",
           "minLength": 1,
           "description": "Name of a loaded waveform signal list."
+        },
+        "offset": {
+          "type": "object",
+          "description": "逐信号时间偏移。unit=cycle 按 clock+edge 的沿 rank 计数（推荐，|cycles|<=512）；unit=time 用 duration 绝对时间并按 FSDB 范围夹取。偏移只改取值时刻，不改锚点时间。",
+          "properties": {
+            "unit": {
+              "type": "string",
+              "enum": [
+                "cycle",
+                "time"
+              ],
+              "default": "cycle",
+              "description": "偏移单位：cycle 按参考时钟沿 rank 计数，time 使用绝对时间。"
+            },
+            "cycles": {
+              "type": "integer",
+              "minimum": -512,
+              "maximum": 512,
+              "description": "cycle 偏移拍数，可负；绝对值不超过 512。"
+            },
+            "duration": {
+              "type": "string",
+              "minLength": 1,
+              "description": "time 偏移的绝对时间字符串，例如 5ns 或 -2ns。"
+            },
+            "clock": {
+              "type": "string",
+              "minLength": 1,
+              "description": "cycle 偏移使用的参考时钟信号路径。"
+            },
+            "edge": {
+              "type": "string",
+              "enum": [
+                "posedge",
+                "negedge",
+                "dual"
+              ],
+              "default": "posedge",
+              "description": "cycle 偏移的参考沿：posedge、negedge 或 dual。"
+            }
+          },
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "description": "cycle offset: cycles + clock, optional edge",
+              "properties": {
+                "unit": {
+                  "enum": [
+                    "cycle"
+                  ],
+                  "description": "cycle offset unit"
+                }
+              },
+              "required": [
+                "cycles",
+                "clock"
+              ],
+              "not": {
+                "required": [
+                  "duration"
+                ]
+              }
+            },
+            {
+              "description": "absolute time offset: duration only",
+              "properties": {
+                "unit": {
+                  "const": "time",
+                  "description": "absolute time offset unit"
+                }
+              },
+              "required": [
+                "duration"
+              ],
+              "allOf": [
+                {
+                  "not": {
+                    "required": [
+                      "cycles"
+                    ]
+                  }
+                },
+                {
+                  "not": {
+                    "required": [
+                      "clock"
+                    ]
+                  }
+                },
+                {
+                  "not": {
+                    "required": [
+                      "edge"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
         },
         "render_time_unit": {
           "type": "string",
@@ -397,9 +610,9 @@
   "additionalProperties": false,
   "description": "Read a signal or every value maintained by a named list, APB, stream, or AXI configuration at one or more exact waveform times.",
   "x-purpose": "统一读取信号集合在一个或多个时间点的值。",
-  "x-how_it_works": "从 signal/list/apb/stream/axi 恰好一个来源建立有序 entry 集合，再按 time/times 逐点采样；stream 表达式同时返回语义 entry 和 namespaced raw alias。",
-  "x-when_to_use": "一次比较单信号、关键列表或协议接口在多个离散时间点的现场。",
-  "x-arg_contract_notes": "exactly one of: signal / list / apb / stream / axi; exactly one of: time / times; optional: clock, edge, sample_point",
+  "x-how_it_works": "从 signal/list/apb/stream/axi 恰好一个来源建立有序 entry 集合，再按 time/times 逐点采样；stream 表达式同时返回语义 entry 和 namespaced raw alias。支持请求级 offset 与逐条目 entry_offsets：只改读取时刻 r，不改 time 锚点；δ≠0 时 ok cell 返回 origin_time，表达式条目返回 origin_times。",
+  "x-when_to_use": "一次比较单信号、关键列表或协议接口在多个离散时间点的现场，或读取相对时钟沿偏移后的值。",
+  "x-arg_contract_notes": "exactly one of: signal / list / apb / stream / axi; exactly one of: time / times; optional: clock, edge, edge_semantics, sample_point, offset, entry_offsets; cycle 偏移按 clock+edge 的沿 rank 计数（推荐），time 偏移会夹取到 FSDB 范围",
   "x-description-zh": "按一个或多个指定时间读取单信号、命名信号列表或接口配置维护的值。",
   "x-agent": {
     "use_when": [
@@ -420,7 +633,7 @@
       }
     ],
     "constraints": [
-      "exactly one of: signal / list / apb / stream / axi; exactly one of: time / times; optional: clock, edge, sample_point"
+      "exactly one of: signal / list / apb / stream / axi; exactly one of: time / times; optional: clock, edge, edge_semantics, sample_point, offset, entry_offsets; cycle 偏移按 clock+edge 的沿 rank 计数（推荐），time 偏移会夹取到 FSDB 范围"
     ]
   }
 }

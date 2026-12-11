@@ -226,6 +226,81 @@
               "minLength": 1,
               "description": "AXI RLAST 最后一拍指示信号路径。"
             },
+            "awprot": {
+              "type": "string",
+              "minLength": 1,
+              "description": "可选 AXI AWPROT 保护属性信号路径。"
+            },
+            "awcache": {
+              "type": "string",
+              "minLength": 1,
+              "description": "可选 AXI AWCACHE 缓存属性信号路径。"
+            },
+            "awlock": {
+              "type": "string",
+              "minLength": 1,
+              "description": "可选 AXI AWLOCK 锁定/独占属性信号路径。"
+            },
+            "awqos": {
+              "type": "string",
+              "minLength": 1,
+              "description": "可选 AXI AWQOS 服务质量信号路径。"
+            },
+            "awregion": {
+              "type": "string",
+              "minLength": 1,
+              "description": "可选 AXI AWREGION 区域信号路径。"
+            },
+            "awuser": {
+              "type": "string",
+              "minLength": 1,
+              "description": "可选 AXI AWUSER 地址用户信号路径。"
+            },
+            "arprot": {
+              "type": "string",
+              "minLength": 1,
+              "description": "可选 AXI ARPROT 保护属性信号路径。"
+            },
+            "arcache": {
+              "type": "string",
+              "minLength": 1,
+              "description": "可选 AXI ARCACHE 缓存属性信号路径。"
+            },
+            "arlock": {
+              "type": "string",
+              "minLength": 1,
+              "description": "可选 AXI ARLOCK 锁定/独占属性信号路径。"
+            },
+            "arqos": {
+              "type": "string",
+              "minLength": 1,
+              "description": "可选 AXI ARQOS 服务质量信号路径。"
+            },
+            "arregion": {
+              "type": "string",
+              "minLength": 1,
+              "description": "可选 AXI ARREGION 区域信号路径。"
+            },
+            "aruser": {
+              "type": "string",
+              "minLength": 1,
+              "description": "可选 AXI ARUSER 地址用户信号路径。"
+            },
+            "wuser": {
+              "type": "string",
+              "minLength": 1,
+              "description": "可选 AXI WUSER 写数据用户信号路径。"
+            },
+            "buser": {
+              "type": "string",
+              "minLength": 1,
+              "description": "可选 AXI BUSER 写响应用户信号路径。"
+            },
+            "ruser": {
+              "type": "string",
+              "minLength": 1,
+              "description": "可选 AXI RUSER 读数据用户信号路径。"
+            },
             "edge": {
               "type": "string",
               "enum": [
@@ -266,6 +341,16 @@
               },
               "additionalProperties": false,
               "description": "Reset definition. Both signal and polarity are required when reset is supplied."
+            },
+            "security_bit": {
+              "type": "integer",
+              "enum": [
+                0,
+                1,
+                2
+              ],
+              "default": 1,
+              "description": "Which AxPROT bit carries the secure/non-secure attribute. Arm AXI uses bit 1."
             }
           },
           "required": [

@@ -1,7 +1,7 @@
 # xverif MCP 总览
 
 `tools/xverif-mcp` 是基于 FastMCP 的统一入口。交互式 AI 工具调用优先使用 MCP；
-只有没有 MCP 且必须经 LSF 时，才使用 `xdebug_lsf` / `xcov_lsf`。
+只有没有 MCP 且必须经调度器时，才使用 `xdebug_lsf` / `xcov_lsf`（LSF）或 `xdebug_slurm` / `xcov_slurm`（Slurm）。
 
 ## 工具组
 

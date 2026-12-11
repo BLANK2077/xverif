@@ -17,6 +17,7 @@
 #include "core/value/logic_value.h"
 #include "waveform/cache/analysis_probe.h"
 #include "waveform/cache/analysis_repository.h"
+#include "waveform/ahb/ahb_analyzer.h"
 #include "waveform/apb/apb_analyzer.h"
 #include "waveform/axi/axi_analyzer.h"
 #include "waveform/common/xdebug_waveform_paths.h"
@@ -56,6 +57,7 @@ extern std::string g_session_id;
 extern npiFsdbFileHandle g_fsdb_file;
 extern std::string g_fsdb_file_path;
 extern ApbAnalyzer g_apb_analyzer;
+extern AhbAnalyzer g_ahb_analyzer;
 extern AxiAnalyzer g_axi_analyzer;
 StreamAnalyzer g_stream_analyzer;
 std::unique_ptr<AnalysisRepository> g_analysis_repository;
@@ -136,6 +138,8 @@ const char* engine_startup_failure_phase(int exit_code) {
 static void close_fsdb_file() {
     if (xdebug_waveform::g_analysis_repository) {
         xdebug_waveform::g_apb_analyzer.configure_repository(
+            nullptr, std::string(), xdebug_waveform::FsdbIdentity());
+        xdebug_waveform::g_ahb_analyzer.configure_repository(
             nullptr, std::string(), xdebug_waveform::FsdbIdentity());
         xdebug_waveform::g_axi_analyzer.configure_repository(
             nullptr, std::string(), xdebug_waveform::FsdbIdentity());
@@ -1049,6 +1053,9 @@ int server_main(int argc, char** argv) {
             xdebug_waveform::g_analysis_repository.get(), g_session_id,
             fsdb_identity);
         xdebug_waveform::g_apb_analyzer.configure_repository(
+            xdebug_waveform::g_analysis_repository.get(), g_session_id,
+            fsdb_identity);
+        xdebug_waveform::g_ahb_analyzer.configure_repository(
             xdebug_waveform::g_analysis_repository.get(), g_session_id,
             fsdb_identity);
         xdebug_waveform::g_stream_analyzer.configure_repository(

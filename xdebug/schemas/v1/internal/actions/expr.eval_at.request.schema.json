@@ -185,9 +185,222 @@
               "type": "string",
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
+            "edge_semantics": {
+              "type": "string",
+              "enum": [
+                "strict",
+                "level1"
+              ],
+              "description": "时钟沿检测语义：strict 只认 0/1 跳变（默认，扫描类 action 一致），level1 使用 NPI 电平语义并计初始值为沿（仅 point-query 可选）。"
+            },
+            "entry_offsets": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "type": "object",
+                "description": "Value for a caller-defined entry_offsets key.",
+                "properties": {
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "cycle",
+                      "time"
+                    ],
+                    "default": "cycle",
+                    "description": "偏移单位：cycle 按参考时钟沿 rank 计数，time 使用绝对时间。"
+                  },
+                  "cycles": {
+                    "type": "integer",
+                    "minimum": -512,
+                    "maximum": 512,
+                    "description": "cycle 偏移拍数，可负；绝对值不超过 512。"
+                  },
+                  "duration": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "time 偏移的绝对时间字符串，例如 5ns 或 -2ns。"
+                  },
+                  "clock": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "cycle 偏移使用的参考时钟信号路径。"
+                  },
+                  "edge": {
+                    "type": "string",
+                    "enum": [
+                      "posedge",
+                      "negedge",
+                      "dual"
+                    ],
+                    "default": "posedge",
+                    "description": "cycle 偏移的参考沿：posedge、negedge 或 dual。"
+                  }
+                },
+                "additionalProperties": false,
+                "oneOf": [
+                  {
+                    "description": "cycle offset: cycles + clock, optional edge",
+                    "properties": {
+                      "unit": {
+                        "enum": [
+                          "cycle"
+                        ],
+                        "description": "cycle offset unit"
+                      }
+                    },
+                    "required": [
+                      "cycles",
+                      "clock"
+                    ],
+                    "not": {
+                      "required": [
+                        "duration"
+                      ]
+                    }
+                  },
+                  {
+                    "description": "absolute time offset: duration only",
+                    "properties": {
+                      "unit": {
+                        "const": "time",
+                        "description": "absolute time offset unit"
+                      }
+                    },
+                    "required": [
+                      "duration"
+                    ],
+                    "allOf": [
+                      {
+                        "not": {
+                          "required": [
+                            "cycles"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "clock"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "edge"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "description": "按条目 key（协议/stream 为 alias，signal/list 为信号路径）覆盖 args.offset；未列出的条目继承默认偏移。",
+              "x-dynamic-map": true,
+              "x-dynamic-contract": "The property name is caller-defined; the value must follow this declared schema."
+            },
             "expr": {
               "type": "string",
               "description": "在指定采样语义下求值或匹配的表达式。"
+            },
+            "offset": {
+              "type": "object",
+              "description": "逐信号时间偏移。unit=cycle 按 clock+edge 的沿 rank 计数（推荐，|cycles|<=512）；unit=time 用 duration 绝对时间并按 FSDB 范围夹取。偏移只改取值时刻，不改锚点时间。",
+              "properties": {
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "cycle",
+                    "time"
+                  ],
+                  "default": "cycle",
+                  "description": "偏移单位：cycle 按参考时钟沿 rank 计数，time 使用绝对时间。"
+                },
+                "cycles": {
+                  "type": "integer",
+                  "minimum": -512,
+                  "maximum": 512,
+                  "description": "cycle 偏移拍数，可负；绝对值不超过 512。"
+                },
+                "duration": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "time 偏移的绝对时间字符串，例如 5ns 或 -2ns。"
+                },
+                "clock": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "cycle 偏移使用的参考时钟信号路径。"
+                },
+                "edge": {
+                  "type": "string",
+                  "enum": [
+                    "posedge",
+                    "negedge",
+                    "dual"
+                  ],
+                  "default": "posedge",
+                  "description": "cycle 偏移的参考沿：posedge、negedge 或 dual。"
+                }
+              },
+              "additionalProperties": false,
+              "oneOf": [
+                {
+                  "description": "cycle offset: cycles + clock, optional edge",
+                  "properties": {
+                    "unit": {
+                      "enum": [
+                        "cycle"
+                      ],
+                      "description": "cycle offset unit"
+                    }
+                  },
+                  "required": [
+                    "cycles",
+                    "clock"
+                  ],
+                  "not": {
+                    "required": [
+                      "duration"
+                    ]
+                  }
+                },
+                {
+                  "description": "absolute time offset: duration only",
+                  "properties": {
+                    "unit": {
+                      "const": "time",
+                      "description": "absolute time offset unit"
+                    }
+                  },
+                  "required": [
+                    "duration"
+                  ],
+                  "allOf": [
+                    {
+                      "not": {
+                        "required": [
+                          "cycles"
+                        ]
+                      }
+                    },
+                    {
+                      "not": {
+                        "required": [
+                          "clock"
+                        ]
+                      }
+                    },
+                    {
+                      "not": {
+                        "required": [
+                          "edge"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
             },
             "render_time_unit": {
               "type": "string",

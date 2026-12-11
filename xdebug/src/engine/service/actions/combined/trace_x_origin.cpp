@@ -1,14 +1,14 @@
 #include "service/engine_action_handler.h"
 #include "service/engine_globals.h"
 #include "service/trace_source_path_formatter.h"
+#include "service/offset_args.h"
 
 #include "combined/active_trace_common.h"
 #include "combined/trace_x_origin_chain_identity.h"
 #include "core/output/completeness.h"
-#include "core/npi/compat.h"
 #include "core/npi/time_contract.h"
-#include "waveform/server/fsdb_scan_utils.h"
-#include "waveform/server/fsdb_value_reader.h"
+#include "waveform/io/fsdb_scan_utils.h"
+#include "waveform/io/fsdb_value_reader.h"
 #include "core/value/logic_value.h"
 
 #include "npi.h"
@@ -95,9 +95,17 @@ bool read_point(npiFsdbFileHandle fsdb,
                 XPoint& point) {
     npiFsdbSigHandle handle = npi_fsdb_sig_by_name(fsdb, signal.c_str(), nullptr);
     if (!handle) return false;
-    std::string raw;
-    if (!xdebug_core::npi_sig_hdl_value_at_compat(
-            handle, tick, raw, npiFsdbBinStrVal)) return false;
+    xdebug_waveform::SignalValueReader reader(fsdb, npiFsdbBinStrVal);
+    xdebug_waveform::ReaderEntry entry;
+    entry.key = signal;
+    entry.path = signal;
+    xdebug_waveform::ReaderCell cell;
+    std::string error;
+    if (!reader.read_one(entry, tick, xdebug_waveform::ReadMode::Current, cell,
+                         error) ||
+        cell.status != xdebug_waveform::CellStatus::Ok) {
+        return false;
+    }
     point.signal = signal;
     point.tick = tick;
     point.time = xdebug_core::format_time(fsdb, tick);
@@ -105,7 +113,7 @@ bool read_point(npiFsdbFileHandle fsdb,
         xdebug_waveform::fsdb_signal_width(handle);
     point.value =
         xdebug_core::logic_value_from_fsdb_raw(
-            raw, 'b', width.reliable ? width.width : 0);
+            cell.raw, 'b', width.reliable ? width.width : 0);
     return point.value.valid;
 }
 
@@ -118,29 +126,27 @@ bool find_x_onset(npiFsdbFileHandle fsdb,
 
     npiFsdbSigHandle handle = npi_fsdb_sig_by_name(fsdb, signal.c_str(), nullptr);
     if (!handle) return false;
-    xdebug_waveform::SignalChangeCursor cursor(handle, npiFsdbBinStrVal);
-    if (!cursor.valid()) {
-        point = anchor;
-        return true;
-    }
+    xdebug_waveform::SignalValueReader reader(fsdb, npiFsdbBinStrVal);
+    xdebug_waveform::ReaderEntry entry;
+    entry.key = signal;
+    entry.path = signal;
 
     npiFsdbTime onset_tick = anchor_tick;
-    npiFsdbTime current_tick = 0;
-    std::string current_raw;
-    if (cursor.first_at_or_after(anchor_tick, current_tick, current_raw) &&
-        current_tick <= anchor_tick && has_x_bit(current_raw)) {
-        onset_tick = current_tick;
-    }
-
     bool found_previous = false;
     while (onset_tick > 0) {
-        npiFsdbTime previous_tick = 0;
-        std::string previous_raw;
-        if (!cursor.prev_before(onset_tick, previous_tick, previous_raw)) break;
+        xdebug_waveform::ReaderCell previous;
+        std::string error;
+        if (!reader.read_one(entry, onset_tick,
+                             xdebug_waveform::ReadMode::Before, previous,
+                             error) ||
+            previous.status != xdebug_waveform::CellStatus::Ok ||
+            !previous.has_value_time) {
+            break;
+        }
         found_previous = true;
-        if (!has_x_bit(previous_raw)) break;
-        if (previous_tick >= onset_tick) break;
-        onset_tick = previous_tick;
+        if (!has_x_bit(previous.raw)) break;
+        if (previous.value_time >= onset_tick) break;
+        onset_tick = previous.value_time;
     }
 
     if (!read_point(fsdb, signal, onset_tick, point)) point = anchor;
@@ -411,6 +417,31 @@ public:
             return make_handler_error("INVALID_TIME", time_error, {{"invalid_arg", "args.time"}});
         }
 
+        xdebug_waveform::Offset offset;
+        bool has_offset = false;
+        std::string origin_time;
+        ContractJsonView offset_view = args["offset"];
+        if (offset_view.exists()) {
+            Json raw = offset_view.consume_subtree(
+                "trace_x_origin_offset_parser");
+            Json offset_error;
+            if (!parse_offset_object(g_fsdb_file, raw, "args.offset",
+                                     offset, offset_error)) {
+                return offset_error;
+            }
+            npiFsdbTime read_tick = 0;
+            std::string resolve_error;
+            if (!resolve_offset_read_time(g_fsdb_file, offset, requested_tick,
+                                          read_tick, origin_time,
+                                          resolve_error)) {
+                return make_handler_error(
+                    "OFFSET_OUT_OF_RANGE", resolve_error,
+                    {{"invalid_arg", "args.offset"}});
+            }
+            requested_tick = read_tick;
+            has_offset = true;
+        }
+
         XPoint query_point;
         if (!read_point(g_fsdb_file, signal, requested_tick, query_point)) {
             npiFsdbSigHandle handle = npi_fsdb_sig_by_name(g_fsdb_file, signal.c_str(), nullptr);
@@ -433,6 +464,11 @@ public:
             };
             xdebug_core::set_completeness(
                 result["summary"], true, true, false, 0, 0, {});
+            if (has_offset) {
+                result["summary"]["origin_time"] = origin_time;
+                result["summary"]["offset"] =
+                    offset_echo_json(offset, false);
+            }
             return result;
         }
 
@@ -813,6 +849,11 @@ public:
             analysis_complete
                 ? std::vector<std::string>{}
                 : std::vector<std::string>{"analysis_trace"});
+        if (has_offset) {
+            result["summary"]["origin_time"] = origin_time;
+            result["summary"]["offset"] =
+                offset_echo_json(offset, false);
+        }
         if (!depth_frontiers.empty()) result["depth_frontiers"] = depth_frontiers;
         if (!suggested_next_actions.empty()) {
             result["suggested_next_actions"] = suggested_next_actions;

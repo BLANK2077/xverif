@@ -147,6 +147,10 @@ def test_cov_fake_lsf_outer_and_inner_urg_full_chain(
     overrides = {
         "XVERIF_HOME": xverif_home,
         "XVERIF_MCP_BACKEND": "lsf",
+        # This case exercises the Python/URG chain (outer session + inner URG
+        # job); the C++/UCAPI backend has no inner URG stage, so the backend
+        # has to be pinned instead of following the global default.
+        "XVERIF_XCOV_BACKEND": "urg",
         "XVERIF_LSF_BSUB": fake_bsub,
         "XVERIF_LSF_BKILL": fake_bkill,
         "XVERIF_XCOV_URG_BACKEND": "lsf",

@@ -42,6 +42,23 @@ canonical value 对象中区分 requested/effective format。不要用 `args.for
 同时读取 `summary.value_width_complete` 和 `summary.width_diagnostics[]` 判断
 缺失来自 NPI range、冲突信号宽度还是派生表达式。
 
+## 2b. 相对时钟沿读取数据
+
+需要看“某个锚点之后/之前第 K 拍”的值时，用点查的 `args.offset`，不要自己把拍数
+换算成绝对时间：
+
+```json
+{"action":"value.at","target":{"session_id":"case_a"},
+ "args":{"signal":"top.u.data","time":"100ns",
+         "offset":{"unit":"cycle","cycles":2,"clock":"top.u.clk","edge":"posedge"}}}
+```
+
+- cycle 偏移按沿 rank 计数，gated clock 下与按周期换算不等价。
+- 多信号可用 `entry_offsets` 给每个 alias/path 不同偏移。
+- 响应的 `time` 仍是锚点，`origin_time` 才是实际读取时刻；写结论时两个都要保留。
+- 绝对时间偏移（`unit:"time"`）只在没有 clock 上下文时使用；响应会标
+  `discouraged`。
+
 ## 3. 解释异常、采样和握手
 
 - `signal.anomaly.inspect`：X/Z、glitch、异常短脉冲和 stuck 的 raw waveform smoke。合法 idle/backpressure 不能仅凭 stuck 判为 bug。
@@ -88,7 +105,7 @@ canonical value 对象中区分 requested/effective format。不要用 `args.for
 - `stream.config.load/get` 返回静态预检：resolved signal path/width、sampling 和
   packet rules；先看该结果，再启动大窗口扫描。
 
-APB/AXI action 只在需要协议专属 transaction、channel 或 violation 语义时使用。完整 stream/APB/AXI action 见 [全量 action 索引](../generated/xdebug-actions.md)。
+APB/AHB/AXI action 只在需要协议专属 transaction、channel 或 violation 语义时使用。完整 stream/APB/AHB/AXI action 见 [全量 action 索引](../generated/xdebug-actions.md)。
 
 `apb.query` 默认 `direction=all`，其 index/last/line_limit/address 都作用于按时间排序的
 读写混合序列；只有明确只看读或写时才传 `direction=read|write`。APB 配置必须显式
@@ -108,6 +125,15 @@ TSV/CSV data artifact 及 meta。用 `scanned_transaction_count`、
 需要逐笔 payload 时改用 `apb.query`，需要完整 artifact 时使用 `apb.export`，需要单笔
 原始信号现场时使用 `apb.transfer_window`。
 
+AHB 用 `ahb.*`，语义与 APB 对齐但保留 AHB 自身的流水特征：`ahb.config.load` 必选
+`haddr/htrans/hwrite/hready/hresp/hwdata/hrdata`，`hburst/hsize` 可选；
+HPROT/HMASTER/HWSTRB 等 AHB5 属性信号当前不在公开配置里，不要臆造。`htrans` 只把 NONSEQ/SEQ
+当作地址相位，`hready` 为 X/Z 时不推进数据相位。每笔 transfer 同时给出 `addr_time`
+（地址相位接受拍）和 `time`（数据相位完成拍），并按 `hburst` 给出 `beat_index` 与
+`burst_length`，`wait_cycles` 记录数据相位等待拍数。不要用 `apb.query` 或
+`stream.query` 去解释 AHB burst；AHB 的统计还会报告 `error_transaction_count`、
+`total_wait_cycles` 和 `dropped_pending_count`。
+
 ## 6. 宏观波形和多模态观察
 
 需要观察长时间趋势、多信号相对关系、burst、stall 分布或状态阶段时，使用 [waveform render workflow](../workflows/waveform-render.md)：`list.load` → `list.export` → `xwaveform render` → 查看 JPG 和 stats JSON → 形成假设 → 回到确定性 action 验证。
@@ -116,7 +142,7 @@ TSV/CSV data artifact 及 meta。用 `scanned_transaction_count`、
 
 ## 7. 保存并复用 config
 
-- `stream.config.load`、`axi.config.load`、`apb.config.load` 的稳定映射必须优先从项目已有 config 加载。
+- `stream.config.load`、`axi.config.load`、`apb.config.load`、`ahb.config.load` 的稳定映射必须优先从项目已有 config 加载。
 - 首次推导的稳定配置不能只留在 session：优先保存到现有目录；无约定时建议 `xdebug/configs/`，并在 `xdebug/signals.md` 记录 clock/reset、leaf path、字段含义、采样和时间约定。
 - config 不保存临时 session id、一次性 finding 或临时输出路径。
 - 保存后用对应 `*.config.list` 验证，后续 workflow 复用配置。

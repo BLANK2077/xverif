@@ -6,8 +6,10 @@ import hashlib
 import inspect
 import json
 import secrets
+import subprocess
 import sys
 import tempfile
+import threading
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Literal, Optional
@@ -24,7 +26,7 @@ from .coverage_contract import (
     coverage_ref_for_row,
     is_score_bearing_row,
 )
-from .eda import import_pynpi
+from .eda import import_pynpi, resolve_verdi_home
 from .errors import XcovError
 from .logging import log_lifecycle_event
 from .urg_summary import UrgSummaryIndex
@@ -32,6 +34,12 @@ from .urg_cache import load_cached_urg_summary
 from .urg_runner import UrgRunner
 
 Json = Dict[str, Any]
+
+# NPI initializes once per process.  Backends that coexist (or are opened
+# without an explicit close) must reuse that initialization instead of calling
+# npisys.init again, which the runtime ignores and reports as a non-1 result.
+_NPI_INIT_LOCK = threading.RLock()
+_NPI_INIT_COUNT = 0
 
 METRICS = list(CONTRACT_METRICS)
 METRIC_METHODS = {
@@ -1067,24 +1075,32 @@ class NpiCoverageBackend(CoverageBackend):
     _urg_groups: List[Json] = field(default_factory=list, init=False)
     _urg_asserts: List[Json] = field(default_factory=list, init=False)
     _urg_index: UrgSummaryIndex | None = field(default=None, init=False)
+    _npi_ref_held: bool = field(default=False, init=False)
+    _has_loaded_exclusions: bool = field(default=False, init=False)
+    _merged_assert_counts_ready: bool = field(default=False, init=False)
 
     def __post_init__(self) -> None:
+        global _NPI_INIT_COUNT
         log_lifecycle_event("adhoc", "npi.init.begin", True, {"vdb": self.vdb})
         try:
-            self.cov, self.npisys = import_pynpi()
+            with _NPI_INIT_LOCK:
+                self.cov, self.npisys = import_pynpi()
+                self.api = NpiApiBinding(self.cov, self.npisys)
+                cov_open_contract = _cov_open_contract(self.cov.open)
+                self.api._contracts["cov.open"] = cov_open_contract
+                if _NPI_INIT_COUNT == 0:
+                    with _redirect_stdout_to_stderr():
+                        init_ok = self.api.module_call("npisys.init", sys.argv)
+                    if init_ok != 1:
+                        log_lifecycle_event("adhoc", "npi.init.failed", False,
+                                            {"vdb": self.vdb, "init_ok": init_ok})
+                        raise XcovError("NPI_INIT_FAILED", "npisys.init failed")
+                _NPI_INIT_COUNT += 1
+                self._npi_ref_held = True
         except XcovError as exc:
             log_lifecycle_event("adhoc", "npi.init.failed", False,
                                 {"vdb": self.vdb, "error": str(exc)})
             raise
-        self.api = NpiApiBinding(self.cov, self.npisys)
-        cov_open_contract = _cov_open_contract(self.cov.open)
-        self.api._contracts["cov.open"] = cov_open_contract
-        with _redirect_stdout_to_stderr():
-            init_ok = self.api.module_call("npisys.init", sys.argv)
-        if init_ok != 1:
-            log_lifecycle_event("adhoc", "npi.init.failed", False,
-                                {"vdb": self.vdb, "init_ok": init_ok})
-            raise XcovError("NPI_INIT_FAILED", "npisys.init failed")
         log_lifecycle_event("adhoc", "npi.init.ok", True, {"vdb": self.vdb})
         try:
             log_lifecycle_event("adhoc", "vdb.open.begin", True, {"vdb": self.vdb})
@@ -1152,10 +1168,23 @@ class NpiCoverageBackend(CoverageBackend):
                     with _redirect_stdout_to_stderr():
                         self.api.call("database.close", self.db)
             finally:
-                with _redirect_stdout_to_stderr():
-                    self.api.module_call("npisys.end")
-                self.npisys = None
+                self._release_npi()
             raise
+
+    def _release_npi(self) -> None:
+        global _NPI_INIT_COUNT
+        if not self._npi_ref_held:
+            return
+        with _NPI_INIT_LOCK:
+            if _NPI_INIT_COUNT > 0:
+                _NPI_INIT_COUNT -= 1
+            if _NPI_INIT_COUNT == 0 and self.npisys is not None:
+                log_lifecycle_event("adhoc", "npi.end.begin", True, {"vdb": self.vdb})
+                with _redirect_stdout_to_stderr():
+                    self._api().module_call("npisys.end")
+                log_lifecycle_event("adhoc", "npi.end.ok", True, {"vdb": self.vdb})
+            self.npisys = None
+            self._npi_ref_held = False
 
     def close(self) -> None:
         try:
@@ -1169,11 +1198,7 @@ class NpiCoverageBackend(CoverageBackend):
                     self._api().call("database.close", self.db)
                 log_lifecycle_event("adhoc", "vdb.close.ok", True, {"vdb": self.vdb})
         finally:
-            if self.npisys:
-                log_lifecycle_event("adhoc", "npi.end.begin", True, {"vdb": self.vdb})
-                with _redirect_stdout_to_stderr():
-                    self._api().module_call("npisys.end")
-                log_lifecycle_event("adhoc", "npi.end.ok", True, {"vdb": self.vdb})
+            self._release_npi()
             self._urg_loaded = False
             self._urg_scopes.clear()
             self._urg_metrics.clear()
@@ -1365,6 +1390,7 @@ class NpiCoverageBackend(CoverageBackend):
                     "pynpi load_exclude_file returned failure",
                     path=path,
                 )
+            self._has_loaded_exclusions = True
             results.append({"path": path, "status": "loaded"})
         return results
 
@@ -1602,7 +1628,10 @@ class NpiCoverageBackend(CoverageBackend):
                         self.release_if_handle(handle)
             else:
                 if functional_rows is None:
-                    functional_rows = self.items(metrics=["functional"], test=test, functional_only=True)
+                    # ``items`` strips the private locator targets used by
+                    # set_exclusion_locator; gap_items retains them while
+                    # walking the same functional tree.
+                    functional_rows = self.gap_items("functional", test=test)
                 expected_type = {
                     "covergroup": "npiCovCovergroup",
                     "coverpoint": "npiCovCoverpoint",
@@ -1769,11 +1798,102 @@ class NpiCoverageBackend(CoverageBackend):
             }
         return results[0]
 
+    def _walk_report_exclusions(self, *, replay: set[str] | None = None) -> set[str]:
+        """Visit instances, metric roots and descendants in parent-first order."""
+        test = self._merged_only("merged")
+        api = self._api()
+        excluded: set[str] = set()
+
+        def collect(handle: Any, root: Json, path: tuple[int, ...]) -> None:
+            status = _optional_flag(
+                api, "coverage.has_status_excluded_at_report_time", handle, test,
+            )
+            active = status not in (None, False, 0, -1)
+            if not active and replay is None:
+                return
+            locator = _locator_key({
+                **root, "path": list(path),
+                "type": api.call("coverage.type", handle),
+                "name": api.call("coverage.name", handle) or "",
+            })
+            if active:
+                excluded.add(locator)
+            elif replay is not None and locator in replay:
+                result = api.call(
+                    "coverage.set_status_excluded_at_report_time", handle, test, 1,
+                )
+                if result != 1:
+                    raise XcovError("EXCLUSION_EXPORT_FAILED", f"cannot replay exclusion {locator}")
+
+        def metric_tree(handle: Any, root: Json, path: tuple[int, ...] = ()) -> None:
+            try:
+                collect(handle, root, path)
+                for index, child in enumerate(api.call("coverage.child_handles", handle)):
+                    metric_tree(child, root, (*path, index))
+            finally:
+                self.release_if_handle(handle)
+
+        def instance_tree(instance: Any) -> None:
+            try:
+                scope = _required_string(api, "instance.full_name", instance)
+                collect(instance, {"root": "instance", "scope": scope}, ())
+                for metric, method in METRIC_METHODS.items():
+                    if metric == "functional":
+                        continue
+                    handle = api.call(f"instance.{method}", instance)
+                    if handle:
+                        metric_tree(handle, {"root": "metric", "scope": scope, "metric": metric})
+                for child in api.call("instance.instance_handles", instance):
+                    instance_tree(child)
+            finally:
+                self.release_if_handle(instance)
+
+        for instance in api.call("database.instance_handles", self.db):
+            instance_tree(instance)
+        functional = api.call("test.testbench_metric_handle", test)
+        if functional:
+            metric_tree(functional, {"root": "functional", "metric": "functional"})
+        return excluded
+
     def save_exclusions(self, path: str, test: str = "merged") -> None:
-        test_hdl = self._merged_only(test)
+        self._merged_only(test)
+        if not self._has_loaded_exclusions:
+            self._save_native_exclusions(path)
+            return
+
+        # The vendor writer omits loaded exclusions. Opening another DB in
+        # this process also corrupts subsequent loads on the original handle.
+        # A fresh interpreter owns all replay mutations and native teardown.
+        request = {
+            "vdb": os.path.abspath(self.vdb),
+            "policy": self.exclusion_policy,
+            "locators": list(self._walk_report_exclusions()),
+        }
+        package_root = str(Path(__file__).resolve().parents[1])
+        python_path = os.pathsep.join(filter(None, [package_root, os.environ.get("PYTHONPATH")]))
+        # The writer runs from its staging directory. Bind the installation
+        # selected by the parent there even when the caller used a relative path.
+        worker_env = {**os.environ, "PYTHONPATH": python_path, "VERDI_HOME": resolve_verdi_home()}
+        worker_env.pop("XVERIF_XCOV_VERDI_HOME", None)
+        with tempfile.TemporaryDirectory(dir=Path(path).parent, prefix=".xcov-el-") as stage:
+            result = subprocess.run(
+                [sys.executable, "-m", "xcov._exclusion_snapshot"],
+                input=json.dumps(request),
+                cwd=stage, env=worker_env,
+                text=True, errors="replace", stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            )
+            candidate = Path(stage) / "snapshot.el"
+            if result.returncode or not candidate.is_file() or candidate.is_symlink():
+                raise XcovError(
+                    "EXCLUSION_EXPORT_FAILED", "report-time exclusion snapshot failed",
+                    exit_code=result.returncode, diagnostic=result.stderr[-2048:],
+                )
+            os.replace(candidate, path)
+
+    def _save_native_exclusions(self, path: str) -> None:
         value = self._api().call(
             "test.save_exclude_file",
-            test_hdl,
+            self.merged_test,
             path,
             "w",
         )
@@ -1795,6 +1915,7 @@ class NpiCoverageBackend(CoverageBackend):
                 "EXCLUSION_UNLOAD_FAILED",
                 "pynpi unload_exclusion returned failure",
             )
+        self._has_loaded_exclusions = False
 
     def _merged_only(self, test: str) -> Any:
         if test != "merged":
@@ -1803,6 +1924,12 @@ class NpiCoverageBackend(CoverageBackend):
                 'exclusion management requires test="merged"',
                 test=test,
             )
+        if not self._merged_assert_counts_ready:
+            # On the first read of assertion bin counts Verdi Y-2026.03-SP1
+            # can clear report-time assertion flags. Initialize the counts
+            # before exclusions are applied so later reads preserve the flags.
+            self.items(metrics=["assert"], test="merged")
+            self._merged_assert_counts_ready = True
         return self._test_handle(test)
 
     def _scan_score_handles(

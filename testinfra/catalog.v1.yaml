@@ -18,6 +18,7 @@ suites:
     capabilities: [child_process]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: fast, estimate_sec: 2}
 
   - id: xbit.sv_oracle
@@ -40,6 +41,7 @@ suites:
     capabilities: [child_process]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: fast, estimate_sec: 2}
 
   - id: xloc.unit
@@ -100,12 +102,60 @@ suites:
       kind: pytest
       paths:
         - xcov/tests/test_exclusions.py
+        - xcov/tests/test_schema_export.py
         - xcov/tests/test_urg_summary.py
         - xcov/tests/test_xcov.py
     capabilities: [child_process]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: fast, estimate_sec: 3}
+
+  - id: xcov.cpp_parity
+    owner: xcov
+    level: system
+    intent: [contract, semantics]
+    domains: [coverage]
+    runner: {kind: pytest, path: xcov/tests/test_cpp_parity.py}
+    fixtures: [xcov.comprehensive]
+    capabilities: [child_process]
+    hermetic: false
+    deterministic: true
+    gates: [regression, nightly]
+    cost: {class: slow, estimate_sec: 120}
+    timeouts: {execute_sec: 600, cleanup_sec: 30}
+
+  - id: xcov.cpp_actions
+    owner: xcov
+    level: system
+    intent: [contract, semantics, lifecycle]
+    domains: [coverage]
+    runner:
+      kind: pytest
+      paths:
+        - xcov/tests/test_ucapi_actions.py
+        - xcov/tests/test_ucapi_legacy_port.py
+    fixtures: [xcov.comprehensive]
+    capabilities: [child_process]
+    hermetic: false
+    deterministic: true
+    gates: [regression, nightly]
+    cost: {class: slow, estimate_sec: 120}
+    timeouts: {execute_sec: 600, cleanup_sec: 30}
+
+  - id: xcov.cpp_capability
+    owner: xcov
+    level: system
+    intent: [contract, semantics, lifecycle]
+    domains: [coverage]
+    runner: {kind: pytest, path: xcov/tests/test_cpp_capability.py}
+    fixtures: [xcov.comprehensive, xcov.zero_coverable, xcov.modinfo_edge_layouts, xcov.modinfo_complex, xcov.large_summary, xcov.functional_multi_instance, xcov.strict_policy]
+    capabilities: [child_process]
+    hermetic: false
+    deterministic: true
+    gates: [regression, nightly]
+    cost: {class: slow, estimate_sec: 120}
+    timeouts: {execute_sec: 600, cleanup_sec: 30}
 
   - id: xcov.exclusion_npi
     owner: xcov
@@ -203,10 +253,15 @@ suites:
     level: component
     intent: [smoke]
     domains: [waveform-render, cli]
-    runner: {kind: pytest, path: xwaveform/tests/test_xwaveform_cli_smoke.py}
+    runner:
+      kind: pytest
+      paths:
+        - xwaveform/tests/test_xwaveform_cli_smoke.py
+        - xwaveform/tests/test_compare_cli.py
     capabilities: [child_process]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 2}
 
   - id: xdebug.static
@@ -241,6 +296,7 @@ suites:
     capabilities: [child_process]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 5}
 
   - id: xsva.core
@@ -262,6 +318,7 @@ suites:
     capabilities: [child_process]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 5}
 
   - id: xsva.vcs
@@ -373,6 +430,7 @@ suites:
       kind: pytest
       paths:
         - xverif_mcp/tests/test_backend_wiring.py
+        - xverif_mcp/tests/test_batch_contracts.py
         - xverif_mcp/tests/test_import_adapters.py
         - xverif_mcp/tests/test_lsf_env_config.py
         - xverif_mcp/tests/test_mcp_ssh_bridge.py
@@ -380,6 +438,7 @@ suites:
         - xverif_mcp/tests/test_session_capabilities.py
         - xverif_mcp/tests/test_session_errors.py
         - xverif_mcp/tests/test_schema_projection.py
+        - xverif_mcp/tests/test_slurm_backend.py
         - xverif_mcp/tests/test_shared_loop_layer.py
         - xverif_mcp/tests/test_xdebug_session_action_guard.py
     hermetic: true
@@ -401,6 +460,8 @@ suites:
         - xverif_mcp/tests/test_mcp_sdk_smoke.py
         - xverif_mcp/tests/test_mcp_shutdown.py
         - xverif_mcp/tests/test_mcp_ssh_loopback.py
+        - xverif_mcp/tests/test_slurm_launcher.py
+        - xverif_mcp/tests/test_native_slurm_cli.py
         - xverif_mcp/tests/test_stdio_loop_session_lifecycle.py
     capabilities: [child_process, mcp_process]
     hermetic: false
@@ -417,6 +478,7 @@ suites:
     capabilities: [child_process]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 20}
     timeouts: {execute_sec: 180, cleanup_sec: 20}
 
@@ -428,6 +490,19 @@ suites:
     runner: {kind: pytest, path: xverif_mcp/tests/test_native_lsf_real_data.py}
     fixtures: [xdebug.ai_complex_wave, xcov.comprehensive]
     capabilities: [child_process, npi, fsdb, fake_lsf]
+    hermetic: false
+    deterministic: true
+    cost: {class: medium, estimate_sec: 30}
+    timeouts: {execute_sec: 300, cleanup_sec: 30}
+
+  - id: xverif_mcp.sdk_free_slurm_real_data
+    owner: xverif_mcp
+    level: system
+    intent: [contract, lifecycle, integration]
+    domains: [session, fake-slurm, waveform, coverage]
+    runner: {kind: pytest, path: xverif_mcp/tests/test_native_slurm_real_data.py}
+    fixtures: [xdebug.ai_complex_wave, xcov.comprehensive]
+    capabilities: [child_process, npi, fsdb, fake_slurm]
     hermetic: false
     deterministic: true
     cost: {class: medium, estimate_sec: 30}
@@ -479,6 +554,22 @@ suites:
     cost: {class: slow, estimate_sec: 60}
     timeouts: {execute_sec: 120, cleanup_sec: 30}
 
+  - id: xverif_mcp.real_slurm_jobid
+    owner: xverif_mcp
+    level: system
+    intent: [smoke, lifecycle]
+    domains: [mcp, real-slurm]
+    runner:
+      kind: command
+      argv: [python3, xverif_mcp/tools/test_salloc_jobid.py]
+      leaf_paths: [xverif_mcp/tools/test_salloc_jobid.py]
+    capabilities: [child_process, real_slurm]
+    availability: optional
+    hermetic: false
+    deterministic: false
+    cost: {class: slow, estimate_sec: 60}
+    timeouts: {execute_sec: 120, cleanup_sec: 30}
+
   - id: xdebug.testinfra_legacy
     owner: xdebug
     level: unit
@@ -488,6 +579,7 @@ suites:
     capabilities: [child_process]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: fast, estimate_sec: 3}
 
   - id: xdebug.cpp_unit
@@ -498,9 +590,10 @@ suites:
     runner:
       kind: command
       argv: [python3, testinfra/leaf/run_xdebug_cpp_units.py]
-    capabilities: [child_process, make, gxx]
+    capabilities: [child_process, make, gxx, npi]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 90}
     resources: {cpu: 1, memory_mb: 2048, tokens: [xdebug_build]}
     timeouts: {execute_sec: 600, cleanup_sec: 20}
@@ -511,10 +604,11 @@ suites:
     intent: [contract]
     domains: [cli, action]
     runner: {kind: pytest, path: xdebug/tests/contract}
-    fixtures: [xdebug.ai_complex_wave, xdebug.stream_v1]
+    fixtures: [xdebug.ai_complex_wave, xdebug.stream_v1, xdebug.time_scale]
     capabilities: [child_process, npi]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 40}
     timeouts: {execute_sec: 180, cleanup_sec: 20}
 
@@ -528,6 +622,7 @@ suites:
     capabilities: [child_process, npi, uds]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 30}
     timeouts: {execute_sec: 240, cleanup_sec: 30}
 
@@ -579,6 +674,7 @@ suites:
     capabilities: [npi, fsdb]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 15}
 
   - id: xdebug.synthetic_existing
@@ -591,6 +687,7 @@ suites:
     capabilities: [child_process, npi, fsdb, daidir]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 30}
 
   - id: xdebug.stream
@@ -603,7 +700,39 @@ suites:
     capabilities: [npi, fsdb]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 20}
+
+  - id: xdebug.value_reader
+    owner: xdebug
+    level: integration
+    intent: [contract, semantics]
+    domains: [waveform, value, edge]
+    runner:
+      kind: pytest
+      paths:
+        - xdebug/tests/synthetic/test_value_reader.py
+    fixtures: [xdebug.ai_complex_wave, xdebug.edge_semantics, xdebug.active_driver]
+    capabilities: [child_process, npi, fsdb]
+    hermetic: false
+    deterministic: true
+    gates: [fast, regression, nightly]
+    cost: {class: medium, estimate_sec: 20}
+    timeouts: {execute_sec: 180, cleanup_sec: 20}
+
+  - id: xdebug.scan_isolation
+    owner: xdebug
+    level: integration
+    intent: [contract, semantics]
+    domains: [waveform, value, scan]
+    runner: {kind: pytest, path: xdebug/tests/synthetic/test_scan_isolation.py}
+    fixtures: [xdebug.ai_complex_wave]
+    capabilities: [child_process, npi, fsdb]
+    hermetic: false
+    deterministic: true
+    gates: [fast, regression, nightly]
+    cost: {class: medium, estimate_sec: 20}
+    timeouts: {execute_sec: 180, cleanup_sec: 20}
 
   - id: xdebug.stream_differential
     owner: xdebug
@@ -630,6 +759,7 @@ suites:
     capabilities: [npi, fsdb, daidir]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 10}
     resources: {cpu: 1, memory_mb: 1024, tokens: [verdi_npi]}
     timeouts: {execute_sec: 60, cleanup_sec: 10}
@@ -710,6 +840,7 @@ suites:
     capabilities: [child_process, npi, daidir]
     hermetic: false
     deterministic: true
+    gates: [fast, regression, nightly]
     cost: {class: medium, estimate_sec: 45}
     timeouts: {execute_sec: 300, cleanup_sec: 30}
 
@@ -778,6 +909,19 @@ suites:
     cost: {class: slow, estimate_sec: 300}
     resources: {cpu: 1, memory_mb: 2048, tokens: [verdi_npi]}
 
+  - id: xdebug.ahb_vip
+    owner: xdebug
+    level: system
+    intent: [contract, semantics]
+    domains: [waveform, ahb, vip]
+    runner: {kind: pytest, path: xdebug/tests/synthetic/test_ahb_vip_real.py}
+    fixtures: [xdebug.ahb_vip]
+    capabilities: [npi, fsdb]
+    hermetic: false
+    deterministic: true
+    cost: {class: slow, estimate_sec: 120}
+    timeouts: {execute_sec: 600, cleanup_sec: 30}
+
   - id: xdebug.apb_vip
     owner: xdebug
     level: system
@@ -803,6 +947,20 @@ suites:
     deterministic: true
     cost: {class: slow, estimate_sec: 120}
     timeouts: {execute_sec: 600, cleanup_sec: 30}
+
+  - id: xdebug.vf_switch
+    owner: xdebug
+    level: integration
+    intent: [contract, semantics]
+    domains: [waveform, fsdb, session]
+    runner: {kind: pytest, path: xdebug/tests/synthetic/test_vf_switch.py}
+    fixtures: [xdebug.ai_complex_wave_vf]
+    capabilities: [child_process, npi, fsdb, daidir]
+    hermetic: false
+    deterministic: true
+    gates: [fast, regression, nightly]
+    cost: {class: fast, estimate_sec: 20}
+    timeouts: {execute_sec: 180, cleanup_sec: 20}
 
   - id: xdebug.axi_vip
     owner: xdebug
@@ -851,7 +1009,7 @@ suites:
       kind: pytest
       path: xdebug/tests/native_xout
       env: {XDEBUG_XOUT_PHASE: final}
-    fixtures: [xdebug.ai_complex_wave, xdebug.active_semantics, xdebug.trace_x_xprop, xdebug.apb_vip, xdebug.axi_vip, xdebug.stream_v1, xdebug.xif_event]
+    fixtures: [xdebug.ai_complex_wave, xdebug.active_semantics, xdebug.trace_x_xprop, xdebug.ahb_vip, xdebug.apb_vip, xdebug.axi_vip, xdebug.stream_v1, xdebug.xif_event]
     capabilities: [child_process, npi, fsdb, daidir]
     hermetic: false
     deterministic: true
@@ -872,3 +1030,13 @@ suites:
     cost: {class: slow, estimate_sec: 180}
     resources: {cpu: 1, memory_mb: 4096, tokens: [verdi_npi]}
     timeouts: {execute_sec: 600, cleanup_sec: 30}
+
+  - id: tools.code_coverage
+    owner: tools
+    level: unit
+    intent: [contract]
+    domains: [code-coverage]
+    runner: {kind: pytest, path: tools/code_coverage/tests}
+    hermetic: true
+    deterministic: true
+    cost: {class: fast, estimate_sec: 5}

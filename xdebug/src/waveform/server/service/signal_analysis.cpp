@@ -1,6 +1,9 @@
 #include "../server_internal.h"
 #include "../../common/expression.h"
+#include "../../common/clock_sample_parse.h"
 #include "../../common/clock_sampling_response.h"
+#include "../../io/value_reader.h"
+#include "../../common/offset_args.h"
 #include "core/value/logic_value.h"
 
 #include <algorithm>
@@ -8,30 +11,18 @@
 namespace xdebug_waveform {
 
 bool clock_sample_from_args(const Json& args, ClockSampleSpec& spec, std::string& error) {
-    static const char* legacy[] = {"clk", "sampling", "clock_edge", "posedge", "sample_offset", nullptr};
-    for (int i = 0; legacy[i]; ++i) {
-        if (args.contains(legacy[i])) {
-            error = std::string("invalid legacy clock sampling field args.") + legacy[i] +
-                    "; use args.clock, args.edge, and args.sample_point";
-            return false;
+    ClockSampleParseOptions options;
+    options.require_clock = false;
+    options.allow_edge_semantics = true;
+    std::string failed_field;
+    std::string parse_error;
+    if (!parse_clock_sample_fields(args, options, spec, failed_field,
+                                   parse_error)) {
+        error = parse_error;
+        if (!failed_field.empty() && failed_field != "clock") {
+            error = "args." + failed_field + ": " + error;
         }
-    }
-    spec = ClockSampleSpec();
-    spec.clock = args.value("clock", std::string());
-    if (!parse_clock_edge_kind(args.value("edge", std::string("negedge")), spec.edge, error)) {
         return false;
-    }
-    if (args.contains("sample_point")) {
-        if (!args["sample_point"].is_string()) {
-            error = "args.sample_point must be a string: before or after";
-            return false;
-        }
-        spec.has_sample_point = true;
-        if (!parse_clock_sample_point_kind(args["sample_point"].get<std::string>(),
-                                           spec.sample_point,
-                                           error)) {
-            return false;
-        }
     }
     if (!normalize_clock_sample_spec(g_fsdb_file, spec, error)) {
         return false;
@@ -58,23 +49,30 @@ bool read_signal_changes(const std::string& signal,
         error = aggregate_signal_error_message(signal);
         return false;
     }
-    TimeBasedVcIterGuard guard;
-    npiFsdbTimeBasedVcIter& iter = guard.iter();
-    iter.add(sig);
-    guard.start(begin, end);
-    npiFsdbTime t = 0;
-    npiFsdbSigHandle changed_sig = nullptr;
-    while (iter.iter_next(t, changed_sig) > 0) {
-        if (max_changes >= 0 && static_cast<int>(changes.size()) >= max_changes) {
-            if (truncated) *truncated = true;
-            break;
-        }
-        npiFsdbValue val;
-        val.format = fmt;
-        std::string value;
-        if (!iter.get_value(val) || !val.value.str) continue;
-        value = val.value.str;
-        changes.push_back(std::make_pair(t, value));
+    SignalValueReader reader(g_fsdb_file, fmt);
+    ReaderEntry entry;
+    entry.key = signal;
+    entry.path = signal;
+    std::string scan_error;
+    const bool ok = reader.scan_changes(
+        {entry}, begin, end, fmt,
+        [&](npiFsdbTime time, const std::vector<ReaderCell>& values,
+            const std::vector<std::size_t>&) -> bool {
+            const ReaderCell& cell = values[0];
+            if (cell.status != CellStatus::Ok) return true;
+            if (max_changes >= 0 &&
+                static_cast<int>(changes.size()) >= max_changes) {
+                if (truncated) *truncated = true;
+                return false;
+            }
+            changes.push_back(std::make_pair(time, cell.raw));
+            return true;
+        },
+        scan_error);
+    if (!ok) {
+        error = scan_error.empty() ? "Failed to scan signal changes"
+                                   : scan_error;
+        return false;
     }
     return true;
 }
@@ -492,28 +490,37 @@ Json ai_signal_stability(const Json& args, std::string& error) {
     Json arr = Json::array();
     bool stable = true;
     std::string first;
-    TimeBasedVcIterGuard guard;
-    npiFsdbTimeBasedVcIter& iter = guard.iter();
-    iter.add(sig);
-    guard.start(begin, end);
-    npiFsdbTime change_time = 0;
-    npiFsdbSigHandle changed_sig = nullptr;
-    while (iter.iter_next(change_time, changed_sig) > 0) {
-        npiFsdbValue val;
-        val.format = fmt;
-        if (!iter.get_value(val) || !val.value.str) continue;
-        std::string text = value_with_prefix(val.value.str, json_value_prefix(fmt));
-        Json item;
-        item["time"] = format_time(change_time);
-        item["value"] = wave_value_json(
-            val.value.str, json_value_prefix(fmt), signal);
-        arr.push_back(item);
-        if (first.empty()) {
-            first = text;
-        } else if (text != first) {
-            stable = false;
-            break;
-        }
+    SignalValueReader reader(g_fsdb_file, fmt);
+    ReaderEntry entry;
+    entry.key = signal;
+    entry.path = signal;
+    std::string scan_error;
+    const bool ok = reader.scan_changes(
+        {entry}, begin, end, fmt,
+        [&](npiFsdbTime time, const std::vector<ReaderCell>& values,
+            const std::vector<std::size_t>&) -> bool {
+            const ReaderCell& cell = values[0];
+            if (cell.status != CellStatus::Ok) return true;
+            std::string text =
+                value_with_prefix(cell.raw, json_value_prefix(fmt));
+            Json item;
+            item["time"] = format_time(time);
+            item["value"] = wave_value_json(cell.raw, json_value_prefix(fmt),
+                                            signal);
+            arr.push_back(item);
+            if (first.empty()) {
+                first = text;
+            } else if (text != first) {
+                stable = false;
+                return false;
+            }
+            return true;
+        },
+        scan_error);
+    if (!ok) {
+        error = scan_error.empty() ? "Failed to scan signal stability"
+                                   : scan_error;
+        return Json();
     }
 
     Json data;
@@ -581,37 +588,47 @@ Json ai_signal_xz_verify(const Json& args, std::string& error) {
     int checked_value_count = 0;
     Json initial_value = nullptr;
     Json first_mismatch = nullptr;
-    TimeBasedVcIterGuard guard;
-    npiFsdbTimeBasedVcIter& iter = guard.iter();
-    iter.add(sig);
-    guard.start(begin, end);
-    npiFsdbTime sample_time = 0;
-    npiFsdbSigHandle changed_sig = nullptr;
-    while (iter.iter_next(sample_time, changed_sig) > 0) {
-        npiFsdbValue raw;
-        raw.format = npiFsdbBinStrVal;
-        if (!iter.get_value(raw) || !raw.value.str) continue;
-        xdebug_core::LogicValue value =
-            logic_value_from_fsdb_signal(sig, raw.value.str, 'b');
-        if (!value.valid || value.bits.empty()) continue;
-        Json value_json = xdebug_core::logic_value_json(value);
-        if (!have_value) {
-            initial_value = value_json;
-            have_value = true;
-        }
-        ++checked_value_count;
-        const bool matched = match_mode == "exact"
-            ? std::all_of(value.bits.begin(), value.bits.end(),
-                          [expected_bit](char bit) { return bit == expected_bit; })
-            : value.bits.find(expected_bit) != std::string::npos;
-        if (!matched) {
-            always_matched = false;
-            first_mismatch = {
-                {"sample_time", format_time(sample_time)},
-                {"value", value_json}
-            };
-            break;
-        }
+    SignalValueReader reader(g_fsdb_file, npiFsdbBinStrVal);
+    ReaderEntry entry;
+    entry.key = signal;
+    entry.path = signal;
+    std::string scan_error;
+    const bool ok = reader.scan_changes(
+        {entry}, begin, end, npiFsdbBinStrVal,
+        [&](npiFsdbTime time, const std::vector<ReaderCell>& values,
+            const std::vector<std::size_t>&) -> bool {
+            const ReaderCell& cell = values[0];
+            if (cell.status != CellStatus::Ok) return true;
+            xdebug_core::LogicValue value =
+                logic_value_from_fsdb_signal(sig, cell.raw, 'b');
+            if (!value.valid || value.bits.empty()) return true;
+            Json value_json = xdebug_core::logic_value_json(value);
+            if (!have_value) {
+                initial_value = value_json;
+                have_value = true;
+            }
+            ++checked_value_count;
+            const bool matched = match_mode == "exact"
+                ? std::all_of(value.bits.begin(), value.bits.end(),
+                              [expected_bit](char bit) {
+                                  return bit == expected_bit;
+                              })
+                : value.bits.find(expected_bit) != std::string::npos;
+            if (!matched) {
+                always_matched = false;
+                first_mismatch = {
+                    {"sample_time", format_time(time)},
+                    {"value", value_json}
+                };
+                return false;
+            }
+            return true;
+        },
+        scan_error);
+    if (!ok) {
+        error = scan_error.empty() ? "Failed to scan signal values"
+                                   : scan_error;
+        return Json();
     }
     if (!have_value) {
         error = "VALUE_NOT_AVAILABLE: no waveform value is available for signal " +
@@ -664,12 +681,55 @@ Json ai_expr_eval_at(const Json& args, std::string& error) {
     fsdbSigVec_t handles;
     if (!build_signal_alias_handles(args["signals"], aliases, paths, handles, error)) return Json();
 
+    Offset default_offset;
+    bool has_offset = false;
+    if (args.contains("offset")) {
+        std::string offset_error;
+        if (!parse_offset_object(g_fsdb_file, args["offset"], default_offset,
+                                 offset_error)) {
+            error = "INVALID_ARGUMENT: " + offset_error;
+            return Json();
+        }
+        has_offset = true;
+    }
+    std::map<std::string, Offset> entry_offsets;
+    bool has_entry_offsets = false;
+    if (args.contains("entry_offsets")) {
+        const Json& raw = args["entry_offsets"];
+        if (!raw.is_object() || raw.empty()) {
+            error = "INVALID_ARGUMENT: args.entry_offsets must be a non-empty object";
+            return Json();
+        }
+        std::set<std::string> alias_set(aliases.begin(), aliases.end());
+        for (auto it = raw.begin(); it != raw.end(); ++it) {
+            if (alias_set.count(it.key()) == 0) {
+                error = "INVALID_ARGUMENT: unknown entry_offsets alias: " + it.key();
+                return Json();
+            }
+            Offset parsed;
+            std::string offset_error;
+            if (!parse_offset_object(g_fsdb_file, it.value(), parsed,
+                                     offset_error)) {
+                error = "INVALID_ARGUMENT: " + offset_error;
+                return Json();
+            }
+            entry_offsets[it.key()] = parsed;
+        }
+        has_entry_offsets = true;
+    }
+    auto offset_for = [&](const std::string& alias) {
+        auto found = entry_offsets.find(alias);
+        return found == entry_offsets.end() ? default_offset : found->second;
+    };
+
     std::vector<ClockPointSignal> point_signals;
     for (size_t i = 0; i < aliases.size(); ++i) {
-        point_signals.push_back({aliases[i], paths[i], handles[i]});
+        point_signals.push_back(
+            {aliases[i], paths[i], handles[i], offset_for(aliases[i])});
     }
     ClockPointResult point_result;
-    ClockPointSampler sampler(g_fsdb_file, clock_sample);
+    SignalValueReader value_reader(g_fsdb_file, npiFsdbBinStrVal);
+    ClockPointSampler sampler(g_fsdb_file, clock_sample, &value_reader);
     std::string sampler_error;
     if (!sampler.sample(t, point_signals, npiFsdbBinStrVal, 'b', point_result, sampler_error)) {
         error = sampler_error;
@@ -724,6 +784,22 @@ Json ai_expr_eval_at(const Json& args, std::string& error) {
         {"middle", expr_tri_text(result)},
         {"after", have_after_result ? Json(expr_tri_text(after_result)) : Json("missing_edge")}
     };
+    Json origin_times = Json::object();
+    for (size_t i = 0; i < point_result.rows.size(); ++i) {
+        const ClockPointCell& cell = point_result.rows[i].middle;
+        if (cell.status == "ok" && cell.has_origin_time) {
+            origin_times[aliases[i]] = format_time(cell.origin_time);
+        }
+    }
+    if (!origin_times.empty()) data["origin_times"] = origin_times;
+    if (has_offset) {
+        data["summary"]["offset"] = offset_echo_json(
+            default_offset, !clock_sample.clock.empty());
+    }
+    if (has_entry_offsets) {
+        data["summary"]["entry_offset_count"] =
+            static_cast<int>(entry_offsets.size());
+    }
     return data;
 }
 

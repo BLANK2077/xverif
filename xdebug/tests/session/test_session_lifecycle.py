@@ -6,6 +6,7 @@ import signal
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -1181,6 +1182,11 @@ def test_session_file_query_timeout_retains_terminated_tombstone(
 ) -> None:
     session_id = "hung_file"
     file_dir = tmp_path / "hung-file-exchange"
+    # Pre-create the exchange layout so the timeout is exercised while waiting
+    # for a response, not while creating the request files.  Instrumented
+    # builds are slower and used to fall into the transport-failed branch,
+    # which legitimately has no cancellation containment fields.
+    file_dir.mkdir(parents=True, exist_ok=True)
     _write_registry_session(
         isolated_home,
         {
@@ -1200,9 +1206,9 @@ def test_session_file_query_timeout_retains_terminated_tombstone(
                     target={"session_id": session_id},
                     args=_wave_value_at_args(),
                 ),
-                "limits": {"timeout_ms": 100},
+                "limits": {"timeout_ms": 5000},
             },
-            timeout_sec=5.0,
+            timeout_sec=15.0,
         )
 
         assert not result.timed_out
@@ -1486,3 +1492,675 @@ def test_npi_init_failure_without_license_env_returns_advisory_and_xout_diagnost
     assert "failure_phase" in opened.stdout_raw and "npi_init" in opened.stdout_raw
     assert "diagnostic_log" in opened.stdout_raw and "engine_npi_startup" in opened.stdout_raw
     assert "LICENSE_ENV_NOT_EXPLICIT" in opened.stdout_raw
+
+@pytest.mark.session
+def test_session_gc_removes_idle_unreachable_session(
+    xverif_fixture,
+    isolated_home: Path,
+    cli_runner: CliRunner,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fsdb = xverif_fixture("xdebug.ai_complex_wave") / "out/waves.fsdb"
+    session_id = "idle_gc"
+    _write_unreachable_remote_record(isolated_home, session_id, fsdb)
+    record = _registry_session(isolated_home, session_id)
+    record["last_active"] = int(time.time()) - 100
+    _write_registry_session(isolated_home, record)
+
+    monkeypatch.setenv("XDEBUG_SESSION_IDLE_TIMEOUT_SEC", "1")
+    gc = cli_runner.run(_request("session.gc"))
+    assert gc.ok
+    assert gc.response["summary"]["removed_count"] == 1
+    removed = gc.response["data"]["removed"][0]
+    assert removed["removed_session"]["session_id"] == session_id
+    assert removed["reason"] == "idle_timeout"
+
+@pytest.mark.session
+def test_log_doctor_tail_bundle_and_error_exit_codes(
+    xdebug_bin: Path,
+    repo_root: Path,
+    isolated_home: Path,
+    resource_targets: dict,
+    cli_runner: CliRunner,
+    tmp_path: Path,
+) -> None:
+    import tarfile
+
+    name = "log_cli"
+    opened = cli_runner.run(
+        _request("session.open", target=resource_targets["design"], args={"name": name})
+    )
+    assert opened.ok
+    env = {
+        **os.environ,
+        "HOME": str(isolated_home),
+        "XVERIF_HOME": str(repo_root),
+        "XVERIF_TEST_TMPDIR": str(isolated_home.parent),
+    }
+    try:
+        doctor = subprocess.run(
+            [str(xdebug_bin), "log", "doctor", "--session", name, "--json"],
+            text=True, capture_output=True, env=env, cwd=str(repo_root), timeout=30,
+        )
+        assert doctor.returncode == 0, doctor.stderr
+        payload = json.loads(doctor.stdout)
+        assert payload["action"] == "log.doctor"
+        assert payload["data"]["logs"]
+
+        tail = subprocess.run(
+            [str(xdebug_bin), "log", "tail", "--session", name, "--lines", "2"],
+            text=True, capture_output=True, env=env, cwd=str(repo_root), timeout=30,
+        )
+        assert tail.returncode == 0, tail.stderr
+        assert "== owner_shard" in tail.stdout
+
+        bundle = tmp_path / "logs.tar.gz"
+        packed = subprocess.run(
+            [str(xdebug_bin), "log", "bundle", "--session", name, "--out", str(bundle)],
+            text=True, capture_output=True, env=env, cwd=str(repo_root), timeout=30,
+        )
+        assert packed.returncode == 0, packed.stderr
+        assert bundle.is_file()
+        with tarfile.open(bundle, "r:gz") as archive:
+            assert archive.getnames()
+
+        redacted = tmp_path / "redacted.tar.gz"
+        redacted_proc = subprocess.run(
+            [
+                str(xdebug_bin), "log", "bundle", "--session", name,
+                "--out", str(redacted), "--redact",
+            ],
+            text=True, capture_output=True, env=env, cwd=str(repo_root), timeout=30,
+        )
+        assert redacted_proc.returncode == 0, redacted_proc.stderr
+        assert redacted.is_file()
+        with tarfile.open(redacted, "r:gz") as archive:
+            assert archive.getnames()
+
+        for args in (
+            ["log", "doctor"],
+            ["log", "bundle", "--session", name],
+            ["log", "unknown", "--session", name],
+            ["log", "doctor", "--session", name, "--unknown"],
+        ):
+            failed = subprocess.run(
+                [str(xdebug_bin), *args],
+                text=True, capture_output=True, env=env, cwd=str(repo_root), timeout=30,
+            )
+            assert failed.returncode == 1, (args, failed.stdout, failed.stderr)
+    finally:
+        _kill_all(cli_runner)
+
+@pytest.mark.session
+def test_session_open_run_manifest_provenance_and_mismatch(
+    repo_root: Path,
+    xverif_fixture,
+    isolated_home: Path,
+    cli_runner: CliRunner,
+    tmp_path: Path,
+) -> None:
+    fsdb = xverif_fixture("xdebug.ai_complex_wave") / "out/waves.fsdb"
+    copied_fsdb = tmp_path / "waves.fsdb"
+    shutil.copy2(fsdb, copied_fsdb)
+    manifest = tmp_path / "run-manifest.json"
+    published = subprocess.run(
+        [
+            sys.executable,
+            str(repo_root / "xdebug/tools/publish_run_manifest.py"),
+            "--fsdb", str(copied_fsdb),
+            "--output", str(manifest),
+        ],
+        text=True, capture_output=True, env=dict(os.environ), timeout=60,
+    )
+    assert published.returncode == 0, published.stderr
+
+    opened = cli_runner.run(
+        _request(
+            "session.open",
+            target={"fsdb": str(copied_fsdb), "run_manifest": str(manifest)},
+            args={"name": "manifest_ok"},
+        )
+    )
+    assert opened.ok, opened.response
+    identity = opened.response["data"]["run_manifest"]
+    assert identity["state"] == "published"
+    assert identity["resources"]["fsdb"]["sha256"] == json.loads(
+        manifest.read_text(encoding="utf-8")
+    )["resources"]["fsdb"]["sha256"]
+    cli_runner.run(
+        _request(
+            "session.close",
+            target={"session_id": "manifest_ok"},
+            args={"mode": "force"},
+        )
+    )
+
+    tampered = json.loads(manifest.read_text(encoding="utf-8"))
+    tampered["resources"]["fsdb"]["sha256"] = "0" * 64
+    tampered_path = tmp_path / "tampered-run-manifest.json"
+    tampered_path.write_text(json.dumps(tampered), encoding="utf-8")
+    rejected = cli_runner.run(
+        _request(
+            "session.open",
+            target={"fsdb": str(copied_fsdb), "run_manifest": str(tampered_path)},
+            args={"name": "manifest_bad"},
+        )
+    )
+    assert rejected.ok is False
+    error = rejected.response["error"]
+    assert error["code"] == "RESOURCE_PROVENANCE_MISMATCH"
+    assert error["resource"] == "fsdb"
+    assert error["manifest_path"] == str(tampered_path)
+    assert error["expected_sha256"] == "0" * 64
+
+    missing_manifest = tmp_path / "missing-manifest.json"
+    invalid_json = tmp_path / "invalid-manifest.json"
+    invalid_json.write_text("{not-json", encoding="utf-8")
+    draft = json.loads(manifest.read_text(encoding="utf-8"))
+    draft["state"] = "draft"
+    draft_path = tmp_path / "draft-manifest.json"
+    draft_path.write_text(json.dumps(draft), encoding="utf-8")
+    extra = json.loads(manifest.read_text(encoding="utf-8"))
+    extra["unknown_root"] = True
+    extra_path = tmp_path / "extra-manifest.json"
+    extra_path.write_text(json.dumps(extra), encoding="utf-8")
+
+    size_mismatch = json.loads(manifest.read_text(encoding="utf-8"))
+    size_mismatch["resources"]["fsdb"]["size_bytes"] += 1
+    size_path = tmp_path / "size-manifest.json"
+    size_path.write_text(json.dumps(size_mismatch), encoding="utf-8")
+    resource_extra = json.loads(manifest.read_text(encoding="utf-8"))
+    resource_extra["resources"]["fsdb"]["unknown_resource_field"] = True
+    resource_extra_path = tmp_path / "resource-extra-manifest.json"
+    resource_extra_path.write_text(json.dumps(resource_extra), encoding="utf-8")
+
+    for index, (label, candidate) in enumerate((
+        ("missing", missing_manifest),
+        ("invalid-json", invalid_json),
+        ("draft", draft_path),
+        ("extra-root", extra_path),
+        ("size-mismatch", size_path),
+        ("extra-resource-field", resource_extra_path),
+    )):
+        bad = cli_runner.run(
+            _request(
+                "session.open",
+                target={"fsdb": str(copied_fsdb), "run_manifest": str(candidate)},
+                args={"name": "manifest_bad_" + str(index)},
+            )
+        )
+        assert bad.ok is False, label
+        error = bad.response["error"]
+        assert error["code"] == "RESOURCE_PROVENANCE_MISMATCH", (label, error)
+        assert str(candidate) in str(error["manifest_path"]), (label, error)
+
+@pytest.mark.session
+def test_value_at_rejects_duplicate_canonical_times(
+    resource_targets: dict,
+    cli_runner: CliRunner,
+) -> None:
+    name = "dup_times"
+    opened = cli_runner.run(
+        _request("session.open", target=resource_targets["waveform"], args={"name": name})
+    )
+    assert opened.ok
+    try:
+        rejected = cli_runner.run(
+            _request(
+                "value.at",
+                target={"session_id": name},
+                args={
+                    "signal": "ai_complex_top.sig_a",
+                    "times": ["75ns", "0.075us"],
+                    "clock": "ai_complex_top.clk",
+                },
+            )
+        )
+        assert rejected.ok is False
+        error = rejected.response["error"]
+        assert error["code"] == "INVALID_ARGUMENT"
+        assert error["invalid_arg"] == "args.times[1]"
+        assert "unique canonical waveform points" in error["message"]
+    finally:
+        _kill_all(cli_runner)
+
+@pytest.mark.session
+def test_value_at_missing_signal_returns_signal_not_found(
+    resource_targets: dict,
+    cli_runner: CliRunner,
+) -> None:
+    name = "missing_signal"
+    opened = cli_runner.run(
+        _request("session.open", target=resource_targets["waveform"], args={"name": name})
+    )
+    assert opened.ok
+    try:
+        response = cli_runner.run(
+            _request(
+                "value.at",
+                target={"session_id": name},
+                args={
+                    "signal": "ai_complex_top.missing_signal",
+                    "time": "75ns",
+                    "clock": "ai_complex_top.clk",
+                },
+            )
+        )
+        assert response.ok is False
+        assert response.response["error"]["code"] == "SIGNAL_NOT_FOUND"
+        assert response.response["error"]["invalid_arg"] == "args.signal"
+    finally:
+        _kill_all(cli_runner)
+
+@pytest.mark.session
+def test_list_delete_removes_index_and_rejects_out_of_range(
+    resource_targets: dict,
+    cli_runner: CliRunner,
+) -> None:
+    name = "list_delete"
+    opened = cli_runner.run(
+        _request("session.open", target=resource_targets["waveform"], args={"name": name})
+    )
+    assert opened.ok
+    try:
+        created = cli_runner.run(
+            _request(
+                "list.create",
+                target={"session_id": name},
+                args={
+                    "name": "ops",
+                    "signals": ["ai_complex_top.sig_a"],
+                },
+            )
+        )
+        assert created.ok, created.response
+        added = cli_runner.run(
+            _request(
+                "list.add",
+                target={"session_id": name},
+                args={"name": "ops", "signal": "ai_complex_top.sig_b"},
+            )
+        )
+        assert added.ok, added.response
+
+        duplicate = cli_runner.run(
+            _request(
+                "list.add",
+                target={"session_id": name},
+                args={"name": "ops", "signal": "ai_complex_top.sig_a"},
+            )
+        )
+        assert duplicate.ok is False
+        assert duplicate.response["error"]["code"] in {
+            "PRECONDITION_FAILED", "LIST_DUPLICATE_SIGNAL", "INVALID_ARGUMENT", "CONFIG_ALREADY_EXISTS",
+        }
+
+        unknown = cli_runner.run(
+            _request(
+                "list.add",
+                target={"session_id": name},
+                args={"name": "ops", "signal": "ai_complex_top.missing_signal"},
+            )
+        )
+        assert unknown.ok is False
+        assert unknown.response["error"]["code"] == "SIGNAL_NOT_FOUND"
+
+        first_change = cli_runner.run(
+            _request(
+                "list.first_change",
+                target={"session_id": name},
+                args={
+                    "name": "ops",
+                    "time_range": {"begin": "0ns", "end": "400ns"},
+                },
+            )
+        )
+        assert first_change.ok, first_change.response
+        shown = cli_runner.run(
+            _request(
+                "list.show",
+                target={"session_id": name},
+                args={"name": "ops"},
+            )
+        )
+        assert shown.ok, shown.response
+        validated = cli_runner.run(
+            _request(
+                "list.validate",
+                target={"session_id": name},
+                args={"name": "ops"},
+            )
+        )
+        assert validated.ok, validated.response
+        deleted = cli_runner.run(
+            _request(
+                "list.delete",
+                target={"session_id": name},
+                args={"name": "ops", "index": 1},
+            )
+        )
+        assert deleted.ok, deleted.response
+        missing = cli_runner.run(
+            _request(
+                "list.delete",
+                target={"session_id": name},
+                args={"name": "ops", "index": 99},
+            )
+        )
+        assert missing.ok is False
+        assert missing.response["error"]["code"] in {
+            "INVALID_ARGUMENT", "LIST_INDEX_OUT_OF_RANGE", "INDEX_OUT_OF_RANGE", "PRECONDITION_FAILED",
+        }
+    finally:
+        _kill_all(cli_runner)
+
+@pytest.mark.session
+def test_trace_driver_rejects_waveform_only_session(
+    resource_targets: dict,
+    cli_runner: CliRunner,
+) -> None:
+    name = "wave_only_trace"
+    opened = cli_runner.run(
+        _request("session.open", target=resource_targets["waveform"], args={"name": name})
+    )
+    assert opened.ok
+    try:
+        response = cli_runner.run(
+            _request(
+                "trace.driver",
+                target={"session_id": name},
+                args={"signal": "ai_complex_top.sig_a"},
+            )
+        )
+        assert response.ok is False
+        assert response.response["error"]["code"] == "INVALID_REQUEST"
+    finally:
+        _kill_all(cli_runner)
+
+@pytest.mark.session
+def test_session_list_shows_live_and_hides_closed(
+    resource_targets: dict,
+    cli_runner: CliRunner,
+) -> None:
+    name = "list_case"
+    opened = cli_runner.run(
+        _request("session.open", target=resource_targets["waveform"], args={"name": name})
+    )
+    assert opened.ok
+    try:
+        listed = cli_runner.run(_request("session.list", args={}))
+        assert listed.ok, listed.response
+        rows = listed.response["data"]["sessions"]
+        assert any(row.get("session_id") == name for row in rows), rows
+    finally:
+        _kill_all(cli_runner)
+    listed_after = cli_runner.run(_request("session.list", args={}))
+    assert listed_after.ok, listed_after.response
+    rows_after = listed_after.response["data"]["sessions"]
+    assert all(row.get("session_id") != name for row in rows_after), rows_after
+
+@pytest.mark.session
+def test_list_export_writes_artifact(
+    resource_targets: dict,
+    cli_runner: CliRunner,
+    tmp_path: Path,
+) -> None:
+    name = "list_export"
+    opened = cli_runner.run(
+        _request("session.open", target=resource_targets["waveform"], args={"name": name})
+    )
+    assert opened.ok
+    try:
+        created = cli_runner.run(
+            _request(
+                "list.create",
+                target={"session_id": name},
+                args={
+                    "name": "ops",
+                    "signals": ["ai_complex_top.sig_a", "ai_complex_top.sig_b"],
+                },
+            )
+        )
+        assert created.ok, created.response
+        output = tmp_path / "ops.u64bin"
+        exported = cli_runner.run(
+            _request(
+                "list.export",
+                target={"session_id": name},
+                args={
+                    "name": "ops",
+                    "time_range": {"begin": "100ns", "end": "400ns"},
+                    "output": {"path": str(output), "file_format": "u64bin"},
+                },
+            )
+        )
+        assert exported.ok, exported.response
+        artifact = Path(exported.response["summary"]["output"]["path"])
+        assert artifact.exists()
+        if artifact.is_dir():
+            assert any(path.is_file() for path in artifact.iterdir())
+        else:
+            assert artifact.stat().st_size > 0
+
+        invalid = cli_runner.run(
+            _request(
+                "list.export",
+                target={"session_id": name},
+                args={
+                    "name": "ops",
+                    "time_range": {"begin": "100ns", "end": "400ns"},
+                    "output": {
+                        "path": str(tmp_path / "bad.u64bin"),
+                        "file_format": "bogus",
+                    },
+                },
+            )
+        )
+        assert invalid.ok is False
+        assert invalid.response["error"]["code"] in {
+            "INVALID_ARGUMENT", "UNSUPPORTED_FORMAT", "INVALID_REQUEST",
+        }
+    finally:
+        _kill_all(cli_runner)
+
+@pytest.mark.session
+def test_targeted_session_actions_reject_unknown_id(cli_runner: CliRunner) -> None:
+    for action, args, expected in (
+        ("session.close", {"mode": "force"}, "SESSION_NOT_FOUND"),
+        ("session.doctor", {}, "SESSION_NOT_FOUND"),
+        ("session.kill", {}, "UNKNOWN_ACTION"),
+    ):
+        response = cli_runner.run(
+            _request(
+                action,
+                target={"session_id": "missing_session"},
+                args=args,
+            )
+        )
+        assert response.ok is False, (action, response.response)
+        assert response.response["error"]["code"] == expected, (
+            action, response.response["error"]
+        )
+
+@pytest.mark.session
+def test_signal_changes_rejects_inverted_time_range(
+    resource_targets: dict,
+    cli_runner: CliRunner,
+) -> None:
+    name = "bad_time_range"
+    opened = cli_runner.run(
+        _request("session.open", target=resource_targets["waveform"], args={"name": name})
+    )
+    assert opened.ok
+    try:
+        valid = cli_runner.run(
+            _request(
+                "signal.changes",
+                target={"session_id": name},
+                args={
+                    "signal": "ai_complex_top.sig_a",
+                    "time_range": {"begin": "0ns", "end": "400ns"},
+                },
+            )
+        )
+        assert valid.ok, valid.response
+        assert isinstance(valid.response["data"]["changes"], list)
+        response = cli_runner.run(
+            _request(
+                "signal.changes",
+                target={"session_id": name},
+                args={
+                    "signal": "ai_complex_top.sig_a",
+                    "time_range": {"begin": "200ns", "end": "100ns"},
+                },
+            )
+        )
+        assert response.ok is False
+        assert response.response["error"]["code"] in {
+            "INVALID_REQUEST", "TIME_RANGE_INVALID", "INVALID_TIME_RANGE",
+        }
+        missing = cli_runner.run(
+            _request(
+                "signal.changes",
+                target={"session_id": name},
+                args={
+                    "signal": "ai_complex_top.missing_signal",
+                    "time_range": {"begin": "0ns", "end": "400ns"},
+                },
+            )
+        )
+        assert missing.ok is False
+        assert missing.response["error"]["code"] == "SIGNAL_NOT_FOUND"
+    finally:
+        _kill_all(cli_runner)
+
+@pytest.mark.session
+def test_signal_statistics_success(
+    resource_targets: dict,
+    cli_runner: CliRunner,
+) -> None:
+    name = "signal_stats"
+    opened = cli_runner.run(
+        _request("session.open", target=resource_targets["waveform"], args={"name": name})
+    )
+    assert opened.ok
+    try:
+        response = cli_runner.run(
+            _request(
+                "signal.statistics",
+                target={"session_id": name},
+                args={
+                    "signal": "ai_complex_top.sig_a",
+                    "clock": "ai_complex_top.clk",
+                    "time_range": {"begin": "0ns", "end": "400ns"},
+                },
+            )
+        )
+        assert response.ok, response.response
+        assert response.response["summary"]["signal"] == "ai_complex_top.sig_a"
+        assert isinstance(response.response["data"]["transition_count"], int)
+        assert isinstance(response.response["data"]["evidence"], list)
+        missing = cli_runner.run(
+            _request(
+                "signal.statistics",
+                target={"session_id": name},
+                args={
+                    "signal": "ai_complex_top.missing_signal",
+                    "clock": "ai_complex_top.clk",
+                    "time_range": {"begin": "0ns", "end": "400ns"},
+                },
+            )
+        )
+        assert missing.ok is False
+        assert missing.response["error"]["code"] == "SIGNAL_NOT_FOUND"
+    finally:
+        _kill_all(cli_runner)
+
+@pytest.mark.session
+def test_list_load_config_replace_and_append(
+    resource_targets: dict,
+    cli_runner: CliRunner,
+) -> None:
+    name = "list_load"
+    opened = cli_runner.run(
+        _request("session.open", target=resource_targets["waveform"], args={"name": name})
+    )
+    assert opened.ok
+    try:
+        loaded = cli_runner.run(
+            _request(
+                "list.load",
+                target={"session_id": name},
+                args={
+                    "config": {"lists": [{
+                        "name": "loaded",
+                        "signals": ["ai_complex_top.sig_a"],
+                    }]},
+                    "mode": "replace",
+                },
+            )
+        )
+        assert loaded.ok, loaded.response
+        shown = cli_runner.run(
+            _request(
+                "list.show",
+                target={"session_id": name},
+                args={"name": "loaded"},
+            )
+        )
+        assert shown.ok, shown.response
+
+        appended = cli_runner.run(
+            _request(
+                "list.load",
+                target={"session_id": name},
+                args={
+                    "config": {"lists": [{
+                        "name": "appended",
+                        "signals": ["ai_complex_top.sig_b"],
+                    }]},
+                    "mode": "append",
+                },
+            )
+        )
+        assert appended.ok, appended.response
+        shown_appended = cli_runner.run(
+            _request(
+                "list.show",
+                target={"session_id": name},
+                args={"name": "appended"},
+            )
+        )
+        assert shown_appended.ok, shown_appended.response
+
+        missing_show = cli_runner.run(
+            _request(
+                "list.show",
+                target={"session_id": name},
+                args={"name": "missing_list"},
+            )
+        )
+        assert missing_show.ok is False
+        assert missing_show.response["error"]["code"] == "LIST_NOT_FOUND"
+
+        missing_delete = cli_runner.run(
+            _request(
+                "list.delete",
+                target={"session_id": name},
+                args={"name": "missing_list", "index": 1},
+            )
+        )
+        assert missing_delete.ok is False
+        assert missing_delete.response["error"]["code"] == "CONFIG_NOT_FOUND"
+        missing_validate = cli_runner.run(
+            _request(
+                "list.validate",
+                target={"session_id": name},
+                args={"name": "missing_list"},
+            )
+        )
+        assert missing_validate.ok is False
+        assert missing_validate.response["error"]["code"] == "LIST_NOT_FOUND"
+    finally:
+        _kill_all(cli_runner)
+

@@ -3,7 +3,7 @@
 #include "service/engine_globals.h"
 
 #include "design/protocol/protocol.h"
-#include "waveform/server/fsdb_value_reader.h"
+#include "waveform/io/fsdb_value_reader.h"
 #include "waveform/event/event_manager.h"
 #include "waveform/event/event_analyzer.h"
 #include "waveform/list/list_manager.h"
@@ -40,8 +40,10 @@ public:
         std::string action = request.action();
         auto args = request.args();
         std::string error;
-        Json raw_args = args.consume_subtree(
-            "xdebug_waveform::ai_cursor_action/" + action);
+        Json raw_args = args.exists()
+            ? args.consume_subtree(
+                  "xdebug_waveform::ai_cursor_action/" + action)
+            : Json::object();
         Json result = xdebug_waveform::ai_cursor_action(action, raw_args, error);
         if (!error.empty()) {
             return make_handler_error_from_message(error);

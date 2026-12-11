@@ -582,8 +582,8 @@ def _attach_functional_scope_metrics(
             "missing": coverable - covered,
             "excluded": 0,
             "pct": (
-                round(sum(percentages) / len(percentages), 4)
-                if percentages else None
+                round(100.0 * covered / coverable, 4)
+                if coverable else None
             ),
         }
 

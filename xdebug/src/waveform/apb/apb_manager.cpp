@@ -1,8 +1,7 @@
 #include "apb_manager.h"
 
+#include "../common/protocol_config_store.h"
 #include "../common/xdebug_waveform_paths.h"
-
-#include <set>
 
 namespace xdebug_waveform {
 namespace {
@@ -22,6 +21,9 @@ StoreJson apb_to_json(const ApbConfig& config) {
     };
     if (!config.pready.empty()) value["pready"] = config.pready;
     if (!config.pslverr.empty()) value["pslverr"] = config.pslverr;
+    if (!config.pstrb.empty()) value["pstrb"] = config.pstrb;
+    if (!config.pprot.empty()) value["pprot"] = config.pprot;
+    value["security_bit"] = config.security_bit;
     if (config.clock_sample.edge != ClockEdgeKind::Negedge) {
         value["sample_point"] =
             clock_sample_point_text(config.clock_sample.sample_point);
@@ -43,11 +45,17 @@ bool json_to_apb(
     };
     const bool has_pready = value.contains("pready");
     const bool has_pslverr = value.contains("pslverr");
+    const bool has_pstrb = value.contains("pstrb");
+    const bool has_pprot = value.contains("pprot");
     const bool has_sample_point = value.contains("sample_point");
+    const bool has_security_bit = value.contains("security_bit");
     if (value.size() !=
         base_fields.size() +
             (has_pready ? 1U : 0U) +
             (has_pslverr ? 1U : 0U) +
+            (has_pstrb ? 1U : 0U) +
+            (has_pprot ? 1U : 0U) +
+            (has_security_bit ? 1U : 0U) +
             (has_sample_point ? 1U : 0U)) {
         error = "APB config contains unknown or missing fields";
         return false;
@@ -68,7 +76,7 @@ bool json_to_apb(
             return false;
         }
     }
-    for (const char* field : {"pready", "pslverr"}) {
+    for (const char* field : {"pready", "pslverr", "pstrb", "pprot"}) {
         if (value.contains(field) &&
             (!value[field].is_string() ||
              value[field].get<std::string>().empty())) {
@@ -91,6 +99,12 @@ bool json_to_apb(
         has_pready ? value["pready"].get<std::string>() : std::string();
     config.pslverr =
         has_pslverr ? value["pslverr"].get<std::string>() : std::string();
+    config.pstrb =
+        has_pstrb ? value["pstrb"].get<std::string>() : std::string();
+    config.pprot =
+        has_pprot ? value["pprot"].get<std::string>() : std::string();
+    config.security_bit =
+        has_security_bit ? value["security_bit"].get<int>() : 0;
     config.clock_sample.clock = value["clock"].get<std::string>();
     std::string parse_error;
     if (!parse_reset_config(value["reset"], config.reset, parse_error)) {
@@ -128,127 +142,62 @@ bool json_to_apb(
     return true;
 }
 
-StoreResult parse_configs(
-    const StoreJson& items,
-    std::vector<ApbConfig>& configs) {
-    configs.clear();
-    std::set<std::string> names;
-    for (size_t index = 0; index < items.size(); ++index) {
-        ApbConfig config;
-        std::string error;
-        if (!json_to_apb(items[index], config, error)) {
-            return store_invalid(
-                "APB configs[" + std::to_string(index) + "]: " + error);
-        }
-        if (!names.insert(config.name).second) {
-            return store_invalid("duplicate APB config name: " + config.name);
-        }
-        configs.push_back(std::move(config));
+struct ApbConfigPolicy {
+    static const char* label() { return "APB"; }
+
+    static std::string store_path(const std::string& session_id) {
+        return xdebug_waveform_apb_path(session_id);
     }
-    return {};
-}
 
-StoreJson serialize_configs(const std::vector<ApbConfig>& configs) {
-    StoreJson items = StoreJson::array();
-    for (const auto& config : configs) items.push_back(apb_to_json(config));
-    return items;
-}
+    static StoreJson to_json(const ApbConfig& config) {
+        return apb_to_json(config);
+    }
 
-VersionedJsonStore store_for(const std::string& session_id) {
-    return VersionedJsonStore(
-        xdebug_waveform_apb_path(session_id), "configs");
-}
+    static bool from_json(const StoreJson& value, ApbConfig& config,
+                          std::string& error) {
+        return json_to_apb(value, config, error);
+    }
+};
+
+using ApbConfigStore = ProtocolConfigStore<ApbConfig, ApbConfigPolicy>;
 
 } // namespace
 
 StoreResult ApbManager::load_session(
     const std::string& session_id,
     std::vector<ApbConfig>& configs) {
-    StoreJson items;
-    StoreResult loaded = store_for(session_id).load(items);
-    if (!loaded.ok()) return loaded;
-    return parse_configs(items, configs);
+    return ApbConfigStore().load(session_id, configs);
 }
 
 StoreResult ApbManager::create_apb(
     const std::string& session_id,
     const ApbConfig& config) {
-    ApbConfig validated;
-    std::string validation_error;
-    if (!json_to_apb(apb_to_json(config), validated, validation_error)) {
-        return store_invalid(
-            "cannot persist invalid APB config: " + validation_error);
-    }
-    if (!xdebug_waveform_ensure_session_dir(session_id)) {
-        return {
-            StoreStatus::IoError,
-            "CONFIG_STORE_IO_ERROR",
-            "cannot create APB session directory"
-        };
-    }
-    return store_for(session_id).update([&](StoreJson& items) {
-        std::vector<ApbConfig> configs;
-        StoreResult parsed = parse_configs(items, configs);
-        if (!parsed.ok()) return parsed;
-        for (const auto& existing : configs) {
-            if (existing.name == config.name)
-                return store_conflict("APB config already exists: " + config.name);
-        }
-        configs.push_back(config);
-        items = serialize_configs(configs);
-        return StoreResult{};
-    });
+    return ApbConfigStore().create(session_id, config);
 }
 
 StoreResult ApbManager::delete_apb(
     const std::string& session_id,
     const std::string& name) {
-    return store_for(session_id).update([&](StoreJson& items) {
-        std::vector<ApbConfig> configs;
-        StoreResult parsed = parse_configs(items, configs);
-        if (!parsed.ok()) return parsed;
-        std::vector<ApbConfig> kept;
-        bool found = false;
-        for (const auto& config : configs) {
-            if (config.name == name) found = true;
-            else kept.push_back(config);
-        }
-        if (!found) return store_not_found("APB config not found: " + name);
-        items = serialize_configs(kept);
-        return StoreResult{};
-    });
+    return ApbConfigStore().erase(session_id, name);
 }
 
 StoreResult ApbManager::get_apb(
     const std::string& session_id,
     const std::string& name,
     ApbConfig& config) {
-    std::vector<ApbConfig> configs;
-    StoreResult loaded = load_session(session_id, configs);
-    if (!loaded.ok()) return loaded;
-    for (const auto& current : configs) {
-        if (current.name != name) continue;
-        config = current;
-        return {};
-    }
-    return store_not_found("APB config not found: " + name);
+    return ApbConfigStore().get(session_id, name, config);
 }
 
 StoreResult ApbManager::get_latest_apb(
     const std::string& session_id,
     std::string& name) {
-    std::vector<ApbConfig> configs;
-    StoreResult loaded = load_session(session_id, configs);
-    if (!loaded.ok()) return loaded;
-    if (configs.empty()) return store_not_found("no APB configs are loaded");
-    name = configs.back().name;
-    return {};
+    return ApbConfigStore().get_latest(session_id, name);
 }
 
 StoreResult ApbManager::list_all(
     const std::string& session_id,
     std::vector<ApbConfig>& configs) {
-    return load_session(session_id, configs);
+    return ApbConfigStore().list(session_id, configs);
 }
 
 } // namespace xdebug_waveform

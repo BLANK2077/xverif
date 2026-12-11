@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 from pathlib import Path
@@ -322,3 +323,31 @@ def test_design_hierarchy_fixture_preserves_validated_npi_experiment_recipe() ->
         FixtureOutput("daidir", "simv.daidir", "dir", 1),
     )
     assert spec.tool_env == ("VERDI_HOME",)
+
+
+def test_vip_waveform_fixtures_are_self_authored() -> None:
+    """APB/AHB fixtures must describe their own testbench.
+
+    They may reference the vendor installation only through environment
+    variables at compile time; no installation content may be copied, expanded
+    or materialised inside the repository.
+    """
+
+    root = ROOT
+    forbidden_text = ("dw_vip_setup", "examples/sverilog", "amba_svt/")
+    for source_dir in (
+        "xdebug/testdata/waveform/apb_vip_real",
+        "xdebug/testdata/waveform/ahb_vip_real",
+    ):
+        directory = root / source_dir
+        assert not list(directory.rglob("*.svp")), source_dir
+        for name in ("Makefile", "README.md", "manifest.json"):
+            path = directory / name
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8")
+            for token in forbidden_text:
+                assert token not in text, f"{source_dir}/{name} contains {token}"
+        manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+        assert "environment_reference" not in manifest, source_dir
+        assert "setup_reference" not in manifest, source_dir

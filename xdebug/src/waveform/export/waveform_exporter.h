@@ -18,6 +18,7 @@ struct ListExportOptions {
     std::string format = "u64bin";
     npiFsdbTime begin = 0;
     npiFsdbTime end = 0;
+    npiFsdbTime end_tick = 0;  // Concrete file tick for a max/inf end.
 };
 
 struct ListExportResult {

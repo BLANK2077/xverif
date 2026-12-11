@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../ahb/ahb_config.h"
 #include "../apb/apb_config.h"
 #include "../axi/axi_config.h"
 #include "../event/event_config.h"
@@ -31,6 +32,7 @@ int int_or(const Json& obj, const char* key, int def);
 bool bool_or(const Json& obj, const char* key, bool def);
 
 bool parse_apb_config(const Json& j, ApbConfig& c, std::string& err);
+bool parse_ahb_config(const Json& j, AhbConfig& c, std::string& err);
 bool parse_axi_config(const Json& j, AxiConfig& c, std::string& err);
 bool parse_event_config(const Json& j, EventConfig& c, std::string& err);
 Json event_config_json(const EventConfig& c);

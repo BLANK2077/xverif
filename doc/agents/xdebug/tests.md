@@ -7,18 +7,20 @@
 ```bash
 python3 tools/create_python_environment.py
 conda activate ./.conda-xverif
+export XVERIF_TEST_EXECUTION_ENV=host  # fast 已包含真实 NPI 集成套件，必须在 host 上运行
 python3 tools/check_test_environment.py --gate fast
+make -C xdebug
 pytest --xverif-gate fast
-export XVERIF_TEST_EXECUTION_ENV=host  # 仅在已经进入沙箱外 host 后设置
+python3 tools/check_test_environment.py --gate regression
 pytest --xverif-gate regression -n auto
 pytest --xverif-gate nightly -n auto
 ```
 
 依赖以 suite 为检查边界。focused suite 只检查自己的 capability 与 Fixture；普通 gate 消费缓存时不检查 Fixture builder 的 VCS/VIP/XIF 构建依赖。构建依赖只在对应 prepare/validation 前检查。
 
-- `fast`：static/unit/component 中的 hermetic 测试，不启动 NPI、VCS、VIP、MCP 子进程。
+- `fast`：本地 host 门禁，包含 Python unit、CLI smoke、C++ 单测和真实 NPI 集成；需要 NPI license、`VERDI_HOME`、已缓存 Fixture 和已构建的 xdebug，不启动 VCS/simv。
 - `regression`：全部 required deterministic fast/medium suite；可读取缓存 FSDB/daidir，但不生成。
-- `nightly`：包含 regression，并增加 VIP、active-trace、xif-event、xsva VCS 和 optional real LSF。
+- `nightly`：包含 regression，并增加 VIP、active-trace、xif-event、xsva VCS 和 optional real LSF/Slurm。
 - 裸 `pytest`、未知 suite、互斥操作组合都是 usage error。
 - `XVERIF_TEST_EXECUTION_ENV` 只接受 `host`/`sandbox`；它只写 environment snapshot，不改变真实权限边界。沙箱外 gate 必须显式设为 `host`。
 
@@ -61,14 +63,31 @@ fingerprint、lock、builder、output validation、probe、publish 分阶段时�
 stdout/stderr 捕获证据；产品或 EDA 子进程继续由 runner 的 `capture_output`、stdout/stderr log 文件
 负责，不依赖 pytest fd capture。`progress.jsonl` 仍作为独立、持续 flush 的机器可读观察入口。
 
-`xdebug.axi_vip` 一次编译后运行 stress、固定 delay，以及 seed 7/19/73 三组固定
-seed 随机 delay。每组必须发布 FSDB、simulation log 和独立 pin-handshake oracle；
-测试比较 VIP scoreboard、pin oracle 与 xdebug canonical transaction，并检查三种
-AW/W phase order、最终 outstanding、dependency violation 和 `full_scan_count=1`。
+`xdebug.axi_vip` 一次编译后运行 stress、固定 delay 和 seed 7/19/73 三组固定
+seed 随机 delay，并额外运行一组按仿真时间自动切段的 vf（`waves.vf` 引用
+`waves_000.fsdb` 起的多个分段）。每组必须发布 FSDB（vf 组发布 vf 与分段）、
+simulation log 和独立 pin-handshake oracle；测试比较 VIP scoreboard、
+pin oracle 与 xdebug canonical transaction，并检查三种 AW/W phase order、
+最终 outstanding、dependency violation 和 `full_scan_count=1`。
 同一 engine 的 query/analysis/pair/timeline/outlier/cursor/export 全流程还必须通过
 test-only probe 证明只发布一次 AXI canonical build、只扫描一次 FSDB，并分别触发
 address、ID 和 handshake lazy index；1-byte hard budget 必须稳定返回
 `ANALYSIS_MEMORY_LIMIT_EXCEEDED`，不得改用 range、offline 或其它 backend。
+
+`xdebug.vf_switch` 消费 `xdebug.ai_complex_wave_vf`：同一 RTL 以 `+fsdb_vf` 运行，
+按 100ns 仿真时间自动切出多个 FSDB 并生成 `waves.vf`。测试校验 vf 的
+`FileType=switch` 与分段清单、跨段 `value.at` 连续性、分段边界无伪变化，以及
+combined session 的 design/wave 双源发现。
+
+`xdebug.edge_semantics` 是受控边沿 fixture：一个 clean clock、一个长 gap gated
+clock、一个 `0→1→x→1→0` clock 和一个 t0 即高的 clock，用于区分 strict 跳变语义与
+NPI level1 电平语义。`xdebug.value_reader` 消费该 fixture 与 `xdebug.ai_complex_wave`，
+校验 `value.at` 的 `edge_semantics`（strict 忽略 x→1，level1 计入初始高电平与 x→1）、
+before/middle/after 三列锚点来自同一边沿集合，以及 gated clock 上按沿 rank 而非周期
+换算取相邻沿；同时覆盖点查时间偏移：cycle/time 偏移的 `origin_time`、time 偏移夹取
+与 `clamped`、cycle 越界 `OFFSET_OUT_OF_RANGE`、`entry_offsets` 逐信号偏移、
+`verify.conditions`/`expr.eval_at` 的 `origin_times`、`trace.active_driver` 的
+`summary.origin_time`，以及非法偏移组合的 schema/handler 拒绝。
 
 `xdebug.apb_vip` 除 wait-state、PSLVERR、statistics filter 和 cursor 既有语义外，
 还必须通过 test-only probe 证明 query/export/statistics/transfer_window/cursor 全流程只发布一次
@@ -143,12 +162,12 @@ python3 xdebug/tools/publish_native_xout_report.py --input <native-xout-final-re
 ## 执行环境
 
 - 沙箱内：plan/collect、catalog/schema/testinfra、`fast`。
-- 沙箱外：NPI/FSDB/daidir engine、MCP stdio/UDS/process、fake/real LSF、VCS/simv、VIP、fixture prepare/validation。
+- 沙箱外：NPI/FSDB/daidir engine、MCP stdio/UDS/process、fake/real LSF、fake Slurm、real Slurm smoke、VCS/simv、VIP、fixture prepare/validation。
 - `make -C xdebug npi-toolchain-check` 使用正式编译器和本地 NPI headers/libraries 做最小
   compile-link，不运行探针或初始化 NPI；它是 `internal-engines` 的前置门禁，ABI 或链接失败时
   必须先修正 toolchain，不得换 Verdi/compiler/library order fallback。
 - 沙箱内的 EDA/进程失败不能判定为产品回归。
-- real LSF 仅在 nightly 中 optional；缺失会明确 SKIP。其它 required suite 不得自行 skip。失效的 xring realdata suite 已移除。
+- real LSF 与 real Slurm 仅在 nightly 中 optional；缺失会明确 SKIP。其它 required suite 不得自行 skip。失效的 xring realdata suite 已移除。
 
 ## 维护规则
 

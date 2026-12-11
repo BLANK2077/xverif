@@ -15,8 +15,14 @@
     "server_host": "localhost"
   },
   "summary": {
-    "name": "if0", "op": "begin", "direction": "all", "found": true,
-    "index": 1, "index_base": 1, "at_begin": true, "at_end": false,
+    "name": "if0",
+    "op": "begin",
+    "direction": "all",
+    "found": true,
+    "index": 1,
+    "index_base": 1,
+    "at_begin": true,
+    "at_end": false,
     "scan_complete": true,
     "analysis_complete": true,
     "response_truncated": false,
@@ -26,13 +32,27 @@
   },
   "data": {
     "transaction": {
-      "direction": "write", "latency": "40ns", "phase_order": "aw_before_w",
+      "direction": "write",
+      "latency": "40ns",
+      "phase_order": "aw_before_w",
       "response_dependency_violation": false,
       "address": {
-        "channel": "aw", "handshake_time": "100ns", "addr": "32'h000000f0",
-        "id": "4'h1", "len": "8'h00", "size": "3'h2", "burst": "2'h1"
+        "channel": "aw",
+        "handshake_time": "100ns",
+        "addr": "32'h000000f0",
+        "id": "4'h1",
+        "len": "8'h00",
+        "size": "3'h2",
+        "burst": "2'h1"
       },
-      "response": {"channel": "b", "handshake_time": "140ns", "resp": "2'h0"}
+      "response": {
+        "channel": "b",
+        "handshake_time": "140ns",
+        "resp": "2'h0"
+      },
+      "security": "secure",
+      "privileged": "privileged",
+      "instruction": "data"
     }
   },
   "error": null

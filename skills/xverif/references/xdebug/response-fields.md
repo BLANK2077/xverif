@@ -35,6 +35,26 @@ format 为 binary。不要从 literal 字符长度猜测原始信号宽度。
 恰好一种。XOUT 只投影 action header、必要采样上下文和 values 矩阵，完整
 summary/entries/samples 留在 JSON。
 
+## 时间偏移字段
+
+点查类 action（`value.at`、`verify.conditions`、`expr.eval_at`、
+`trace.active_driver`、`trace.active_driver_chain`、`trace.x_origin`）可带
+`args.offset`；`value.at`/`verify.conditions`/`expr.eval_at` 还可带
+`args.entry_offsets`（键为返回 entry 的 alias 或信号路径）。
+
+- `unit:"cycle"`（推荐）按 `clock` + `edge` 的沿 rank 计数，`|cycles|<=512`；
+  `unit:"time"` 用 `duration` 绝对时间并夹取到 FSDB 范围。
+- 偏移只改实际读取时刻 `origin_time`，不改响应 `time` 锚点。
+- 仅当 δ≠0 时出现：ok cell 的 `origin_time`、表达式条目的 `origin_times`
+  （alias→r）、`clamped:true`、`summary.offset`。默认响应字段不变。
+- `summary.offset.discouraged=true` 表示 `unit=time` 且请求带 clock 上下文；
+  应改用 cycle 偏移。
+- 区间扫描（`signal.statistics` clock 模式、`counter.statistics`、协议、`event.*`、
+  `stream.*`、`window.verify`）也使用 strict 判沿，与点查一致：x/z 时钟上的
+  `x→1` 不计 posedge。
+- cycle 偏移越界返回 `OFFSET_OUT_OF_RANGE`，不会静默 clamp；`before_first`
+  表示读取时刻早于该信号首个值变。
+
 ## expr.normalize
 
 expr-only 分支的 `summary.source` 为 `deterministic_syntax_parser`，

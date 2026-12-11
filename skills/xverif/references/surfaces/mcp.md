@@ -42,7 +42,7 @@ expr-only 成功响应的 `summary.source` 固定为
   用 `response_detail="child", child_action="<action>"` 精确读取一个 non-batch
   child response schema；只有确实需要完整 recursive union 时才显式使用
   `response_detail="full"`。不得把 summary 当作 child payload 的完整合同。
-- session/transport/LSF/timeout 排障转 `xverif-admin`，不自动 reopen 或 fallback。
+- session/transport/LSF/Slurm/timeout 排障转 `xverif-admin`，不自动 reopen 或 fallback。
 - `run_manifest` 可选；xdebug 提供时使用已发布的 `xdebug.run-manifest.v1`；xcov 使用
   `xcov.run-manifest.v2`，要求 `sha256-entry-tree-v2`、资源 kind、regular-file 总字节数和
   file/directory/symlink 计数。资源路径相对 manifest 文件，校验不匹配会返回
