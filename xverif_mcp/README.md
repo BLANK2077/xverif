@@ -359,6 +359,44 @@ with open("<repo>/tmp/batch_results.ndjson") as f:
 
 Claude Code 启动时自动加载项目根目录下的 `.mcp.json`，无需额外配置。
 
+### Antigravity CLI (`agy`)
+
+Antigravity CLI 在本仓库内会自动发现根目录 `AGENTS.md` 与 `.agents/skills.json` 指向的 `skills/`；如需在任意项目全局使用，可执行 `make install-all-skill` 将 skill 安装到 `~/.gemini/config/skills`。
+
+MCP server 保存在 `~/.gemini/config/mcp_config.json`，可通过 `agy mcp add` 注册（例如 direct 模式）：
+
+```bash
+agy mcp add \
+  --env PYTHONPATH=<xverif>/xverif_mcp/src:<xverif> \
+  --env XVERIF_HOME=<xverif> \
+  --env XVERIF_MCP_BACKEND=direct \
+  --env VERDI_HOME=<verdi-install> \
+  --env LD_LIBRARY_PATH=<verdi-install>/share/NPI/lib/LINUX64 \
+  xverif <conda-env>/bin/python -- -m xverif_mcp.server
+```
+
+或直接编辑 `~/.gemini/config/mcp_config.json`：
+
+```json
+{
+  "mcpServers": {
+    "xverif": {
+      "command": "<conda-env>/bin/python",
+      "args": ["-m", "xverif_mcp.server"],
+      "env": {
+        "PYTHONPATH": "<xverif>/xverif_mcp/src:<xverif>",
+        "XVERIF_HOME": "<xverif>",
+        "XVERIF_MCP_BACKEND": "direct",
+        "VERDI_HOME": "<verdi-install>",
+        "LD_LIBRARY_PATH": "<verdi-install>/share/NPI/lib/LINUX64"
+      }
+    }
+  }
+}
+```
+
+如需 LSF、Slurm 或 `mcp_ssh` 远端模式，将上方 `env`（及 `args`）按本节对应模式补充即可。
+
 ### 通过 ssh 连接远端 xverif MCP
 
 当 EDA 机器与本机不是同一台时，用 `mcp_ssh` 把远端的 xverif MCP server 通过 ssh 暴露成本地

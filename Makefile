@@ -39,7 +39,7 @@ install-xsimdebug-skill:
 
 remove-legacy-xverif-skills:
 	@set -eu; \
-	for home in "$$HOME/.codex" "$$HOME/.claude"; do \
+	for home in "$$HOME/.codex" "$$HOME/.claude" "$$HOME/.gemini/config"; do \
 		for legacy in xverif-cli xverif-mcp; do \
 			dst="$$home/skills/$$legacy"; \
 			if [ -e "$$dst" ]; then \
@@ -75,7 +75,7 @@ _install-agent-skill:
 		echo "ERROR: missing $$src/SKILL.md"; \
 		exit 1; \
 	fi; \
-	for home in "$$HOME/.codex" "$$HOME/.claude"; do \
+	for home in "$$HOME/.codex" "$$HOME/.claude" "$$HOME/.gemini/config"; do \
 		skills_dir="$$home/skills"; \
 		dst="$$skills_dir/$$name"; \
 		bak="$$home/$$name-skill.bak.$$ts"; \
@@ -94,7 +94,7 @@ _install-agent-skill:
 		diff -qr --exclude '__pycache__' --exclude '*.pyc' --exclude '.pytest_cache' --exclude '.xverif-skill-manifest' "$$src" "$$dst"; \
 		echo "    installed and verified $$name skill at $$dst"; \
 	done; \
-	echo "Done. Backups, if any, were moved to ~/.codex/ or ~/.claude/ so agents do not load old and new skills twice."
+	echo "Done. Backups, if any, were moved to ~/.codex/, ~/.claude/, or ~/.gemini/config/ so agents do not load old and new skills twice."
 
 clean:
 	$(MAKE) -C xdebug clean

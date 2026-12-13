@@ -20,7 +20,9 @@ xdebug/xcov action 参数原样转发，输出路径遵守 native 合同；xcov 
 连通性检查使用 `xverif_ping`。它不访问 backend、session、NPI 或 license，适合确认 MCP server 本身是否可调用。
 
 direct backend 使用 NPI 时，MCP server 的显式 `env` 必须包含当前站点所需的
-`VERDI_HOME` 和 license 变量；不要假设 Codex/IDE 会把交互 shell 的环境自动传入。
+`VERDI_HOME` 和 license 变量；不要假设 Codex/Claude/Antigravity CLI 或 IDE 会把交互 shell 的环境自动传入。
+Antigravity CLI (`agy`) 通过 `agy mcp add` 或 `~/.gemini/config/mcp_config.json` 配置 MCP server，
+并通过 `.agents/skills.json`（仓库内）或 `~/.gemini/config/skills`（`make install-all-skill` 全局安装）加载 skill。
 本地同机 xdebug transport 显式使用 `XDEBUG_TRANSPORT=uds`。
 
 ## xdebug 入口

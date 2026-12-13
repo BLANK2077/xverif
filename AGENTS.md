@@ -47,7 +47,7 @@
 - `xloc/`：压缩日志位置 ID 与源码位置之间的还原、统计和标注工具。
 - `xsva/`：SVA 解析、IR 生成和语义解释工具。
 - `xverif_mcp/`：把 xverif 工具暴露给 MCP client 的 server、adapter 和测试。
-- `skills/`：面向 Codex/Claude 等 agent 的工具使用说明、reference、脚本和可安装 skill。
+- `skills/`：面向 Codex/Claude/Antigravity 等 agent 的工具使用说明、reference、脚本和可安装 skill。
 - `doc/`：项目级报告、计划、架构说明和临时交付文档。
 
 ## 测试要求
@@ -78,11 +78,11 @@ Makefile 不再提供测试 target；裸 `pytest` 是 usage error。普通 regre
 
 ## Skill 维护
 
-- `skills/<name>/` 是 Codex/Claude skill 的唯一 source of truth；安装目录不是编辑源。
+- `skills/<name>/` 是 Codex/Claude/Antigravity skill 的唯一 source of truth；安装目录不是编辑源。
 - 修改 CLI、MCP tool、action/schema、session 生命周期、输出合同、SDK-free wrapper 或测试入口时，必须同步检查对应 skill 的 `SKILL.md`、references 和 `agents/openai.yaml`。
 - 公共参数不允许接受后静默忽略；实现不支持的参数必须从公开 schema 删除或返回明确错误。
 - skill 修改必须通过对应 `skills.*` catalog suite，至少检查 Markdown 链接、可复制 JSON 示例、action/tool 覆盖和附带脚本。
-- repo skill 提交并通过测试后，使用 Makefile 安装目标同步到 `~/.codex/skills` 与 `~/.claude/skills`，并逐 skill 执行 `diff -qr` 验收。
+- repo skill 提交并通过测试后，使用 Makefile 安装目标同步到 `~/.codex/skills`、`~/.claude/skills` 与 `~/.gemini/config/skills`，并逐 skill 执行 `diff -qr` 验收。
 - SDK-free UDS readiness 以 server 成功进入 `listen()` 为准；禁止用 socket 文件存在、固定 sleep 或静默 connect 重试替代 ready 合同。
 - 仅修改 skill 文档时不要求真实 NPI、编译或仿真；涉及真实 NPI/FSDB/VDB 的 skill 验证仍按本文件权限规则在沙箱外执行。
 
