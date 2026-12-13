@@ -89,7 +89,7 @@ _install-agent-skill:
 			echo "    no existing $$name skill found in $$skills_dir"; \
 		fi; \
 		echo "    syncing $$src -> $$dst"; \
-		rsync -a --delete --exclude '__pycache__/' --exclude '*.py[cod]' --exclude '.pytest_cache/' "$$src/" "$$dst/"; \
+		rsync -a --no-owner --no-group --chmod=Dg-s --delete --exclude '__pycache__/' --exclude '*.py[cod]' --exclude '.pytest_cache/' "$$src/" "$$dst/"; \
 		printf 'source=%s\ncommit=%s\n' "$$src" "$$(git rev-parse --short HEAD 2>/dev/null || echo unknown)" > "$$dst/.xverif-skill-manifest"; \
 		diff -qr --exclude '__pycache__' --exclude '*.pyc' --exclude '.pytest_cache' --exclude '.xverif-skill-manifest' "$$src" "$$dst"; \
 		echo "    installed and verified $$name skill at $$dst"; \
