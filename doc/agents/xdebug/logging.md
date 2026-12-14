@@ -26,8 +26,8 @@ xdebug 的 log 是工具可观测性合同的一部分。任何 session、transp
 
 常见位置：
 
-- 有 session：`~/.xdebug/sessions/<session_id>/owners/<owner>/logs/actions.ndjson`
-- 无 session 或解析失败：`~/.xdebug/sessions/adhoc/owners/<owner>/logs/actions.ndjson`
+- 有 session：`~/.xverif/xdebug/sessions/<session_id>/owners/<owner>/logs/actions.ndjson`
+- 无 session 或解析失败：`~/.xverif/xdebug/sessions/adhoc/owners/<owner>/logs/actions.ndjson`
 
 使用场景：
 
@@ -43,7 +43,7 @@ xdebug 的 log 是工具可观测性合同的一部分。任何 session、transp
 
 常见位置：
 
-- `~/.xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/lifecycle.ndjson`
+- `~/.xverif/xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/lifecycle.ndjson`
 
 使用场景：
 
@@ -60,7 +60,7 @@ xdebug 的 log 是工具可观测性合同的一部分。任何 session、transp
 
 常见位置：
 
-- `~/.xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/transport.ndjson`
+- `~/.xverif/xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/transport.ndjson`
 
 使用场景：
 
@@ -89,7 +89,7 @@ xdebug 的 log 是工具可观测性合同的一部分。任何 session、transp
 用途：保存 `npi_init()`、`npi_load_design()` 和 `npi_fsdb_open()` 启动窗口内的
 stdout/stderr，包括 NPI、license 和 FSDB compatibility diagnostic。
 
-位置：`~/.xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/npi_startup.log`。
+位置：`~/.xverif/xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/npi_startup.log`。
 
 - 文件权限固定为 `0600`，成功和失败 session 都保留。
 - `env.snapshot` 只记录 `SNPSLMD_LICENSE_FILE`、`LM_LICENSE_FILE` 是否存在，不记录值。

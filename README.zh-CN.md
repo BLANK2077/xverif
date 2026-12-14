@@ -275,7 +275,7 @@ EDA 机器上，状态落在它自己的 `$HOME` 下。
 每个 MCP 连接对应一个独立的远端进程。MCP client `env` 中的变量（例如 `VERDI_HOME` 和 license
 设置）会转发给远端进程；凭据形状的变量永不转发，描述本机的变量（如 `HOME`、`SSH_AUTH_SOCK`）
 也不转发。可用 `python -m mcp_ssh --check` 自检配置，它只打印变量名和远端工具数，不打印任何
-取值。跨机器共享 `~/.xdebug` 只对 [`xdebug/README.md`](xdebug/README.md) 里的 cluster file
+取值。跨机器共享 `~/.xverif/xdebug` 只对 [`xdebug/README.md`](xdebug/README.md) 里的 cluster file
 transport 有意义，那是另一套机制。完整配置项与排障顺序见 [`xverif_mcp/README.md`](xverif_mcp/README.md)。
 
 ## 环境要求

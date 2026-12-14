@@ -4,6 +4,7 @@
 
 #include <iomanip>
 #include <sstream>
+#include <cerrno>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -47,21 +48,52 @@ std::string temporary_dir() {
         mkdir(path.c_str(), 0700);
         return path;
     }
-    std::string home = env_raw_string("HOME");
-    std::string root = (home.empty() ? std::string(".") : home) + "/.xdebug";
-    mkdir(root.c_str(), 0700);
-    path = root + "/tmp";
-    mkdir(path.c_str(), 0700);
+    path = state_root() + "/tmp";
+    ensure_dir_tree(path);
     return path;
 }
 
 std::string home_dir() {
     std::string home = env_raw_string("HOME");
-    return home.empty() ? temporary_dir() : home;
+    return home.empty() ? std::string(".") : home;
+}
+
+std::string state_root() {
+    return home_dir() + "/.xverif/xdebug";
+}
+
+bool ensure_dir_tree(const std::string& path) {
+    if (path.empty()) return false;
+    std::string current;
+    size_t index = 0;
+    if (path[0] == '/') {
+        current = "/";
+        index = 1;
+    }
+    while (index <= path.size()) {
+        size_t slash = path.find('/', index);
+        const std::string part =
+            slash == std::string::npos ? path.substr(index)
+                                       : path.substr(index, slash - index);
+        if (!part.empty()) {
+            if (!current.empty() && current.back() != '/') current += "/";
+            current += part;
+            if (mkdir(current.c_str(), 0700) != 0 && errno != EEXIST) {
+                return false;
+            }
+            struct stat st;
+            if (stat(current.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) {
+                return false;
+            }
+        }
+        if (slash == std::string::npos) break;
+        index = slash + 1;
+    }
+    return true;
 }
 
 std::string tool_home_dir(const ToolConfig& config) {
-    return home_dir() + "/" + config.home_dir_name;
+    return state_root() + "/" + config.home_dir_name;
 }
 
 std::string tool_sessions_dir(const ToolConfig& config) {

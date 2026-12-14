@@ -591,8 +591,9 @@ class TestManagerEvict:
         assert r["error"]["terminal_source"] == "loop_exit"
         assert (
             r["error"]["next_actions"][0]["tool"]
-            == "xverif_debug_session_kill"
+            == "xverif_debug_session_close"
         )
+        assert r["error"]["next_actions"][0]["mode"] == "force"
         assert "close_after_exit" not in mgr.sessions
         assert "close_after_exit" in mgr.tombstones
 

@@ -19,7 +19,7 @@ def _read_ndjson(path: Path) -> list[dict]:
 
 def _stdio_events(home: Path, session_prefix: str = "adhoc") -> list[dict]:
     matches = sorted(
-        (home / ".xdebug" / "sessions").glob(
+        (home / ".xverif" / "xdebug" / "sessions").glob(
             f"{session_prefix}_*/owners/*/logs/stdio.ndjson"
         )
     )

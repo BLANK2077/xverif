@@ -219,6 +219,9 @@ assert export（输出目录内保留 `asserts.txt`，并生成 `assert.json`、
 
 ## 排障
 
+- xcov 的 home 状态固定在 `~/.xverif/xcov`，工作区缓存默认为
+  `.xverif/xcov/cache`，默认导出为 `.xverif/xcov_exports`；不产生 `~/.xcov` 或工作区
+  `.xcov`。
 - 普通查询失败：先确认当前后端。默认 `ucapi` 检查 `xcov/bin/xcov`、Verdi UCAPI
   runtime/license 与 VDB；显式 `urg` 检查 URG、VDB 和固定六件套。不要自动切换后端或转
   NPI fallback。

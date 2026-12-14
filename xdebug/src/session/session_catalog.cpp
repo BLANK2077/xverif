@@ -18,14 +18,11 @@ namespace xdebug {
 namespace {
 
 std::string canonical_registry_path() {
-    std::string home = xdebug_core::env_raw_string("HOME");
-    return (home.empty() ? xdebug_core::temporary_dir() : home) + "/.xdebug/engine/registry.json";
+    return xdebug_core::state_root() + "/engine/registry.json";
 }
 
 std::string canonical_sessions_dir() {
-    std::string home = xdebug_core::env_raw_string("HOME");
-    return (home.empty() ? xdebug_core::temporary_dir() : home) +
-           "/.xdebug/engine/sessions";
+    return xdebug_core::state_root() + "/engine/sessions";
 }
 
 std::string state_path(const std::string& id) {

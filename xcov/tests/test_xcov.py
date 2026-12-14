@@ -128,6 +128,7 @@ def test_default_log_root_separates_runtime_and_test(monkeypatch, tmp_path):
     monkeypatch.delenv("XVERIF_XCOV_LOG_DIR", raising=False)
     monkeypatch.delenv("XVERIF_TEST_TMPDIR", raising=False)
     assert log_root() == home / ".xverif" / "xcov"
+    assert log_root() != home / ".xcov"
 
     monkeypatch.setenv("XVERIF_TEST_TMPDIR", str(test_tmp))
     assert log_root() == test_tmp / ".xverif" / "xcov"

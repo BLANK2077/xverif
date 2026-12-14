@@ -402,8 +402,8 @@ stdio MCP server。对 MCP client 来说它和本地 server 没有区别：
 
 `env` 中除本程序自身配置之外的变量都会转发给远端进程；凭据形状的名字、描述本机的变量
 （`HOME`、`USER`、`SSH_AUTH_SOCK`、本机 ssh/shell 簿记）、本机 Python/conda 与测试路径会被
-自动排除。**不需要共享 `$HOME`**：会话完全在远端，状态落在远端自己的 `$HOME/.xdebug`；跨机器
-共享 `~/.xdebug` 只对 `xdebug` 的 cluster file transport 有意义。远端 server 的日志目录由
+自动排除。**不需要共享 `$HOME`**：会话完全在远端，状态落在远端自己的 `$HOME/.xverif/xdebug`；跨机器
+共享 `~/.xverif/xdebug` 只对 `xdebug` 的 cluster file transport 有意义。远端 server 的日志目录由
 转发的 `XVERIF_MCP_LOG_DIR` 决定，不设置时落在远端 `$HOME/.xverif/mcp`。
 
 配置自检：
@@ -591,7 +591,8 @@ session 自行退出（引擎崩溃、LSF `-W` 到期、stdin EOF）后：`refre
 引擎完全不可达时退役该 generation（响应 `summary.retired_unreachable=true`，`cleanup.native_kill
 ="retired_unreachable"`、`cleanup.engine_confirmation="unreachable"`，**不声称引擎进程已停止**）。
 退役后 session 进入 `closed`：`closed` tombstone 不再阻止同名 `session_open`；`cleanup_partial` /
-`orphan_suspected` 仍返回 `SESSION_TOMBSTONE_EXISTS`（带 `next_actions` 指向 kill），`gc` 会对 loop
+`orphan_suspected` 仍返回 `SESSION_TOMBSTONE_EXISTS`（带 `next_actions` 指向
+`xverif_debug_session_close(mode="force")`），`gc` 会对 loop
 已确认退出的 unresolved 记录重试一次回收并在 summary 发布 `retired_count`。graceful close 遇到
 loop 已退出不静默升级，返回 `SESSION_LOST` + `next_actions`。
 

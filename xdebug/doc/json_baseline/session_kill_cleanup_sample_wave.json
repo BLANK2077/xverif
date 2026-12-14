@@ -32,9 +32,9 @@
         "session_id": "sample_wave",
         "mode": "waveform",
         "fsdb": "<xverif-repo>/xdebug/testdata/waveform/ai_complex_wave/out/waves.fsdb",
-        "socket_path": "<repo>/tmp/xdebug_action_sampling/home/.xdebug/engine/sessions/sample_wave_98f4709ce8a8a5b3/socket",
+        "socket_path": "<repo>/tmp/xdebug_action_sampling/home/.xverif/xdebug/engine/sessions/sample_wave_98f4709ce8a8a5b3/socket",
         "transport": "uds",
-        "file_dir": "<repo>/tmp/xdebug_action_sampling/home/.xdebug/engine/sessions/sample_wave_98f4709ce8a8a5b3/transport",
+        "file_dir": "<repo>/tmp/xdebug_action_sampling/home/.xverif/xdebug/engine/sessions/sample_wave_98f4709ce8a8a5b3/transport",
         "server_host": "localhost.localdomain"
       },
       "backends": {

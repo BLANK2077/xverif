@@ -52,8 +52,8 @@ direct backend 使用 NPI 时，MCP server 的显式 `env` 必须包含当前站
   的名字（含 `TOKEN`/`PASSWORD`/`SECRET`/`COOKIE`）永不转发，描述本机的名字（`HOME`、`USER`、
   `SSH_AUTH_SOCK`）也不转发——远端进程保留自己的家目录。
 - 需要核对远端实际收到的环境时，在远端经同一条链路跑 `python -m mcp_ssh.report <remote-root>`。
-- session 状态落在**远端本机** `$HOME/.xdebug`，**不需要共享 `$HOME`**：会话完全在远端进程内，
-  客户端不接触这些文件。跨机器共享 `~/.xdebug` 只对 xdebug 的 cluster file transport 有意义，
+- session 状态落在**远端本机** `$HOME/.xverif/xdebug`，**不需要共享 `$HOME`**：会话完全在远端进程内，
+  客户端不接触这些文件。跨机器共享 `~/.xverif/xdebug` 只对 xdebug 的 cluster file transport 有意义，
   那是另一套机制。
 - 本程序只接受私钥**路径**（`XVERIF_MCP_SSH_IDENTITY`），不读取内容、不生成、不复制密钥；
   仓库和测试都不允许出现密钥材料，`.gitignore` 已显式拦截。

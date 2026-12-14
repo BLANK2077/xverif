@@ -86,10 +86,10 @@ file transport directory:
 ## 排障流程
 
 1. 先跑 `session.doctor`。
-2. 看 public action log：`~/.xdebug/sessions/<session_id>/owners/*/logs/actions.ndjson`。
-3. 看 stdio-loop log：`~/.xdebug/sessions/<session_id>/owners/*/logs/stdio.ndjson`。
-4. 看 engine lifecycle：`~/.xdebug/engine/sessions/<hashed-session>/owners/*/logs/lifecycle.ndjson`。
-5. 看 transport log：`~/.xdebug/engine/sessions/<hashed-session>/owners/*/logs/transport.ndjson`。
+2. 看 public action log：`~/.xverif/xdebug/sessions/<prefix>_<hash>/owners/<owner>/logs/actions.ndjson`。
+3. 看 stdio-loop log：`~/.xverif/xdebug/sessions/<prefix>_<hash>/owners/<owner>/logs/stdio.ndjson`。
+4. 看 engine lifecycle：`~/.xverif/xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/lifecycle.ndjson`。
+5. 看 transport log：`~/.xverif/xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/transport.ndjson`。
 6. 可用 `xdebug log doctor --session <id> --json` 找实际 hashed 路径。
 7. 对 file transport，检查 `done/` 和 `failed/`，确认 request 是 `client_timeout`、`expired`、`stale_claim` 还是 `invalid_request`。
 

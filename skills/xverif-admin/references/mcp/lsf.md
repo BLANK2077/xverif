@@ -20,7 +20,7 @@ job。xcov native loop 只允许一个 live VDB session，多 session 由 manage
 
 ## 环境变量
 
-- `XVERIF_MCP_BACKEND=lsf`（只接受 `direct|lsf`）
+- `XVERIF_MCP_BACKEND=lsf`（`XVERIF_MCP_BACKEND` 只接受 `direct|lsf|slurm`）
 - `XVERIF_LSF_BSUB`
 - `XVERIF_LSF_BKILL`
 - `XVERIF_LSF_SESSION_QUEUE`

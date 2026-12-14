@@ -1,10 +1,17 @@
 # xdebug 排障
 
+## 状态目录
+
+- 当前 xdebug 状态统一位于 `~/.xverif/xdebug`（含 `sessions/`、`engine/`、`waveform/`、
+  `tmp/`、`work/`）；xcov 位于 `~/.xverif/xcov`。
+- 旧版 `~/.xdebug` 不再读取，也不会自动迁移。升级前先停止旧 xdebug 会话和守护进程，之后
+  可将旧目录作为遗留垃圾手工删除。
+
 ## 日志位置
 
-- public actions：`~/.xdebug/sessions/<session_prefix>_<hash>/owners/*/logs/actions.ndjson`
+- public actions：`~/.xverif/xdebug/sessions/<session_prefix>_<hash>/owners/*/logs/actions.ndjson`
 - stdio-loop：同目录 `stdio.ndjson`
-- engine lifecycle/transport/crash：`~/.xdebug/engine/sessions/<hashed-session>/owners/*/logs/`
+- engine lifecycle/transport/crash：`~/.xverif/xdebug/engine/sessions/<hashed-session>/owners/*/logs/`
 - NPI startup：同目录 `npi_startup.log`，保存 init/load/open 阶段的原始 diagnostic
 - health：各 logs 目录下的 `log_health.ndjson`
 

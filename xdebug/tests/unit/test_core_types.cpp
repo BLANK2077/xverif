@@ -125,9 +125,9 @@ int main() {
         assert(!render_unit_error.empty());
     }
 
-    xdebug_core::ToolConfig config = xdebug_core::make_tool_config("xdebug", ".xdebug", "xdebug", "1.0");
+    xdebug_core::ToolConfig config = xdebug_core::make_tool_config("xdebug", "engine", "xdebug", "1.0");
     assert(config.tool_name == "xdebug");
-    assert(config.home_dir_name == ".xdebug");
+    assert(config.home_dir_name == "engine");
 
     xdebug_core::SessionInfo session;
     session.dbdir_path = "fixtures/simv.daidir";
@@ -148,7 +148,7 @@ int main() {
     assert(error.action == "trace.driver");
 
     assert(std::string(xdebug_core::CMD_PING) == "PING");
-    assert(xdebug_core::registry_path(config).find(".xdebug/registry.json") != std::string::npos);
+    assert(xdebug_core::registry_path(config).find(".xverif/xdebug/engine/registry.json") != std::string::npos);
     assert(xdebug_core::is_valid_session_name("A"));
     assert(xdebug_core::is_valid_session_name("case_1"));
     assert(xdebug_core::is_valid_session_name("Case_0123456789_abc"));
@@ -166,7 +166,7 @@ int main() {
     assert(dir_name == xdebug_core::session_dir_name("abcdefghijklmnopXYZ"));
     assert(dir_name != xdebug_core::session_dir_name("abcdefghijklmnopXYA"));
     assert(xdebug_core::session_dir_name("bad/name").find("bad_name_") == 0);
-    assert(xdebug_core::socket_path(config, "case_a").find(".xdebug/sessions/case_a_") != std::string::npos);
+    assert(xdebug_core::socket_path(config, "case_a").find(".xverif/xdebug/engine/sessions/case_a_") != std::string::npos);
     const char* old_home = std::getenv("HOME");
     const std::string saved_home = old_home ? old_home : "";
     const std::string long_home = test_temp_root() +
@@ -178,11 +178,16 @@ int main() {
 
     const char* old_test_tmp = std::getenv("XVERIF_TEST_TMPDIR");
     const std::string saved_test_tmp = old_test_tmp ? old_test_tmp : "";
-    const std::string runtime_home = test_temp_root() + "/runtime_home";
-    mkdir(runtime_home.c_str(), 0700);
+    std::vector<char> runtime_storage =
+        test_temp_template("runtime_home_XXXXXX");
+    char* runtime_dir = mkdtemp(runtime_storage.data());
+    assert(runtime_dir != nullptr);
+    const std::string runtime_home = runtime_dir;
     unsetenv("XVERIF_TEST_TMPDIR");
     setenv("HOME", runtime_home.c_str(), 1);
-    assert(xdebug_core::temporary_dir() == runtime_home + "/.xdebug/tmp");
+    assert(xdebug_core::state_root() == runtime_home + "/.xverif/xdebug");
+    assert(xdebug_core::temporary_dir() == runtime_home + "/.xverif/xdebug/tmp");
+    assert(access((runtime_home + "/.xdebug").c_str(), F_OK) != 0);
     if (old_test_tmp) setenv("XVERIF_TEST_TMPDIR", saved_test_tmp.c_str(), 1);
     else unsetenv("XVERIF_TEST_TMPDIR");
     if (old_home) setenv("HOME", saved_home.c_str(), 1);

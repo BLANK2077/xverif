@@ -846,8 +846,9 @@ class XdebugLoopSession:
                 cleanup=self.last_cleanup,
                 next_actions=[
                     {
-                        "tool": "xverif_debug_session_kill",
+                        "tool": "xverif_debug_session_close",
                         "session_id": self.session_id,
+                        "mode": "force",
                         "reason": "force close retires the unusable generation",
                     },
                 ],

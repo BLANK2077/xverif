@@ -8,7 +8,11 @@ description: >
 
 # xverif Admin
 
-只处理运行环境和托管生命周期，不承载 xdebug/xcov 业务语义。
+**异常时先尝试清理状态目录**：xdebug 状态位于 `~/.xverif/xdebug`，xcov 状态位于
+`~/.xverif/xcov`；出现异常时，先停止仍存活的 xverif/xdebug/xcov 会话或进程，再尝试删除
+`~/.xverif`（当前工作目录下如有 `.xverif` 也一并删除；旧版遗留的 `~/.xdebug` 可手工清理，
+不会被自动迁移）后重试；清理会清除 session、日志和缓存。`mcp_ssh` 远端场景需在 EDA 机器上
+清理。本 skill 只处理运行环境和托管生命周期，不承载 xdebug/xcov 业务语义。
 
 ## 路由
 

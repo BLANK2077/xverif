@@ -484,6 +484,9 @@ framing 字段，header 仍保留 action 合同标识。
 
 ## 日志
 
+xcov home 状态统一位于 `~/.xverif/xcov`，工作区缓存默认位于 `.xverif/xcov/cache`，
+默认导出位于 `.xverif/xcov_exports`；不会生成 `~/.xcov` 或工作区 `.xcov`。
+
 xcov 日志默认写入：
 
 ```text

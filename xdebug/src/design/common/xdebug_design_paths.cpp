@@ -17,12 +17,12 @@ namespace {
 
 const xdebug_core::ToolConfig& tool_config() {
     static const xdebug_core::ToolConfig config =
-        xdebug_core::make_tool_config("xdebug-engine", ".xdebug/engine", "xdebug-engine", "1.2");
+        xdebug_core::make_tool_config("xdebug-engine", "engine", "xdebug-engine", "1.2");
     return config;
 }
 
 std::string xdebug_home_dir() {
-    return xdebug_core::home_dir() + "/.xdebug";
+    return xdebug_core::state_root();
 }
 
 bool ensure_dir(const std::string& path) {
@@ -154,7 +154,7 @@ std::string xdebug_design_npi_startup_log_path(const std::string& session_id) {
 }
 
 bool xdebug_design_ensure_home() {
-    bool ok = ensure_dir(xdebug_home_dir()) &&
+    bool ok = xdebug_core::ensure_dir_tree(xdebug_home_dir()) &&
               ensure_dir(xdebug_design_home_dir()) &&
               ensure_dir(xdebug_design_sessions_dir()) &&
               ensure_dir(xdebug_design_lifecycle_locks_dir());

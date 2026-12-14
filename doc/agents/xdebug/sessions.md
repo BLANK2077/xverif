@@ -33,7 +33,7 @@ session 系统用于复用 daidir、fsdb、engine 和 transport 资源。session
 6. `session.gc` 清理过期或不可用项。
 
 registry 不再是全局 JSON。每个 session 使用
-`~/.xdebug/engine/sessions/<session_hash>/state.json`，query 按规范化 id 直接定位，只有 list/gc
+`~/.xverif/xdebug/engine/sessions/<session_hash>/state.json`，query 按规范化 id 直接定位，只有 list/gc
 遍历 session 目录；terminal generation 归档到 `history/`，默认 list 跳过。open/close/kill/gc 和
 timeout containment 在该 session 的 lifecycle lease 内更新状态，普通 query/list/doctor 不取得
 lease，也不为同步 `last_active` 写入阻塞返回。

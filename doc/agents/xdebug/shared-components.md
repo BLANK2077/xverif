@@ -294,7 +294,7 @@ modport/mpport 是侧向关系，计入 visited/object budget，但不增加 hie
 
 - 所有外部进程调用必须保留错误上下文。
 - stdout/stderr 隔离不可破坏 JSON 输出。
-- 正常运行的临时目录统一通过 `xdebug_core::temporary_dir()` 定位到 `~/.xdebug/tmp`；测试框架显式设置 `XVERIF_TEST_TMPDIR=<repo>/tmp`，且仓库 `tmp/` 由根目录 `.gitignore` 忽略。
+- 正常运行的临时目录统一通过 `xdebug_core::temporary_dir()` 定位到 `~/.xverif/xdebug/tmp`；测试框架显式设置 `XVERIF_TEST_TMPDIR=<repo>/tmp`，且仓库 `tmp/` 由根目录 `.gitignore` 忽略。
 
 ## Session Catalog
 

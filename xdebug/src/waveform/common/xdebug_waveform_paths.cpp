@@ -14,12 +14,12 @@ namespace {
 
 const xdebug_core::ToolConfig& tool_config() {
     static const xdebug_core::ToolConfig config =
-        xdebug_core::make_tool_config("xdebug-waveform", ".xdebug/waveform", "xdebug-waveform-engine", "1.0");
+        xdebug_core::make_tool_config("xdebug-waveform", "waveform", "xdebug-waveform-engine", "1.0");
     return config;
 }
 
 std::string xdebug_home_dir() {
-    return xdebug_core::home_dir() + "/.xdebug";
+    return xdebug_core::state_root();
 }
 
 bool ensure_dir(const std::string& path) {
@@ -155,7 +155,7 @@ std::string xdebug_waveform_cursors_path(const std::string& session_id) {
 }
 
 bool xdebug_waveform_ensure_home() {
-    return ensure_dir(xdebug_home_dir()) &&
+    return xdebug_core::ensure_dir_tree(xdebug_home_dir()) &&
            ensure_dir(xdebug_waveform_home_dir()) &&
            ensure_dir(xdebug_waveform_sessions_dir());
 }

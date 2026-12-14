@@ -156,7 +156,7 @@ Session transport
   needed and authorized.
 
   Use file transport when the client cannot connect to a compute-node TCP port
-  but both sides can see the same ~/.xdebug session directory:
+  but both sides can see the same ~/.xverif/xdebug session directory:
 
     {
       "name": "wave_file",
@@ -164,7 +164,7 @@ Session transport
     }
 
   file transport stores a v2 state directory under
-  ~/.xdebug/{design,waveform}/sessions/<session_id>/transport/:
+  ~/.xverif/xdebug/{engine,waveform}/sessions/<prefix>_<hash>/transport/:
 
       requests/    client-published pending requests
       claims/      worker-claimed running requests
@@ -323,13 +323,13 @@ Logs and troubleshooting
   and do not change JSON responses.
 
   Public action logs:
-      ~/.xdebug/sessions/<session_prefix>_<hash>/owners/<owner>/logs/actions.ndjson
-      ~/.xdebug/sessions/<session_prefix>_<hash>/owners/<owner>/logs/stdio.ndjson
+      ~/.xverif/xdebug/sessions/<session_prefix>_<hash>/owners/<owner>/logs/actions.ndjson
+      ~/.xverif/xdebug/sessions/<session_prefix>_<hash>/owners/<owner>/logs/stdio.ndjson
 
   Engine logs:
-      ~/.xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/lifecycle.ndjson
-      ~/.xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/transport.ndjson
-      ~/.xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/crash_marker.ndjson
+      ~/.xverif/xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/lifecycle.ndjson
+      ~/.xverif/xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/transport.ndjson
+      ~/.xverif/xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/crash_marker.ndjson
       log_health.ndjson in each logs/ directory
 
   MCP direct/LSF logs:

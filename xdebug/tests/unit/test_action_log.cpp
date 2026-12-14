@@ -105,7 +105,7 @@ int main() {
     assert(degraded_home_dir != nullptr);
     const std::string degraded_home = degraded_home_dir;
     {
-        std::ofstream blocker(degraded_home + "/.xdebug");
+        std::ofstream blocker(degraded_home + "/.xverif");
         assert(blocker.good());
         blocker << "block logging root\n";
     }
