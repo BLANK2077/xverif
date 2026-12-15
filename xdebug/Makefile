@@ -93,9 +93,10 @@ ENGINE_SRCS = src/engine/main.cpp \
               src/engine/session/session_transport.cpp \
               src/engine/session/json_line_reader.cpp \
               src/engine/session/client.cpp \
-              src/engine/service/engine_action_registry.cpp \
-              src/engine/service/engine_action_handler.cpp \
-              src/engine/service/offset_args.cpp \
+             src/engine/service/engine_action_registry.cpp \
+             src/engine/service/engine_action_handler.cpp \
+             src/engine/service/handler_error_normalization.cpp \
+             src/engine/service/offset_args.cpp \
               src/engine/service/trace_source_path_formatter.cpp \
               src/engine/service/actions/combined/register_combined_handlers.cpp \
               src/engine/service/actions/combined/trace_active_driver.cpp \

@@ -467,6 +467,13 @@ framing 字段，header 仍保留 action 合同标识。
 `total_count/returned_count/response_truncated/scan_complete/analysis_complete/`
 `truncation_scopes`。普通成功响应不再生成 `output_path:null` 等无意义 summary 字段。
 
+错误对象统一返回 `code/message/recoverable/error_layer`，并向 xdebug 字段口径对齐：
+按需附 `invalid_arg/expected/received/received_type/available_values/did_you_mean/`
+`required_any_of/mutually_exclusive/requires/correct_example/missing_name/missing_resource/`
+`next_actions/cause_code`；`detail.*` 扁平键作为兼容字段保留，路径错误使用精确
+`detail.path` 并避免回显不必要的宿主根路径。JSON 解析错误附 `detail.line/detail.column/`
+`detail.cause`。XOUT 与 JSON 投影使用同一 error 字段集合。
+
 导出路径使用 `args.output.path`：
 
 - 相对路径写到 `.xverif/xcov_exports/`。

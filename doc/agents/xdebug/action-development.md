@@ -66,7 +66,7 @@
 - response schema 必须覆盖 summary/data/error 的稳定字段。
 - schema 顶层 `description` 使用英文，`x-description-zh` 使用中文；生成器和手写
   schema 都必须保持这个双语字段约定，不得把中文写回 `description` 造成风格漂移。
-- 参数错误路径必须设计清楚：schema 层负责结构性错误，handler 层负责语义错误；两层都应返回可恢复字段，尤其是 `invalid_arg` 和 `correct_example`。
+- 参数错误路径必须设计清楚：schema 层负责结构性错误，handler 层负责语义错误；两层都应返回可恢复字段，尤其是 `invalid_arg/expected/available_values/did_you_mean/required_any_of/mutually_exclusive/requires/correct_example/next_actions`。handler 必须显式构造结构化字段；`xdebug/src/engine/service/handler_error_normalization.*` 仅为 message-only 旧 handler 的兼容补全层，禁止新增 message 子串推断或依赖 `engine/server.cpp` 补字段。
 
 ## 编写 examples
 

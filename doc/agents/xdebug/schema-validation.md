@@ -128,7 +128,10 @@ xdebug 参数错误有两层：
 - `available_values`：当前错误的合法 enum 或可选对象。错误响应不发布 `allowed_values`；action catalog descriptor 中的 `allowed_values` 仅表示参数到 enum 的元数据映射，两者语义不同。
 - `did_you_mean`：常见错字段的正确字段路径。
 - `required_any_of`：至少提供其中一组参数。
+- `mutually_exclusive`：同时提供了互斥参数时的冲突参数路径列表。
+- `requires`：条件依赖缺失时的 `{when, then}` 列表。
 - `correct_example`：最小正确请求模板。
+- `validation_issues`：去重后的叶子问题列表（最多 5 条），同时提供 `issue_count` 与 `issues_truncated`；错误 message 不转发底层 validator 术语。
 
 新增或修改 action 时，如果发现 AI 容易把参数写错，应优先通过 action-specific schema、handler 语义错误 enrichment 和 `correct_example` 修复，而不是在文档里继续保留旧 alias。
 

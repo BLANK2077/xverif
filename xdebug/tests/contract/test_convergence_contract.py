@@ -250,3 +250,60 @@ def test_schema_name_pattern_and_minimal_correct_example(
         cursor_schema["properties"]["args"]["properties"]["name"]["pattern"]
         == "^[A-Za-z0-9_.-]+$"
     )
+
+
+def test_error_normalization_lives_outside_server_and_docs_match_fields(
+    xdebug_root: Path,
+    repo_root: Path,
+) -> None:
+    server_source = (xdebug_root / "src/engine/server.cpp").read_text(
+        encoding="utf-8"
+    )
+    assert "message.find(" not in server_source
+    assert "normalize_handler_error" in server_source
+    normalization = (
+        xdebug_root / "src/engine/service/handler_error_normalization.cpp"
+    ).read_text(encoding="utf-8")
+    assert "Compatibility normalization" in (
+        xdebug_root / "src/engine/service/handler_error_normalization.h"
+    ).read_text(encoding="utf-8")
+    assert "valid_request_example" in normalization
+
+    fields = (
+        "invalid_arg",
+        "expected",
+        "available_values",
+        "did_you_mean",
+        "required_any_of",
+        "mutually_exclusive",
+        "requires",
+        "correct_example",
+        "validation_issues",
+        "issue_count",
+        "issues_truncated",
+    )
+    docs = [
+        (xdebug_root / "README.md").read_text(encoding="utf-8"),
+        (repo_root / "xcov/README.md").read_text(encoding="utf-8"),
+        (repo_root / "skills/xverif/references/xdebug/action-reference.md").read_text(
+            encoding="utf-8"
+        ),
+        (repo_root / "doc/agents/xdebug/schema-validation.md").read_text(
+            encoding="utf-8"
+        ),
+        (repo_root / "doc/agents/xdebug/coding-standards.md").read_text(
+            encoding="utf-8"
+        ),
+        (repo_root / "doc/agents/xdebug/action-development.md").read_text(
+            encoding="utf-8"
+        ),
+        (repo_root / "skills/xverif/references/capabilities/xdebug.md").read_text(
+            encoding="utf-8"
+        ),
+    ]
+    combined = "\n".join(docs)
+    for field in fields:
+        assert field in combined, field
+    xdebug_readme = docs[0]
+    assert "schema_path" in xdebug_readme
+    assert "XOUT" in xdebug_readme

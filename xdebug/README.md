@@ -979,6 +979,15 @@ action 明确支持的有界查询/export。
 进程的配置不能安全执行请求，不会静默采用默认值。修正环境或 request 配置后启动新进程；敏感
 配置的原值不会回显，`received_redacted=true` 表示值已隐藏。
 
+参数与 schema 错误统一使用可恢复字段：`code/message/recoverable/error_layer` 为基础字段，
+按需附 `invalid_arg/expected/received/received_type/available_values/did_you_mean/`
+`required_any_of/mutually_exclusive/requires/correct_example/validation_issues/issue_count/`
+`issues_truncated/next_actions/missing_name/missing_resource/example_note`。`available_values`
+只表示完整合法枚举，相近候选使用 `did_you_mean`；`validation_issues` 去重且默认最多 5 条。
+`schema_path` 仅 JSON 响应保留，作为文档化调试字段，XOUT 不展示。`correct_example` 为按 request
+schema 生成的最小请求骨架（叠加当前合法 target），可直接用于下一次请求。公开错误默认不发布
+`allowed_values`；它只存在于 action catalog descriptor 的参数 enum 元数据中。
+
 `meta.truncated=true` 表示结果被主动截断。优先缩小查询范围或提高 action-specific `line_limit`；需要完整结果时使用对应 export action。
 
 compact payload 优先返回 evidence，而不是大段源码：
