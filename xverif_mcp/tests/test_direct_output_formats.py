@@ -346,3 +346,68 @@ class TestXverifOutputFormats:
         assert isinstance(result, dict)
         assert not result.get("ok")
         assert result["error"]["code"] == "XVERIF_CLI_FAILED"
+
+    def test_run_xout_returns_structured_xdebug_tool_error(self, monkeypatch):
+        runner = StatelessCliRunner()
+        text = (
+            "@xdebug.error.v1\n\n"
+            "error:\n"
+            "  code         : INVALID_REQUEST\n"
+            "  message      : invalid parameter args.name\n"
+            "  recoverable  : true\n"
+            "  error_layer  : schema\n"
+            "  invalid_arg  : args.name\n"
+            "  expected     : non-empty string\n"
+            "  did_you_mean : name\n"
+        )
+        monkeypatch.setattr(
+            runner,
+            "_run_raw",
+            lambda *args, **kwargs: {
+                "exit_code": 1,
+                "stdout": text,
+                "stderr": "",
+            },
+        )
+        result = runner.run_xout(
+            "xdebug",
+            ["-"],
+            input_text='{"api_version":"xdebug.v1","action":"actions"}',
+        )
+        assert result["ok"] is False
+        assert result["tool"] == "xdebug"
+        assert result["xout"] == text
+        assert result["error"]["code"] == "INVALID_REQUEST"
+        assert result["error"]["invalid_arg"] == "args.name"
+        assert result["error"]["did_you_mean"] == "name"
+        assert result["error"]["error_layer"] == "schema"
+
+    def test_run_xout_returns_structured_xcov_tool_error(self, monkeypatch):
+        runner = StatelessCliRunner()
+        text = (
+            "@xcov.v1 error action=actions request_id=req-1\n\n"
+            "error:\n"
+            "  code: SCHEMA_INVALID\n"
+            "  message: missing required property\n"
+            "  error_layer: schema\n"
+            "  invalid_arg: args.name\n"
+        )
+        monkeypatch.setattr(
+            runner,
+            "_run_raw",
+            lambda *args, **kwargs: {
+                "exit_code": 1,
+                "stdout": text,
+                "stderr": "",
+            },
+        )
+        result = runner.run_xout(
+            "xcov",
+            ["-"],
+            input_text='{"api_version":"xcov.v1","action":"actions"}',
+        )
+        assert result["ok"] is False
+        assert result["tool"] == "xcov"
+        assert result["xout"] == text
+        assert result["error"]["code"] == "SCHEMA_INVALID"
+        assert result["error"]["error_layer"] == "schema"

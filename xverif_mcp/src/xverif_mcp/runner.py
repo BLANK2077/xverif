@@ -26,6 +26,63 @@ def _as_text(value: object) -> str:
     return str(value)
 
 
+def _parse_native_error_xout(text: str) -> Optional[Json]:
+    """Extract structured error fields from a contract-shaped native error XOUT."""
+    import re
+    lines = text.splitlines()
+    fields: Dict[str, Any] = {}
+    in_error = False
+    for line in lines[1:]:
+        if not line.strip():
+            continue
+        if line.strip() == "error:":
+            in_error = True
+            continue
+        if not in_error:
+            continue
+        stripped = line.strip()
+        match = re.match(r"^([A-Za-z0-9_.-]+)\s*:\s?(.*)$", stripped)
+        if not match:
+            continue
+        key, value = match.group(1), match.group(2).strip()
+        if key == "json":
+            try:
+                fields["correct_example"] = strict_json_loads(value)
+            except (json.JSONDecodeError, ValueError):
+                pass
+            continue
+        if key in {"recoverable", "issues_truncated"}:
+            fields[key] = value == "true"
+        elif key in {"issue_count"}:
+            try:
+                fields[key] = int(value)
+            except ValueError:
+                pass
+        elif key in {"available_values", "required_any_of", "mutually_exclusive"}:
+            try:
+                parsed = strict_json_loads(value)
+                if isinstance(parsed, list):
+                    fields[key] = parsed
+                    continue
+            except (json.JSONDecodeError, ValueError):
+                pass
+            fields[key] = [item.strip() for item in value.split(",") if item.strip()]
+        elif key in {
+            "code", "message", "error_layer", "invalid_arg", "expected",
+            "received_type", "received", "did_you_mean", "missing_name",
+            "missing_resource", "next_actions", "example_note", "cause_code",
+            "schema_path", "health_status", "session_id",
+        }:
+            fields[key] = value
+    if "code" not in fields and "message" not in fields:
+        return None
+    fields.setdefault("code", "TOOL_ERROR")
+    fields.setdefault("message", "native tool returned an error")
+    fields.setdefault("recoverable", True)
+    fields.setdefault("error_layer", "handler")
+    return fields
+
+
 class StatelessCliRunner:
     def __init__(self, timeout_sec: Optional[float] = None) -> None:
         self.timeout_sec = (
@@ -132,6 +189,21 @@ class StatelessCliRunner:
                 return cli_failed(tool, raw["exit_code"], raw["stdout"], raw["stderr"])
             return bad_xout(tool, raw["stdout"], raw["stderr"])
         if raw["exit_code"] != 0:
+            if tool in {"xdebug", "xcov"} and raw["exit_code"] == 1:
+                parsed = _parse_native_error_xout(raw["stdout"])
+                error = parsed if parsed else {
+                    "code": "TOOL_ERROR",
+                    "message": "native tool returned a tool-level error",
+                    "recoverable": True,
+                    "error_layer": "handler",
+                }
+                return {
+                    "ok": False,
+                    "tool": tool,
+                    "exit_code": raw["exit_code"],
+                    "xout": raw["stdout"],
+                    "error": error,
+                }
             return cli_failed(tool, raw["exit_code"], raw["stdout"], raw["stderr"])
         return raw["stdout"]
 
