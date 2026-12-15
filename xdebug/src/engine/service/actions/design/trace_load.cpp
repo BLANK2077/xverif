@@ -48,14 +48,25 @@ public:
         SignalResolveResult resolved;
         Json failure;
         if (!resolve_design_signal(action_name(), signal, resolved, failure)) return failure;
+        TraceOptions opts = parse_trace_opts(args);
         TraceEngine engine;
-        TraceResult result = engine.trace(signal, TraceMode::Load, parse_trace_opts(args));
+        TraceResult result = engine.trace(signal, TraceMode::Load, opts);
         Json raw = Json::parse(engine.render_ai_json(result));
         Json out = simplify_trace_driver_load_payload(raw,
                                                       action_name(),
                                                       signal,
                                                       "load",
                                                       trace_result_limit_from_request(request));
+        if (!opts.role.empty() &&
+            (!trace_payload_contains_role(raw, opts.role) ||
+             (out.value("paths", Json::array()).is_array() &&
+              out.value("paths", Json::array()).empty()))) {
+            out["warnings"] = Json::array({{
+                {"code", "NO_TRACE_MATCHES"},
+                {"message", "no trace results matched args.role: " + opts.role},
+                {"severity", "warning"},
+            }});
+        }
         xdebug::append_common_blocks_to_payload(out);
         return out;
     }

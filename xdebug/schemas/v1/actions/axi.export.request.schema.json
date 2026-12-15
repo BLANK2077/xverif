@@ -74,7 +74,8 @@
       "properties": {
         "name": {
           "type": "string",
-          "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+          "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+          "minLength": 1
         },
         "output": {
           "type": "object",
@@ -196,5 +197,31 @@
     "constraints": [
       "required: name; also one of: time_range"
     ]
+  },
+  "x-error-rules": [
+    {
+      "kind": "requires",
+      "when": {
+        "path": "args.output.file_format",
+        "then": [
+          "args.output.path"
+        ],
+        "present": true
+      },
+      "message": "args.output.file_format requires args.output.path."
+    }
+  ],
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "axi.export",
+    "args": {
+      "name": "case_a",
+      "time_range": {
+        "begin": "0ns"
+      }
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

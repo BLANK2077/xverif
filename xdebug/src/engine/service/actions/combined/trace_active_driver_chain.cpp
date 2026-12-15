@@ -4,6 +4,7 @@
 #include "service/offset_args.h"
 
 #include "core/npi/time_contract.h"
+#include "core/schema/runtime_schema_validator.h"
 
 #include "combined/active_trace_service.h"
 #include "combined/active_trace_chain.h"
@@ -53,6 +54,21 @@ public:
         bool has_offset = false;
         std::string read_time = requested_time;
         std::string origin_time;
+        npiFsdbTime anchor = 0;
+        {
+            std::string time_error;
+            xdebug_core::TimeParseOptions time_options;
+            time_options.default_unit = "ns";
+            if (!xdebug_core::parse_time(g_fsdb_file, requested_time,
+                                         time_options, anchor, time_error)) {
+                return make_handler_error(
+                    "INVALID_TIME", time_error,
+                    {{"invalid_arg", "args.time"},
+                     {"expected", "time string with units such as 10ns"},
+                     {"correct_example", xdebug_core::valid_request_example(action_name())},
+                     {"next_actions", Json::array({"Provide args.time as a time string with units (for example 10ns)."})}});
+            }
+        }
         ContractJsonView offset_view = args["offset"];
         if (offset_view.exists()) {
             Json raw = offset_view.consume_subtree(
@@ -62,16 +78,6 @@ public:
                                      offset, offset_error)) {
                 return offset_error;
             }
-            npiFsdbTime anchor = 0;
-            std::string time_error;
-            xdebug_core::TimeParseOptions options;
-            options.default_unit = "ns";
-            if (!xdebug_core::parse_time(g_fsdb_file, requested_time, options,
-                                         anchor, time_error)) {
-                return make_handler_error(
-                    "INVALID_TIME", time_error,
-                    {{"invalid_arg", "args.time"}});
-            }
             npiFsdbTime read_tick = 0;
             std::string resolve_error;
             if (!resolve_offset_read_time(g_fsdb_file, offset, anchor,
@@ -79,7 +85,9 @@ public:
                                           resolve_error)) {
                 return make_handler_error(
                     "OFFSET_OUT_OF_RANGE", resolve_error,
-                    {{"invalid_arg", "args.offset"}});
+                    {{"invalid_arg", "args.offset"},
+                     {"expected", "offset that resolves to a time inside the waveform window"},
+                     {"correct_example", xdebug_core::valid_request_example(action_name())}});
             }
             read_time = xdebug_core::format_time(g_fsdb_file, read_tick);
             has_offset = true;

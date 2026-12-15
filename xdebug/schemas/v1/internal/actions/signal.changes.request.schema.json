@@ -200,7 +200,8 @@
             },
             "signal": {
               "type": "string",
-              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+              "minLength": 1
             },
             "time_range": {
               "type": "object",

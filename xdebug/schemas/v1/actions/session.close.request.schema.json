@@ -116,6 +116,30 @@
       "required: target.session_id；mode 可取 graceful 或 force（默认 graceful）；ownership_token 与 retire_unreachable 都仅允许 force 且精确单一 session_id"
     ]
   },
+  "x-error-rules": [
+    {
+      "kind": "forbidden",
+      "when": {
+        "path": "args.mode",
+        "forbid": [
+          "args.ownership_token"
+        ],
+        "not_equals": "force"
+      },
+      "message": "args.ownership_token requires args.mode=force."
+    },
+    {
+      "kind": "forbidden",
+      "when": {
+        "path": "args.mode",
+        "forbid": [
+          "args.retire_unreachable"
+        ],
+        "not_equals": "force"
+      },
+      "message": "args.retire_unreachable requires args.mode=force."
+    }
+  ],
   "allOf": [
     {
       "not": {
@@ -142,5 +166,12 @@
         ]
       }
     }
-  ]
+  ],
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "session.close",
+    "target": {
+      "session_id": "case_a"
+    }
+  }
 }

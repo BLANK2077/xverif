@@ -427,11 +427,19 @@ void TextResponseBuilder::emit_error(const Json& error) {
     if (error.contains("expected")) emit_kv("expected", error["expected"]);
     if (error.contains("received")) emit_kv("received", error["received"]);
     if (error.contains("received_type")) emit_kv("received_type", error["received_type"]);
+    if (error.contains("received_redacted"))
+        emit_kv("received_redacted", error["received_redacted"]);
     if (error.contains("available_values")) emit_kv("available_values", error["available_values"]);
     if (error.contains("missing_name")) emit_kv("missing_name", error["missing_name"]);
     if (error.contains("missing_resource")) emit_kv("missing_resource", error["missing_resource"]);
     if (error.contains("required_any_of")) emit_kv("required_any_of", error["required_any_of"]);
+    if (error.contains("mutually_exclusive"))
+        emit_kv("mutually_exclusive", error["mutually_exclusive"]);
+    if (error.contains("requires")) emit_kv("requires", error["requires"]);
     if (error.contains("did_you_mean")) emit_kv("did_you_mean", error["did_you_mean"]);
+    if (error.contains("issue_count")) emit_kv("issue_count", error["issue_count"]);
+    if (error.contains("issues_truncated"))
+        emit_kv("issues_truncated", error["issues_truncated"]);
     if (error.contains("cause_code")) emit_kv("cause_code", error["cause_code"]);
     if (error.contains("failure_kind")) emit_kv("failure_kind", error["failure_kind"]);
     if (error.contains("failure_phase")) emit_kv("failure_phase", error["failure_phase"]);

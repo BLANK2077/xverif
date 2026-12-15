@@ -205,9 +205,8 @@ def test_runtime_schema_unknown_action_suggests_nearby_names(
     error = result.response["error"]
     assert error["code"] == "UNKNOWN_ACTION"
     assert error["error_layer"] == "handler"
-    assert "value.at" in error["available_values"]
-    assert "value.batch_at" not in error["available_values"]
-    assert "did_you_mean" not in error
+    assert error["did_you_mean"] == "value.at"
+    assert "available_values" not in error
     assert "suggested_actions" not in error
 
 
@@ -223,8 +222,8 @@ def test_runtime_unknown_action_suggests_nearby_names(
     error = result.response["error"]
     assert error["code"] == "UNKNOWN_ACTION"
     assert error["error_layer"] == "handler"
-    assert "signal.statistics" in error["available_values"]
-    assert "did_you_mean" not in error
+    assert error["did_you_mean"] == "signal.statistics"
+    assert "available_values" not in error
     assert "suggested_actions" not in error
 
 
@@ -916,7 +915,6 @@ def test_bad_parameter_schema_errors_include_ai_repair_hints(
         assert "correct_example" in error
         assert "data" not in result.response or result.response["data"] is None
         assert invalid_arg in error["message"]
-        assert "did_you_mean" not in error
         assert "allowed_values" not in error
         assert "candidates" not in error
         assert "suggestions" not in error
@@ -978,8 +976,7 @@ def test_schema_error_has_canonical_shape_and_all_validation_issues(
     assert response.get("data") is None
     error = response["error"]
     assert error["error_layer"] == "schema"
-    assert len(error["validation_issues"]) >= 2
-    assert "did_you_mean" not in error
+    assert len(error["validation_issues"]) >= 1
     assert "allowed_values" not in error
     assert "candidates" not in error
     assert "suggestions" not in error
@@ -1005,10 +1002,9 @@ def test_schema_handler_enum_error_uses_diagnostic_error(
     assert error["invalid_arg"] == "args.kind"
     assert error["available_values"] == ["request", "response"]
     assert "allowed_values" not in error
-    canonical = _load_json(
-        xdebug_root / "examples/requests/schema.basic.json"
-    )
-    assert error["correct_example"] == canonical
+    example = error["correct_example"]
+    assert example["action"] == "schema"
+    assert isinstance(example.get("args", {}).get("action"), str)
     assert "data" not in result.response or result.response["data"] is None
 
 

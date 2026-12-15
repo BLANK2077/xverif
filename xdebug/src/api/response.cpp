@@ -34,7 +34,8 @@ Json make_error(const Json& request,
                 const std::string& action,
                 const std::string& code,
                 const std::string& message,
-                bool recoverable) {
+                bool recoverable,
+                const std::string& error_layer) {
     Json response = make_response(
         request,
         action.empty() ? std::string("error") : action,
@@ -43,7 +44,7 @@ Json make_error(const Json& request,
         {"code", code},
         {"message", message},
         {"recoverable", recoverable},
-        {"error_layer", recoverable ? "handler" : "internal"}
+        {"error_layer", error_layer}
     };
     response["summary"] = {{"status", "error"}, {"error_code", code}};
     return response;

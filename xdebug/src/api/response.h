@@ -16,7 +16,8 @@ Json make_error(const Json& request,
                 const std::string& action,
                 const std::string& code,
                 const std::string& message,
-                bool recoverable = true);
+                bool recoverable = true,
+                const std::string& error_layer = "handler");
 Json make_error(const Json& request,
                 const std::string& action,
                 const Json& error);

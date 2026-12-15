@@ -142,5 +142,18 @@
     "constraints": [
       "required: config_path, output"
     ]
+  },
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "nwave.rc.generate",
+    "args": {
+      "config_path": "xdebug/configs/debug-lists.json",
+      "output": {
+        "path": "output.tsv"
+      }
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

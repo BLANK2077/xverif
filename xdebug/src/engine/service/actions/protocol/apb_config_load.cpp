@@ -46,10 +46,16 @@ public:
                 args["config_path"].get<std::string>();
         }
         nlohmann::json cfg_j; std::string err_str;
-        if (!load_config_from_args(config_args, cfg_j, err_str))
-            return protocol_invalid_arg_error(action_name(), "args.config",
-                                              err_str,
-                                              "inline args.config object or readable args.config_path");
+        if (!load_config_from_args(config_args, cfg_j, err_str)) {
+            const bool path_source = !args["config"].exists() &&
+                                     args["config_path"].exists();
+            return protocol_invalid_arg_error(
+                action_name(),
+                path_source ? "args.config_path" : "args.config",
+                err_str,
+                path_source ? "readable configuration file path"
+                            : "inline args.config object or readable args.config_path");
+        }
 
         ApbConfig cfg;
         if (!xdebug_waveform::parse_apb_config(cfg_j, cfg, err_str))
@@ -59,6 +65,13 @@ public:
                 err_str,
                 "strict APB config with only canonical fields and non-empty signal paths");
         cfg.name = name;
+        if (!npi_fsdb_sig_by_name(g_fsdb_file,
+                                  cfg.clock_sample.clock.c_str(), nullptr)) {
+            return protocol_invalid_arg_error(
+                action_name(), "config.clock",
+                "APB clock signal not found: " + cfg.clock_sample.clock,
+                "existing clock signal path in the active waveform");
+        }
         npiFsdbSigHandle reset_handle = npi_fsdb_sig_by_name(g_fsdb_file, cfg.reset.signal.c_str(), nullptr);
         NPI_INT32 reset_width = 0;
         if (!reset_handle || !npi_fsdb_sig_property(npiFsdbSigRangeSize, reset_handle, &reset_width) || reset_width != 1)

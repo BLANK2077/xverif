@@ -569,7 +569,9 @@ Json ai_signal_xz_verify(const Json& args, std::string& error) {
     const std::string expected_state = args.value("expected_state", std::string());
     const std::string match_mode = args.value("match_mode", std::string("exact"));
     if (signal.empty() || expected_state.empty()) {
-        error = "INVALID_REQUEST: signal.xz_verify requires args.signal and args.expected_state";
+        error = signal.empty()
+                    ? "INVALID_REQUEST: signal.xz_verify requires args.signal"
+                    : "INVALID_REQUEST: signal.xz_verify requires args.expected_state";
         return Json();
     }
     if (expected_state != "x" && expected_state != "z") {

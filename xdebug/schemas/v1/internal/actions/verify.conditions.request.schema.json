@@ -179,7 +179,8 @@
           "properties": {
             "clock": {
               "type": "string",
-              "description": "采样、统计或协议检查使用的 clock 信号路径。"
+              "description": "采样、统计或协议检查使用的 clock 信号路径。",
+              "minLength": 1
             },
             "conditions": {
               "type": "array",
@@ -455,11 +456,12 @@
               },
               "x-dynamic-map": true,
               "x-dynamic-contract": "Each property key is an alias referenced by this action; each value resolves that alias to a signal path or supported expression.",
-              "description": "信号列表，或 alias 到信号路径的映射。"
+              "description": "信号路径数组或 alias 到信号路径的映射；具体形态由该 action schema 定义。"
             },
             "time": {
               "type": "string",
-              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds."
+              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds.",
+              "minLength": 1
             },
             "value_format": {
               "type": "string",

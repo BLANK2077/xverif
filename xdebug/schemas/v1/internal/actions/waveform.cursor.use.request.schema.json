@@ -176,7 +176,9 @@
           "properties": {
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Cursor name; use only ASCII letters, digits, underscore, hyphen, or dot.",
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_.-]+$"
             },
             "render_time_unit": {
               "type": "string",

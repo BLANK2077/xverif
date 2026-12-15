@@ -487,6 +487,7 @@ static void enrich_runtime_parameter_error(const Json& request, Json& error) {
         infer_parameter("args.signal", "existing signal path");
     } else if (message.find("AXI config not found") != std::string::npos ||
                message.find("APB config not found") != std::string::npos ||
+               message.find("AHB config not found") != std::string::npos ||
                message.find("CONFIG_NOT_FOUND") != std::string::npos) {
         infer_parameter(
             "args.name",

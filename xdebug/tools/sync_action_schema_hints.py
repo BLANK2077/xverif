@@ -52,7 +52,7 @@ PARAM_DESCRIPTIONS = {
     "sample_point": "posedge/dual 时的采样点：before 或 after；posedge 默认推荐 before。",
     "session_id": "目标 xdebug session 标识。",
     "signal": "目标信号路径。",
-    "signals": "信号列表，或 alias 到信号路径的映射。",
+    "signals": "信号路径数组或 alias 到信号路径的映射；具体形态由该 action schema 定义。",
     "stream": "已保存 stream 配置名称。",
     "streams": "需要加载的 stream 配置列表。",
     "time": "查询或验证的目标时间点。",

@@ -74,7 +74,8 @@
       "properties": {
         "name": {
           "type": "string",
-          "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+          "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+          "minLength": 1
         },
         "signals": {
           "type": "array",
@@ -85,7 +86,7 @@
             "minLength": 1,
             "description": "Signal-path list or alias-to-path/expression map. Expressions must reference aliases rather than nested paths."
           },
-          "description": "信号列表，或 alias 到信号路径的映射。"
+          "description": "Non-empty array of unique signal paths or supported expressions."
         }
       },
       "additionalProperties": false
@@ -130,5 +131,15 @@
     "constraints": [
       "required: name"
     ]
+  },
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "list.create",
+    "args": {
+      "name": "case_a"
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

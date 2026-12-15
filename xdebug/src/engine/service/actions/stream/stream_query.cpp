@@ -13,6 +13,7 @@
 #include "waveform/filter/value_filter.h"
 #include "core/output/completeness.h"
 #include "core/npi/time_contract.h"
+#include "stream_time_range.h"
 
 #include "npi_fsdb.h"
 #include "npi_L1.h"
@@ -414,9 +415,37 @@ public:
                  {"expected", "time_range with begin and/or end"},
                  {"correct_example", example}});
         }
-        if (!range_from_args(args, options, error, invalid_arg))
+        invalid_arg = "args.time_range";
+        std::string range_code;
+        if (!xdebug_stream_time::range_from_args(args, options, error,
+                                                 invalid_arg, range_code)) {
+            if (range_code == "TIME_RANGE_INVALID") {
+                return err(
+                    "TIME_RANGE_INVALID", error,
+                    {{"invalid_arg", invalid_arg},
+                     {"expected", "time_range.end must be greater than or equal to time_range.begin"},
+                     {"correct_example", stream_query_example(config.name)},
+                     {"next_actions", Json::array({"Set args.time_range.end to a time at or after args.time_range.begin.",
+                                                   "Omit args.time_range to query the whole waveform."})}});
+            }
             return stream_time_error(error, invalid_arg);
+        }
         std::string query = args.value("query", std::string("summary"));
+        {
+            const bool packet_enabled = xdebug_waveform::stream_packet_enabled(config);
+            static const std::set<std::string> kPacketQueries = {
+                "first_packet", "last_packet", "packet_at", "packet_window"};
+            if (!packet_enabled && kPacketQueries.count(query) != 0) {
+                return err(
+                    "INVALID_ARGUMENT",
+                    "args.query packet queries require a packet-enabled stream",
+                    {{"invalid_arg", "args.query"},
+                     {"expected", "summary, first_transfer, last_transfer, transfer_window, first_stall, last_stall, or stall_window for a non-packet stream"},
+                     {"available_values", Json::array({"summary", "first_transfer", "last_transfer", "transfer_window", "first_stall", "last_stall", "stall_window"})},
+                     {"correct_example", stream_query_example(config.name, "summary")},
+                     {"next_actions", Json::array({"Call stream.describe to confirm packet support, or use a non-packet query kind."})}});
+            }
+        }
         options.query_kind = query;
         options.packet_index = args.value("packet_index", -1);
         Json parsed_filter;

@@ -131,14 +131,14 @@ def test_batch_does_not_default_child_api_version(
         "all_ok": False,
         "failed_count": 1,
         "failed_indexes": [1],
-        "failed_codes": ["UNSUPPORTED_API_VERSION"],
+            "failed_codes": ["INVALID_REQUEST"],
         "failed_layers": ["schema"],
     }
     child = response["data"]["results"][1]
     assert child["ok"] is False
-    assert child["error"]["code"] == "UNSUPPORTED_API_VERSION"
+    assert child["error"]["code"] == "INVALID_REQUEST"
     assert child["summary"] == {
         "status": "error",
-        "error_code": "UNSUPPORTED_API_VERSION",
+        "error_code": "INVALID_REQUEST",
     }
     assert child["data"] is None

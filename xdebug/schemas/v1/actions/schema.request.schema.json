@@ -40,6 +40,11 @@
           "type": "string",
           "description": "Action name whose action-specific schema should be returned."
         },
+        "child_action": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Exact public child action selected when response_detail=child."
+        },
         "kind": {
           "type": "string",
           "enum": [
@@ -58,43 +63,77 @@
           ],
           "default": "full",
           "description": "Response-schema expansion for action=batch and kind=response. summary returns a compact outer-envelope/selector contract, child returns exactly one child action response schema, and full returns the complete checked-in batch schema."
-        },
-        "child_action": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Exact public child action selected when response_detail=child."
         }
       },
       "additionalProperties": false,
       "allOf": [
         {
-          "if": {"required": ["response_detail"]},
+          "if": {
+            "required": [
+              "response_detail"
+            ]
+          },
           "then": {
             "properties": {
-              "action": {"const": "batch"},
-              "kind": {"const": "response"}
+              "action": {
+                "const": "batch"
+              },
+              "kind": {
+                "const": "response"
+              }
             },
-            "required": ["kind"]
-          }
-        },
-        {
-          "if": {"required": ["child_action"]},
-          "then": {
-            "properties": {
-              "action": {"const": "batch"},
-              "kind": {"const": "response"},
-              "response_detail": {"const": "child"}
-            },
-            "required": ["kind", "response_detail"]
+            "required": [
+              "kind"
+            ]
           }
         },
         {
           "if": {
-            "required": ["response_detail"],
-            "properties": {"response_detail": {"const": "child"}}
+            "required": [
+              "child_action"
+            ]
           },
-          "then": {"required": ["child_action"]},
-          "else": {"not": {"required": ["child_action"]}}
+          "then": {
+            "properties": {
+              "action": {
+                "const": "batch"
+              },
+              "kind": {
+                "const": "response"
+              },
+              "response_detail": {
+                "const": "child"
+              }
+            },
+            "required": [
+              "kind",
+              "response_detail"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "response_detail"
+            ],
+            "properties": {
+              "response_detail": {
+                "const": "child"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "child_action"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "child_action"
+              ]
+            }
+          }
         }
       ]
     },
@@ -127,5 +166,12 @@
     "constraints": [
       "none"
     ]
+  },
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "schema",
+    "args": {
+      "action": "example"
+    }
   }
 }

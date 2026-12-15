@@ -74,7 +74,9 @@
       "properties": {
         "name": {
           "type": "string",
-          "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+          "description": "Cursor name; use only ASCII letters, digits, underscore, hyphen, or dot.",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$"
         }
       },
       "additionalProperties": false
@@ -119,5 +121,15 @@
     "constraints": [
       "required: name"
     ]
+  },
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "waveform.cursor.delete",
+    "args": {
+      "name": "case_a"
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

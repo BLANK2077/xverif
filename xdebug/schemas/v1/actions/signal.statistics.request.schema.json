@@ -74,7 +74,8 @@
       "properties": {
         "clock": {
           "type": "string",
-          "description": "采样、统计或协议检查使用的 clock 信号路径。"
+          "description": "采样、统计或协议检查使用的 clock 信号路径。",
+          "minLength": 1
         },
         "edge": {
           "type": "string",
@@ -110,7 +111,8 @@
         },
         "signal": {
           "type": "string",
-          "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+          "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+          "minLength": 1
         },
         "time_range": {
           "type": "object",
@@ -183,5 +185,15 @@
     "constraints": [
       "required: signal"
     ]
+  },
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "signal.statistics",
+    "args": {
+      "signal": "top.signal"
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

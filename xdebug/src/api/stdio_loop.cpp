@@ -4,6 +4,7 @@
 #include "api/request_parser.h"
 #include "api/response.h"
 #include "api/xout_renderer.h"
+#include "core/diagnostic_error.h"
 #include "logging/action_log.h"
 
 #include <cstdlib>
@@ -54,12 +55,13 @@ Json quit_envelope(const std::string& id) {
     };
 }
 
-Json loop_error(const std::string& id, const std::string& code, const std::string& message) {
-    return {
-        {"id", id},
-        {"ok", false},
-        {"error", {{"code", code}, {"message", message}}},
-    };
+Json make_envelope(const std::string& id, const Json& req, const Json& rsp,
+                   bool wants_json, const std::string& handler_xout);
+
+Json loop_error(const std::string& id, const Json& request, const Json& error,
+                bool wants_json) {
+    Json rsp = make_error(request, request_action_name(request), error);
+    return make_envelope(id, request, rsp, wants_json, std::string());
 }
 
 bool has_string(const Json& object, const char* key) {
@@ -77,13 +79,15 @@ bool consume_loop_metadata(Json& request,
                            int seq,
                            bool default_json,
                            LoopMetadata& metadata,
-                           std::string& error) {
+                           std::string& error,
+                           std::string& invalid_arg) {
     metadata.id = "req-" + std::to_string(seq);
     metadata.wants_json = default_json;
 
     if (request.contains("id")) {
         if (!has_string(request, "id")) {
             error = "stdio-loop id must be a non-empty string";
+            invalid_arg = "id";
             return false;
         }
         metadata.id = request["id"].get<std::string>();
@@ -95,6 +99,7 @@ bool consume_loop_metadata(Json& request,
     if (request.contains("payload_format")) {
         if (!request["payload_format"].is_string()) {
             error = "stdio-loop payload_format must be json or xout";
+            invalid_arg = "payload_format";
             return false;
         }
         const std::string format = request["payload_format"].get<std::string>();
@@ -104,6 +109,7 @@ bool consume_loop_metadata(Json& request,
             metadata.wants_json = false;
         } else {
             error = "stdio-loop payload_format must be json or xout";
+            invalid_arg = "payload_format";
             return false;
         }
         request.erase("payload_format");
@@ -117,6 +123,7 @@ bool consume_loop_metadata(Json& request,
         if (!request.contains(field)) continue;
         if (!has_string(request, field)) {
             error = std::string("stdio-loop ") + field + " must be a non-empty string";
+            invalid_arg = field;
             return false;
         }
         metadata.observability[field] = request[field];
@@ -126,8 +133,14 @@ bool consume_loop_metadata(Json& request,
 }
 
 std::string log_session_id(const Json& req) {
-    Json target = req.value("target", Json::object());
-    Json args = req.value("args", Json::object());
+    const Json target = req.is_object() && req.contains("target") &&
+                                req["target"].is_object()
+                            ? req["target"]
+                            : Json::object();
+    const Json args = req.is_object() && req.contains("args") &&
+                              req["args"].is_object()
+                          ? req["args"]
+                          : Json::object();
     if (has_string(target, "session_id")) return target["session_id"].get<std::string>();
     if (has_string(args, "name")) return args["name"].get<std::string>();
     return "adhoc";
@@ -142,7 +155,12 @@ Json stdio_context(const Json& req,
         {"seq", seq},
         {"request", xdebug_core::request_summary_for_log(req)}
     };
-    std::string action = req.value("action", std::string());
+    std::string action =
+        req.is_object() && req.contains("action") &&
+                req["action"].is_string() &&
+                !req["action"].get<std::string>().empty()
+            ? req["action"].get<std::string>()
+            : std::string();
     if (!action.empty()) ctx["action"] = action;
     for (const char* field : {"trace_id", "span_id", "parent_span_id"}) {
         if (observability.contains(field)) ctx[field] = observability[field];
@@ -177,11 +195,13 @@ bool validate_quit_request(const Json& request, std::string& error) {
             return false;
         }
     }
-    if (request.value("api_version", std::string()) != kApiVersion) {
+    if (!has_string(request, "api_version") ||
+        request["api_version"].get<std::string>() != kApiVersion) {
         error = "stdio.quit requires api_version xdebug.v1";
         return false;
     }
-    if (request.value("action", std::string()) != "stdio.quit") {
+    if (!has_string(request, "action") ||
+        request["action"].get<std::string>() != "stdio.quit") {
         error = "stdio.quit action is required";
         return false;
     }
@@ -198,7 +218,7 @@ Json make_envelope(const std::string& id, const Json& req, const Json& rsp,
     out["id"] = id;
     out["ok"] = rsp.value("ok", false);
     out["api_version"] = rsp.value("api_version", std::string(kApiVersion));
-    out["action"] = rsp.value("action", req.value("action", std::string()));
+    out["action"] = rsp.value("action", request_action_name(req));
 
     if (!rsp.value("ok", false)) {
         out["error"] = rsp.value("error", Json::object());
@@ -254,7 +274,11 @@ int run_stdio_loop(const std::string& executable_dir, bool default_json) {
         if (!parse_request_text(line, req, error)) {
             const std::string id = "req-" + std::to_string(seq);
             Json ctx = {{"request_id", id}, {"seq", seq}, {"line_size", line.size()}, {"error", error}};
-            Json err = loop_error(id, "INVALID_JSON", error);
+            const Json structured =
+                xdebug_core::DiagnosticErrorBuilder::schema("INVALID_JSON", error)
+                    .expected("valid JSON request object")
+                    .to_json();
+            Json err = loop_error(id, Json::object(), structured, default_json);
             bool written = write_jsonl(err);
             xdebug_core::log_stdio_event("adhoc", "loop.invalid_json", false, ctx);
             if (!written) log_stdout_write_failed("adhoc", ctx);
@@ -262,8 +286,14 @@ int run_stdio_loop(const std::string& executable_dir, bool default_json) {
         }
 
         LoopMetadata metadata;
-        if (!consume_loop_metadata(req, seq, default_json, metadata, error)) {
-            Json err = loop_error(metadata.id, "INVALID_REQUEST", error);
+        std::string metadata_invalid_arg;
+        if (!consume_loop_metadata(req, seq, default_json, metadata, error,
+                                   metadata_invalid_arg)) {
+            Json structured =
+                xdebug_core::DiagnosticErrorBuilder::schema("INVALID_REQUEST", error)
+                    .invalid_arg(metadata_invalid_arg)
+                    .to_json();
+            Json err = loop_error(metadata.id, req, structured, metadata.wants_json);
             bool written = write_jsonl(err);
             Json ctx = {
                 {"request_id", metadata.id},
@@ -287,7 +317,11 @@ int run_stdio_loop(const std::string& executable_dir, bool default_json) {
         // Handle quit
         if (action == "stdio.quit") {
             if (!validate_quit_request(req, error)) {
-                Json err = loop_error(id, "INVALID_REQUEST", error);
+                const Json structured =
+                    xdebug_core::DiagnosticErrorBuilder::schema("INVALID_REQUEST", error)
+                        .invalid_arg("action")
+                        .to_json();
+                Json err = loop_error(id, req, structured, wants_json);
                 bool written = write_jsonl(err);
                 Json ctx = base_ctx;
                 ctx["error"] = {{"code", "INVALID_REQUEST"}, {"message", error}};
@@ -306,18 +340,16 @@ int run_stdio_loop(const std::string& executable_dir, bool default_json) {
         }
 
         // Validate
-        std::string validated_action;
-        if (!validate_request(req, validated_action, error)) {
+        const Json envelope_error = public_envelope_error(req);
+        if (!envelope_error.is_null()) {
             const std::string code =
-                req.value("api_version", std::string()) == kApiVersion
-                    ? "INVALID_REQUEST"
-                    : "UNSUPPORTED_API_VERSION";
-
-            Json rsp = make_error(req, req.value("action", std::string()), code, error, false);
+                envelope_error.value("code", std::string("INVALID_REQUEST"));
+            Json rsp = make_error(req, request_action_name(req), envelope_error);
             Json envelope = make_envelope(id, req, rsp, wants_json, "");
             bool written = write_jsonl(envelope);
             Json ctx = base_ctx;
-            ctx["error"] = {{"code", code}, {"message", error}};
+            ctx["error"] = {{"code", code},
+                             {"message", envelope_error.value("message", std::string("invalid request"))}};
             xdebug_core::log_stdio_event(sid, "loop.validate_failed", false, ctx);
             xdebug_core::log_stdio_event(sid, "request.end", false,
                                          {{"request_id", id}, {"seq", seq}, {"action", action},
@@ -327,15 +359,30 @@ int run_stdio_loop(const std::string& executable_dir, bool default_json) {
         }
 
         // Dispatch
-        Json rsp = dispatcher.dispatch(req, metadata.observability);
-        Json envelope = make_envelope(
-            id, req, rsp, wants_json, dispatcher.last_xout());
-        bool written = write_jsonl(envelope);
-        xdebug_core::log_stdio_event(log_session_id(req), "request.end",
-                                     written && rsp.value("ok", false),
-                                     {{"request_id", id}, {"seq", seq}, {"action", action},
-                                      {"response", xdebug_core::response_summary_for_log(rsp)}});
-        if (!written) log_stdout_write_failed(sid, base_ctx);
+        try {
+            Json rsp = dispatcher.dispatch(req, metadata.observability);
+            Json envelope = make_envelope(
+                id, req, rsp, wants_json, dispatcher.last_xout());
+            bool written = write_jsonl(envelope);
+            xdebug_core::log_stdio_event(log_session_id(req), "request.end",
+                                         written && rsp.value("ok", false),
+                                         {{"request_id", id}, {"seq", seq}, {"action", action},
+                                          {"response", xdebug_core::response_summary_for_log(rsp)}});
+            if (!written) log_stdout_write_failed(sid, base_ctx);
+        } catch (const std::exception&) {
+            const Json structured =
+                xdebug_core::DiagnosticErrorBuilder::schema(
+                    "INVALID_REQUEST", "request could not be processed")
+                    .expected("valid JSON request object")
+                    .to_json();
+            Json rsp = make_error(req, action, structured);
+            Json envelope = make_envelope(id, req, rsp, wants_json, std::string());
+            bool written = write_jsonl(envelope);
+            xdebug_core::log_stdio_event(sid, "request.end", false,
+                                         {{"request_id", id}, {"seq", seq}, {"action", action},
+                                          {"response", xdebug_core::response_summary_for_log(rsp)}});
+            if (!written) log_stdout_write_failed(sid, base_ctx);
+        }
     }
 
     xdebug_core::log_stdio_event("adhoc", "loop.stdin_eof", true,

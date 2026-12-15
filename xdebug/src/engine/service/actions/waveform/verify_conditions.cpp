@@ -290,6 +290,22 @@ public:
         };
         out["checks"] = results;
         out["clock_context"] = point.clock_context;
+        {
+            Json warnings = Json::array();
+            for (const auto& row : point.rows) {
+                if (!row.is_object()) continue;
+                const Json middle = row.value("middle", Json::object());
+                const std::string status = middle.value("status", std::string());
+                if (status == "ok") continue;
+                const std::string alias = row.value("signal", std::string());
+                if (alias.empty()) continue;
+                warnings.push_back(Json{{"code", "MISSING_SIGNAL_VALUE"},
+                                        {"message", "signal value not available for alias " + alias},
+                                        {"severity", "warning"},
+                                        {"signal", alias}});
+            }
+            if (!warnings.empty()) out["warnings"] = warnings;
+        }
         Json origin_times = Json::object();
         for (const auto& row : point.rows) {
             if (!row.is_object()) continue;

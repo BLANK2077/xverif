@@ -1,6 +1,7 @@
 #include "combined/active_trace_service.h"
 #include "combined/active_trace_common.h"
 #include "api/response.h"
+#include "core/diagnostic_error.h"
 #include "core/ai/common_blocks.h"
 #include "core/npi/time_contract.h"
 #include "runtime/work_dir.h"
@@ -1013,8 +1014,16 @@ nlohmann::ordered_json build_active_driver_payload(const Json& request,
     const std::string requested_time = args.value("time", std::string());
 
     if (signal_name.empty() || requested_time.empty()) {
-        return make_error(request, action, "MISSING_FIELD",
-                          "args.signal and args.time are required");
+        xdebug_core::DiagnosticErrorBuilder builder =
+            xdebug_core::DiagnosticErrorBuilder::handler(
+                "MISSING_FIELD",
+                signal_name.empty() ? "args.signal is required"
+                                    : "args.time is required");
+        builder.invalid_arg(signal_name.empty() ? "args.signal" : "args.time")
+            .expected(signal_name.empty() ? "non-empty signal path"
+                                          : "time string with units such as 10ns")
+            .received_type("missing");
+        return make_error(request, action, builder.to_json());
     }
     if (!fsdb) {
         return make_error(request, action, "FSDB_NOT_OPEN", "FSDB handle is null");
@@ -1024,7 +1033,18 @@ nlohmann::ordered_json build_active_driver_payload(const Json& request,
         parse_options(request, args, include_trace);
     NpiHandleGuard signal(npi_handle_by_name(signal_name.c_str(), nullptr));
     if (!signal) {
-        return nlohmann::ordered_json{{"error","SIGNAL_NOT_FOUND"}};
+        return make_error(
+            request, action,
+            xdebug_core::DiagnosticErrorBuilder::handler(
+                "SIGNAL_NOT_FOUND", "signal not found: " + signal_name)
+                .invalid_arg("args.signal")
+                .expected("existing signal path")
+                .received(signal_name)
+                .received_type("string")
+                .missing_name(signal_name)
+                .next_actions(nlohmann::ordered_json::array(
+                    {"Call signal.resolve or signal.canonicalize to discover the exact path."}))
+                .to_json());
     }
     trcOption_t options = trcOptionDefault;
     options.reportControl = true;

@@ -181,7 +181,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "output": {
               "type": "object",

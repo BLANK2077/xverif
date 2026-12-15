@@ -74,7 +74,8 @@
       "properties": {
         "signal": {
           "type": "string",
-          "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+          "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+          "minLength": 1
         }
       },
       "additionalProperties": false
@@ -119,5 +120,15 @@
     "constraints": [
       "required: signal"
     ]
+  },
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "signal.canonicalize",
+    "args": {
+      "signal": "top.signal"
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

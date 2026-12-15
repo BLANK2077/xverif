@@ -29,6 +29,7 @@ Json simplify_trace_driver_load_payload(const Json& raw,
                                         const std::string& signal,
                                         const std::string& mode,
                                         int max_results = -1);
+bool trace_payload_contains_role(const Json& raw, const std::string& role);
 Json simplify_active_driver_payload(const Json& raw,
                                     const std::string& signal,
                                     const std::string& requested_time,

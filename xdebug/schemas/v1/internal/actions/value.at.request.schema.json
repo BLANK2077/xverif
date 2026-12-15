@@ -24,6 +24,7 @@
       "required": [
         "api_version",
         "action",
+        "args",
         "target",
         "routing"
       ],
@@ -183,7 +184,8 @@
             },
             "clock": {
               "type": "string",
-              "description": "采样、统计或协议检查使用的 clock 信号路径。"
+              "description": "采样、统计或协议检查使用的 clock 信号路径。",
+              "minLength": 1
             },
             "edge": {
               "type": "string",
@@ -427,7 +429,8 @@
             },
             "signal": {
               "type": "string",
-              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+              "minLength": 1
             },
             "slice_hint": {
               "type": "object",
@@ -452,11 +455,13 @@
             },
             "stream": {
               "type": "string",
-              "description": "已加载的 stream 配置名称。"
+              "description": "已加载的 stream 配置名称。",
+              "minLength": 1
             },
             "time": {
               "type": "string",
-              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds."
+              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds.",
+              "minLength": 1
             },
             "times": {
               "type": "array",

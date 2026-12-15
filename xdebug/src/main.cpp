@@ -6,6 +6,7 @@
 #include "api/xout_renderer.h"
 #include "common/env_config.h"
 #include "common/path_utils.h"
+#include "core/diagnostic_error.h"
 #include "logging/action_log.h"
 #include "process/process_runner.h"
 
@@ -395,30 +396,52 @@ int main(int argc, char** argv) {
         input = read_stream(file);
     }
 
-    xdebug::Json request;
-    std::string error;
-    if (!xdebug::parse_request_text(input, request, error)) {
-        xdebug::Json response = xdebug::make_error(xdebug::Json::object(), "", "INVALID_JSON", error);
-        xdebug_core::log_action_event("public", "xdebug", "adhoc", "", "parse_failed", false, 0,
-                                      {{"error", response["error"]}});
-        print_response(response, options.format);
-        return 1;
-    }
-    std::string action;
-    if (!xdebug::validate_request(request, action, error)) {
-        const std::string code = request.value("api_version", std::string()) == xdebug::kApiVersion
-            ? "INVALID_REQUEST" : "UNSUPPORTED_API_VERSION";
-        xdebug::Json response = xdebug::make_error(request, request.value("action", std::string()),
-                                                   code, error, false);
-        xdebug_core::log_action_event("public", "xdebug", "adhoc", request.value("action", std::string()),
-                                      "validate_failed", false, 0,
-                                      {{"request", xdebug_core::sanitize_for_log(request)}, {"error", response["error"]}});
-        print_response(response, options.format);
-        return 1;
-    }
+    try {
+        xdebug::Json request;
+        std::string error;
+        if (!xdebug::parse_request_text(input, request, error)) {
+            const xdebug::Json structured =
+                xdebug_core::DiagnosticErrorBuilder::schema("INVALID_JSON", error)
+                    .expected("valid JSON request object")
+                    .to_json();
+            xdebug::Json response = xdebug::make_error(xdebug::Json::object(), "", structured);
+            xdebug_core::log_action_event("public", "xdebug", "adhoc", "", "parse_failed", false, 0,
+                                          {{"error", response["error"]}});
+            print_response(response, options.format);
+            return 1;
+        }
+        const xdebug::Json envelope_error = xdebug::public_envelope_error(request);
+        if (!envelope_error.is_null()) {
+            const std::string action = xdebug::request_action_name(request);
+            xdebug::Json response = xdebug::make_error(request, action, envelope_error);
+            xdebug_core::log_action_event("public", "xdebug", "adhoc", action,
+                                          "validate_failed", false, 0,
+                                          {{"request", xdebug_core::sanitize_for_log(request)}, {"error", response["error"]}});
+            print_response(response, options.format);
+            return 1;
+        }
 
-    xdebug::Dispatcher dispatcher(executable_dir());
-    xdebug::Json response = dispatcher.dispatch(request);
-    print_response(response, options.format, dispatcher.last_xout());
-    return response.value("ok", false) ? 0 : 1;
+        xdebug::Dispatcher dispatcher(executable_dir());
+        xdebug::Json response = dispatcher.dispatch(request);
+        print_response(response, options.format, dispatcher.last_xout());
+        return response.value("ok", false) ? 0 : 1;
+    } catch (const nlohmann::json::exception& e) {
+        const xdebug::Json structured =
+            xdebug_core::DiagnosticErrorBuilder::schema(
+                "INVALID_REQUEST", "request could not be processed")
+                .expected("valid JSON request object")
+                .to_json();
+        xdebug::Json response = xdebug::make_error(xdebug::Json::object(), "", structured);
+        print_response(response, options.format);
+        return 1;
+    } catch (const std::exception& e) {
+        const xdebug::Json structured =
+            xdebug_core::DiagnosticErrorBuilder::schema(
+                "INVALID_REQUEST", "request could not be processed")
+                .expected("valid JSON request object")
+                .to_json();
+        xdebug::Json response = xdebug::make_error(xdebug::Json::object(), "", structured);
+        print_response(response, options.format);
+        return 1;
+    }
 }

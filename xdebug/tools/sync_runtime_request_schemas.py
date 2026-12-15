@@ -25,6 +25,8 @@ from action_contracts import (
     complete_descriptions,
     reset_schema,
 )
+from action_error_rules import ERROR_RULES_BY_ACTION
+from minimal_example import minimal_request_example
 
 
 SPEC_PATH = XDEBUG_ROOT / "specs" / "actions" / "actions.yaml"
@@ -866,6 +868,13 @@ ARGS_REQUIRED_EXCEPTIONS = {
     "session.close",
 }
 
+ARGS_CONDITIONALLY_REQUIRED = {
+    "expr.normalize",
+    "list.load",
+    "stream.config.load",
+    "value.at",
+}
+
 
 TOP_LEVEL_PROPERTIES: dict[str, dict[str, Any]] = {
     "api_version": {"type": "string", "enum": ["xdebug.v1"]},
@@ -1214,6 +1223,10 @@ def collect_arg_schemas(specs: list[dict[str, Any]]) -> dict[str, dict[str, Any]
     arg_schemas["render_time_unit"] = copy.deepcopy(
         ADDITIONAL_ARG_SCHEMAS["render_time_unit"]
     )
+    # scope.list documents empty-string path as top-level scopes; the generic
+    # non-empty-string tightening must not leak back from a prior schema.
+    if "path" in arg_schemas:
+        arg_schemas["path"].pop("minLength", None)
 
     arg_schemas["checks"] = {
         "type": "array",
@@ -1570,7 +1583,8 @@ def sync_schema(schema: dict[str, Any], spec: dict[str, Any], arg_schemas: dict[
     updated = copy.deepcopy(schema)
     updated["type"] = "object"
     updated["required"] = ["api_version", "action"]
-    if spec.get("required_args") and action not in ARGS_REQUIRED_EXCEPTIONS:
+    if ((spec.get("required_args") and action not in ARGS_REQUIRED_EXCEPTIONS)
+            or action in ARGS_CONDITIONALLY_REQUIRED):
         updated["required"].append("args")
 
     properties = updated.setdefault("properties", {})
@@ -1817,7 +1831,7 @@ def sync_schema(schema: dict[str, Any], spec: dict[str, Any], arg_schemas: dict[
         "list.create",
     } and "signals" in selected_props:
         selected_props["signals"] = signal_path_array_schema(
-            PARAM_DESCRIPTIONS["signals"]
+            "Non-empty array of unique signal paths or supported expressions."
         )
     if action == "axi.query" and "query" in selected_props:
         selected_props["query"] = {
@@ -2036,6 +2050,7 @@ def sync_schema(schema: dict[str, Any], spec: dict[str, Any], arg_schemas: dict[
     if action == "event.export":
         selected_props["mode"] = {"type": "string", "enum": ["export"], "default": "export"}
     if action in {
+        "ahb.config.load",
         "apb.config.load",
         "axi.config.load",
         "event.config.load",
@@ -2065,6 +2080,35 @@ def sync_schema(schema: dict[str, Any], spec: dict[str, Any], arg_schemas: dict[
         selected_props[key] = complete_descriptions(
             apply_argument_contract(action, key, value), f"args.{key}"
         )
+    for key in (
+        "signal", "clock", "valid", "ready", "time", "name", "stream",
+        "list", "apb", "axi", "expected_state", "config_path", "file",
+        "directory", "output_dir",
+    ):
+        prop = selected_props.get(key)
+        if (isinstance(prop, dict) and prop.get("type") == "string" and
+                not any(k in prop for k in ("enum", "const", "minLength", "pattern"))):
+            prop["minLength"] = 1
+    if action in {
+        "waveform.cursor.delete",
+        "waveform.cursor.get",
+        "waveform.cursor.set",
+        "waveform.cursor.use",
+    } and "name" in selected_props:
+        cursor_name = selected_props["name"]
+        if isinstance(cursor_name, dict) and cursor_name.get("type") == "string":
+            cursor_name["pattern"] = "^[A-Za-z0-9_.-]+$"
+            cursor_name["description"] = (
+                "Cursor name; use only ASCII letters, digits, underscore, hyphen, or dot."
+            )
+    if action in {"trace.driver", "trace.load", "expr.normalize"} and \
+            "role" in selected_props:
+        role_prop = selected_props["role"]
+        if isinstance(role_prop, dict) and role_prop.get("type") == "string":
+            role_prop["description"] = (
+                "Design trace 节点语义角色的自由文本精确过滤（free-form）；"
+                "只保留 role 等于该值的节点/路径，未匹配时返回 NO_TRACE_MATCHES warning。"
+            )
     args["properties"] = selected_props
     args["additionalProperties"] = False
     if action == "session.close":
@@ -2111,6 +2155,7 @@ def sync_schema(schema: dict[str, Any], spec: dict[str, Any], arg_schemas: dict[
         if action != "session.close":
             args.pop("allOf", None)
     exclusive_config_sources = {
+        "ahb.config.load": ("config", "config_path"),
         "apb.config.load": ("config", "config_path"),
         "axi.config.load": ("config", "config_path"),
         "list.load": ("config", "config_path"),
@@ -2168,7 +2213,7 @@ def sync_schema(schema: dict[str, Any], spec: dict[str, Any], arg_schemas: dict[
                 "then": {"required": ["signal"]},
             },
         ]
-    if action in {"apb.query", "axi.query"}:
+    if action in {"apb.query", "axi.query", "ahb.query"}:
         query_constraints: list[dict[str, Any]] = [
             {"not": {"required": ["last", "query"]}},
         ]
@@ -2589,6 +2634,16 @@ def sync_schema(schema: dict[str, Any], spec: dict[str, Any], arg_schemas: dict[
     if action != "expr.normalize":
         updated.pop("oneOf", None)
     updated["additionalProperties"] = False
+    rules = ERROR_RULES_BY_ACTION.get(action)
+    if rules:
+        updated["x-error-rules"] = copy.deepcopy(rules)
+    else:
+        updated.pop("x-error-rules", None)
+    minimal = minimal_request_example(action, updated)
+    if minimal is not None:
+        updated["x-correct-example"] = minimal
+    else:
+        updated.pop("x-correct-example", None)
     return updated
 
 

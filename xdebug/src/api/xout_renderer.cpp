@@ -121,10 +121,54 @@ void render_data_value(TextResponseBuilder& out, const std::string& key,
 void render_generic(TextResponseBuilder& out, const Json& response) {
     emit_summary(out, response);
     const Json data = response.value("data", Json::object());
+    if (data.is_object() && data.contains("results") &&
+        data["results"].is_array() && !data["results"].empty() &&
+        data["results"][0].is_object() && data["results"][0].contains("ok")) {
+        const Json& results = data["results"];
+        out.emit_section("results");
+        std::vector<std::vector<std::string>> rows;
+        for (std::size_t index = 0; index < results.size(); ++index) {
+            const Json& item = results[index];
+            const Json error = item.is_object()
+                ? item.value("error", Json()) : Json();
+            rows.push_back({
+                std::to_string(index),
+                item.is_object() && item.value("ok", false) ? "true" : "false",
+                scalar_text(item, "action"),
+                error.is_object() ? scalar_text(error, "code") : std::string(),
+                error.is_object() ? scalar_text(error, "invalid_arg") : std::string(),
+                error.is_object() ? scalar_text(error, "expected") : std::string(),
+            });
+        }
+        out.emit_table({"index", "ok", "action", "error_code", "invalid_arg", "expected"}, rows);
+        for (std::size_t index = 0; index < results.size(); ++index) {
+            const Json& item = results[index];
+            if (!item.is_object() || item.value("ok", false)) continue;
+            Json error = item.value("error", Json());
+            if (!error.is_object()) continue;
+            out.emit_section("error[" + std::to_string(index) + "]");
+            out.emit_error(error);
+            if (error.contains("validation_issues") &&
+                error["validation_issues"].is_array() &&
+                !error["validation_issues"].empty()) {
+                const Json& issues = error["validation_issues"];
+                const std::size_t rendered = std::min<size_t>(5, issues.size());
+                std::vector<std::vector<std::string>> issue_rows;
+                for (std::size_t i = 0; i < rendered; ++i) {
+                    issue_rows.push_back({scalar_text(issues[i], "path"),
+                                          scalar_text(issues[i], "message")});
+                }
+                out.emit_section("error[" + std::to_string(index) + "].validation_issues");
+                out.emit_table({"path", "message"}, issue_rows);
+            }
+        }
+        return;
+    }
     if (data.is_object() && !data.empty()) {
         out.emit_section("data");
         for (auto it = data.begin(); it != data.end(); ++it) {
             if (it.key() == "common_blocks") continue;
+            if (it.key() == "results") continue;
             render_data_value(out, it.key(), it.value());
         }
     }
@@ -184,10 +228,19 @@ std::string render_xout_response(const Json& response,
             if (error.contains("validation_issues") &&
                 error["validation_issues"].is_array()) {
                 const Json& issues = error["validation_issues"];
-                const size_t rendered = std::min<size_t>(20, issues.size());
+                const size_t rendered = std::min<size_t>(5, issues.size());
                 out.emit_section("validation_issues");
-                out.emit_kv("issue_count", Json(static_cast<unsigned long long>(issues.size())));
-                out.emit_kv("issues_truncated", rendered < issues.size());
+                const unsigned long long total_issues =
+                    error.contains("issue_count") && error["issue_count"].is_number_unsigned()
+                        ? error["issue_count"].get<unsigned long long>()
+                        : static_cast<unsigned long long>(issues.size());
+                out.emit_kv("issue_count", Json(total_issues));
+                const bool truncated =
+                    error.contains("issues_truncated") &&
+                            error["issues_truncated"].is_boolean()
+                        ? error["issues_truncated"].get<bool>()
+                        : rendered < issues.size();
+                out.emit_kv("issues_truncated", truncated);
                 std::vector<std::vector<std::string>> rows;
                 rows.reserve(rendered);
                 for (size_t i = 0; i < rendered; ++i) {

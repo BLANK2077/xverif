@@ -276,7 +276,8 @@
         },
         "name": {
           "type": "string",
-          "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+          "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+          "minLength": 1
         },
         "value_format": {
           "type": "string",
@@ -343,5 +344,15 @@
     "constraints": [
       "required: name; filter direction/ids/address with AND; address mode is exact/range/mask"
     ]
+  },
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "axi.statistics",
+    "args": {
+      "name": "case_a"
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

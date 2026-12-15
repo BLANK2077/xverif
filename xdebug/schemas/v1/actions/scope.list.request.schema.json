@@ -193,6 +193,13 @@
       "optional: source(default wave), path, level(default 0), kind(default all), include_patterns, exclude_patterns; limits: max_rows"
     ]
   },
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "scope.list",
+    "target": {
+      "session_id": "case_a"
+    }
+  },
   "allOf": [
     {
       "if": {

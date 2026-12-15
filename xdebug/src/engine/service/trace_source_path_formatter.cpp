@@ -657,6 +657,30 @@ Json simplify_trace_driver_load_payload(const Json& raw,
     return out;
 }
 
+namespace {
+bool json_contains_role(const Json& value, const std::string& role) {
+    if (value.is_object()) {
+        auto it = value.find("role");
+        if (it != value.end() && it->is_string() &&
+            it->get<std::string>() == role)
+            return true;
+        for (auto item = value.begin(); item != value.end(); ++item) {
+            if (json_contains_role(item.value(), role)) return true;
+        }
+    } else if (value.is_array()) {
+        for (const auto& item : value) {
+            if (json_contains_role(item, role)) return true;
+        }
+    }
+    return false;
+}
+}  // namespace
+
+bool trace_payload_contains_role(const Json& raw, const std::string& role) {
+    if (role.empty()) return true;
+    return json_contains_role(raw, role);
+}
+
 Json simplify_active_driver_payload(const Json& raw,
                                     const std::string& signal,
                                     const std::string& requested_time,

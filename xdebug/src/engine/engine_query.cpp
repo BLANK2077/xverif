@@ -951,9 +951,18 @@ OrderedJson handle_engine_forward(
             OrderedJson evidence =
                 session_error_evidence(session_info);
             evidence["session_id"] = sid;
-            evidence["health_status"] =
+            const std::string health =
                 status.empty() ? "transport_failed" : status;
+            evidence["health_status"] = health;
             evidence["error_layer"] = "transport";
+            evidence["cause_code"] = health == "process_exited"
+                ? "ENGINE_PROCESS_EXITED"
+                : "ENGINE_TRANSPORT_FAILED";
+            evidence["next_actions"] = OrderedJson::array({
+                "Call session.doctor for session " + sid + " to inspect health",
+                "Call session.close with mode=force to clean up the session",
+                "Reopen the session after the cause is fixed"
+            });
             pending_error = make_error(
                 request,
                 action,
@@ -1027,6 +1036,11 @@ OrderedJson handle_engine_forward(
         ordered_data["__xout"].is_string()) {
         response["__xout"] = ordered_data["__xout"];
         ordered_data.erase("__xout");
+    }
+    if (ordered_data.is_object() && ordered_data.contains("warnings") &&
+        ordered_data["warnings"].is_array()) {
+        response["warnings"] = ordered_data["warnings"];
+        ordered_data.erase("warnings");
     }
     response["summary"] = scalar_summary(ordered_data);
     if (ordered_data.is_object() && ordered_data.contains("summary")) ordered_data.erase("summary");

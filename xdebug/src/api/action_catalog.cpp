@@ -419,8 +419,14 @@ Json catalog_schema_response(const Json& request) {
                          "UNKNOWN_ACTION", "unknown action: " + action)
                          .invalid_arg("args.action")
                          .received(action)
-                         .available_values(suggestions)
                          .to_json();
+        if (suggestions.is_array() && !suggestions.empty()) {
+            error["did_you_mean"] = suggestions[0];
+            error["message"] = "unknown action: " + action +
+                               "; did you mean " + suggestions[0].get<std::string>() + "?";
+        }
+        error["next_actions"] = Json::array(
+            {"Call actions to list all supported action names."});
         return make_error(request, "schema", error);
     }
     std::string rel;
@@ -501,15 +507,18 @@ Json catalog_schema_response(const Json& request) {
             default_action_registry().find_spec(child_action);
         if (!child_spec || child_action == "batch") {
             Json suggestions = suggested_action_names(child_action);
-            return make_error(
-                request, "schema",
-                DiagnosticErrorBuilder::handler(
-                    "UNKNOWN_ACTION",
-                    "unknown or recursive batch child action: " + child_action)
-                    .invalid_arg("args.child_action")
-                    .received(child_action)
-                    .available_values(suggestions)
-                    .to_json());
+            Json error = DiagnosticErrorBuilder::handler(
+                             "UNKNOWN_ACTION",
+                             "unknown or recursive batch child action: " + child_action)
+                             .invalid_arg("args.child_action")
+                             .received(child_action)
+                             .to_json();
+            if (suggestions.is_array() && !suggestions.empty()) {
+                error["did_you_mean"] = suggestions[0];
+            }
+            error["next_actions"] = Json::array(
+                {"Call actions to list all supported action names."});
+            return make_error(request, "schema", error);
         }
         selected_schema_path = child_spec->response_schema;
         std::string child_path = selected_schema_path;

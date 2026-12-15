@@ -685,6 +685,18 @@ def error_schema(action: str) -> dict[str, Any]:
         "did_you_mean": {"type": "string", "minLength": 1},
         "schema_path": {"type": "string"},
         "required_any_of": array({"type": "string"}),
+        "mutually_exclusive": array({"type": "string", "minLength": 1}),
+        "requires": array(
+            closed(
+                {
+                    "when": {"type": "string", "minLength": 1},
+                    "then": {"type": "string", "minLength": 1},
+                },
+                ("when", "then"),
+            )
+        ),
+        "issue_count": {"type": "integer", "minimum": 1},
+        "issues_truncated": {"type": "boolean"},
         "missing_name": {"type": "string"},
         "missing_resource": {"type": "string"},
         "next_actions": array({"type": "string", "minLength": 1}),

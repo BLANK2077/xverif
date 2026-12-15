@@ -1,6 +1,7 @@
 #include "combined/active_trace_chain.h"
 #include "combined/active_trace_common.h"
 #include "api/response.h"
+#include "core/diagnostic_error.h"
 #include "core/ai/common_blocks.h"
 #include "core/npi/time_contract.h"
 #include "runtime/work_dir.h"
@@ -546,11 +547,24 @@ nlohmann::ordered_json build_active_driver_chain_payload(const Json& request,
     std::string signal = args.value("signal", "");
     std::string req_time = args.value("time", "");
     if (signal.empty() || req_time.empty())
-        return nlohmann::ordered_json{{"error", "MISSING_FIELD"},
-            {"message", "requires args.signal and args.time"}};
+        return make_error(
+            request, "trace.active_driver_chain",
+            xdebug_core::DiagnosticErrorBuilder::handler(
+                "MISSING_FIELD",
+                signal.empty() ? "args.signal is required"
+                               : "args.time is required")
+                .invalid_arg(signal.empty() ? "args.signal" : "args.time")
+                .expected(signal.empty() ? "non-empty signal path"
+                                         : "time string with units such as 10ns")
+                .received_type("missing")
+                .to_json());
     if (!fsdb)
-        return nlohmann::ordered_json{{"error", "FSDB_NOT_OPEN"},
-            {"message", "FSDB handle is null"}};
+        return make_error(
+            request, "trace.active_driver_chain",
+            xdebug_core::DiagnosticErrorBuilder::handler(
+                "FSDB_NOT_OPEN", "FSDB handle is null")
+                .recoverable(false)
+                .to_json());
 
     Json limits_j = request.value("limits", Json::object());
     int max_depth = std::max(1, limits_j.value("max_depth", 8));
@@ -559,8 +573,18 @@ nlohmann::ordered_json build_active_driver_chain_payload(const Json& request,
 
     NpiHandleGuard sig_hdl(npi_handle_by_name(signal.c_str(), nullptr));
     if (!sig_hdl.get())
-        return nlohmann::ordered_json{{"error", "SIGNAL_NOT_FOUND"},
-            {"message", "signal not found: " + signal}};
+        return make_error(
+            request, "trace.active_driver_chain",
+            xdebug_core::DiagnosticErrorBuilder::handler(
+                "SIGNAL_NOT_FOUND", "signal not found: " + signal)
+                .invalid_arg("args.signal")
+                .expected("existing signal path")
+                .received(signal)
+                .received_type("string")
+                .missing_name(signal)
+                .next_actions(nlohmann::ordered_json::array(
+                    {"Call signal.resolve or signal.canonicalize to discover the exact path."}))
+                .to_json());
 
     ChainResult result = build_chain(fsdb, signal, req_time,
                                       max_depth, max_nodes, max_trace_signals);

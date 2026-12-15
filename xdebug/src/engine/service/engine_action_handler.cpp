@@ -111,9 +111,49 @@ Json make_handler_error_from_message(const std::string& message) {
         }
         clean_message = message.substr(begin);
     }
-    return make_handler_error(
-        explicit_code.empty() ? code_for_handler_message(message) : explicit_code,
-        clean_message);
+    const std::string code =
+        explicit_code.empty() ? code_for_handler_message(message) : explicit_code;
+    Json details = Json::object();
+    const size_t arg_pos = clean_message.find("args.");
+    if (arg_pos != std::string::npos) {
+        size_t end = arg_pos;
+        while (end < clean_message.size()) {
+            const char ch = clean_message[end];
+            if (!(std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' ||
+                  ch == '.' || ch == '[' || ch == ']'))
+                break;
+            ++end;
+        }
+        std::string invalid = clean_message.substr(arg_pos, end - arg_pos);
+        if (!invalid.empty()) {
+            details["invalid_arg"] = invalid;
+            details["expected"] = "valid value for " + invalid;
+        }
+    } else if (code == "SIGNAL_NOT_FOUND") {
+        details["invalid_arg"] = "args.signal";
+        details["expected"] = "existing signal path";
+    } else if (code == "CONFIG_NOT_FOUND") {
+        details["invalid_arg"] = "args.name";
+        details["expected"] = "name of a previously loaded config";
+    } else if (code == "CURSOR_NOT_FOUND") {
+        details["invalid_arg"] = "args.name";
+        details["expected"] = "existing cursor name";
+        details["missing_resource"] = "cursor";
+        const std::string marker = "cursor not found: ";
+        const size_t pos = clean_message.find(marker);
+        if (pos != std::string::npos)
+            details["missing_name"] = clean_message.substr(pos + marker.size());
+        details["next_actions"] = Json::array({
+            "Call waveform.cursor.list to inspect saved cursor names.",
+            "Call waveform.cursor.set to create a cursor with this name."});
+    } else if (clean_message.find("cursor name contains unsupported") !=
+               std::string::npos) {
+        details["invalid_arg"] = "args.name";
+        details["expected"] = "cursor name using only ASCII letters, digits, '_', '-', or '.'";
+        details["next_actions"] = Json::array({
+            "Use a non-empty cursor name matching ^[A-Za-z0-9_.-]+$."});
+    }
+    return make_handler_error(code, clean_message, details);
 }
 
 Json make_analysis_cache_error(

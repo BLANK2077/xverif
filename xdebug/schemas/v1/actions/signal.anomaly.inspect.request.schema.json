@@ -160,7 +160,7 @@
             "minLength": 1,
             "description": "Signal-path list or alias-to-path/expression map. Expressions must reference aliases rather than nested paths."
           },
-          "description": "信号列表，或 alias 到信号路径的映射。"
+          "description": "Non-empty array of unique signal paths or supported expressions."
         },
         "time_range": {
           "type": "object",
@@ -229,5 +229,17 @@
     "constraints": [
       "required: signals"
     ]
+  },
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "signal.anomaly.inspect",
+    "args": {
+      "signals": [
+        "example"
+      ]
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

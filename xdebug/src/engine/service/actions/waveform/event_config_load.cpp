@@ -61,10 +61,10 @@ public:
             return make_handler_error(
                 "INVALID_ARGUMENT",
                 err,
-                {{"invalid_arg", "args"},
-                 {"expected", "persisted config content through args.config_path"},
+                {{"invalid_arg", "args.config_path"},
+                 {"expected", "readable persisted config path with valid event config content"},
                  {"correct_example", event_config_example("event.config.load")},
-                 {"example_note", "Example only; load config first, then use event.find/event.export with args.name."}});
+                 {"example_note", "Example only; load config first, then use event.find or event.export with args.name."}});
 
         EventConfig cfg;
         if (!parse_event_config(cfg_j, cfg, err))

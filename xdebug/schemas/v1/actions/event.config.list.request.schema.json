@@ -76,7 +76,8 @@
         },
         "name": {
           "type": "string",
-          "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+          "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+          "minLength": 1
         }
       },
       "additionalProperties": false,
@@ -131,5 +132,22 @@
     "constraints": [
       "args:{} list all; optional name shows one config"
     ]
+  },
+  "x-error-rules": [
+    {
+      "kind": "mutually_exclusive",
+      "paths": [
+        "args.name",
+        "args.line_limit"
+      ],
+      "message": "args.name and args.line_limit are mutually exclusive; use one at a time."
+    }
+  ],
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "event.config.list",
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

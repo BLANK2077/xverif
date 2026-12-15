@@ -252,6 +252,7 @@
       "required": [
         "api_version",
         "action",
+        "args",
         "target",
         "routing"
       ],
