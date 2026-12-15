@@ -376,8 +376,8 @@ int main() {
     }
     text = render_xout_response(validation_error);
     assert(text.find("validation_issues:") != std::string::npos);
-    assert(text.find("args.field_19") != std::string::npos);
-    assert(text.find("args.field_20") == std::string::npos);
+    assert(text.find("args.field_4") != std::string::npos);
+    assert(text.find("args.field_5") == std::string::npos);
     assert(text.find("issue_count     : 22") != std::string::npos);
     assert(text.find("issues_truncated: true") != std::string::npos);
 

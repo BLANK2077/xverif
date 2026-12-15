@@ -121,9 +121,18 @@ void render_data_value(TextResponseBuilder& out, const std::string& key,
 void render_generic(TextResponseBuilder& out, const Json& response) {
     emit_summary(out, response);
     const Json data = response.value("data", Json::object());
+    bool has_result_error = false;
     if (data.is_object() && data.contains("results") &&
-        data["results"].is_array() && !data["results"].empty() &&
-        data["results"][0].is_object() && data["results"][0].contains("ok")) {
+        data["results"].is_array()) {
+        for (const auto& item : data["results"]) {
+            if (item.is_object() && item.contains("ok") &&
+                item["ok"].is_boolean() && !item["ok"].get<bool>()) {
+                has_result_error = true;
+                break;
+            }
+        }
+    }
+    if (has_result_error) {
         const Json& results = data["results"];
         out.emit_section("results");
         std::vector<std::vector<std::string>> rows;
@@ -168,7 +177,6 @@ void render_generic(TextResponseBuilder& out, const Json& response) {
         out.emit_section("data");
         for (auto it = data.begin(); it != data.end(); ++it) {
             if (it.key() == "common_blocks") continue;
-            if (it.key() == "results") continue;
             render_data_value(out, it.key(), it.value());
         }
     }

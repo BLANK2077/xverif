@@ -1873,7 +1873,10 @@ def test_trace_driver_rejects_waveform_only_session(
             )
         )
         assert response.ok is False
-        assert response.response["error"]["code"] == "INVALID_REQUEST"
+        error = response.response["error"]
+        assert error["code"] == "SESSION_MODE_MISMATCH"
+        assert error["invalid_arg"] == "target.session_id"
+        assert error["available_values"] == ["design", "combined"]
     finally:
         _kill_all(cli_runner)
 
@@ -2163,4 +2166,3 @@ def test_list_load_config_replace_and_append(
         assert missing_validate.response["error"]["code"] == "LIST_NOT_FOUND"
     finally:
         _kill_all(cli_runner)
-
