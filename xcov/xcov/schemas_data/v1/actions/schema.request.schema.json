@@ -45,5 +45,12 @@
     "action",
     "args"
   ],
-  "type": "object"
+  "type": "object",
+  "x-correct-example": {
+    "action": "schema",
+    "api_version": "xcov.v1",
+    "args": {
+      "action": "actions"
+    }
+  }
 }

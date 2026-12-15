@@ -16,6 +16,22 @@
 
 namespace {
 
+void peek_request_fields(const std::string& text, std::string& request_id,
+                         std::string& action) {
+    try {
+        nlohmann::json parsed = nlohmann::json::parse(text);
+        if (!parsed.is_object()) return;
+        if (parsed.contains("request_id") && parsed["request_id"].is_string() &&
+            !parsed["request_id"].get<std::string>().empty()) {
+            request_id = parsed["request_id"].get<std::string>();
+        }
+        if (parsed.contains("action") && parsed["action"].is_string()) {
+            action = parsed["action"].get<std::string>();
+        }
+    } catch (...) {
+    }
+}
+
 std::string read_stream(std::istream& in) {
     std::ostringstream out;
     out << in.rdbuf();
@@ -35,9 +51,12 @@ int run_once(xcov::Dispatcher& dispatcher, const std::string& text, bool json_ou
     std::string action;
     nlohmann::json rsp;
     try {
+        peek_request_fields(text, request_id, action);
         nlohmann::json req = xcov::parse_request(text);
-        request_id = req.value("request_id", std::string("req-unknown"));
-        action = req.value("action", std::string());
+        request_id = req.contains("request_id") && req["request_id"].is_string()
+            ? req["request_id"].get<std::string>() : "req-unknown";
+        action = req.contains("action") && req["action"].is_string()
+            ? req["action"].get<std::string>() : std::string();
         rsp = dispatcher.dispatch(req);
     } catch (const xcov::Error& exc) {
         rsp = xcov::error_response(action, request_id, exc);
@@ -95,16 +114,21 @@ int stdio_loop(xcov::Dispatcher& dispatcher) {
         std::string payload_format = "xout";
         nlohmann::json rsp;
         try {
+            peek_request_fields(text, request_id, action);
             nlohmann::json req = xcov::parse_request(text);
             // Recover the caller's correlation id and action before validation:
             // a schema rejection is a normal action result and must still echo
             // the request id, otherwise a transport that matches responses by
             // id waits until its timeout.
-            request_id = req.value("request_id", std::string("req-unknown"));
-            action = req.value("action", std::string());
+            request_id = req.contains("request_id") && req["request_id"].is_string()
+                ? req["request_id"].get<std::string>() : "req-unknown";
+            action = req.contains("action") && req["action"].is_string()
+                ? req["action"].get<std::string>() : std::string();
             // payload_format is a transport-level hint, not an action argument;
             // strip it before schema validation.
-            payload_format = req.value("payload_format", std::string("xout"));
+            payload_format = req.contains("payload_format") &&
+                    req["payload_format"].is_string()
+                ? req["payload_format"].get<std::string>() : "xout";
             req.erase("payload_format");
             xcov::SchemaCatalog::instance().validate_stdio_request(req);
             if (action == "stdio.quit") {

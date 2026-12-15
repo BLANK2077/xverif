@@ -64,14 +64,40 @@ def parse_request(text: str) -> Json:
     try:
         req = strict_json_loads(text)
     except Exception as exc:
-        raise XcovError("INVALID_JSON", str(exc)) from exc
+        extra: Json = {}
+        cause = str(exc)
+        if isinstance(exc, json.JSONDecodeError):
+            extra["line"] = exc.lineno
+            extra["column"] = exc.colno
+            cause = exc.msg
+        raise XcovError(
+            "INVALID_JSON",
+            "invalid JSON request",
+            path="$",
+            error_layer="schema",
+            expected="valid JSON request object",
+            cause=cause,
+            **extra,
+        ) from exc
     if not isinstance(req, dict):
-        raise XcovError("SCHEMA_INVALID", "request must be a JSON object", path="$")
+        raise XcovError(
+            "SCHEMA_INVALID", "request must be a JSON object", path="$",
+            error_layer="schema", expected="object",
+            received_type=("array" if isinstance(req, list) else type(req).__name__),
+        )
     if req.get("api_version") != API_VERSION:
+        received = req.get("api_version")
+        missing = "api_version" not in req
         raise XcovError(
             "API_VERSION_UNSUPPORTED",
             "api_version must be xcov.v1",
             path="$.api_version",
+            error_layer="schema",
+            expected=API_VERSION,
+            received=received,
+            received_type="missing" if missing else (
+                "string" if isinstance(received, str) else type(received).__name__
+            ),
         )
     validate_action_token(req.get("action"))
     return req
@@ -186,6 +212,16 @@ _SCOPE_METRICS = [("line", "line_pct"), ("toggle", "toggle_pct"), ("branch", "br
 def _render_human_xout(rsp: Json, *, action: str, include_envelope: bool) -> str:
     status = "ok" if rsp["ok"] else "error"
     rid = rsp.get("request_id", "req-unknown")
+    def safe_token(value: Any, fallback: str) -> str:
+        return (
+            value
+            if isinstance(value, str) and value and all(
+                char in _ACTION_TOKEN_CHARS for char in value
+            )
+            else fallback
+        )
+    action = safe_token(action, "error")
+    rid = safe_token(rid, "req-unknown")
     header = f"@xcov.v1 {status} action={action} request_id={rid}" if include_envelope else f"@xcov.{action}.v1"
     lines = [header, ""]
     if not rsp["ok"]:

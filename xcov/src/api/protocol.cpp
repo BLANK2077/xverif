@@ -136,12 +136,22 @@ std::string render_human_xout(const nlohmann::json& rsp,
     std::vector<std::string> lines;
     const bool ok = rsp.value("ok", false);
     const std::string status = ok ? "ok" : "error";
-    const std::string rid = rsp.value("request_id", std::string("req-unknown"));
+    auto safe_token = [](const std::string& value, const std::string& fallback) {
+        if (value.empty()) return fallback;
+        for (char ch : value) {
+            if (ch == '\n' || ch == '\r' || ch == ' ' || ch == '\t' ||
+                ch == '\0') return fallback;
+        }
+        return value;
+    };
+    const std::string rid = safe_token(
+        rsp.value("request_id", std::string("req-unknown")), "req-unknown");
+    const std::string header_action = safe_token(action, "error");
     if (include_envelope) {
-        lines.push_back("@xcov.v1 " + status + " action=" + action +
+        lines.push_back("@xcov.v1 " + status + " action=" + header_action +
                         " request_id=" + rid);
     } else {
-        lines.push_back("@xcov." + action + ".v1");
+        lines.push_back("@xcov." + header_action + ".v1");
     }
     lines.push_back("");
     if (!ok) {
@@ -289,15 +299,53 @@ nlohmann::json parse_request(const std::string& text) {
     try {
         req = nlohmann::json::parse(text);
     } catch (const std::exception& exc) {
-        throw Error("INVALID_JSON", exc.what());
+        std::string message = exc.what();
+        const size_t pos = message.find("parse error at ");
+        if (pos != std::string::npos) message = message.substr(pos);
+        const size_t last_read = message.find("last read:");
+        if (last_read != std::string::npos) {
+            message = message.substr(0, last_read);
+            while (!message.empty() &&
+                   (message.back() == ' ' || message.back() == ';'))
+                message.pop_back();
+        }
+        long long line = 0;
+        long long column = 0;
+        const size_t line_pos = message.find("line ");
+        if (line_pos != std::string::npos) {
+            line = std::strtoll(message.c_str() + line_pos + 5, nullptr, 10);
+        }
+        const size_t column_pos = message.find("column ");
+        if (column_pos != std::string::npos) {
+            column = std::strtoll(message.c_str() + column_pos + 7, nullptr, 10);
+        }
+        std::string cause = message;
+        const size_t colon = cause.find(": ");
+        if (colon != std::string::npos) cause = cause.substr(colon + 2);
+        nlohmann::json detail = {
+            {"path", "$"},
+            {"error_layer", "schema"},
+            {"expected", "valid JSON request object"},
+            {"cause", cause}};
+        if (line > 0) detail["line"] = line;
+        if (column > 0) detail["column"] = column;
+        throw Error("INVALID_JSON", "invalid JSON request", detail);
     }
     if (!req.is_object()) {
         throw Error("SCHEMA_INVALID", "request must be a JSON object",
-                    {{"path", "$"}});
+                    {{"path", "$"},
+                     {"error_layer", "schema"},
+                     {"expected", "object"},
+                     {"received_type", req.is_array() ? "array" : req.type_name()}});
     }
-    if (req.value("api_version", std::string()) != kApiVersion) {
+    if (!req.contains("api_version") || !req["api_version"].is_string() ||
+        req["api_version"].get<std::string>() != kApiVersion) {
+        const bool missing = !req.contains("api_version");
         throw Error("API_VERSION_UNSUPPORTED", "api_version must be xcov.v1",
-                    {{"path", "$.api_version"}});
+                    {{"path", "$.api_version"},
+                     {"error_layer", "schema"},
+                     {"expected", kApiVersion},
+                     {"received_type", missing ? "missing" : req["api_version"].type_name()}});
     }
     validate_action_token(req.contains("action") ? req.at("action") : nlohmann::json());
     return req;
@@ -307,7 +355,10 @@ std::string validate_action_token(const nlohmann::json& action) {
     if (!action.is_string()) {
         throw Error("SCHEMA_INVALID",
                     "action must be a non-empty header-safe token using [A-Za-z0-9_.-]",
-                    {{"path", "$.action"}});
+                    {{"path", "$.action"},
+                     {"error_layer", "schema"},
+                     {"expected", "non-empty action string"},
+                     {"received_type", action.is_null() ? "missing" : action.type_name()}});
     }
     const std::string text = action.get<std::string>();
     if (text.empty() ||

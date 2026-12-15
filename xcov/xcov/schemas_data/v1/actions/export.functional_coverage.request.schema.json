@@ -64,5 +64,17 @@
     "target",
     "args"
   ],
-  "type": "object"
+  "type": "object",
+  "x-correct-example": {
+    "action": "export.functional_coverage",
+    "api_version": "xcov.v1",
+    "args": {
+      "output": {
+        "path": "export.json"
+      }
+    },
+    "target": {
+      "session_id": "cov0"
+    }
+  }
 }

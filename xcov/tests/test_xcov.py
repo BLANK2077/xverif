@@ -278,7 +278,7 @@ def test_request_cannot_select_native_response_format(tmp_path):
     assert proc.returncode == 1, proc.stderr + proc.stdout
     rsp = json.loads(proc.stdout)
     assert rsp["error"]["code"] == "SCHEMA_INVALID"
-    assert rsp["error"]["detail.path"] == "$"
+    assert rsp["error"]["detail.path"] == "$.output"
 
 
 def test_invalid_json_uses_the_strict_public_error_envelope(tmp_path):
@@ -344,7 +344,7 @@ def test_header_unsafe_action_returns_canonical_error_xout_without_traceback(
 
     assert proc.returncode == 1
     assert proc.stderr == ""
-    assert proc.stdout.startswith("@xcov.v1 error action=error request_id=req-unknown\n")
+    assert proc.stdout.startswith("@xcov.v1 error action=error request_id=unsafe-action\n")
     assert "code: SCHEMA_INVALID" in proc.stdout
     assert "detail.path: $.action" in proc.stdout
 
@@ -385,7 +385,10 @@ def test_session_open_rejects_changed_vdb_run_manifest_without_opening_backend(t
 
     assert rsp["ok"] is False
     assert rsp["error"]["code"] == "RESOURCE_PROVENANCE_MISMATCH"
-    assert set(rsp["error"]) == {"code", "message"}
+    assert rsp["error"]["code"] == "RESOURCE_PROVENANCE_MISMATCH"
+    assert rsp["error"]["message"]
+    assert rsp["error"]["error_layer"] == "handler"
+    assert rsp["error"]["recoverable"] is True
     assert dispatcher.sessions.sessions == {}
 
 
@@ -771,7 +774,7 @@ def test_session_open_rejects_retired_backend_and_lifecycle_args(retired_arg):
 
     assert rsp["ok"] is False
     assert rsp["error"]["code"] == "SCHEMA_INVALID"
-    assert rsp["error"]["detail.path"] == "$.args"
+    assert rsp["error"]["detail.path"] == f"$.args.{retired_arg}"
 
 
 def test_duplicate_session_name_fails_before_manifest_or_backend_work(tmp_path):
@@ -1302,17 +1305,17 @@ def test_functional_summary_rejects_redundant_levels_selector():
 
     assert rsp["ok"] is False
     assert rsp["error"]["code"] == "SCHEMA_INVALID"
-    assert rsp["error"]["detail.path"] == "$.args"
+    assert rsp["error"]["detail.path"] == "$.args.levels"
 
 
 @pytest.mark.parametrize(
     "action,args,path",
     [
-        ("metrics.list", {"test": "t0"}, "$.args"),
-        ("scope.summary", {"test": "t0"}, "$.args"),
-        ("code_coverage.summary", {"test": "t0"}, "$.args"),
-        ("functional_coverage.summary", {"test": "t0"}, "$.args"),
-        ("assert.summary", {"test": "t0"}, "$.args"),
+        ("metrics.list", {"test": "t0"}, "$.args.test"),
+        ("scope.summary", {"test": "t0"}, "$.args.test"),
+        ("code_coverage.summary", {"test": "t0"}, "$.args.test"),
+        ("functional_coverage.summary", {"test": "t0"}, "$.args.test"),
+        ("assert.summary", {"test": "t0"}, "$.args.test"),
         ("code_coverage.summary", {"group_by": "source_file"}, "$.args.group_by"),
         ("code_coverage.summary", {"group_by": "type"}, "$.args.group_by"),
         ("functional_coverage.summary", {"group_by": "bin"}, "$.args.group_by"),
@@ -1352,7 +1355,7 @@ def test_summary_contract_rejects_dimensions_absent_from_fixed_urg_summary(
         (
             "scope.children",
             {"sort": {"order": "desc"}},
-            "$.args.sort",
+            "$.args.sort.by",
         ),
     ],
 )
@@ -1418,7 +1421,7 @@ def test_export_output_is_required_by_schema_before_handler_execution():
     })
     assert rsp["ok"] is False
     assert rsp["error"]["code"] == "SCHEMA_INVALID"
-    assert rsp["error"]["detail.path"] == "$.args"
+    assert rsp["error"]["detail.path"] == "$.args.scopes"
 
 
 def test_new_urg_alignment_actions_are_in_schema_and_actions():
@@ -1628,7 +1631,7 @@ def test_top_level_limits_are_rejected_before_dispatch():
     })
     assert rsp["ok"] is False
     assert rsp["error"]["code"] == "SCHEMA_INVALID"
-    assert rsp["error"]["detail.path"] == "$"
+    assert rsp["error"]["detail.path"] == "$.limits"
 
 
 
@@ -2307,7 +2310,7 @@ def test_stdio_uses_only_request_id_and_rejects_id_alias():
     assert "id" not in out[1]
     assert out[1]["ok"] is False
     assert out[1]["json"]["error"]["code"] == "SCHEMA_INVALID"
-    assert out[1]["json"]["error"]["detail.path"] == "$"
+    assert out[1]["json"]["error"]["detail.path"] == "$.id"
 
 
 def test_stdio_quit_uses_a_separate_strict_control_envelope():
@@ -2997,4 +3000,3 @@ def test_scope_actions_default_to_top_and_report_missing_scope():
     })
     assert missing["ok"] is False
     assert missing["error"]["code"] == "SCOPE_NOT_FOUND"
-

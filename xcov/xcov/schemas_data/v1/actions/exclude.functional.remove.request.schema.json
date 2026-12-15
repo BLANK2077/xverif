@@ -84,5 +84,22 @@
     "target",
     "args"
   ],
-  "type": "object"
+  "type": "object",
+  "x-correct-example": {
+    "action": "exclude.functional.remove",
+    "api_version": "xcov.v1",
+    "args": {
+      "items": [
+        {
+          "covergroup": "example",
+          "scope": "top",
+          "target_kind": "covergroup"
+        }
+      ],
+      "test": "merged"
+    },
+    "target": {
+      "session_id": "cov0"
+    }
+  }
 }

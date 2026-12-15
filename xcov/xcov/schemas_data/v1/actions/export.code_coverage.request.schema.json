@@ -86,5 +86,20 @@
     "target",
     "args"
   ],
-  "type": "object"
+  "type": "object",
+  "x-correct-example": {
+    "action": "export.code_coverage",
+    "api_version": "xcov.v1",
+    "args": {
+      "output": {
+        "path": "export.json"
+      },
+      "scopes": [
+        "example"
+      ]
+    },
+    "target": {
+      "session_id": "cov0"
+    }
+  }
 }

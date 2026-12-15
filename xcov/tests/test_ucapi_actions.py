@@ -491,8 +491,8 @@ def test_metrics_list_zero_and_synthetic_scope_semantics(loop):
         assert key in response["summary"], response["summary"]
 
     unknown = loop.call("metrics.list", {"scope": "top.no_such_scope"})
-    assert unknown["ok"], unknown
-    assert unknown["data"]["items"] == []
+    assert not unknown["ok"], unknown
+    assert unknown["error"]["code"] == "SCOPE_NOT_FOUND", unknown
 
     synthetic = loop.call("metrics.list", {"scope": "top.u_core0.g_pipe"})
     assert synthetic["ok"], synthetic
@@ -3178,4 +3178,3 @@ def test_stdio_loop_ready_echoes_environment_fingerprint():
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait(timeout=10)
-

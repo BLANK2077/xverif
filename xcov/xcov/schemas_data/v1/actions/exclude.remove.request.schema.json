@@ -17,6 +17,7 @@
             "type": "string"
           },
           "maxItems": 10000,
+          "minItems": 1,
           "type": "array"
         },
         "test": {
@@ -51,5 +52,15 @@
     "target",
     "args"
   ],
-  "type": "object"
+  "type": "object",
+  "x-correct-example": {
+    "action": "exclude.remove",
+    "api_version": "xcov.v1",
+    "args": {
+      "test": "merged"
+    },
+    "target": {
+      "session_id": "cov0"
+    }
+  }
 }

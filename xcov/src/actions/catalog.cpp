@@ -49,7 +49,38 @@ const ActionContract& ActionCatalog::get(const std::string& name) const {
                                return item.name == name;
                            });
     if (it == actions_.end()) {
-        throw Error("UNKNOWN_ACTION", "unknown action", {{"action", name}});
+        auto distance = [](const std::string& a, const std::string& b) {
+            std::vector<int> prev(b.size() + 1), cur(b.size() + 1);
+            for (size_t j = 0; j <= b.size(); ++j) prev[j] = static_cast<int>(j);
+            for (size_t i = 1; i <= a.size(); ++i) {
+                cur[0] = static_cast<int>(i);
+                for (size_t j = 1; j <= b.size(); ++j) {
+                    int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                    cur[j] = std::min({prev[j] + 1, cur[j - 1] + 1,
+                                       prev[j - 1] + cost});
+                }
+                prev = cur;
+            }
+            return prev.back();
+        };
+        std::vector<std::string> names;
+        for (const auto& item : actions_) names.push_back(item.name);
+        std::sort(names.begin(), names.end());
+        std::string suggestion;
+        int best_distance = 4;
+        for (const auto& candidate : names) {
+            const int d = distance(name, candidate);
+            if (d < best_distance) {
+                best_distance = d;
+                suggestion = candidate;
+            }
+        }
+        nlohmann::json detail = {{"action", name},
+                                 {"next_actions",
+                                  nlohmann::json::array(
+                                      {"Call actions to list all supported action names."})}};
+        if (!suggestion.empty()) detail["did_you_mean"] = suggestion;
+        throw Error("UNKNOWN_ACTION", "unknown action", detail);
     }
     return *it;
 }

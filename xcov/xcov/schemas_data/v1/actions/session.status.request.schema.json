@@ -37,5 +37,12 @@
     "action",
     "target"
   ],
-  "type": "object"
+  "type": "object",
+  "x-correct-example": {
+    "action": "session.status",
+    "api_version": "xcov.v1",
+    "target": {
+      "session_id": "cov0"
+    }
+  }
 }

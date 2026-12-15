@@ -222,10 +222,26 @@
         "error": {
           "additionalProperties": false,
           "properties": {
+            "available_values": {
+              "items": {
+                "maxLength": 65536,
+                "type": "string"
+              },
+              "maxItems": 100000,
+              "type": "array"
+            },
+            "cause_code": {
+              "maxLength": 65536,
+              "minLength": 1,
+              "type": "string"
+            },
             "code": {
               "maxLength": 65536,
               "minLength": 1,
               "type": "string"
+            },
+            "correct_example": {
+              "x-json-value": true
             },
             "detail.actual_type": {
               "maxLength": 65536,
@@ -251,10 +267,22 @@
               "maxLength": 65536,
               "type": "string"
             },
+            "detail.attempted_entries": {
+              "minimum": 0,
+              "type": "integer"
+            },
             "detail.attribute": {
               "maxLength": 65536,
               "minLength": 1,
               "type": "string"
+            },
+            "detail.available_values": {
+              "items": {
+                "maxLength": 65536,
+                "type": "string"
+              },
+              "maxItems": 100000,
+              "type": "array"
             },
             "detail.backend_type": {
               "maxLength": 65536,
@@ -267,6 +295,11 @@
             },
             "detail.cause": {
               "maxLength": 65536,
+              "type": "string"
+            },
+            "detail.cause_code": {
+              "maxLength": 65536,
+              "minLength": 1,
               "type": "string"
             },
             "detail.cause_message": {
@@ -282,6 +315,13 @@
               "maxLength": 65536,
               "minLength": 1,
               "type": "string"
+            },
+            "detail.column": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "detail.correct_example": {
+              "x-json-value": true
             },
             "detail.coverable": {
               "minimum": 0,
@@ -301,9 +341,19 @@
               "minimum": 0,
               "type": "integer"
             },
+            "detail.covergroup": {
+              "maxLength": 65536,
+              "minLength": 1,
+              "type": "string"
+            },
             "detail.declared": {
               "minimum": 0,
               "type": "integer"
+            },
+            "detail.did_you_mean": {
+              "maxLength": 65536,
+              "minLength": 1,
+              "type": "string"
             },
             "detail.empty": {
               "items": {
@@ -413,6 +463,11 @@
               },
               "type": "object"
             },
+            "detail.failed_ref": {
+              "maxLength": 65536,
+              "minLength": 1,
+              "type": "string"
+            },
             "detail.failure": {
               "additionalProperties": false,
               "properties": {
@@ -459,6 +514,16 @@
               "type": "string"
             },
             "detail.group_by": {
+              "maxLength": 65536,
+              "minLength": 1,
+              "type": "string"
+            },
+            "detail.invalid_arg": {
+              "maxLength": 65536,
+              "minLength": 1,
+              "type": "string"
+            },
+            "detail.item": {
               "maxLength": 65536,
               "minLength": 1,
               "type": "string"
@@ -516,6 +581,32 @@
               "maxItems": 100000,
               "type": "array"
             },
+            "detail.missing_name": {
+              "maxLength": 65536,
+              "minLength": 1,
+              "type": "string"
+            },
+            "detail.missing_resource": {
+              "maxLength": 65536,
+              "minLength": 1,
+              "type": "string"
+            },
+            "detail.mutually_exclusive": {
+              "items": {
+                "maxLength": 65536,
+                "type": "string"
+              },
+              "maxItems": 100000,
+              "type": "array"
+            },
+            "detail.next_actions": {
+              "items": {
+                "maxLength": 65536,
+                "type": "string"
+              },
+              "maxItems": 100000,
+              "type": "array"
+            },
             "detail.object_type": {
               "maxLength": 65536,
               "minLength": 1,
@@ -530,6 +621,10 @@
               "maxLength": 65536,
               "minLength": 1,
               "type": "string"
+            },
+            "detail.owned_count": {
+              "minimum": 0,
+              "type": "integer"
             },
             "detail.parse_error": {
               "maxLength": 65536,
@@ -553,6 +648,22 @@
               "maxLength": 65536,
               "minLength": 1,
               "type": "string"
+            },
+            "detail.received": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            },
+            "detail.received_type": {
+              "maxLength": 65536,
+              "minLength": 1,
+              "type": "string"
+            },
+            "detail.recoverable": {
+              "type": "boolean"
             },
             "detail.registry_action": {
               "maxLength": 65536,
@@ -590,6 +701,43 @@
               "minLength": 1,
               "type": "string"
             },
+            "detail.required_any_of": {
+              "items": {
+                "maxLength": 65536,
+                "type": "string"
+              },
+              "maxItems": 100000,
+              "type": "array"
+            },
+            "detail.requires": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "then": {
+                    "maxLength": 65536,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "when": {
+                    "maxLength": 65536,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "when",
+                  "then"
+                ],
+                "type": "object"
+              },
+              "maxItems": 100000,
+              "type": "array"
+            },
+            "detail.resolved_path": {
+              "maxLength": 65536,
+              "minLength": 1,
+              "type": "string"
+            },
             "detail.resource_count": {
               "minimum": 0,
               "type": "integer"
@@ -617,6 +765,10 @@
             "detail.row_index": {
               "minimum": 0,
               "type": "integer"
+            },
+            "detail.schema_path": {
+              "maxLength": 65536,
+              "type": "string"
             },
             "detail.scope": {
               "maxLength": 65536,
@@ -660,6 +812,9 @@
               "maxLength": 65536,
               "type": "string"
             },
+            "detail.strict_covered_target": {
+              "type": "boolean"
+            },
             "detail.successful_count": {
               "minimum": 0,
               "type": "integer"
@@ -669,6 +824,11 @@
               "type": "integer"
             },
             "detail.supported": {
+              "maxLength": 65536,
+              "minLength": 1,
+              "type": "string"
+            },
+            "detail.target_kind": {
               "maxLength": 65536,
               "minLength": 1,
               "type": "string"
@@ -870,7 +1030,104 @@
               "minLength": 1,
               "type": "string"
             },
+            "did_you_mean": {
+              "maxLength": 65536,
+              "minLength": 1,
+              "type": "string"
+            },
+            "error_layer": {
+              "maxLength": 65536,
+              "minLength": 1,
+              "type": "string"
+            },
+            "expected": {
+              "maxLength": 65536,
+              "type": "string"
+            },
+            "invalid_arg": {
+              "maxLength": 65536,
+              "minLength": 1,
+              "type": "string"
+            },
             "message": {
+              "maxLength": 65536,
+              "type": "string"
+            },
+            "missing_name": {
+              "maxLength": 65536,
+              "minLength": 1,
+              "type": "string"
+            },
+            "missing_resource": {
+              "maxLength": 65536,
+              "minLength": 1,
+              "type": "string"
+            },
+            "mutually_exclusive": {
+              "items": {
+                "maxLength": 65536,
+                "type": "string"
+              },
+              "maxItems": 100000,
+              "type": "array"
+            },
+            "next_actions": {
+              "items": {
+                "maxLength": 65536,
+                "type": "string"
+              },
+              "maxItems": 100000,
+              "type": "array"
+            },
+            "received": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            },
+            "received_type": {
+              "maxLength": 65536,
+              "minLength": 1,
+              "type": "string"
+            },
+            "recoverable": {
+              "type": "boolean"
+            },
+            "required_any_of": {
+              "items": {
+                "maxLength": 65536,
+                "type": "string"
+              },
+              "maxItems": 100000,
+              "type": "array"
+            },
+            "requires": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "then": {
+                    "maxLength": 65536,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "when": {
+                    "maxLength": 65536,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "when",
+                  "then"
+                ],
+                "type": "object"
+              },
+              "maxItems": 100000,
+              "type": "array"
+            },
+            "schema_path": {
               "maxLength": 65536,
               "type": "string"
             }

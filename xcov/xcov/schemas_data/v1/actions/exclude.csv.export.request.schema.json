@@ -19,6 +19,9 @@
           "type": "string"
         }
       },
+      "required": [
+        "directory"
+      ],
       "type": "object"
     },
     "request_id": {
@@ -44,7 +47,18 @@
   "required": [
     "api_version",
     "action",
-    "target"
+    "target",
+    "args"
   ],
-  "type": "object"
+  "type": "object",
+  "x-correct-example": {
+    "action": "exclude.csv.export",
+    "api_version": "xcov.v1",
+    "args": {
+      "directory": "csv"
+    },
+    "target": {
+      "session_id": "cov0"
+    }
+  }
 }

@@ -11,7 +11,8 @@ from .errors import XcovError, error_response
 from .logging import (log_action_event, log_transport_event,
                       request_summary_for_log, response_summary_for_log)
 from .limits import MAX_REQUEST_BYTES, enforce_request_budget
-from .protocol import json_dumps, parse_request, render_transport_xout, render_xout
+from .protocol import (json_dumps, parse_request, render_transport_xout,
+                       render_xout, strict_json_loads)
 from .schemas import validate_response, validate_stdio_request
 
 Json = Dict[str, Any]
@@ -41,14 +42,30 @@ def _emit(rsp: Json, *, json_output: bool) -> None:
         _protocol_write(render_xout(rsp))
 
 
+def _peek_request_fields(text: str) -> tuple[str, str]:
+    try:
+        parsed = strict_json_loads(text)
+    except Exception:
+        return "req-unknown", ""
+    if not isinstance(parsed, dict):
+        return "req-unknown", ""
+    rid = parsed.get("request_id")
+    action = parsed.get("action")
+    return (
+        rid if isinstance(rid, str) and rid else "req-unknown",
+        action if isinstance(action, str) else "",
+    )
+
+
 def run_once(text: str, dispatcher: Dispatcher, *, json_output: bool = False) -> int:
     try:
         enforce_request_budget(text)
         req = parse_request(text)
     except XcovError as exc:
-        req = {"request_id": "req-unknown", "action": ""}
-        rsp = error_response("", "req-unknown", exc.code, exc.message, **exc.detail)
-        validate_response("", rsp)
+        rid, action = _peek_request_fields(text)
+        req = {"request_id": rid, "action": action}
+        rsp = error_response(action, rid, exc.code, exc.message, **exc.detail)
+        validate_response(action, rsp)
         log_action_event("public", "adhoc", "", "parse_failed", False, 0,
                          {"error": rsp.get("error")})
         _emit(rsp, json_output=json_output)
@@ -138,6 +155,11 @@ def stdio_loop(dispatcher: Dispatcher) -> int:
             )
             raw_action = req.get("action")
             action = raw_action if isinstance(raw_action, str) else ""
+            if action == "" and not req:
+                peek_rid, peek_action = _peek_request_fields(line)
+                if rid == "req-unknown":
+                    rid = peek_rid
+                action = peek_action
             req = {"request_id": rid, "action": action}
             rsp = error_response(action, rid, exc.code, exc.message, **exc.detail)
             validate_response(action, rsp)

@@ -92,7 +92,24 @@ nlohmann::json Dispatcher::dispatch(const nlohmann::json& req) {
         SchemaCatalog::instance().validate_response(action, rsp);
         return rsp;
     } catch (const Error& exc) {
-        nlohmann::json rsp = error_response(action, req.value("request_id", "req-unknown"), exc);
+        const std::string rid = req.is_object() && req.contains("request_id") &&
+                                        req["request_id"].is_string()
+                                    ? req["request_id"].get<std::string>()
+                                    : "req-unknown";
+        nlohmann::json detail = exc.detail().is_object()
+            ? exc.detail() : nlohmann::json::object();
+        if (!detail.contains("correct_example") && !action.empty() &&
+            SchemaCatalog::instance().has_action(action)) {
+            const auto& request_schema =
+                SchemaCatalog::instance().request_schema(action);
+            if (request_schema.is_object() &&
+                request_schema.contains("x-correct-example")) {
+                detail["correct_example"] =
+                    request_schema["x-correct-example"];
+            }
+        }
+        Error enriched(exc.code(), exc.message(), detail);
+        nlohmann::json rsp = error_response(action, rid, enriched);
         try {
             SchemaCatalog::instance().validate_response(action, rsp);
         } catch (const Error& secondary) {
@@ -100,12 +117,28 @@ nlohmann::json Dispatcher::dispatch(const nlohmann::json& req) {
                 std::fprintf(stderr, "error rsp invalid: %s\nrsp=%s\n",
                              secondary.message().c_str(), rsp.dump().c_str());
             }
+            nlohmann::json fallback = error_response(
+                action, rid,
+                Error("INTERNAL_ERROR",
+                      "error response failed response schema validation",
+                      {{"error_layer", "internal"},
+                       {"recoverable", false},
+                       {"cause_code", "ERROR_RESPONSE_SCHEMA_INVALID"}}));
+            try {
+                SchemaCatalog::instance().validate_response(action, fallback);
+            } catch (const Error&) {
+            }
+            return fallback;
         }
         (void)elapsed_ms(start);
         return rsp;
     } catch (const std::exception& exc) {
+        const std::string rid = req.is_object() && req.contains("request_id") &&
+                                        req["request_id"].is_string()
+                                    ? req["request_id"].get<std::string>()
+                                    : "req-unknown";
         nlohmann::json rsp = error_response(
-            action, req.value("request_id", "req-unknown"),
+            action, rid,
             Error("INTERNAL_ERROR", exc.what()));
         return rsp;
     }
@@ -179,10 +212,39 @@ nlohmann::json Dispatcher::action_schema(const nlohmann::json& req) {
                     {{"path", "$.args.kind"}});
     }
     const SchemaCatalog& catalog = SchemaCatalog::instance();
-    if (!catalog.has_action(action)) {
-        throw Error("UNKNOWN_ACTION", "schema action not found",
-                    {{"requested_action", action}});
-    }
+        if (!catalog.has_action(action)) {
+            auto distance = [](const std::string& a, const std::string& b) {
+                std::vector<int> prev(b.size() + 1), cur(b.size() + 1);
+                for (size_t j = 0; j <= b.size(); ++j) prev[j] = static_cast<int>(j);
+                for (size_t i = 1; i <= a.size(); ++i) {
+                    cur[0] = static_cast<int>(i);
+                    for (size_t j = 1; j <= b.size(); ++j) {
+                        int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                        cur[j] = std::min({prev[j] + 1, cur[j - 1] + 1,
+                                           prev[j - 1] + cost});
+                    }
+                    prev = cur;
+                }
+                return prev.back();
+            };
+            std::vector<std::string> names = catalog.action_names();
+            std::sort(names.begin(), names.end());
+            std::string suggestion;
+            int best_distance = 4;
+            for (const auto& candidate : names) {
+                const int d = distance(action, candidate);
+                if (d < best_distance) {
+                    best_distance = d;
+                    suggestion = candidate;
+                }
+            }
+            nlohmann::json detail = {{"requested_action", action},
+                                     {"next_actions", nlohmann::json::array(
+                                         {"Call actions to list all supported action names."})}};
+            if (!suggestion.empty()) detail["did_you_mean"] = suggestion;
+            throw Error("UNKNOWN_ACTION", "schema action not found",
+                        detail);
+        }
     const nlohmann::json& schema =
         kind == "request" ? catalog.request_schema(action)
                           : catalog.response_schema(action);
@@ -755,6 +817,9 @@ nlohmann::json Dispatcher::action_scope(const nlohmann::json& req) {
                         selected.push_back(child);
                     }
                 }
+            } else {
+                throw Error("SCOPE_NOT_FOUND", "coverage scope not found",
+                            {{"scope", scope}, {"path", "$.args.scope"}});
             }
         } else {
             for (const auto& name : sess.backend->top_scopes()) {
@@ -1104,6 +1169,10 @@ nlohmann::json Dispatcher::action_assert(const nlohmann::json& req) {
     const std::string action = req.value("action", std::string());
     const nlohmann::json args = req.value("args", nlohmann::json::object());
     const std::string scope_filter = args.value("scope", std::string());
+    if (!scope_filter.empty() && sess.backend->find_scope(scope_filter) == nullptr) {
+        throw Error("SCOPE_NOT_FOUND", "coverage scope not found",
+                    {{"scope", scope_filter}, {"path", "$.args.scope"}});
+    }
     const auto& assertion_rows = sess.backend->assertions();
     std::vector<const UcapiBackend::AssertionRow*> matched;
     matched.reserve(assertion_rows.size());
@@ -2047,7 +2116,11 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
     if (action == "exclude.unload_all") {
         if (!args.value("confirm", false)) {
             throw Error("CONFIRMATION_REQUIRED",
-                        "exclude.unload_all requires confirm=true");
+                        "exclude.unload_all requires confirm=true",
+                        {{"path", "$.args.confirm"},
+                         {"expected", "true"},
+                         {"next_actions", nlohmann::json::array(
+                             {"Set args.confirm=true to unload all exclusions."})}});
         }
         const std::size_t before = sess.exclusion_records.size();
         sess.backend->unload_exclusions();
@@ -2084,7 +2157,10 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
         if (!refs.empty()) {
             throw Error("SCHEMA_INVALID",
                         "refs and exports are mutually exclusive",
-                        {{"path", "$.args.coverage_refs"}});
+                        {{"path", "$.args.coverage_refs"},
+                         {"expected", "provide only one of coverage_refs or exports"},
+                         {"mutually_exclusive",
+                          nlohmann::json::array({"args.coverage_refs", "args.exports"})}});
         }
         nlohmann::json synthesized = nlohmann::json::array();
         for (const auto& export_entry : args.at("exports")) {
@@ -2191,6 +2267,30 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
             }
         }
         refs = std::move(synthesized);
+    }
+    if (adding && refs.empty()) {
+        throw Error(
+            "SCHEMA_INVALID",
+            "exclude.add requires at least one coverage_ref or exports item",
+            {{"path", "$.args.coverage_refs"},
+             {"expected", "non-empty coverage_refs or exports"},
+             {"required_any_of",
+              nlohmann::json::array({"args.coverage_refs", "args.exports"})}});
+    }
+    if (!adding && refs.empty()) {
+        throw Error(
+            "SCHEMA_INVALID",
+            "exclude.remove requires a non-empty coverage_refs array",
+            {{"path", "$.args.coverage_refs"},
+             {"expected", "non-empty coverage_refs array"}});
+    }
+    if (args.contains("exports") && !args.at("exports").is_null() &&
+        args.at("exports").is_array() && args.at("exports").empty() && adding) {
+        throw Error(
+            "SCHEMA_INVALID",
+            "exclude.add exports must contain at least one item",
+            {{"path", "$.args.exports"},
+             {"expected", "non-empty exports array"}});
     }
     // A refs/exports request is atomic: if any item fails, no earlier item
     // may remain applied and no reason record may leak into CSV/EL export.
@@ -3621,6 +3721,33 @@ nlohmann::json Dispatcher::action_exclude_container(const nlohmann::json& req) {
         throw Error("SCHEMA_INVALID", "items is required",
                     {{"path", "$.args.items"}});
     }
+    if (!instance_action) {
+        std::size_t item_index = 0;
+        for (const auto& item : args.at("items")) {
+            const std::string target_kind = item.value("target_kind", std::string());
+            const std::string selected = item.value("item", std::string());
+            const std::string scope = item.value("scope", std::string());
+            if (target_kind == "covergroup" && !selected.empty()) {
+                throw Error(
+                    "SCHEMA_INVALID", "covergroup item must be empty",
+                    {{"path", "$.args.items[" + std::to_string(item_index) + "].item"}});
+            }
+            if ((target_kind == "coverpoint" || target_kind == "cross") &&
+                selected.empty()) {
+                throw Error(
+                    "SCHEMA_INVALID",
+                    target_kind + " item is required",
+                    {{"path", "$.args.items[" + std::to_string(item_index) + "].item"}});
+            }
+            if (adding && sess.backend->find_scope(scope) == nullptr) {
+                throw Error(
+                    "SCOPE_NOT_FOUND", "functional scope was not found",
+                    {{"scope", scope},
+                     {"path", "$.args.items[" + std::to_string(item_index) + "].scope"}});
+            }
+            ++item_index;
+        }
+    }
     // Container writes are transactional: a later item/ownership failure
     // must not leave earlier items applied.
     TempBaselineGuard baseline_guard("xcov-container-");
@@ -3829,7 +3956,12 @@ nlohmann::json Dispatcher::action_exclude_container(const nlohmann::json& req) {
     }
     if (!adding && instance_action && remove_matches == 0) {
         throw Error("EXCLUSION_NOT_OWNED",
-                    "no recorded instance exclusions own the requested roots");
+                    "no recorded instance exclusions own the requested roots",
+                    {{"path", "$.args.items"},
+                     {"owned_count", 0},
+                     {"next_actions", nlohmann::json::array({
+                         "Call metrics.list or scope summary to verify existing scopes.",
+                         "Only remove instance exclusions recorded by this session."})}});
     }
     if (records_changed) sess.mark_reason_mutation();
     } catch (...) {
@@ -3874,6 +4006,11 @@ nlohmann::json Dispatcher::action_csv_validate(const nlohmann::json& req) {
     const std::string directory = args.value("directory", std::string());
     if (directory.empty()) {
         throw Error("SCHEMA_INVALID", "directory is required",
+                    {{"path", "$.args.directory"}});
+    }
+    if (!file_exists(directory)) {
+        throw Error("EXCLUSION_CSV_NOT_FOUND",
+                    "exclusion CSV directory not found",
                     {{"path", "$.args.directory"}});
     }
     nlohmann::json items = nlohmann::json::array();
@@ -4221,6 +4358,15 @@ nlohmann::json Dispatcher::action_csv_format(const nlohmann::json& req) {
     const std::string directory = args.value("directory", std::string());
     const bool write = args.value("write", false);
     nlohmann::json items = nlohmann::json::array();
+    if (directory.empty()) {
+        throw Error("SCHEMA_INVALID", "directory is required",
+                    {{"path", "$.args.directory"}});
+    }
+    if (!file_exists(directory)) {
+        throw Error("EXCLUSION_CSV_NOT_FOUND",
+                    "exclusion CSV directory not found",
+                    {{"path", "$.args.directory"}});
+    }
     if (!directory.empty()) {
         const std::map<std::string, CsvDocument> validated =
             load_validated_csv_directory(directory, false);
@@ -4275,6 +4421,10 @@ nlohmann::json Dispatcher::action_metrics_list(const nlohmann::json& req) {
     const nlohmann::json args = req.value("args", nlohmann::json::object());
     const std::string scope_filter = args.value("scope", std::string());
     // Python aggregates only the roots of its per-scope metric map. In this
+    if (!scope_filter.empty() && sess.backend->find_scope(scope_filter) == nullptr) {
+        throw Error("SCOPE_NOT_FOUND", "coverage scope not found",
+                    {{"scope", scope_filter}, {"path", "$.args.scope"}});
+    }
     // backend the equivalent source is the deep (subtree) aggregate of a real
     // scope: synthetic generate levels have no metrics of their own, and an
     // unknown name simply contributes nothing.

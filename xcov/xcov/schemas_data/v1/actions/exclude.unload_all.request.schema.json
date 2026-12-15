@@ -48,5 +48,16 @@
     "target",
     "args"
   ],
-  "type": "object"
+  "type": "object",
+  "x-correct-example": {
+    "action": "exclude.unload_all",
+    "api_version": "xcov.v1",
+    "args": {
+      "confirm": true,
+      "test": "merged"
+    },
+    "target": {
+      "session_id": "cov0"
+    }
+  }
 }
