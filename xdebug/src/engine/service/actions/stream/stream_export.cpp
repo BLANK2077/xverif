@@ -11,6 +11,7 @@
 #endif
 #include "core/output/completeness.h"
 #include "core/npi/time_contract.h"
+#include "stream_time_range.h"
 
 #include "npi_fsdb.h"
 #include "npi_L1.h"
@@ -81,9 +82,10 @@ std::string code_for_stream_error(const std::string& message, const std::string&
         ? "VALUE_FORMAT_INVALID"
         : default_code;
 }
-Json stream_time_error(const std::string& message) {
+Json stream_time_error(const std::string& message,
+                       const std::string& invalid_arg = "args.time_range") {
     return err("INVALID_TIME", message,
-               {{"invalid_arg", "args.time_range"},
+               {{"invalid_arg", invalid_arg},
                 {"expected", "args.time_range.begin/end time strings such as 0ns and 100ns"},
                 {"correct_example", stream_export_example()},
                 {"example_note", "Example only; omit time_range for full waveform or use begin/end strings with units."},
@@ -204,8 +206,21 @@ public:
                  {"expected", "time_range with begin and/or end"},
                  {"correct_example", example}});
         }
-        if (!range_from_args(args, options, error))
-            return stream_time_error(error);
+        std::string invalid_arg = "args.time_range";
+        std::string range_code;
+        if (!xdebug_stream_time::range_from_args(args, options, error,
+                                                 invalid_arg, range_code)) {
+            if (range_code == "TIME_RANGE_INVALID") {
+                return err(
+                    "TIME_RANGE_INVALID", error,
+                    {{"invalid_arg", invalid_arg},
+                     {"expected", "time_range.end must be greater than or equal to time_range.begin"},
+                     {"correct_example", stream_export_example(config.name)},
+                     {"next_actions", Json::array({"Set args.time_range.end to a time at or after args.time_range.begin.",
+                                                   "Omit args.time_range to export the whole waveform window."})}});
+            }
+            return stream_time_error(error, invalid_arg);
+        }
         options.limit = 0;
         StreamAnalysis analysis;
 #ifdef XDEBUG_STREAM_DIFFERENTIAL_TEST_BUILD

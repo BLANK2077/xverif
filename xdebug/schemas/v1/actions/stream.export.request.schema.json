@@ -144,7 +144,8 @@
         },
         "stream": {
           "type": "string",
-          "description": "已加载的 stream 配置名称。"
+          "description": "已加载的 stream 配置名称。",
+          "minLength": 1
         },
         "time_range": {
           "type": "object",
@@ -279,5 +280,47 @@
     "constraints": [
       "required: stream; cache_scope: full(default) / range; kind: transfer / packet / packet_beats; format: tsv / csv / xout; when kind=packet_beats: output"
     ]
+  },
+  "x-error-rules": [
+    {
+      "kind": "requires",
+      "when": {
+        "path": "args.cache_scope",
+        "then": [
+          "args.time_range"
+        ],
+        "equals": "range"
+      },
+      "message": "args.cache_scope=range requires args.time_range."
+    },
+    {
+      "kind": "mutually_exclusive",
+      "paths": [
+        "args.output.path",
+        "args.line_limit"
+      ],
+      "message": "args.output.path and args.line_limit are mutually exclusive."
+    },
+    {
+      "kind": "requires",
+      "when": {
+        "path": "args.output.file_format",
+        "then": [
+          "args.output.path"
+        ],
+        "present": true
+      },
+      "message": "args.output.file_format requires args.output.path."
+    }
+  ],
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "stream.export",
+    "args": {
+      "stream": "req_stream"
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

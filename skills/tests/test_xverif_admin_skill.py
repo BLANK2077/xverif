@@ -58,3 +58,42 @@ def test_admin_check_description_matches_no_value_disclosure() -> None:
     assert "不打印任何变量取值" in reference
     # The retired wording described the output as "帧大小", which the command does not print.
     assert "帧大小" not in reference
+
+
+def test_admin_first_paragraph_documents_state_directory_cleanup() -> None:
+    """Exception recovery belongs in the first paragraph, before routing."""
+    main = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    body = main.split("---", 2)[2].lstrip()
+    lines = body.splitlines()
+    assert lines[0].strip() == "# xverif Admin"
+    paragraph: list[str] = []
+    for line in lines[1:]:
+        if line.startswith("## "):
+            break
+        if not line.strip():
+            if paragraph:
+                break
+            continue
+        paragraph.append(line)
+    first = "\n".join(paragraph)
+    assert first, "missing first paragraph before routing"
+    assert "~/.xverif" in first
+    assert "~/.xverif/xdebug" in first
+    assert "~/.xverif/xcov" in first
+    assert "~/.xdebug" in first
+    assert "删除" in first
+    assert "mcp_ssh" in first
+    assert "## 路由" in main.split(first, 1)[1]
+
+
+def test_admin_uses_real_debug_close_tool() -> None:
+    """The MCP surface exposes close(mode=force), not a separate debug kill tool."""
+    text = _skill_text()
+    assert "xverif_debug_session_kill" not in text
+    assert "xverif_debug_session_close" in text
+
+
+def test_admin_uses_consolidated_xverif_state_root() -> None:
+    text = _skill_text()
+    assert "~/.xdebug/" not in text
+    assert "~/.xverif/xdebug/" in text

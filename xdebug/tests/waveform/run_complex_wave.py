@@ -1473,7 +1473,7 @@ def run_nonaxi(xdebug, fsdb):
             "checks": [{"type": "unknown"}],
         }, expect_ok=False)
         require(bad_type["error"]["code"] == "INVALID_REQUEST", "unknown check type should return INVALID_REQUEST")
-        require(bad_type["error"]["invalid_arg"] == "args.checks[0]",
+        require(bad_type["error"]["invalid_arg"] == "args.checks[0].type",
                 "unknown check type should expose the rejected check item")
         health = r.query("value.at", args={"signal": "ai_complex_top.clk", "clock": "ai_complex_top.clk",
                                             "edge": "negedge", "sample_point": "after", "time": "10ns"})

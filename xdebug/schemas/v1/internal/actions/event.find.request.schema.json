@@ -176,7 +176,8 @@
           "properties": {
             "clock": {
               "type": "string",
-              "description": "采样、统计或协议检查使用的 clock 信号路径。"
+              "description": "采样、统计或协议检查使用的 clock 信号路径。",
+              "minLength": 1
             },
             "edge": {
               "type": "string",
@@ -208,7 +209,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "render_time_unit": {
               "type": "string",
@@ -266,7 +268,7 @@
               },
               "x-dynamic-map": true,
               "x-dynamic-contract": "Each property key is an alias referenced by this action; each value resolves that alias to a signal path or supported expression.",
-              "description": "信号列表，或 alias 到信号路径的映射。"
+              "description": "信号路径数组或 alias 到信号路径的映射；具体形态由该 action schema 定义。"
             },
             "time_range": {
               "type": "object",

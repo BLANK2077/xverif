@@ -32,9 +32,9 @@
         "session_id": "sample_design",
         "mode": "design",
         "daidir": "<xverif-repo>/xdebug/testdata/design/uart/simv.daidir",
-        "socket_path": "<repo>/tmp/xdebug_action_sampling/home/.xdebug/engine/sessions/sample_design_fd39ca23820dcca4/socket",
+        "socket_path": "<repo>/tmp/xdebug_action_sampling/home/.xverif/xdebug/engine/sessions/sample_design_fd39ca23820dcca4/socket",
         "transport": "uds",
-        "file_dir": "<repo>/tmp/xdebug_action_sampling/home/.xdebug/engine/sessions/sample_design_fd39ca23820dcca4/transport",
+        "file_dir": "<repo>/tmp/xdebug_action_sampling/home/.xverif/xdebug/engine/sessions/sample_design_fd39ca23820dcca4/transport",
         "server_host": "localhost.localdomain"
       },
       "backends": {

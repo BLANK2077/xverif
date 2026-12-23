@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import json
 import math
 import re
 from typing import Any, Dict, Iterable, List
@@ -10,6 +11,7 @@ from .coverage_contract import (
     STATUS_VALUES,
 )
 from .errors import XcovError
+from .minimal_example import minimal_request_example
 from .limits import (
     MAX_EXPORT_SCOPES,
     MAX_QUERY_PATTERNS,
@@ -372,6 +374,33 @@ def _completeness_summary(extra: Json | None = None) -> Json:
 
 def _error_schema(action: str | None = None) -> Json:
     error_details: Json = {
+        "detail.recoverable": _bool(),
+        "detail.invalid_arg": _string(min_length=1),
+        "detail.received": SCALAR,
+        "detail.received_type": _string(min_length=1),
+        "detail.available_values": _string_array(),
+        "detail.did_you_mean": _string(min_length=1),
+        "detail.required_any_of": _string_array(),
+        "detail.mutually_exclusive": _string_array(),
+        "detail.requires": _array(_object({
+            "when": _string(min_length=1),
+            "then": _string(min_length=1),
+        }, required=["when", "then"])),
+        "detail.missing_name": _string(min_length=1),
+        "detail.missing_resource": _string(min_length=1),
+        "detail.next_actions": _string_array(),
+        "detail.cause_code": _string(min_length=1),
+        "detail.schema_path": _string(),
+        "detail.column": _integer(0),
+        "detail.resolved_path": _string(min_length=1),
+        "detail.owned_count": _integer(0),
+        "detail.correct_example": {"x-json-value": True},
+        "detail.failed_ref": _string(min_length=1),
+        "detail.attempted_entries": _integer(0),
+        "detail.covergroup": _string(min_length=1),
+        "detail.target_kind": _string(min_length=1),
+        "detail.item": _string(min_length=1),
+        "detail.strict_covered_target": _bool(),
         "detail.atomic_result": _string(enum=["none_applied", "none_published"]),
         "detail.atomic": _bool(),
         "detail.transaction_committed": _bool(),
@@ -506,6 +535,26 @@ def _error_schema(action: str | None = None) -> Json:
     error = _object({
         "code": _string(min_length=1),
         "message": _string(),
+        "recoverable": _bool(),
+        "error_layer": _string(min_length=1),
+        "invalid_arg": _string(min_length=1),
+        "expected": _string(),
+        "received": SCALAR,
+        "received_type": _string(min_length=1),
+        "available_values": _string_array(),
+        "did_you_mean": _string(min_length=1),
+        "required_any_of": _string_array(),
+        "mutually_exclusive": _string_array(),
+        "requires": _array(_object({
+            "when": _string(min_length=1),
+            "then": _string(min_length=1),
+        }, required=["when", "then"])),
+        "missing_name": _string(min_length=1),
+        "missing_resource": _string(min_length=1),
+        "next_actions": _string_array(),
+        "cause_code": _string(min_length=1),
+        "schema_path": _string(),
+        "correct_example": {"x-json-value": True},
         **error_details,
     }, required=["code", "message"])
     return _object({
@@ -539,6 +588,9 @@ def _response(action: str, summary: Json, data: Json) -> Json:
 
 
 def _schema_entry(action: str, request: Json, summary: Json, data: Json) -> Json:
+    minimal = minimal_request_example(action, request)
+    if minimal is not None:
+        request["x-correct-example"] = minimal
     return {
         "request": request,
         "response": _response(action, summary, data),
@@ -955,7 +1007,7 @@ def _csv_workflow_args(action: str) -> Json:
     if action == "exclude.csv.format":
         props["write"] = _bool()
         props["allow_absolute_path"] = _bool()
-    return _args(props)
+    return _args(props, required=["directory"])
 
 
 _BUILT_SCHEMAS: Dict[str, Json] = {
@@ -993,8 +1045,9 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
                 "name": _string(min_length=1),
                 "exclusion_policy": _string(enum=["default", "strict"]),
                 "cache_dir": _string(min_length=1),
-            }),
+            }, required=["name"]),
             require_target=True,
+            require_args=True,
         ),
         _completeness_summary(),
         _object({
@@ -1348,7 +1401,7 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
             "exclude.remove",
             target=SESSION_TARGET,
             args=_args({
-                "coverage_refs": _array(_string(min_length=1), max_items=10_000),
+                "coverage_refs": _array(_string(min_length=1), min_items=1, max_items=10_000),
                 "test": {"const": "merged"},
             }),
             require_target=True,
@@ -1427,6 +1480,7 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
                     "exclude.csv.export",
                 } else _target(),
                 args=_csv_workflow_args(action),
+                require_args=True,
                 require_target=action in {
                     "exclude.csv.validate",
                     "exclude.csv.apply",
@@ -1458,10 +1512,99 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
 
 
 class SchemaValidationError(ValueError):
-    def __init__(self, path: str, message: str) -> None:
+    def __init__(self, path: str, message: str, **meta: Any) -> None:
         super().__init__(f"{path}: {message}")
         self.path = path
         self.message = message
+        self.meta = meta
+
+
+def _child_path(path: str, key: str) -> str:
+    if key and (key[0].isalpha() or key[0] == "_") and all(
+        ch.isalnum() or ch == "_" for ch in key
+    ):
+        return f"{path}.{key}"
+    return f"{path}[{json.dumps(key, ensure_ascii=False)}]"
+
+
+def _json_compact(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _describe_schema(schema: Json) -> str:
+    if "const" in schema:
+        return f"equal to {_json_compact(schema['const'])}"
+    if "enum" in schema:
+        return f"one of {_json_compact(schema['enum'])}"
+    declared = schema.get("type")
+    if isinstance(declared, list):
+        base = " or ".join(str(item) for item in declared)
+    elif declared is not None:
+        base = str(declared)
+    else:
+        base = "valid value"
+    constraints = []
+    if "minimum" in schema:
+        constraints.append(f">= {schema['minimum']}")
+    if "maximum" in schema:
+        constraints.append(f"<= {schema['maximum']}")
+    if "minLength" in schema:
+        constraints.append(f"length >= {schema['minLength']}")
+    if "maxLength" in schema:
+        constraints.append(f"length <= {schema['maxLength']}")
+    if "minItems" in schema:
+        constraints.append(f"at least {schema['minItems']} items")
+    if constraints:
+        return " ".join([base, *constraints])
+    return base
+
+
+def _closest_property(value: str, properties: dict[str, Any]) -> str:
+    def distance(a: str, b: str) -> int:
+        prev = list(range(len(b) + 1))
+        for i, ca in enumerate(a, 1):
+            cur = [i]
+            for j, cb in enumerate(b, 1):
+                cur.append(min(prev[j] + 1, cur[j - 1] + 1,
+                               prev[j - 1] + (ca != cb)))
+            prev = cur
+        return prev[-1]
+    best = ""
+    best_distance = 4
+    for key in properties:
+        if key == value:
+            continue
+        d = distance(value, key)
+        if d < best_distance:
+            best, best_distance = key, d
+    return best
+
+
+def _value_type(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, int):
+        return "integer"
+    if isinstance(value, float):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, list):
+        return "array"
+    if isinstance(value, dict):
+        return "object"
+    return "unknown"
+
+
+def _validation_meta(exc: "SchemaValidationError") -> Dict[str, Any]:
+    meta = dict(exc.meta)
+    if "received" in meta:
+        value = meta["received"]
+        if not (value is None or isinstance(value, (str, int, float, bool))):
+            meta.pop("received", None)
+    return meta
 
 
 def _is_type(value: Any, expected: str) -> bool:
@@ -1500,6 +1643,8 @@ _SCHEMA_NODE_KEYWORDS = {
     "anyOf",
     "oneOf",
     "x-schema-node",
+    "x-json-value",
+    "x-correct-example",
 }
 _SCHEMA_NODE_TYPES = {
     "object",
@@ -1527,6 +1672,12 @@ def _validate_schema_node(value: Any, path: str) -> None:
             raise SchemaValidationError(
                 path,
                 "x-schema-node must be the exact declared dynamic schema node",
+            )
+        return
+    if "x-json-value" in value:
+        if value != {"x-json-value": True}:
+            raise SchemaValidationError(
+                path, "x-json-value must be the exact JSON-value node"
             )
         return
 
@@ -1657,20 +1808,31 @@ def _validate(value: Any, schema: Json, path: str = "$") -> None:
     if schema.get("x-schema-node") is True:
         _validate_schema_node(value, path)
         return
+    if schema.get("x-json-value") is True:
+        return
     if "oneOf" in schema:
         matches = 0
-        failures: List[str] = []
+        failures: List[SchemaValidationError] = []
         for candidate in schema["oneOf"]:
             try:
                 _validate(value, candidate, path)
                 matches += 1
             except SchemaValidationError as exc:
-                failures.append(str(exc))
+                failures.append(exc)
         if matches != 1:
+            if matches > 1:
+                raise SchemaValidationError(
+                    path,
+                    "value matches more than one mutually exclusive alternative",
+                    expected="exactly one alternative",
+                )
+            best = min(failures, key=lambda item: len(item.message)) if failures else None
+            if best is not None and len(failures) > 0:
+                raise best
             raise SchemaValidationError(
                 path,
-                f"must match exactly one schema variant (matched={matches}); "
-                f"first failure: {failures[0] if failures else 'none'}",
+                "value does not match an allowed form",
+                expected="one of the allowed forms",
             )
         return
     if "anyOf" in schema:
@@ -1680,29 +1842,52 @@ def _validate(value: Any, schema: Json, path: str = "$") -> None:
                 _validate(value, candidate, path)
                 return
             except SchemaValidationError as exc:
-                failures.append(str(exc))
-        raise SchemaValidationError(
-            path,
-            f"must match one schema variant; first failure: "
-            f"{failures[0] if failures else 'none'}",
-        )
+                failures.append(exc)
+        variants = schema["anyOf"]
+        nullable = any(isinstance(v, dict) and v.get("type") == "null" for v in variants)
+        non_null = [v for v in variants if not (isinstance(v, dict) and v.get("type") == "null")]
+        descriptions = [_describe_schema(v) for v in non_null if isinstance(v, dict)]
+        if nullable and descriptions:
+            message = "must be null or " + " or ".join(descriptions)
+        else:
+            message = "must match one of: " + "; ".join(
+                _describe_schema(v) for v in variants if isinstance(v, dict)
+            )
+        raise SchemaValidationError(path, message, expected=message)
+    expected = schema.get("type")
+    if expected is not None:
+        expected_types = [expected] if isinstance(expected, str) else list(expected)
+        if not any(_is_type(value, item) for item in expected_types):
+            type_text = " or ".join(str(item) for item in expected_types)
+            raise SchemaValidationError(
+                path,
+                f"expected type {type_text}",
+                expected=f"type {type_text}",
+                received_type=_value_type(value),
+                received=value,
+            )
     if "const" in schema:
         expected_const = schema["const"]
         if type(value) is not type(expected_const) or value != expected_const:
             raise SchemaValidationError(
                 path,
-                f"must equal {expected_const!r} with the same JSON type",
+                f"must be {_json_compact(expected_const)}",
+                expected=f"equal to {_json_compact(expected_const)}",
+                received_type=_value_type(value),
+                received=value,
             )
     if "enum" in schema and not any(
         type(value) is type(candidate) and value == candidate
         for candidate in schema["enum"]
     ):
-        raise SchemaValidationError(path, f"must be one of {schema['enum']!r}")
-    expected = schema.get("type")
-    if expected is not None:
-        expected_types = [expected] if isinstance(expected, str) else list(expected)
-        if not any(_is_type(value, item) for item in expected_types):
-            raise SchemaValidationError(path, f"expected type {expected_types!r}")
+        raise SchemaValidationError(
+            path,
+            f"must be one of {_json_compact(schema['enum'])}",
+            expected=f"one of {_json_compact(schema['enum'])}",
+            available_values=list(schema["enum"]),
+            received_type=_value_type(value),
+            received=value,
+        )
     if (
         isinstance(value, float)
         and not math.isfinite(value)
@@ -1712,17 +1897,45 @@ def _validate(value: Any, schema: Json, path: str = "$") -> None:
         expected == "object" or "properties" in schema or "additionalProperties" in schema
     ):
         properties = schema.get("properties", {})
-        for key in schema.get("required", []):
-            if key not in value:
-                raise SchemaValidationError(path, f"missing required property {key!r}")
+        missing = [key for key in schema.get("required", []) if key not in value]
+        unknown = [key for key in value if key not in properties]
+        additional = schema.get("additionalProperties", False)
+        if additional is False and unknown:
+            key = unknown[0]
+            suggestion = _closest_property(key, properties)
+            message = f"unknown property {_json_compact(key)}"
+            if suggestion:
+                message += f"; did you mean {_json_compact(suggestion)}?"
+            if missing:
+                message += f"; missing required property {_json_compact(missing[0])}"
+            raise SchemaValidationError(
+                _child_path(path, key),
+                message,
+                expected="no additional properties allowed",
+                received_type=_value_type(value[key]),
+                received=value[key],
+                **(({"did_you_mean": suggestion} if suggestion else {})),
+                **(({"missing": missing} if missing else {})),
+            )
+        if missing:
+            key = missing[0]
+            raise SchemaValidationError(
+                _child_path(path, key),
+                f"missing required property {_json_compact(key)}",
+                expected=f"property {key} is required",
+                received_type="missing",
+            )
         for key, item in value.items():
-            child_path = f"{path}.{key}"
+            child_path = _child_path(path, key)
             if key in properties:
                 _validate(item, properties[key], child_path)
                 continue
             additional = schema.get("additionalProperties", False)
             if additional is False:
-                raise SchemaValidationError(path, f"unknown property {key!r}")
+                raise SchemaValidationError(
+                    child_path, f"unknown property {_json_compact(key)}",
+                    expected="no additional properties allowed",
+                )
     if isinstance(value, list) and "items" in schema:
         for index, item in enumerate(value):
             _validate(item, schema["items"], f"{path}[{index}]")
@@ -1769,7 +1982,10 @@ def validate_request(req: Json) -> None:
                         f"$.args.items[{index}].item", f"{kind} item is required",
                     )
     except SchemaValidationError as exc:
-        raise XcovError("SCHEMA_INVALID", exc.message, path=exc.path) from exc
+        raise XcovError(
+            "SCHEMA_INVALID", exc.message, path=exc.path,
+            error_layer="schema", recoverable=True, **_validation_meta(exc)
+        ) from exc
 
 
 def validate_run_manifest_document(document: Any) -> Json:
@@ -1802,7 +2018,10 @@ def validate_stdio_request(req: Json) -> None:
     try:
         _validate(req, schema)
     except SchemaValidationError as exc:
-        raise XcovError("SCHEMA_INVALID", exc.message, path=exc.path) from exc
+        raise XcovError(
+            "SCHEMA_INVALID", exc.message, path=exc.path,
+            error_layer="schema", recoverable=True, **_validation_meta(exc)
+        ) from exc
 
 
 def validate_response(action: str, rsp: Json) -> None:

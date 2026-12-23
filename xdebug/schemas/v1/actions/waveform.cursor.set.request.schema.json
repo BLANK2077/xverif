@@ -75,7 +75,9 @@
       "properties": {
         "name": {
           "type": "string",
-          "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+          "description": "Cursor name; use only ASCII letters, digits, underscore, hyphen, or dot.",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$"
         },
         "render_time_unit": {
           "type": "string",
@@ -89,7 +91,8 @@
         },
         "time": {
           "type": "string",
-          "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds."
+          "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds.",
+          "minLength": 1
         }
       },
       "additionalProperties": false
@@ -134,5 +137,16 @@
     "constraints": [
       "required: name, time"
     ]
+  },
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "waveform.cursor.set",
+    "args": {
+      "name": "case_a",
+      "time": "0ns"
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

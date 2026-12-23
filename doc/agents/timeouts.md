@@ -139,9 +139,11 @@ session 自行退出（loop/引擎崩溃、`-W` 到期、EOF）后不能只靠"�
    `XDEBUG_FILE_TRANSPORT_PING_TIMEOUT_MS` 2000ms）有界化，失败即 `SESSION_STALE` +
    `error.unreachable` + `next_actions`/`correct_example`。
 5. 名字复用规则：MCP `closed` tombstone **不再**阻止同名 `session_open`（旧记录仅作证据）；
-   `cleanup_partial`/`orphan_suspected` 仍阻止并返回 `next_actions` → `xverif_debug_session_kill`；
+   `cleanup_partial`/`orphan_suspected` 仍阻止并返回 `next_actions` →
+   `xverif_debug_session_close(mode="force")`；
    `gc` 对"loop 已确认退出"的未解决记录重试一次 kill，成功即转 `closed` 并移除，发布 `retired_count`。
-6. gracefully close 遇到 loop 已退出不静默升级：返回 `SESSION_LOST` + `next_actions` 指向 kill。
+6. gracefully close 遇到 loop 已退出不静默升级：返回 `SESSION_LOST` + `next_actions` 指向
+   `xverif_debug_session_close(mode="force")`。
 
 残余风险：单线程引擎正在执行长查询时 ping 也会失败，因此"不可达"≠"进程已死"；退役只在显式
 kill/gc 车道发生，被退役记录对应的引擎（若仍活着）会自行跑到 `XDEBUG_SESSION_IDLE_TIMEOUT_SEC`

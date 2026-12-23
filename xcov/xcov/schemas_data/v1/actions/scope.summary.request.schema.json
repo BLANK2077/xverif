@@ -160,5 +160,12 @@
     "action",
     "target"
   ],
-  "type": "object"
+  "type": "object",
+  "x-correct-example": {
+    "action": "scope.summary",
+    "api_version": "xcov.v1",
+    "target": {
+      "session_id": "cov0"
+    }
+  }
 }

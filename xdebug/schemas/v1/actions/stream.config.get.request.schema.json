@@ -70,7 +70,8 @@
       "properties": {
         "name": {
           "type": "string",
-          "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+          "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+          "minLength": 1
         }
       },
       "additionalProperties": false
@@ -115,5 +116,15 @@
     "constraints": [
       "required: name"
     ]
+  },
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "stream.config.get",
+    "args": {
+      "name": "case_a"
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

@@ -56,9 +56,10 @@ int main() {
     char* home = mkdtemp(temp.data());
     assert(home != nullptr);
     assert(setenv("HOME", home, 1) == 0);
-    const std::string xdebug_home = std::string(home) + "/.xdebug";
+    const std::string xdebug_home = std::string(home) + "/.xverif/xdebug";
     const std::string engine_home = xdebug_home + "/engine";
     const std::string sessions = engine_home + "/sessions";
+    assert(mkdir((std::string(home) + "/.xverif").c_str(), 0700) == 0);
     assert(mkdir(xdebug_home.c_str(), 0700) == 0);
     assert(mkdir(engine_home.c_str(), 0700) == 0);
     assert(mkdir(sessions.c_str(), 0700) == 0);

@@ -124,5 +124,14 @@
     "constraints": [
       "required: requests"
     ]
+  },
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "batch",
+    "args": {
+      "requests": [
+        {}
+      ]
+    }
   }
 }

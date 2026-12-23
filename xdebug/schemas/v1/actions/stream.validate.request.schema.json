@@ -102,7 +102,8 @@
         },
         "stream": {
           "type": "string",
-          "description": "已加载的 stream 配置名称。"
+          "description": "已加载的 stream 配置名称。",
+          "minLength": 1
         },
         "time_range": {
           "type": "object",
@@ -223,5 +224,39 @@
     "constraints": [
       "required: stream; cache_scope: full(default) / range only when dynamic=true"
     ]
+  },
+  "x-error-rules": [
+    {
+      "kind": "forbidden",
+      "when": {
+        "path": "args.dynamic",
+        "forbid": [
+          "args.cache_scope"
+        ],
+        "equals": false
+      },
+      "message": "args.cache_scope is not valid when args.dynamic is false."
+    },
+    {
+      "kind": "requires",
+      "when": {
+        "path": "args.cache_scope",
+        "then": [
+          "args.time_range"
+        ],
+        "equals": "range"
+      },
+      "message": "args.cache_scope=range requires args.time_range."
+    }
+  ],
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "stream.validate",
+    "args": {
+      "stream": "req_stream"
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

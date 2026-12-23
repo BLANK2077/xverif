@@ -94,7 +94,7 @@ def test_environment_output_format_overrides_default(cli_runner: CliRunner) -> N
     [
         ("{bad", "INVALID_JSON"),
         ("[]", "INVALID_JSON"),
-        ({"action": "actions"}, "UNSUPPORTED_API_VERSION"),
+            ({"action": "actions"}, "INVALID_REQUEST"),
         (
             {"api_version": "xdebug.v0", "action": "actions"},
             "UNSUPPORTED_API_VERSION",

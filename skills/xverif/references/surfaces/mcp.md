@@ -62,8 +62,8 @@ server。两者对 agent 呈现同一份工具面（`mcp_ssh` 只转发 schema �
 - **远端解释器需 >= 3.11**，远端仓库路径必须存在且可导入；远端 shell 非交互，不加载 `~/.bashrc`。
 - **站点变量要显式传入。** `VERDI_HOME` 与 license 变量写在 MCP client 的 `env` 里并转发给远端；
   `HOME`、`USER`、`SSH_AUTH_SOCK`、凭据形状的名字不转发。
-- **state 在远端本机 `$HOME/.xdebug`**，不需要共享 `$HOME`；本机不持有该 session 状态，因此本机
-  的 `~/.xdebug` 与远端 session 无关。
+- **state 在远端本机 `$HOME/.xverif/xdebug`**，不需要共享 `$HOME`；本机不持有该 session 状态，因此本机
+  的 `~/.xverif/xdebug` 与远端 session 无关。
 - **自检**：`python -m mcp_ssh --check` 打印 host、转发变量**名称**与上游工具数，不打印取值；
   远端不可达时首个 `tools/list` 返回 `-32603`，工具调用失败返回 `isError=true`，都不伪装成功。
 - **不得静默换路**：远端不可达时报错并交用户决定，不自动改走本地 CLI、本地 MCP 或 SDK-free。

@@ -112,5 +112,15 @@
     "target",
     "args"
   ],
-  "type": "object"
+  "type": "object",
+  "x-correct-example": {
+    "action": "exclude.add",
+    "api_version": "xcov.v1",
+    "args": {
+      "test": "merged"
+    },
+    "target": {
+      "session_id": "cov0"
+    }
+  }
 }

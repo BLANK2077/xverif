@@ -158,7 +158,7 @@ def test_forwarding_keeps_site_variables_and_drops_credentials_and_bookkeeping()
 def test_machine_local_names_never_travel_to_the_remote_host() -> None:
     """`HOME` is the client machine's home, not the server's.
 
-    xdebug keeps its engine registry and sessions under ``$HOME/.xdebug/engine``, so
+    xdebug keeps its engine registry and sessions under ``$HOME/.xverif/xdebug/engine``, so
     forwarding the client's ``HOME`` would silently redirect the remote server's state into
     a path that only exists on the client - and would make the bridge look like it needs a
     shared home directory when it does not.

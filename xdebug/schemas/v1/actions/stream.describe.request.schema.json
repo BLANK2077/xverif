@@ -70,7 +70,8 @@
       "properties": {
         "stream": {
           "type": "string",
-          "description": "已加载的 stream 配置名称。"
+          "description": "已加载的 stream 配置名称。",
+          "minLength": 1
         }
       },
       "additionalProperties": false
@@ -119,5 +120,15 @@
     "constraints": [
       "required: stream"
     ]
+  },
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "stream.describe",
+    "args": {
+      "stream": "req_stream"
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

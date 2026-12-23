@@ -249,7 +249,8 @@ int main() {
     validation = validator.validate(bad_abnormal_checks, *abnormal_spec);
     assert(!validation.ok);
     assert(validation.code == "INVALID_REQUEST");
-    assert(validation.error["invalid_arg"] == "args.checks[0]");
+    assert(validation.error["invalid_arg"].get<std::string>().rfind(
+               "args.checks[0]", 0) == 0);
     // The runtime publishes the schema-derived expectation.  Its wording may
     // evolve when the checked-in schema is tightened, so only require a
     // non-empty diagnostic here rather than a stale implementation word.
@@ -265,7 +266,8 @@ int main() {
     assert(validation.code == "INVALID_REQUEST");
     // The validator reports the failing object when a required nested member
     // is absent; the exact JSON-schema location is implementation detail.
-    assert(validation.error["invalid_arg"] == "args.checks[0]");
+    assert(validation.error["invalid_arg"].get<std::string>().rfind(
+               "args.checks[0]", 0) == 0);
 
     Json bad_stream_describe_json = {
         {"api_version", "xdebug.v1"},

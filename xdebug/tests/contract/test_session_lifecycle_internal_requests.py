@@ -203,7 +203,7 @@ def _write_registry(
         path_hash = (path_hash * 1099511628211) & ((1 << 64) - 1)
     session_dir = (
         home
-        / ".xdebug"
+        / ".xverif" / "xdebug"
         / "engine"
         / "sessions"
         / f"{session_id[:16]}_{path_hash:016x}"
@@ -281,9 +281,9 @@ def _assert_secret_absent(
     secret: str,
 ) -> None:
     assert secret not in json.dumps(response, sort_keys=True)
-    for log_path in (home / ".xdebug").rglob("*.ndjson"):
+    for log_path in (home / ".xverif" / "xdebug").rglob("*.ndjson"):
         assert secret not in log_path.read_text(encoding="utf-8")
-    for sidecar_path in (home / ".xdebug").rglob("*.json"):
+    for sidecar_path in (home / ".xverif" / "xdebug").rglob("*.json"):
         assert secret not in sidecar_path.read_text(
             encoding="utf-8", errors="replace"
         )
@@ -553,13 +553,13 @@ def test_conditional_kill_matches_private_open_record_before_forwarding(
     ]
     assert token not in json.dumps(matched.response, sort_keys=True)
     state_paths = list(
-        (home / ".xdebug" / "engine" / "sessions").glob("*/state.json")
+        (home / ".xverif" / "xdebug" / "engine" / "sessions").glob("*/state.json")
     )
     assert len(state_paths) == 1
     registry_text = state_paths[0].read_text(encoding="utf-8")
     assert token not in registry_text
     assert token_hash in registry_text
-    for log_path in (home / ".xdebug").rglob("*.ndjson"):
+    for log_path in (home / ".xverif" / "xdebug").rglob("*.ndjson"):
         assert token not in log_path.read_text(encoding="utf-8")
 
 
@@ -883,8 +883,8 @@ def test_manifest_publish_failure_is_conditionally_compensated(
         xdebug_root=xdebug_root,
         mode="open_manifest_failure",
     )
-    xdebug_home = home / ".xdebug"
-    xdebug_home.mkdir()
+    xdebug_home = home / ".xverif" / "xdebug"
+    xdebug_home.mkdir(parents=True)
     (xdebug_home / "sessions").write_text(
         "block public session directory creation\n",
         encoding="utf-8",

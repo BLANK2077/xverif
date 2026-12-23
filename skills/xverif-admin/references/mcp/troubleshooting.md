@@ -4,11 +4,11 @@
 
 默认根目录：`~/.xverif/mcp`，可用 `XVERIF_MCP_LOG_DIR` 覆盖。
 
-- server：`logs/server.ndjson`
-- session：`sessions/<session_id>/session.ndjson`
-- stdio-loop：`sessions/<session_id>/stdio.ndjson`
-- LSF：`sessions/<session_id>/lsf.ndjson`
-- Slurm：`sessions/<session_id>/slurm.ndjson`
+- server：`owners/<owner>/logs/server.ndjson`
+- session：`sessions/<alias>/owners/<owner>/session.ndjson`
+- stdio-loop：`sessions/<alias>/owners/<owner>/stdio.ndjson`
+- LSF：`sessions/<alias>/owners/<owner>/lsf.ndjson`
+- Slurm：`sessions/<alias>/owners/<owner>/slurm.ndjson`
 
 ## 定位顺序
 
@@ -22,9 +22,9 @@
 ## 常见错误
 
 - `SESSION_LOST`：MCP 已清理失效 session；按 `next_actions` 重新 open；若来自 graceful close，
-  说明 loop 已退出，改用 `xverif_debug_session_kill`。
+  说明 loop 已退出，改用 `xverif_debug_session_close(session_id, mode="force")`。
 - `SESSION_STALE` / `SESSION_TOMBSTONE_EXISTS`：名字仍被未解决记录占用。按错误里的
-  `next_actions` 调用 `xverif_debug_session_kill`（= `session_close(mode="force")`）：它终止 loop
+  `next_actions` 调用 `xverif_debug_session_close(session_id, mode="force")`：它终止 loop
   并在引擎不可达时退役记录（`cleanup.native_kill="retired_unreachable"`、
   `cleanup.engine_confirmation="unreachable"`，不声称引擎进程已停止），之后同名
   `xverif_debug_session_open` 可成功。也可先 `xverif_debug_session_gc`，它会对 loop 已退出的记录

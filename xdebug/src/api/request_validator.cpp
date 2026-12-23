@@ -13,6 +13,17 @@ bool has_string_field(const Json& object, const std::string& field) {
            !object[field].get<std::string>().empty();
 }
 
+std::string json_type_name(const Json& value) {
+    if (value.is_null()) return "null";
+    if (value.is_boolean()) return "boolean";
+    if (value.is_number_integer() || value.is_number_unsigned()) return "integer";
+    if (value.is_number()) return "number";
+    if (value.is_string()) return "string";
+    if (value.is_array()) return "array";
+    if (value.is_object()) return "object";
+    return "unknown";
+}
+
 bool is_missing_session_selector(const RequestEnvelope& request) {
     if (request.action != "session.close") return false;
     if (has_string_field(request.target, "session_id")) return false;
@@ -28,15 +39,21 @@ Json session_target_example(const std::string& action) {
     };
 }
 
-void normalize_session_selector_error(const RequestEnvelope& request, ValidationResult& result) {
-    if (!is_missing_session_selector(request)) return;
+bool normalize_session_selector_error(const RequestEnvelope& request, ValidationResult& result) {
+    if (!is_missing_session_selector(request)) return false;
     const std::string expected = "target.session_id";
     result.message = expected + " is required";
-    result.error = DiagnosticErrorBuilder::schema("INVALID_REQUEST", result.message)
-        .invalid_arg(expected)
-        .expected("non-empty string session id")
-        .correct_example(session_target_example(request.action))
-        .to_json();
+    Json& error = result.error;
+    if (!error.is_object()) error = Json::object();
+    error["code"] = "INVALID_REQUEST";
+    error["message"] = result.message;
+    error["recoverable"] = true;
+    error["error_layer"] = "schema";
+    error["invalid_arg"] = expected;
+    error["expected"] = "non-empty string session id";
+    error["received_type"] = "missing";
+    error["correct_example"] = session_target_example(request.action);
+    return true;
 }
 
 bool reject_invalid_session_selector(const RequestEnvelope& request, ValidationResult& result) {
@@ -48,12 +65,17 @@ bool reject_invalid_session_selector(const RequestEnvelope& request, ValidationR
     result.ok = false;
     result.code = "INVALID_REQUEST";
     result.message = "invalid parameter target.session_id: expected non-empty string session id";
-    result.error = DiagnosticErrorBuilder::schema("INVALID_REQUEST", result.message)
-        .invalid_arg("target.session_id")
-        .expected("non-empty string session id")
-        .received_type(request.target["session_id"].type_name())
-        .correct_example(session_target_example(request.action))
-        .to_json();
+    Json& error = result.error;
+    if (!error.is_object()) error = Json::object();
+    error["code"] = "INVALID_REQUEST";
+    error["message"] = result.message;
+    error["recoverable"] = true;
+    error["error_layer"] = "schema";
+    error["invalid_arg"] = "target.session_id";
+    error["expected"] = "non-empty string session id";
+    error["received"] = request.target["session_id"];
+    error["received_type"] = json_type_name(request.target["session_id"]);
+    error["correct_example"] = session_target_example(request.action);
     return true;
 }
 
@@ -68,6 +90,10 @@ ValidationResult RequestValidator::validate(const RequestEnvelope& request, cons
         result.error = DiagnosticErrorBuilder::schema(result.code, result.message)
             .invalid_arg("api_version")
             .expected("xdebug.v1")
+            .received(request.api_version)
+            .received_type(json_type_name(request.raw.contains("api_version")
+                                              ? request.raw["api_version"]
+                                              : Json(nullptr)))
             .to_json();
         return result;
     }
@@ -78,11 +104,11 @@ ValidationResult RequestValidator::validate(const RequestEnvelope& request, cons
         result.error = DiagnosticErrorBuilder::schema(result.code, result.message)
             .invalid_arg("action")
             .expected(spec.name)
+            .received(request.action)
+            .received_type("string")
             .to_json();
         return result;
     }
-
-    if (reject_invalid_session_selector(request, result)) return result;
 
     xdebug_core::RuntimeSchemaValidator validator;
     xdebug_core::RuntimeSchemaValidationResult schema_result =
@@ -92,7 +118,8 @@ ValidationResult RequestValidator::validate(const RequestEnvelope& request, cons
         result.code = schema_result.code.empty() ? "INVALID_REQUEST" : schema_result.code;
         result.message = schema_result.message;
         result.error = schema_result.error;
-        normalize_session_selector_error(request, result);
+        if (normalize_session_selector_error(request, result)) return result;
+        if (reject_invalid_session_selector(request, result)) return result;
         return result;
     }
     return result;

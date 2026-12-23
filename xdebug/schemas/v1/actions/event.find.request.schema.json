@@ -74,7 +74,8 @@
       "properties": {
         "clock": {
           "type": "string",
-          "description": "采样、统计或协议检查使用的 clock 信号路径。"
+          "description": "采样、统计或协议检查使用的 clock 信号路径。",
+          "minLength": 1
         },
         "edge": {
           "type": "string",
@@ -106,7 +107,8 @@
         },
         "name": {
           "type": "string",
-          "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+          "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+          "minLength": 1
         },
         "render_time_unit": {
           "type": "string",
@@ -164,7 +166,7 @@
           },
           "x-dynamic-map": true,
           "x-dynamic-contract": "Each property key is an alias referenced by this action; each value resolves that alias to a signal path or supported expression.",
-          "description": "信号列表，或 alias 到信号路径的映射。"
+          "description": "信号路径数组或 alias 到信号路径的映射；具体形态由该 action schema 定义。"
         },
         "time_range": {
           "type": "object",
@@ -305,5 +307,58 @@
     "constraints": [
       "required: expr; also one of: name / clock + signals"
     ]
+  },
+  "x-error-rules": [
+    {
+      "kind": "required_any_of",
+      "alternatives": [
+        [
+          "args.name"
+        ],
+        [
+          "args.clock",
+          "args.signals"
+        ]
+      ],
+      "message": "Provide args.name, or both args.clock and args.signals."
+    },
+    {
+      "kind": "mutually_exclusive",
+      "paths": [
+        "args.name",
+        "args.clock"
+      ],
+      "message": "args.name and args.clock/args.signals are mutually exclusive."
+    },
+    {
+      "kind": "mutually_exclusive",
+      "paths": [
+        "args.name",
+        "args.signals"
+      ],
+      "message": "args.name and args.clock/args.signals are mutually exclusive."
+    },
+    {
+      "kind": "forbidden",
+      "when": {
+        "path": "args.mode",
+        "forbid": [
+          "args.line_limit"
+        ],
+        "equals": "first"
+      },
+      "message": "args.line_limit is only valid when args.mode is all (not mode=first)."
+    }
+  ],
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "event.find",
+    "args": {
+      "expr": "valid",
+      "name": "case_a"
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

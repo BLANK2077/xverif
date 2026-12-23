@@ -14,7 +14,7 @@ direct），不再各自复述整套路由。新增任何入口时只改这里�
    语义、session 与 NPI 都在远端。站点 `VERDI_HOME`/license 变量写在 MCP `env` 里并转发；
    `HOME` 等本机身份变量不转发。两侧都要求 Python >= 3.11，配置自检用
    `python -m mcp_ssh --check`（只打印变量名，不打印取值）。session 状态落在远端本机
-   `$HOME/.xdebug`，本机不持有该状态、也不需要共享 `$HOME`；运维细节见 `xverif-admin`。
+   `$HOME/.xverif/xdebug`，本机不持有该状态、也不需要共享 `$HOME`；运维细节见 `xverif-admin`。
 3. **无 MCP**：按下节顺序选择 CLI 表面。
 
 ## 表面顺序

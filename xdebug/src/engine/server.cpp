@@ -6,6 +6,7 @@
 #include "session/session_transport.h"
 #include "core/common/env_config.h"
 #include "core/diagnostic_error.h"
+#include "service/handler_error_normalization.h"
 #include "core/logging/action_log.h"
 #include "core/npi/time_contract.h"
 #include "core/session/session_timeout.h"
@@ -432,81 +433,6 @@ static Json request_too_large_response() {
     return error_response(error);
 }
 
-static void patch_example_path(Json& example, const std::string& invalid_arg, const Json& value) {
-    if (!example.is_object()) return;
-    if (invalid_arg == "args.time_range.begin" || invalid_arg == "args.time_range.end") {
-        Json& args = example["args"];
-        if (!args.is_object()) args = Json::object();
-        args["time_range"] = {{"begin", "0ns"}, {"end", "100ns"}};
-    } else if (invalid_arg == "args.channel") {
-        example["args"]["channel"] = value;
-    }
-}
-
-static void enrich_runtime_parameter_error(const Json& request, Json& error) {
-    std::string action = request.value("action", std::string());
-    std::string message = error.value("message", std::string());
-    if (message.find("INVALID_REQUEST:") == 0) error["code"] = "INVALID_REQUEST";
-    if (message.find("TIME_RANGE_INVALID:") == 0) error["code"] = "TIME_RANGE_INVALID";
-    if (message.find("TIME_SPEC_INVALID:") == 0) error["code"] = "TIME_SPEC_INVALID";
-    Json example = xdebug_core::valid_request_example(action);
-    const auto infer_parameter = [&](const std::string& invalid_arg,
-                                     const std::string& expected) {
-        if (error.contains("invalid_arg")) return;
-        error["invalid_arg"] = invalid_arg;
-        error["expected"] = expected;
-    };
-    if (message.find("end time is before begin time") != std::string::npos ||
-        message.find("args.time_range.end is before args.time_range.begin") != std::string::npos) {
-        if (!error.contains("invalid_arg")) {
-            infer_parameter(
-                "args.time_range.end",
-                "time_range.end must be greater than or equal to time_range.begin");
-            patch_example_path(example, "args.time_range.end", Json());
-        }
-    } else if (message.find("Invalid time") != std::string::npos ||
-               message.find("TIME_SPEC_INVALID") != std::string::npos) {
-        std::string invalid = "args.time";
-        Json args = request.value("args", Json::object());
-        if (args.is_object() && args.contains("time_range") && args["time_range"].is_object()) {
-            Json tr = args["time_range"];
-            if (tr.contains("begin")) invalid = "args.time_range.begin";
-            if (tr.contains("end") && message.find("end") != std::string::npos)
-                invalid = "args.time_range.end";
-        }
-        if (!error.contains("invalid_arg")) {
-            infer_parameter(
-                invalid,
-                "time string such as 10ns, 100ps, or max for end");
-            patch_example_path(example, invalid, Json());
-        }
-    } else if (message.find("Clock signal not found") != std::string::npos) {
-        infer_parameter("args.clock", "existing clock signal path");
-    } else if (message.find("Signal not found") != std::string::npos ||
-               message.find("signal not found") != std::string::npos) {
-        infer_parameter("args.signal", "existing signal path");
-    } else if (message.find("AXI config not found") != std::string::npos ||
-               message.find("APB config not found") != std::string::npos ||
-               message.find("CONFIG_NOT_FOUND") != std::string::npos) {
-        infer_parameter(
-            "args.name",
-            "name of a previously loaded config");
-    }
-    Json args = request.value("args", Json::object());
-    if (action == "axi.channel_stall" && args.is_object() && args.contains("channel") &&
-        args["channel"].is_string()) {
-        std::string c = args["channel"].get<std::string>();
-        if (c != "aw" && c != "w" && c != "b" && c != "ar" && c != "r") {
-            error["invalid_arg"] = "args.channel";
-            error["expected"] = "one of aw, w, b, ar, r";
-            error["available_values"] = Json::array({"aw", "w", "b", "ar", "r"});
-            patch_example_path(example, "args.channel", "ar");
-        }
-    }
-    if (error.contains("invalid_arg")) {
-        if (!error.contains("correct_example")) error["correct_example"] = example;
-    }
-}
 
 static Json action_error_response(const Json& request, const Json& data) {
     Json error = data.value("error", Json());
@@ -529,7 +455,7 @@ static Json action_error_response(const Json& request, const Json& data) {
     if (!canonical_error.contains("code")) canonical_error["code"] = code;
     if (!canonical_error.contains("message")) canonical_error["message"] = message;
     if (!canonical_error.contains("error_layer")) canonical_error["error_layer"] = "handler";
-    enrich_runtime_parameter_error(request, canonical_error);
+    xdebug_design::normalize_handler_error(request, canonical_error);
     return error_response(canonical_error);
 }
 

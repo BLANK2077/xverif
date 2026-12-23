@@ -71,7 +71,7 @@ FRAME_ENV_NAME = CONFIG_PREFIX + "ENV_FRAME_B64"
 # Names that describe this machine rather than the session being configured. Forwarding
 # them would not configure the remote MCP server, it would misdescribe the remote host:
 # HOME in particular decides where xdebug keeps its engine registry and sessions
-# (``$HOME/.xdebug/engine``), so forwarding it would redirect the remote server's state
+# (``$HOME/.xverif/xdebug/engine``), so forwarding it would redirect the remote server's state
 # into a path that only exists here.
 LOCAL_ONLY_EXACT = frozenset(
     {"HOME", "LOGNAME", "USER", "SSH_AUTH_SOCK", "SSH_AGENT_PID", "SSH_CONNECTION", "SSH_TTY"}

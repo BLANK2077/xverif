@@ -194,11 +194,13 @@
         },
         "signal": {
           "type": "string",
-          "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+          "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+          "minLength": 1
         },
         "time": {
           "type": "string",
-          "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds."
+          "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds.",
+          "minLength": 1
         }
       },
       "additionalProperties": false
@@ -278,5 +280,16 @@
     "constraints": [
       "required: signal, time; optional: offset; δ≠0 时 summary 返回 origin_time 与 offset"
     ]
+  },
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "trace.active_driver",
+    "args": {
+      "signal": "top.signal",
+      "time": "0ns"
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

@@ -127,7 +127,7 @@ FIELD_DESCRIPTIONS = {
     "rresp": "AXI RRESP 读响应状态信号路径。",
     "rvalid": "AXI RVALID 信号路径。",
     "reset": "Reset signal and polarity. Samples while reset is asserted do not participate in protocol or event analysis.",
-    "role": "设计 trace 中节点的语义角色过滤。",
+    "role": "Design trace 节点语义角色的自由文本精确过滤（free-form）；只保留 role 等于该值的节点/路径，未匹配时返回空结果并附 NO_TRACE_MATCHES warning。",
     "slice_hint": "值显示的可选位段提示；不改变被读取的底层 signal。",
     "source": "scope roots 或证据的来源选择。",
     "stream": "已加载的 stream 配置名称。",

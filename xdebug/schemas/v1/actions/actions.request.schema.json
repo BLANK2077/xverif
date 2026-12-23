@@ -160,5 +160,9 @@
     "constraints": [
       "no required args"
     ]
+  },
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "actions"
   }
 }

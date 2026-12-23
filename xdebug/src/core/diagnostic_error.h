@@ -160,6 +160,31 @@ public:
         return *this;
     }
 
+    DiagnosticErrorBuilder& mutually_exclusive(const DiagnosticJson& value) {
+        if (!value.is_null()) error_["mutually_exclusive"] = value;
+        return *this;
+    }
+
+    DiagnosticErrorBuilder& requires(const DiagnosticJson& value) {
+        if (!value.is_null()) error_["requires"] = value;
+        return *this;
+    }
+
+    DiagnosticErrorBuilder& did_you_mean(const std::string& value) {
+        if (!value.empty()) error_["did_you_mean"] = value;
+        return *this;
+    }
+
+    DiagnosticErrorBuilder& issue_count(unsigned long long value) {
+        error_["issue_count"] = value;
+        return *this;
+    }
+
+    DiagnosticErrorBuilder& issues_truncated(bool value) {
+        error_["issues_truncated"] = value;
+        return *this;
+    }
+
     DiagnosticErrorBuilder& missing_name(const std::string& value) {
         error_["missing_name"] = value;
         return *this;

@@ -5,7 +5,8 @@
   "type": "object",
   "required": [
     "api_version",
-    "action"
+    "action",
+    "args"
   ],
   "properties": {
     "api_version": {
@@ -57,11 +58,12 @@
         },
         "role": {
           "type": "string",
-          "description": "设计 trace 中节点的语义角色过滤。"
+          "description": "Design trace 节点语义角色的自由文本精确过滤（free-form）；只保留 role 等于该值的节点/路径，未匹配时返回 NO_TRACE_MATCHES warning。"
         },
         "signal": {
           "type": "string",
-          "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+          "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+          "minLength": 1
         }
       },
       "additionalProperties": false,
@@ -215,5 +217,34 @@
         }
       }
     }
-  ]
+  ],
+  "x-error-rules": [
+    {
+      "kind": "mutually_exclusive",
+      "paths": [
+        "args.expr",
+        "args.signal"
+      ],
+      "message": "args.expr and args.signal are mutually exclusive."
+    },
+    {
+      "kind": "required_any_of",
+      "alternatives": [
+        [
+          "args.expr"
+        ],
+        [
+          "args.signal"
+        ]
+      ],
+      "message": "Provide args.expr, or args.signal with a design target."
+    }
+  ],
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "expr.normalize",
+    "args": {
+      "expr": "valid"
+    }
+  }
 }

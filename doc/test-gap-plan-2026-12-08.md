@@ -196,7 +196,7 @@
 - [ ] `xdebug/src/core/session/transport_common.h:288-328` (high) — 补 session 级集成测试：session.open args.transport=tcp, bind_host=127.0.0.1, port=0，随后 value.at 走该 session，断言响应 ok 且 endpoint.json/registry 记录 host/port/auth_token；该用例同时覆盖 connect_tcp 与 TCP 握手。
 - [ ] `xdebug/src/core/npi/time_contract.cpp:30-31,105-114,130-131,138-140,321-324,327` (medium) — 补三个用例：①value.at time="10fs" 断言 ps 级结果；②event.find/list.export 带 render_time_unit=auto 的时间范围，断言 us/ns 选择与 is_integral_in_unit 生效；③auto 下 1000ns→"1us"、1500ps→"1500ps" 的量级断言。
 - [ ] `xdebug/src/core/common/env_config.cpp:333-338` (medium) — 补 CLI 用例：`xdebug log bundle --session <id> --out <tgz> --redact`，断言 tar 包生成、包内路径为 hash 模式、且原路径未出现；同时覆盖 xdebug_log_path_mode 与 redact_path_for_log。
-- [ ] `xdebug/src/core/common/path_utils.cpp:119-120` (medium) — 补一个设置 XDEBUG_DEBUG=1 的会话用例：session.open 后执行一次 value.at，断言 ~/.xdebug/.../debug.log 存在且含 "=== xdebug engine server debug"；该用例同时覆盖 debug_log_path 与调试日志链路。
+- [ ] `xdebug/src/core/common/path_utils.cpp:119-120` (medium) — 补一个设置 XDEBUG_DEBUG=1 的会话用例：session.open 后执行一次 value.at，断言 ~/.xverif/xdebug/.../debug.log 存在且含 "=== xdebug engine server debug"；该用例同时覆盖 debug_log_path 与调试日志链路。
 - [ ] `xdebug/src/core/common/sha256.cpp:102-104` (high) — 单测：在 tree/ 下建子目录与文件，调用 sha256_directory_tree，断言两次运行 digest 稳定、加入子目录后 digest 改变、且与扁平目录 digest 不同。
 - [ ] `xdebug/src/core/diagnostic_error.h:183-185` (high) — 补 contract 用例：{"action":"schema","args":{"action":"value.at","kind":"bogus"}}，断言 error.code=INVALID_ENUM、error.invalid_arg=args.kind、error.example_note 存在且 error.correct_example 为 schema 形态。
 

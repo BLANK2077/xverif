@@ -152,5 +152,38 @@
     "constraints": [
       "required: name; also one of: signal / index"
     ]
+  },
+  "x-error-rules": [
+    {
+      "kind": "required_any_of",
+      "alternatives": [
+        [
+          "args.signal"
+        ],
+        [
+          "args.index"
+        ]
+      ],
+      "message": "Provide exactly one of args.signal or args.index."
+    },
+    {
+      "kind": "mutually_exclusive",
+      "paths": [
+        "args.signal",
+        "args.index"
+      ],
+      "message": "args.signal and args.index are mutually exclusive; provide exactly one."
+    }
+  ],
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "list.delete",
+    "args": {
+      "name": "case_a",
+      "signal": "top.signal"
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

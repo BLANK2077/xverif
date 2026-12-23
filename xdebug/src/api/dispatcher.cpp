@@ -3,6 +3,7 @@
 #include "api/action_registry_init.h"
 #include "core/diagnostic_error.h"
 #include "api/request_envelope.h"
+#include "api/request_parser.h"
 #include "api/request_validator.h"
 #include "api/resource_resolver.h"
 #include "api/response.h"
@@ -101,91 +102,6 @@ Json session_lifecycle_request(const Json& parent_request,
         }
     }
     return request;
-}
-
-Json public_envelope_error(const Json& request) {
-    if (!request.is_object()) {
-        return DiagnosticErrorBuilder::schema(
-                   "INVALID_REQUEST",
-                   "public request must be a JSON object")
-            .expected("object")
-            .received_type(request.type_name())
-            .to_json();
-    }
-    static const std::set<std::string> allowed = {
-        "api_version",
-        "request_id",
-        "action",
-        "target",
-        "args",
-        "limits",
-    };
-    for (auto it = request.begin(); it != request.end(); ++it) {
-        if (allowed.count(it.key()) != 0) continue;
-        return DiagnosticErrorBuilder::schema(
-                   "INVALID_REQUEST",
-                   "public request contains unknown field: " + it.key())
-            .invalid_arg(it.key())
-            .expected(
-                "one of api_version, request_id, action, target, args, limits")
-            .received(it.value())
-            .received_type(it.value().type_name())
-            .to_json();
-    }
-    if (!has_string(request, "api_version") ||
-        request["api_version"].get<std::string>() != kApiVersion) {
-        Json error = DiagnosticErrorBuilder::schema(
-                         "UNSUPPORTED_API_VERSION",
-                         "expected xdebug.v1")
-                         .invalid_arg("api_version")
-                         .expected(kApiVersion)
-                         .to_json();
-        if (request.contains("api_version")) {
-            error["received"] = request["api_version"];
-        }
-        return error;
-    }
-    if (!has_string(request, "action")) {
-        Json error = DiagnosticErrorBuilder::schema(
-                         "INVALID_REQUEST",
-                         "action must be a non-empty string")
-                         .invalid_arg("action")
-                         .expected("non-empty action string")
-                         .to_json();
-        if (request.contains("action")) {
-            error["received"] = request["action"];
-            error["received_type"] =
-                request["action"].type_name();
-        }
-        return error;
-    }
-    if (request.contains("request_id") &&
-        (!request["request_id"].is_string() ||
-         request["request_id"].get<std::string>().empty())) {
-        return DiagnosticErrorBuilder::schema(
-                   "INVALID_REQUEST",
-                   "request_id must be a non-empty string")
-            .invalid_arg("request_id")
-            .expected("non-empty string")
-            .received(request["request_id"])
-            .received_type(request["request_id"].type_name())
-            .to_json();
-    }
-    for (const char* field : {"target", "args", "limits"}) {
-        if (!request.contains(field) ||
-            request[field].is_object()) {
-            continue;
-        }
-        return DiagnosticErrorBuilder::schema(
-                   "INVALID_REQUEST",
-                   std::string(field) + " must be an object")
-            .invalid_arg(field)
-            .expected("object")
-            .received(request[field])
-            .received_type(request[field].type_name())
-            .to_json();
-    }
-    return Json();
 }
 
 bool fingerprint_recorded(long long mtime_ns, long long size,
@@ -859,6 +775,15 @@ Json session_error(const Json& request,
     error["session_id"] = record.id;
     error["session_mode"] = record.mode;
     error["session_transport"] = record.transport;
+    if (code == "SESSION_ID_EXISTS") {
+        error["invalid_arg"] = "args.name";
+        error["expected"] = "unused session name";
+        error["received"] = record.id;
+        error["received_type"] = "string";
+        error["next_actions"] = Json::array({
+            "Call session.close with mode=force for the existing session if it is stale.",
+            "Choose a different args.name when opening a new session."});
+    }
     return make_error(request, action, error);
 }
 
@@ -901,10 +826,30 @@ Json catalog_error(const Json& request,
                    ? "session not found"
                    : "canonical session registry is invalid")
             : result.message;
+    Json error = DiagnosticErrorBuilder::session_manager(code, message).to_json();
+    if (code == "SESSION_NOT_FOUND") {
+        const Json target = request.contains("target") && request["target"].is_object()
+            ? request["target"] : Json::object();
+        const std::string sid = has_string(target, "session_id")
+            ? target["session_id"].get<std::string>() : std::string();
+        error["invalid_arg"] = "target.session_id";
+        error["expected"] = "existing session id";
+        if (!sid.empty()) {
+            error["received"] = sid;
+            error["received_type"] = "string";
+        }
+        error["next_actions"] = Json::array({
+            "Call session.list to inspect existing sessions.",
+            "Call session.open to create a session before retrying."});
+        error["correct_example"] = {
+            {"api_version", "xdebug.v1"},
+            {"action", "session.list"},
+        };
+    }
     return make_error(
         request,
         request.value("action", std::string()),
-        DiagnosticErrorBuilder::session_manager(code, message).to_json());
+        error);
 }
 
 std::string stable_resource_path(const std::string& path) {
@@ -1250,6 +1195,49 @@ Json Dispatcher::handle_engine_forward(const Json& request,
                 request, spec.name, record, resource_message,
                 resource_evidence);
         }
+        std::vector<std::string> required_modes;
+        std::string required_label;
+        if (spec.resource == ResourceRequirement::Design) {
+            required_modes = {"design", "combined"};
+            required_label = "design";
+        } else if (spec.resource == ResourceRequirement::Waveform) {
+            required_modes = {"waveform", "combined"};
+            required_label = "waveform";
+        } else if (spec.resource == ResourceRequirement::Combined) {
+            required_modes = {"combined"};
+            required_label = "combined";
+        }
+        if (!required_modes.empty() &&
+            std::find(required_modes.begin(), required_modes.end(), record.mode) ==
+                required_modes.end()) {
+            const std::string expected_scopes =
+                required_label == "combined" ? "combined"
+                    : (required_label + " or combined");
+            Json available = Json::array();
+            for (const auto& mode_name : required_modes)
+                available.push_back(mode_name);
+            Json example = xdebug_core::valid_request_example(spec.name);
+            if (example.is_object()) {
+                example["target"] = {{"session_id", record.id}};
+            }
+            Json error = DiagnosticErrorBuilder::handler(
+                "SESSION_MODE_MISMATCH",
+                "action " + spec.name + " requires a " + required_label +
+                    " session, but session " + record.id + " is " + record.mode)
+                .invalid_arg("target.session_id")
+                .expected("target.session_id for a " + expected_scopes + " session")
+                .received(record.mode)
+                .received_type("string")
+                .available_values(available)
+                .example_note("Open a session with the compatible resource mode, or call the action with that session id.")
+                .next_actions(Json::array({
+                    "Call session.list to inspect each session's mode.",
+                    "Open a new session with target.fsdb, target.daidir, or both as required by this action.",
+                    "Retry the action with a compatible target.session_id."}))
+                .to_json();
+            if (example.is_object()) error["correct_example"] = example;
+            return make_error(request, spec.name, error);
+        }
     }
 
     // EngineAdapter is the single public-to-internal invocation boundary.
@@ -1514,6 +1502,89 @@ Json Dispatcher::handle_session(
                               "session.open does not accept args.reuse or args.reopen; close or gc existing sessions explicitly");
         }
         if (mode.empty()) return make_error(request, action, "RESOURCE_REQUIRED", "target.daidir or target.fsdb is required");
+        {
+            auto open_example = [&](const std::string& resource) {
+                Json example = {
+                    {"api_version", "xdebug.v1"},
+                    {"action", action},
+                    {"target", Json::object()},
+                    {"args", {{"name", "case_a"}}},
+                };
+                example["target"][resource] = resource == "daidir"
+                    ? "simv.daidir" : "waves.fsdb";
+                return example;
+            };
+            if (has_string(target, "daidir")) {
+                const std::string daidir = target["daidir"].get<std::string>();
+                const std::string suffix = ".daidir";
+                if (daidir.size() < suffix.size() ||
+                    daidir.compare(daidir.size() - suffix.size(), suffix.size(), suffix) != 0) {
+                    Json error = DiagnosticErrorBuilder::handler(
+                        "INVALID_ARGUMENT",
+                        "target.daidir must name an existing simulation .daidir directory")
+                        .invalid_arg("target.daidir")
+                        .expected("existing simulation directory ending in .daidir")
+                        .received(daidir)
+                        .received_type("string")
+                        .correct_example(open_example("daidir"))
+                        .next_actions(Json::array({
+                            "Pass the compiled simulation directory ending in .daidir.",
+                            "Use a path that exists in the current environment."}))
+                        .to_json();
+                    return make_error(request, action, error);
+                }
+                struct stat st;
+                if (stat(daidir.c_str(), &st) != 0) {
+                    Json error = DiagnosticErrorBuilder::handler(
+                        "RESOURCE_NOT_FOUND",
+                        "target.daidir does not exist: " + daidir)
+                        .invalid_arg("target.daidir")
+                        .expected("existing simulation directory ending in .daidir")
+                        .received(daidir)
+                        .received_type("string")
+                        .missing_name(daidir)
+                        .missing_resource("daidir")
+                        .correct_example(open_example("daidir"))
+                        .next_actions(Json::array({
+                            "Verify the .daidir path; it may have moved since compilation.",
+                            "Open a waveform session with target.fsdb if only waveform data is needed."}))
+                        .to_json();
+                    return make_error(request, action, error);
+                }
+                if (!S_ISDIR(st.st_mode)) {
+                    Json error = DiagnosticErrorBuilder::handler(
+                        "INVALID_ARGUMENT",
+                        "target.daidir is not a directory: " + daidir)
+                        .invalid_arg("target.daidir")
+                        .expected("existing simulation directory ending in .daidir")
+                        .received(daidir)
+                        .received_type("string")
+                        .correct_example(open_example("daidir"))
+                        .to_json();
+                    return make_error(request, action, error);
+                }
+            }
+            if (has_string(target, "fsdb")) {
+                const std::string fsdb = target["fsdb"].get<std::string>();
+                struct stat st;
+                if (stat(fsdb.c_str(), &st) != 0) {
+                    Json error = DiagnosticErrorBuilder::handler(
+                        "RESOURCE_NOT_FOUND", "target.fsdb does not exist: " + fsdb)
+                        .invalid_arg("target.fsdb")
+                        .expected("existing FSDB file path")
+                        .received(fsdb)
+                        .received_type("string")
+                        .missing_name(fsdb)
+                        .missing_resource("fsdb")
+                        .correct_example(open_example("fsdb"))
+                        .next_actions(Json::array({
+                            "Verify the FSDB path and that the file is readable.",
+                            "Open a design session with target.daidir if only design data is needed."}))
+                        .to_json();
+                    return make_error(request, action, error);
+                }
+            }
+        }
         Json manifest_details;
         Json manifest_error;
         if (!validate_run_manifest(request, target, manifest_details, manifest_error)) return manifest_error;
@@ -1958,8 +2029,14 @@ Json Dispatcher::dispatch_impl(
                          "UNKNOWN_ACTION", "unknown action: " + action)
                          .invalid_arg("action")
                          .received(action)
-                         .available_values(suggestions)
                          .to_json();
+        if (suggestions.is_array() && !suggestions.empty()) {
+            error["did_you_mean"] = suggestions[0];
+            error["message"] = "unknown action: " + action +
+                               "; did you mean " + suggestions[0].get<std::string>() + "?";
+        }
+        error["next_actions"] = Json::array(
+            {"Call actions to list all supported action names."});
         return make_error(request, action, error);
     }
 

@@ -76,7 +76,8 @@
       "properties": {
         "clock": {
           "type": "string",
-          "description": "采样、统计或协议检查使用的 clock 信号路径。"
+          "description": "采样、统计或协议检查使用的 clock 信号路径。",
+          "minLength": 1
         },
         "data": {
           "oneOf": [
@@ -110,7 +111,8 @@
         },
         "ready": {
           "type": "string",
-          "description": "valid-ready 握手中的 ready 信号路径。"
+          "description": "valid-ready 握手中的 ready 信号路径。",
+          "minLength": 1
         },
         "render_time_unit": {
           "type": "string",
@@ -182,7 +184,8 @@
         },
         "valid": {
           "type": "string",
-          "description": "valid-ready 握手中的 valid 信号路径。"
+          "description": "valid-ready 握手中的 valid 信号路径。",
+          "minLength": 1
         },
         "value_format": {
           "type": "string",
@@ -278,5 +281,17 @@
     "constraints": [
       "required: clock, valid, ready"
     ]
+  },
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "protocol.handshake.inspect",
+    "args": {
+      "clock": "top.clk",
+      "valid": "top.valid",
+      "ready": "top.ready"
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

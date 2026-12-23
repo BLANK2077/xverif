@@ -269,6 +269,15 @@ def _safe_error_response(req: Json, exc: XcovError) -> Json:
             response_action = validate_action_token(action)
         except XcovError:
             response_action = ""
+    if response_action and "correct_example" not in detail:
+        try:
+            example = schema_for_action(response_action, "request").get(
+                "x-correct-example"
+            )
+        except Exception:
+            example = None
+        if isinstance(example, dict):
+            detail["correct_example"] = example
     return error_response(
         response_action,
         request_id if isinstance(request_id, str) and request_id else "req-unknown",
@@ -276,6 +285,25 @@ def _safe_error_response(req: Json, exc: XcovError) -> Json:
         exc.message,
         **detail,
     )
+
+
+def _closest_action_name(value: str) -> str:
+    def distance(a: str, b: str) -> int:
+        prev = list(range(len(b) + 1))
+        for i, ca in enumerate(a, 1):
+            cur = [i]
+            for j, cb in enumerate(b, 1):
+                cur.append(min(prev[j] + 1, cur[j - 1] + 1,
+                               prev[j - 1] + (ca != cb)))
+            prev = cur
+        return prev[-1]
+    best = ""
+    best_distance = 4
+    for name in sorted(ACTION_REGISTRY):
+        d = distance(value, name)
+        if d < best_distance:
+            best, best_distance = name, d
+    return best
 
 
 class Dispatcher:
@@ -292,7 +320,14 @@ class Dispatcher:
             validate_action_token(action)
             contract = ACTION_REGISTRY.get(str(action))
             if contract is None:
-                raise XcovError("UNKNOWN_ACTION", "unknown action", action=action)
+                extra: Json = {"action": action}
+                suggestion = _closest_action_name(str(action))
+                if suggestion:
+                    extra["did_you_mean"] = suggestion
+                extra["next_actions"] = [
+                    "Call actions to list all supported action names."
+                ]
+                raise XcovError("UNKNOWN_ACTION", "unknown action", **extra)
             contract.validate_request(req)
             normalized = normalize_request(req)
             action = normalized["action"]
@@ -361,7 +396,12 @@ class Dispatcher:
     def _schema(self, req: Json) -> Json:
         action = action_args(req).get("action")
         if action not in ACTION_REGISTRY:
-            raise XcovError("UNKNOWN_ACTION", "schema action not found", requested_action=action)
+            extra: Json = {"requested_action": action,
+                           "next_actions": ["Call actions to list all supported action names."]}
+            suggestion = _closest_action_name(str(action))
+            if suggestion:
+                extra["did_you_mean"] = suggestion
+            raise XcovError("UNKNOWN_ACTION", "schema action not found", **extra)
         kind = str(action_args(req).get("kind", "request"))
         try:
             schema = schema_for_action(str(action), kind)
@@ -1005,7 +1045,14 @@ class Dispatcher:
                                 **row, "reason": record["reason"], "_owner_key": key,
                             })
         if not exact_rows:
-            raise XcovError("EXCLUSION_NOT_OWNED", "没有匹配的已记录容器排除目标")
+            raise XcovError(
+                "EXCLUSION_NOT_OWNED", "没有匹配的已记录容器排除目标",
+                path="$.args.items", owned_count=0,
+                next_actions=[
+                    "Call metrics.list or scope summary to verify existing scopes.",
+                    "Only remove instance exclusions recorded by this session.",
+                ],
+            )
         unique: Dict[tuple, Json] = {}
         for row in exact_rows:
             identity = _container_identity(row)
@@ -1398,6 +1445,9 @@ class Dispatcher:
             raise XcovError(
                 "CONFIRMATION_REQUIRED",
                 "exclude.unload_all requires confirm=true",
+                path="$.args.confirm",
+                expected="true",
+                next_actions=["Set args.confirm=true to unload all exclusions."],
             )
         before = len(sess.exclusion_records)
         sess.backend.unload_exclusions(test="merged")

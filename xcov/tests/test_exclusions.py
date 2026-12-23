@@ -294,7 +294,7 @@ def test_exclusion_selector_input_is_rejected_by_public_schema():
     }]})
     assert response["ok"] is False
     assert response["error"]["code"] == "SCHEMA_INVALID"
-    assert response["error"]["detail.path"] == "$.args"
+    assert response["error"]["detail.path"] == "$.args.selectors"
 
 
 def test_csv_export_persists_session_reasons_and_rejects_conflicting_merge(
@@ -694,4 +694,3 @@ def test_exclude_add_stale_reference_rolls_back_atomically():
     assert error["detail.atomic_result"] == "none_applied"
     assert error["detail.rollback_performed"] is True
     assert error["detail.successful_count"] == 0
-

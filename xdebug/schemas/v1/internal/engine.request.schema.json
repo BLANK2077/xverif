@@ -173,7 +173,8 @@
           "properties": {
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             }
           },
           "additionalProperties": false
@@ -474,11 +475,12 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             }
           },
           "additionalProperties": false,
-          "anyOf": [
+          "oneOf": [
             {
               "required": [
                 "config"
@@ -838,7 +840,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "output": {
               "type": "object",
@@ -1271,7 +1274,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "query": {
               "type": "object",
@@ -1326,7 +1330,17 @@
               "description": "返回 LogicValue 的显示格式；不改变比较、采样或底层四态值。"
             }
           },
-          "additionalProperties": false
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "not": {
+                "required": [
+                  "last",
+                  "query"
+                ]
+              }
+            }
+          ]
         },
         "limits": {
           "type": "object",
@@ -1658,7 +1672,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "value_format": {
               "type": "string",
@@ -1862,7 +1877,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "op": {
               "type": "string",
@@ -2075,7 +2091,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "render_time_unit": {
               "type": "string",
@@ -2287,7 +2304,8 @@
           "properties": {
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             }
           },
           "additionalProperties": false
@@ -2592,7 +2610,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             }
           },
           "additionalProperties": false,
@@ -2956,7 +2975,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "output": {
               "type": "object",
@@ -3389,7 +3409,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "query": {
               "type": "object",
@@ -3786,7 +3807,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "value_format": {
               "type": "string",
@@ -3990,7 +4012,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "op": {
               "type": "string",
@@ -4203,7 +4226,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "render_time_unit": {
               "type": "string",
@@ -4441,7 +4465,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "render_time_unit": {
               "type": "string",
@@ -4677,7 +4702,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "render_time_unit": {
               "type": "string",
@@ -4892,7 +4918,8 @@
           "properties": {
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             }
           },
           "additionalProperties": false
@@ -5390,7 +5417,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             }
           },
           "additionalProperties": false,
@@ -5579,7 +5607,8 @@
           "properties": {
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "output": {
               "type": "object",
@@ -5860,7 +5889,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "render_time_unit": {
               "type": "string",
@@ -6099,7 +6129,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "render_time_unit": {
               "type": "string",
@@ -6592,7 +6623,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "output": {
               "type": "object",
@@ -6980,7 +7012,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "render_time_unit": {
               "type": "string",
@@ -7398,7 +7431,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "value_format": {
               "type": "string",
@@ -7602,7 +7636,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "op": {
               "type": "string",
@@ -7813,7 +7848,8 @@
           "properties": {
             "clock": {
               "type": "string",
-              "description": "采样、统计或协议检查使用的 clock 信号路径。"
+              "description": "采样、统计或协议检查使用的 clock 信号路径。",
+              "minLength": 1
             },
             "cnt": {
               "type": "string",
@@ -8098,7 +8134,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             }
           },
           "additionalProperties": false,
@@ -8291,7 +8328,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             }
           },
           "additionalProperties": false
@@ -8490,7 +8528,8 @@
             },
             "clock": {
               "type": "string",
-              "description": "采样、统计或协议检查使用的 clock 信号路径。"
+              "description": "采样、统计或协议检查使用的 clock 信号路径。",
+              "minLength": 1
             },
             "edge": {
               "type": "string",
@@ -8525,7 +8564,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "output": {
               "type": "object",
@@ -8618,7 +8658,7 @@
               },
               "x-dynamic-map": true,
               "x-dynamic-contract": "Each property key is an alias referenced by this action; each value resolves that alias to a signal path or supported expression.",
-              "description": "信号列表，或 alias 到信号路径的映射。"
+              "description": "信号路径数组或 alias 到信号路径的映射；具体形态由该 action schema 定义。"
             },
             "time_range": {
               "type": "object",
@@ -8927,7 +8967,8 @@
           "properties": {
             "clock": {
               "type": "string",
-              "description": "采样、统计或协议检查使用的 clock 信号路径。"
+              "description": "采样、统计或协议检查使用的 clock 信号路径。",
+              "minLength": 1
             },
             "edge": {
               "type": "string",
@@ -8959,7 +9000,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "render_time_unit": {
               "type": "string",
@@ -9017,7 +9059,7 @@
               },
               "x-dynamic-map": true,
               "x-dynamic-contract": "Each property key is an alias referenced by this action; each value resolves that alias to a signal path or supported expression.",
-              "description": "信号列表，或 alias 到信号路径的映射。"
+              "description": "信号路径数组或 alias 到信号路径的映射；具体形态由该 action schema 定义。"
             },
             "time_range": {
               "type": "object",
@@ -9297,7 +9339,8 @@
           "properties": {
             "clock": {
               "type": "string",
-              "description": "采样、统计或协议检查使用的 clock 信号路径。"
+              "description": "采样、统计或协议检查使用的 clock 信号路径。",
+              "minLength": 1
             },
             "edge": {
               "type": "string",
@@ -9552,11 +9595,12 @@
               },
               "x-dynamic-map": true,
               "x-dynamic-contract": "Each property key is an alias referenced by this action; each value resolves that alias to a signal path or supported expression.",
-              "description": "信号列表，或 alias 到信号路径的映射。"
+              "description": "信号路径数组或 alias 到信号路径的映射；具体形态由该 action schema 定义。"
             },
             "time": {
               "type": "string",
-              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds."
+              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds.",
+              "minLength": 1
             },
             "time_range": {
               "type": "object",
@@ -9608,7 +9652,8 @@
       "type": "object",
       "required": [
         "api_version",
-        "action"
+        "action",
+        "args"
       ],
       "properties": {
         "api_version": {
@@ -9713,11 +9758,12 @@
             },
             "role": {
               "type": "string",
-              "description": "设计 trace 中节点的语义角色过滤。"
+              "description": "Design trace 节点语义角色的自由文本精确过滤（free-form）；只保留 role 等于该值的节点/路径，未匹配时返回 NO_TRACE_MATCHES warning。"
             },
             "signal": {
               "type": "string",
-              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+              "minLength": 1
             }
           },
           "additionalProperties": false,
@@ -10075,11 +10121,13 @@
           "properties": {
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "signal": {
               "type": "string",
-              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+              "minLength": 1
             }
           },
           "additionalProperties": false
@@ -10256,7 +10304,8 @@
           "properties": {
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "signals": {
               "type": "array",
@@ -10267,7 +10316,7 @@
                 "minLength": 1,
                 "description": "Signal-path list or alias-to-path/expression map. Expressions must reference aliases rather than nested paths."
               },
-              "description": "信号列表，或 alias 到信号路径的映射。"
+              "description": "Non-empty array of unique signal paths or supported expressions."
             }
           },
           "additionalProperties": false
@@ -10659,7 +10708,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "output": {
               "type": "object",
@@ -10929,7 +10979,8 @@
           "properties": {
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "render_time_unit": {
               "type": "string",
@@ -11220,6 +11271,7 @@
       "required": [
         "api_version",
         "action",
+        "args",
         "target",
         "routing"
       ],
@@ -11382,7 +11434,8 @@
           "properties": {
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             }
           },
           "additionalProperties": false
@@ -11559,7 +11612,8 @@
           "properties": {
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             }
           },
           "additionalProperties": false
@@ -11942,7 +11996,8 @@
           "properties": {
             "clock": {
               "type": "string",
-              "description": "采样、统计或协议检查使用的 clock 信号路径。"
+              "description": "采样、统计或协议检查使用的 clock 信号路径。",
+              "minLength": 1
             },
             "data": {
               "oneOf": [
@@ -11976,7 +12031,8 @@
             },
             "ready": {
               "type": "string",
-              "description": "valid-ready 握手中的 ready 信号路径。"
+              "description": "valid-ready 握手中的 ready 信号路径。",
+              "minLength": 1
             },
             "render_time_unit": {
               "type": "string",
@@ -12048,7 +12104,8 @@
             },
             "valid": {
               "type": "string",
-              "description": "valid-ready 握手中的 valid 信号路径。"
+              "description": "valid-ready 握手中的 valid 信号路径。",
+              "minLength": 1
             },
             "value_format": {
               "type": "string",
@@ -13527,7 +13584,7 @@
                 "minLength": 1,
                 "description": "Signal-path list or alias-to-path/expression map. Expressions must reference aliases rather than nested paths."
               },
-              "description": "信号列表，或 alias 到信号路径的映射。"
+              "description": "Non-empty array of unique signal paths or supported expressions."
             },
             "time_range": {
               "type": "object",
@@ -13732,7 +13789,8 @@
           "properties": {
             "signal": {
               "type": "string",
-              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+              "minLength": 1
             }
           },
           "additionalProperties": false
@@ -13933,7 +13991,8 @@
             },
             "signal": {
               "type": "string",
-              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+              "minLength": 1
             },
             "time_range": {
               "type": "object",
@@ -14159,7 +14218,8 @@
           "properties": {
             "signal": {
               "type": "string",
-              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+              "minLength": 1
             }
           },
           "additionalProperties": false
@@ -14337,7 +14397,8 @@
           "properties": {
             "clock": {
               "type": "string",
-              "description": "采样、统计或协议检查使用的 clock 信号路径。"
+              "description": "采样、统计或协议检查使用的 clock 信号路径。",
+              "minLength": 1
             },
             "edge": {
               "type": "string",
@@ -14414,7 +14475,8 @@
             },
             "valid": {
               "type": "string",
-              "description": "valid-ready 握手中的 valid 信号路径。"
+              "description": "valid-ready 握手中的 valid 信号路径。",
+              "minLength": 1
             },
             "value_format": {
               "type": "string",
@@ -14632,7 +14694,8 @@
             },
             "signal": {
               "type": "string",
-              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+              "minLength": 1
             },
             "time_range": {
               "type": "object",
@@ -14837,7 +14900,8 @@
           "properties": {
             "clock": {
               "type": "string",
-              "description": "采样、统计或协议检查使用的 clock 信号路径。"
+              "description": "采样、统计或协议检查使用的 clock 信号路径。",
+              "minLength": 1
             },
             "edge": {
               "type": "string",
@@ -14873,7 +14937,8 @@
             },
             "signal": {
               "type": "string",
-              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+              "minLength": 1
             },
             "time_range": {
               "type": "object",
@@ -15100,7 +15165,8 @@
             },
             "signal": {
               "type": "string",
-              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+              "minLength": 1
             },
             "time_range": {
               "type": "object",
@@ -15312,7 +15378,8 @@
           "properties": {
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             }
           },
           "additionalProperties": false
@@ -15519,6 +15586,7 @@
       "required": [
         "api_version",
         "action",
+        "args",
         "target",
         "routing"
       ],
@@ -16047,7 +16115,8 @@
           "properties": {
             "stream": {
               "type": "string",
-              "description": "已加载的 stream 配置名称。"
+              "description": "已加载的 stream 配置名称。",
+              "minLength": 1
             }
           },
           "additionalProperties": false
@@ -16298,7 +16367,8 @@
             },
             "stream": {
               "type": "string",
-              "description": "已加载的 stream 配置名称。"
+              "description": "已加载的 stream 配置名称。",
+              "minLength": 1
             },
             "time_range": {
               "type": "object",
@@ -16806,7 +16876,8 @@
             },
             "stream": {
               "type": "string",
-              "description": "已加载的 stream 配置名称。"
+              "description": "已加载的 stream 配置名称。",
+              "minLength": 1
             },
             "time_range": {
               "type": "object",
@@ -17078,7 +17149,8 @@
             },
             "stream": {
               "type": "string",
-              "description": "已加载的 stream 配置名称。"
+              "description": "已加载的 stream 配置名称。",
+              "minLength": 1
             },
             "time_range": {
               "type": "object",
@@ -17431,11 +17503,13 @@
             },
             "signal": {
               "type": "string",
-              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+              "minLength": 1
             },
             "time": {
               "type": "string",
-              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds."
+              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds.",
+              "minLength": 1
             }
           },
           "additionalProperties": false
@@ -17747,11 +17821,13 @@
             },
             "signal": {
               "type": "string",
-              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+              "minLength": 1
             },
             "time": {
               "type": "string",
-              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds."
+              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds.",
+              "minLength": 1
             },
             "value_format": {
               "type": "string",
@@ -17967,11 +18043,12 @@
             },
             "role": {
               "type": "string",
-              "description": "设计 trace 中节点的语义角色过滤。"
+              "description": "Design trace 节点语义角色的自由文本精确过滤（free-form）；只保留 role 等于该值的节点/路径，未匹配时返回 NO_TRACE_MATCHES warning。"
             },
             "signal": {
               "type": "string",
-              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+              "minLength": 1
             }
           },
           "additionalProperties": false
@@ -18158,11 +18235,12 @@
             },
             "role": {
               "type": "string",
-              "description": "设计 trace 中节点的语义角色过滤。"
+              "description": "Design trace 节点语义角色的自由文本精确过滤（free-form）；只保留 role 等于该值的节点/路径，未匹配时返回 NO_TRACE_MATCHES warning。"
             },
             "signal": {
               "type": "string",
-              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+              "minLength": 1
             }
           },
           "additionalProperties": false
@@ -18412,11 +18490,13 @@
             },
             "signal": {
               "type": "string",
-              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+              "minLength": 1
             },
             "time": {
               "type": "string",
-              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds."
+              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds.",
+              "minLength": 1
             },
             "value_format": {
               "type": "string",
@@ -18481,6 +18561,7 @@
       "required": [
         "api_version",
         "action",
+        "args",
         "target",
         "routing"
       ],
@@ -18640,7 +18721,8 @@
             },
             "clock": {
               "type": "string",
-              "description": "采样、统计或协议检查使用的 clock 信号路径。"
+              "description": "采样、统计或协议检查使用的 clock 信号路径。",
+              "minLength": 1
             },
             "edge": {
               "type": "string",
@@ -18884,7 +18966,8 @@
             },
             "signal": {
               "type": "string",
-              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+              "minLength": 1
             },
             "slice_hint": {
               "type": "object",
@@ -18909,11 +18992,13 @@
             },
             "stream": {
               "type": "string",
-              "description": "已加载的 stream 配置名称。"
+              "description": "已加载的 stream 配置名称。",
+              "minLength": 1
             },
             "time": {
               "type": "string",
-              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds."
+              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds.",
+              "minLength": 1
             },
             "times": {
               "type": "array",
@@ -19328,7 +19413,8 @@
           "properties": {
             "clock": {
               "type": "string",
-              "description": "采样、统计或协议检查使用的 clock 信号路径。"
+              "description": "采样、统计或协议检查使用的 clock 信号路径。",
+              "minLength": 1
             },
             "conditions": {
               "type": "array",
@@ -19604,11 +19690,12 @@
               },
               "x-dynamic-map": true,
               "x-dynamic-contract": "Each property key is an alias referenced by this action; each value resolves that alias to a signal path or supported expression.",
-              "description": "信号列表，或 alias 到信号路径的映射。"
+              "description": "信号路径数组或 alias 到信号路径的映射；具体形态由该 action schema 定义。"
             },
             "time": {
               "type": "string",
-              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds."
+              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds.",
+              "minLength": 1
             },
             "value_format": {
               "type": "string",
@@ -19795,7 +19882,9 @@
           "properties": {
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Cursor name; use only ASCII letters, digits, underscore, hyphen, or dot.",
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_.-]+$"
             }
           },
           "additionalProperties": false
@@ -19972,7 +20061,9 @@
           "properties": {
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Cursor name; use only ASCII letters, digits, underscore, hyphen, or dot.",
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_.-]+$"
             },
             "render_time_unit": {
               "type": "string",
@@ -20340,7 +20431,9 @@
           "properties": {
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Cursor name; use only ASCII letters, digits, underscore, hyphen, or dot.",
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_.-]+$"
             },
             "render_time_unit": {
               "type": "string",
@@ -20354,7 +20447,8 @@
             },
             "time": {
               "type": "string",
-              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds."
+              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds.",
+              "minLength": 1
             }
           },
           "additionalProperties": false
@@ -20531,7 +20625,9 @@
           "properties": {
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Cursor name; use only ASCII letters, digits, underscore, hyphen, or dot.",
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_.-]+$"
             },
             "render_time_unit": {
               "type": "string",
@@ -20720,7 +20816,8 @@
           "properties": {
             "clock": {
               "type": "string",
-              "description": "采样、统计或协议检查使用的 clock 信号路径。"
+              "description": "采样、统计或协议检查使用的 clock 信号路径。",
+              "minLength": 1
             },
             "conditions": {
               "type": "array",
@@ -20797,7 +20894,7 @@
               },
               "x-dynamic-map": true,
               "x-dynamic-contract": "Each property key is an alias referenced by this action; each value resolves that alias to a signal path or supported expression.",
-              "description": "信号列表，或 alias 到信号路径的映射。"
+              "description": "信号路径数组或 alias 到信号路径的映射；具体形态由该 action schema 定义。"
             },
             "time_range": {
               "type": "object",

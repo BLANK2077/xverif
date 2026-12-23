@@ -27,5 +27,9 @@
     "api_version",
     "action"
   ],
-  "type": "object"
+  "type": "object",
+  "x-correct-example": {
+    "action": "actions",
+    "api_version": "xcov.v1"
+  }
 }

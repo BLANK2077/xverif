@@ -5,17 +5,17 @@
 默认根目录：LSF 为 `~/.xverif/lsf-cli`，Slurm 为 `~/.xverif/slurm-cli`；可分别用
 `XVERIF_LSF_CLI_LOG_DIR` / `XVERIF_SLURM_CLI_LOG_DIR` 覆盖。
 
-- UDS protocol：`logs/uds.ndjson`
-- manager：`logs/server.ndjson`
-- session lifecycle：`sessions/<session_id>/owners/*/session.ndjson`
-- stdio-loop：`sessions/<session_id>/stdio.ndjson`
-- LSF：`sessions/<session_id>/lsf.ndjson`
-- Slurm：`sessions/<session_id>/slurm.ndjson`
+- UDS protocol：`owners/<owner>/logs/uds.ndjson`
+- manager：`owners/<owner>/logs/server.ndjson`
+- session lifecycle：`sessions/<alias>/owners/<owner>/session.ndjson`
+- stdio-loop：`sessions/<alias>/owners/<owner>/stdio.ndjson`
+- LSF：`sessions/<alias>/owners/<owner>/lsf.ndjson`
+- Slurm：`sessions/<alias>/owners/<owner>/slurm.ndjson`
 
 ## 定位顺序
 
-1. 请求 JSON 无响应或 invalid JSON：看 `logs/uds.ndjson`。
-2. session open/query/close 错误：看 `sessions/<session_id>/session.ndjson`。
+1. 请求 JSON 无响应或 invalid JSON：看 `owners/<owner>/logs/uds.ndjson`。
+2. session open/query/close 错误：看 `sessions/<alias>/owners/<owner>/session.ndjson`。
 3. ready timeout、stdout pollution、backend exit：看 `stdio.ndjson`。
 4. LSF bsub/job id/bkill/cleanup：看 `lsf.ndjson`；Slurm salloc/job id/scancel/核验：看 `slurm.ndjson`。
 5. 后端 native xdebug session/socket/engine 问题，再读 [xdebug capability](../../../xverif/references/capabilities/xdebug.md)；coverage 数据库问题读 [xcov capability](../../../xverif/references/xcov.md)。

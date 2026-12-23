@@ -2984,3 +2984,15 @@ def test_stream_query_xout_restores_compact_domain_projection() -> None:
     assert 'it.key() == "packet_stable_fields"' in source
     assert '"beat_fields_preview.total_beats"' in source
     assert '"beat_fields_preview.truncated"' in source
+
+
+def test_xdebug_state_root_is_consolidated_under_xverif() -> None:
+    """Default runtime state must live under $HOME/.xverif/xdebug."""
+    for source in (XDEBUG / "src").rglob("*"):
+        if source.suffix not in {".cpp", ".h", ".inc"}:
+            continue
+        text = source.read_text(encoding="utf-8")
+        assert "/.xdebug" not in text, source.relative_to(XDEBUG)
+    help_text = (XDEBUG / "help.txt").read_text(encoding="utf-8")
+    assert "~/.xdebug" not in help_text
+    assert "~/.xverif/xdebug" in help_text

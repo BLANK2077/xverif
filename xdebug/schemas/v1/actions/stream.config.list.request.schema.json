@@ -124,5 +124,12 @@
     "constraints": [
       "no required args"
     ]
+  },
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "stream.config.list",
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

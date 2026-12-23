@@ -183,5 +183,15 @@
     "constraints": [
       "required: name；ownership_token 仅是 managed wrapper 可选提供的 conditional-cleanup token；普通 CLI caller 省略，但 frontend 仍绑定内部 token，所有输出禁止回显"
     ]
+  },
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "session.open",
+    "args": {
+      "name": "case_a"
+    },
+    "target": {
+      "daidir": "simv.daidir"
+    }
   }
 }

@@ -362,7 +362,8 @@
         },
         "name": {
           "type": "string",
-          "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+          "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+          "minLength": 1
         },
         "output": {
           "type": "object",
@@ -608,5 +609,26 @@
     "constraints": [
       "required: name; address exact/range/mask; id exact/range"
     ]
+  },
+  "x-error-rules": [
+    {
+      "kind": "mutually_exclusive",
+      "paths": [
+        "args.last",
+        "args.query"
+      ],
+      "message": "args.last and args.query are mutually exclusive."
+    }
+  ],
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "axi.query",
+    "args": {
+      "name": "case_a",
+      "last": true
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

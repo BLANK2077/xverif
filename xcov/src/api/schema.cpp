@@ -4,6 +4,9 @@
 #include "core/fs.h"
 
 #include <cmath>
+#include <cctype>
+#include <algorithm>
+#include <memory>
 #include <regex>
 #include <sstream>
 
@@ -40,6 +43,66 @@ std::string render_value(const nlohmann::json& value) {
     return value.dump();
 }
 
+std::string type_name(const nlohmann::json& value) {
+    if (value.is_null()) return "null";
+    if (value.is_boolean()) return "boolean";
+    if (value.is_number_integer() || value.is_number_unsigned()) return "integer";
+    if (value.is_number()) return "number";
+    if (value.is_string()) return "string";
+    if (value.is_array()) return "array";
+    if (value.is_object()) return "object";
+    return "unknown";
+}
+
+std::string child_path(const std::string& path, const std::string& key) {
+    bool identifier = !key.empty();
+    for (size_t i = 0; i < key.size(); ++i) {
+        const unsigned char ch = static_cast<unsigned char>(key[i]);
+        if (!(std::isalnum(ch) || key[i] == '_')) {
+            identifier = false;
+            break;
+        }
+    }
+    if (identifier) return path + "." + key;
+    return path + "[" + nlohmann::json(key).dump() + "]";
+}
+
+std::string describe_schema(const nlohmann::json& schema) {
+    if (!schema.is_object()) return "valid value";
+    if (schema.contains("const")) return "equal to " + schema.at("const").dump();
+    if (schema.contains("enum")) return "one of " + schema.at("enum").dump();
+    std::string base = "valid value";
+    if (schema.contains("type")) {
+        const auto& expected = schema.at("type");
+        if (expected.is_string()) base = expected.get<std::string>();
+        else if (expected.is_array()) {
+            for (size_t i = 0; i < expected.size(); ++i) {
+                if (i) base += " or ";
+                base += expected[i].get<std::string>();
+            }
+        }
+    }
+    std::vector<std::string> constraints;
+    if (schema.contains("minimum")) constraints.push_back(">= " + schema.at("minimum").dump());
+    if (schema.contains("maximum")) constraints.push_back("<= " + schema.at("maximum").dump());
+    if (schema.contains("minLength")) constraints.push_back("length >= " + schema.at("minLength").dump());
+    if (schema.contains("maxLength")) constraints.push_back("length <= " + schema.at("maxLength").dump());
+    if (schema.contains("minItems")) constraints.push_back("at least " + schema.at("minItems").dump() + " items");
+    if (!constraints.empty()) {
+        base += " ";
+        for (size_t i = 0; i < constraints.size(); ++i) {
+            if (i) base += " ";
+            base += constraints[i];
+        }
+    }
+    return base;
+}
+
+nlohmann::json with_received(nlohmann::json detail, const nlohmann::json& value) {
+    if (value.is_null() || value.is_primitive()) detail["received"] = value;
+    return detail;
+}
+
 std::string type_list(const nlohmann::json& schema) {
     const nlohmann::json& expected = schema.at("type");
     std::ostringstream out;
@@ -64,8 +127,15 @@ void validate_node_as(const nlohmann::json& value,
                       const nlohmann::json& schema,
                       const std::string& path,
                       const std::string& code) {
-    auto fail = [&](const std::string& message) {
-        throw Error(code, message, {{"path", path}});
+    if (schema.is_object() && schema.value("x-json-value", false)) return;
+    auto fail = [&](const std::string& message,
+                    nlohmann::json extra = nlohmann::json::object()) {
+        nlohmann::json detail = {{"path", path}};
+        if (extra.is_object()) {
+            for (auto it = extra.begin(); it != extra.end(); ++it)
+                detail[it.key()] = it.value();
+        }
+        throw Error(code, message, detail);
     };
     if (!schema.is_object() || schema.empty()) {
         fail("validator received an empty schema");
@@ -80,52 +150,59 @@ void validate_node_as(const nlohmann::json& value,
     }
     if (schema.contains("oneOf")) {
         int matches = 0;
-        std::string first_failure;
+        std::unique_ptr<Error> best;
         for (const auto& candidate : schema.at("oneOf")) {
             try {
                 validate_node_as(value, candidate, path, code);
                 ++matches;
             } catch (const Error& exc) {
-                if (first_failure.empty()) first_failure = exc.message();
+                if (!best || exc.message().size() < best->message().size())
+                    best.reset(new Error(exc.code(), exc.message(), exc.detail()));
             }
         }
         if (matches != 1) {
-            fail("must match exactly one schema variant (matched=" +
-                 std::to_string(matches) + "); first failure: " +
-                 (first_failure.empty() ? "none" : first_failure));
+            if (matches > 1) {
+                fail("value matches more than one mutually exclusive alternative",
+                     {{"expected", "exactly one alternative"}});
+            }
+            if (best) throw *best;
+            fail("value does not match an allowed form",
+                 {{"expected", "one of the allowed forms"}});
         }
         return;
     }
     if (schema.contains("anyOf")) {
-        std::string first_failure;
         for (const auto& candidate : schema.at("anyOf")) {
             try {
                 validate_node_as(value, candidate, path, code);
                 return;
-            } catch (const Error& exc) {
-                if (first_failure.empty()) first_failure = exc.message();
+            } catch (const Error&) {
             }
         }
-        fail("must match one schema variant; first failure: " +
-             (first_failure.empty() ? "none" : first_failure));
-    }
-    if (schema.contains("const")) {
-        if (!same_typed_equal(value, schema.at("const"))) {
-            fail("must equal " + render_value(schema.at("const")) +
-                 " with the same JSON type");
+        bool nullable = false;
+        std::vector<std::string> descriptions;
+        for (const auto& variant : schema.at("anyOf")) {
+            if (variant.is_object() && variant.value("type", std::string()) == "null") {
+                nullable = true;
+                continue;
+            }
+            if (variant.is_object()) descriptions.push_back(describe_schema(variant));
         }
-    }
-    if (schema.contains("enum")) {
-        bool found = false;
-        for (const auto& candidate : schema.at("enum")) {
-            if (same_typed_equal(value, candidate)) {
-                found = true;
-                break;
+        std::string message;
+        if (nullable && !descriptions.empty()) {
+            message = "must be null or ";
+            for (size_t i = 0; i < descriptions.size(); ++i) {
+                if (i) message += " or ";
+                message += descriptions[i];
+            }
+        } else {
+            message = "must match one of: ";
+            for (size_t i = 0; i < descriptions.size(); ++i) {
+                if (i) message += "; ";
+                message += descriptions[i];
             }
         }
-        if (!found) {
-            fail("must be one of " + render_value(schema.at("enum")));
-        }
+        fail(message, {{"expected", message}});
     }
     if (schema.contains("type")) {
         bool ok = false;
@@ -141,7 +218,39 @@ void validate_node_as(const nlohmann::json& value,
             }
         }
         if (!ok) {
-            fail("expected type " + type_list(schema));
+            std::string type_text;
+            if (expected.is_string()) type_text = expected.get<std::string>();
+            else {
+                for (size_t i = 0; i < expected.size(); ++i) {
+                    if (i) type_text += " or ";
+                    type_text += expected[i].get<std::string>();
+                }
+            }
+            fail("expected type " + type_text,
+                 with_received({{"expected", "type " + type_text},
+                                {"received_type", type_name(value)}}, value));
+        }
+    }
+    if (schema.contains("const")) {
+        if (!same_typed_equal(value, schema.at("const"))) {
+            fail("must be " + render_value(schema.at("const")),
+                 with_received({{"expected", "equal to " + render_value(schema.at("const"))},
+                                {"received_type", type_name(value)}}, value));
+        }
+    }
+    if (schema.contains("enum")) {
+        bool found = false;
+        for (const auto& candidate : schema.at("enum")) {
+            if (same_typed_equal(value, candidate)) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            fail("must be one of " + render_value(schema.at("enum")),
+                 with_received({{"expected", "one of " + render_value(schema.at("enum"))},
+                                {"available_values", schema.at("enum")},
+                                {"received_type", type_name(value)}}, value));
         }
     }
     if (value.is_number_float() && !std::isfinite(value.get<double>())) {
@@ -156,27 +265,92 @@ void validate_node_as(const nlohmann::json& value,
         if (properties_it != schema.end() && properties_it->is_object()) {
             properties_ptr = &(*properties_it);
         }
-        if (schema.contains("required")) {
-            for (const auto& key : schema.at("required")) {
-                const std::string name = key.get<std::string>();
-                if (!value.contains(name)) {
-                    fail("missing required property '" + name + "'");
-                }
-            }
-        }
         const bool additional_allowed =
             !schema.contains("additionalProperties") ||
             schema.at("additionalProperties").is_object() ||
             schema.at("additionalProperties").get<bool>();
+        if (schema.contains("required") || !additional_allowed) {
+            std::vector<std::string> missing;
+            if (schema.contains("required")) {
+                for (const auto& key : schema.at("required")) {
+                    const std::string name = key.get<std::string>();
+                    if (!value.contains(name)) missing.push_back(name);
+                }
+            }
+            std::vector<std::string> unknown;
+            if (!additional_allowed) {
+                for (auto it = value.begin(); it != value.end(); ++it) {
+                    if (properties_ptr == nullptr ||
+                        !properties_ptr->contains(it.key())) {
+                        unknown.push_back(it.key());
+                    }
+                }
+            }
+            if (!unknown.empty()) {
+                const std::string key = unknown.front();
+                std::string suggestion;
+                int best_distance = 4;
+                if (properties_ptr != nullptr) {
+                    for (auto it = properties_ptr->begin();
+                         it != properties_ptr->end(); ++it) {
+                        if (it.key() == key) continue;
+                        std::vector<int> prev(it.key().size() + 1), cur(it.key().size() + 1);
+                        for (size_t j = 0; j <= it.key().size(); ++j) prev[j] = static_cast<int>(j);
+                        for (size_t i = 1; i <= key.size(); ++i) {
+                            cur[0] = static_cast<int>(i);
+                            for (size_t j = 1; j <= it.key().size(); ++j) {
+                                int cost = key[i - 1] == it.key()[j - 1] ? 0 : 1;
+                                cur[j] = std::min({prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost});
+                            }
+                            prev = cur;
+                        }
+                        int distance = prev.back();
+                        if (distance < best_distance) {
+                            best_distance = distance;
+                            suggestion = it.key();
+                        }
+                    }
+                }
+                std::string message = "unknown property " + nlohmann::json(key).dump();
+                nlohmann::json extra = {{"expected", "no additional properties allowed"},
+                                        {"received_type", type_name(value[key])}};
+                const auto& child_value = value[key];
+                if (child_value.is_null() || child_value.is_primitive()) {
+                    extra["received"] = child_value;
+                }
+                if (!suggestion.empty()) {
+                    message += "; did you mean " + nlohmann::json(suggestion).dump() + "?";
+                    extra["did_you_mean"] = suggestion;
+                }
+                if (!missing.empty()) {
+                    message += "; missing required property " +
+                               nlohmann::json(missing.front()).dump();
+                    extra["missing"] = missing;
+                }
+                nlohmann::json detail = {{"path", child_path(path, key)}};
+                for (auto it = extra.begin(); it != extra.end(); ++it)
+                    detail[it.key()] = it.value();
+                throw Error(code, message, detail);
+            }
+            if (!missing.empty()) {
+                const std::string name = missing.front();
+                throw Error(code,
+                            "missing required property " + nlohmann::json(name).dump(),
+                            {{"path", child_path(path, name)},
+                             {"expected", "property " + name + " is required"},
+                             {"received_type", "missing"}});
+            }
+        }
         for (auto it = value.begin(); it != value.end(); ++it) {
-            const std::string child_path = path + "." + it.key();
+            const std::string child = child_path(path, it.key());
             if (properties_ptr != nullptr && properties_ptr->contains(it.key())) {
-                validate_node_as(it.value(), properties_ptr->at(it.key()), child_path,
+                validate_node_as(it.value(), properties_ptr->at(it.key()), child,
                                  code);
                 continue;
             }
             if (!additional_allowed) {
-                fail("unknown property '" + it.key() + "'");
+                fail("unknown property " + nlohmann::json(it.key()).dump(),
+                     {{"expected", "no additional properties allowed"}});
             }
         }
     }

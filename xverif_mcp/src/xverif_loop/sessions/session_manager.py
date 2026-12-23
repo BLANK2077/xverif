@@ -56,8 +56,9 @@ def _reopen_next_action(session_id: str) -> Json:
     """Point one blocked name at the exact reclaim call."""
 
     return {
-        "tool": "xverif_debug_session_kill",
+        "tool": "xverif_debug_session_close",
         "session_id": session_id,
+        "mode": "force",
         "reason": (
             "force close terminates the loop and retires an unreachable "
             "backend record so the name can be opened again"

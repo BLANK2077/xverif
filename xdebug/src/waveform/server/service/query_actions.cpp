@@ -546,12 +546,19 @@ Json ai_cursor_action(const std::string& action, const Json& args, std::string& 
     if (action == "waveform.cursor.set") {
         std::string name = args.value("name", std::string());
         std::string spec = args.value("time", args.value("at", std::string()));
-        if (name.empty() || spec.empty()) {
-            error = "waveform.cursor.set requires args.name and args.time";
+        if (name.empty()) {
+            error = "waveform.cursor.set requires args.name";
+            return Json();
+        }
+        if (spec.empty()) {
+            error = "waveform.cursor.set requires args.time";
             return Json();
         }
         npiFsdbTime t = 0;
-        if (!parse_user_time(spec.c_str(), false, t, error)) return Json();
+        if (!parse_user_time(spec.c_str(), false, t, error)) {
+            error = "INVALID_TIME: args.time " + error;
+            return Json();
+        }
         Cursor c;
         c.name = name;
         c.time = t;

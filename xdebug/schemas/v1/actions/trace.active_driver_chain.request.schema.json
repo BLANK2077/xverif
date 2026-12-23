@@ -194,11 +194,13 @@
         },
         "signal": {
           "type": "string",
-          "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+          "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+          "minLength": 1
         },
         "time": {
           "type": "string",
-          "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds."
+          "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds.",
+          "minLength": 1
         },
         "value_format": {
           "type": "string",
@@ -274,5 +276,16 @@
     "constraints": [
       "required: signal, time; limits: max_depth(default 8), max_nodes(default 50), max_trace_signals(default 64); optional: offset; do not use args.depth, args.clk_period or limits.max_alias_candidates"
     ]
+  },
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "trace.active_driver_chain",
+    "args": {
+      "signal": "top.signal",
+      "time": "0ns"
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

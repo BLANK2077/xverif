@@ -27,6 +27,9 @@
           "const": "merged"
         }
       },
+      "required": [
+        "directory"
+      ],
       "type": "object"
     },
     "request_id": {
@@ -52,7 +55,19 @@
   "required": [
     "api_version",
     "action",
-    "target"
+    "target",
+    "args"
   ],
-  "type": "object"
+  "type": "object",
+  "x-correct-example": {
+    "action": "exclude.csv.compile",
+    "api_version": "xcov.v1",
+    "args": {
+      "directory": "csv",
+      "test": "merged"
+    },
+    "target": {
+      "session_id": "cov0"
+    }
+  }
 }

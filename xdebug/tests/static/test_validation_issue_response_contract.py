@@ -306,23 +306,12 @@ def test_every_batch_child_error_keeps_the_namespaced_issue_contract() -> None:
 
 def test_runtime_multi_issue_publisher_uses_exact_nonempty_fields() -> None:
     source = RUNTIME_VALIDATOR_PATH.read_text(encoding="utf-8")
-    push = re.search(
-        r"issues\.push_back\s*\(\s*\{"
-        r'\s*\{\s*"path"\s*,\s*'
-        r"pointer_to_arg_path\s*\(\s*issue\.pointer\s*\)\s*\}\s*,"
-        r'\s*\{\s*"message"\s*,\s*issue\.message\s*\}\s*,?'
-        r"\s*\}\s*\)\s*;",
-        source,
-        re.DOTALL,
-    )
-    assert push is not None
-    assert re.search(
-        r"if\s*\(\s*issues\.size\s*\(\s*\)\s*>\s*1\s*\)"
-        r'\s*\{\s*failure\.error\s*\[\s*"validation_issues"\s*\]'
-        r"\s*=\s*issues\s*;",
-        source,
-        re.DOTALL,
-    )
+    assert 'issues_json.push_back' in source
+    assert '{"path", issue.path}' in source
+    assert '{"message", sensitive_diagnostic_path(issue.path)' in source
+    assert 'error["validation_issues"] = issues_json' in source
+    assert 'error["issue_count"]' in source
+    assert 'error["issues_truncated"]' in source
 
 
 def test_operational_error_contracts_are_strict_and_actionable() -> None:

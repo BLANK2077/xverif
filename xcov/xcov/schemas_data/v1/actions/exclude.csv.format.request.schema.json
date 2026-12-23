@@ -22,6 +22,9 @@
           "type": "boolean"
         }
       },
+      "required": [
+        "directory"
+      ],
       "type": "object"
     },
     "request_id": {
@@ -37,7 +40,15 @@
   },
   "required": [
     "api_version",
-    "action"
+    "action",
+    "args"
   ],
-  "type": "object"
+  "type": "object",
+  "x-correct-example": {
+    "action": "exclude.csv.format",
+    "api_version": "xcov.v1",
+    "args": {
+      "directory": "csv"
+    }
+  }
 }

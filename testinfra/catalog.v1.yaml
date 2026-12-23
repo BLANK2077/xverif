@@ -102,6 +102,7 @@ suites:
       kind: pytest
       paths:
         - xcov/tests/test_exclusions.py
+        - xcov/tests/test_error_contract_details.py
         - xcov/tests/test_schema_export.py
         - xcov/tests/test_urg_summary.py
         - xcov/tests/test_xcov.py

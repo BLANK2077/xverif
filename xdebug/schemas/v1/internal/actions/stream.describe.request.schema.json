@@ -176,7 +176,8 @@
           "properties": {
             "stream": {
               "type": "string",
-              "description": "已加载的 stream 配置名称。"
+              "description": "已加载的 stream 配置名称。",
+              "minLength": 1
             }
           },
           "additionalProperties": false

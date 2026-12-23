@@ -30,7 +30,7 @@ Action 协议由 `ActionSpec` / `ActionRegistry` 约束。`actions` 输出来自
                                          v
         +--------------------------------+--------------------------------+
         |                         session catalog                         |
-        |   ~/.xdebug/engine/sessions/<hash>/state.json + history/        |
+        |   ~/.xverif/xdebug/engine/sessions/<hash>/state.json + history/        |
         +----------------+--------------------------------+---------------+
                          |                                |
                          | spawn / reuse                  | direct request
@@ -216,7 +216,7 @@ xdebug request.json
 当本机或登录机无法直接连接计算节点 TCP 端口时，不要尝试把 xdebug daemon 暴露给本机直连；使用原生 `transport:"file"`，让 xdebug daemon 通过共享文件系统交换 request/response。默认交换目录在 backend session 目录下：
 
 ```text
-~/.xdebug/engine/sessions/<session_id>/transport/
+~/.xverif/xdebug/engine/sessions/<session_id>/transport/
 ```
 
 这是**显式例外路径**，不是失败后的自动回退：由用户或项目文档明确要求时才启用，并且共享目录必须真实可见。不要因为一次连接失败就静默切到 file transport。启用方式：
@@ -979,6 +979,15 @@ action 明确支持的有界查询/export。
 进程的配置不能安全执行请求，不会静默采用默认值。修正环境或 request 配置后启动新进程；敏感
 配置的原值不会回显，`received_redacted=true` 表示值已隐藏。
 
+参数与 schema 错误统一使用可恢复字段：`code/message/recoverable/error_layer` 为基础字段，
+按需附 `invalid_arg/expected/received/received_type/available_values/did_you_mean/`
+`required_any_of/mutually_exclusive/requires/correct_example/validation_issues/issue_count/`
+`issues_truncated/next_actions/missing_name/missing_resource/example_note`。`available_values`
+只表示完整合法枚举，相近候选使用 `did_you_mean`；`validation_issues` 去重且默认最多 5 条。
+`schema_path` 仅 JSON 响应保留，作为文档化调试字段，XOUT 不展示。`correct_example` 为按 request
+schema 生成的最小请求骨架（叠加当前合法 target），可直接用于下一次请求。公开错误默认不发布
+`allowed_values`；它只存在于 action catalog descriptor 的参数 enum 元数据中。
+
 `meta.truncated=true` 表示结果被主动截断。优先缩小查询范围或提高 action-specific `line_limit`；需要完整结果时使用对应 export action。
 
 compact payload 优先返回 evidence，而不是大段源码：
@@ -1001,13 +1010,13 @@ owner `manifest.json` 会原样保留，不会被新 manifest 覆盖。
 
 主要位置：
 
-- public action：`~/.xdebug/sessions/<session_id>/owners/<owner>/logs/actions.ndjson`
-- stdio-loop 协议：`~/.xdebug/sessions/<session_id>/owners/<owner>/logs/stdio.ndjson`
-- 无 session 或解析失败：`~/.xdebug/sessions/adhoc/owners/<owner>/logs/actions.ndjson`
-- engine lifecycle：`~/.xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/lifecycle.ndjson`
-- engine transport：`~/.xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/transport.ndjson`
-- engine crash marker：`~/.xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/crash_marker.ndjson`
-- NPI startup diagnostic：`~/.xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/npi_startup.log`
+- public action：`~/.xverif/xdebug/sessions/<session_id>/owners/<owner>/logs/actions.ndjson`
+- stdio-loop 协议：`~/.xverif/xdebug/sessions/<session_id>/owners/<owner>/logs/stdio.ndjson`
+- 无 session 或解析失败：`~/.xverif/xdebug/sessions/adhoc/owners/<owner>/logs/actions.ndjson`
+- engine lifecycle：`~/.xverif/xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/lifecycle.ndjson`
+- engine transport：`~/.xverif/xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/transport.ndjson`
+- engine crash marker：`~/.xverif/xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/crash_marker.ndjson`
+- NPI startup diagnostic：`~/.xverif/xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/npi_startup.log`
 - log health：各 `logs/` 目录下的 `log_health.ndjson`
 - MCP session：`~/.xverif/mcp/sessions/<alias>/owners/<owner>/session.ndjson`
 - MCP stdio：`~/.xverif/mcp/sessions/<alias>/owners/<owner>/stdio.ndjson`

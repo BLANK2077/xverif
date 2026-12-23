@@ -3,6 +3,8 @@
 #include "core/errors.h"
 
 #include <cstdlib>
+#include <cerrno>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -15,12 +17,20 @@ namespace xcov {
 std::string read_file(const std::string& path) {
     std::ifstream in(path, std::ios::in | std::ios::binary);
     if (!in) {
-        throw Error("IO_ERROR", "cannot open file", {{"path", path}});
+        const int err = errno;
+        throw Error("IO_ERROR", "cannot open file for reading",
+                    {{"path", path},
+                     {"kind", "file"},
+                     {"cause", std::strerror(err)}});
     }
     std::ostringstream buf;
     buf << in.rdbuf();
     if (in.bad()) {
-        throw Error("IO_ERROR", "cannot read file", {{"path", path}});
+        const int err = errno;
+        throw Error("IO_ERROR", "cannot read file",
+                    {{"path", path},
+                     {"kind", "file"},
+                     {"cause", std::strerror(err)}});
     }
     return buf.str();
 }
@@ -211,11 +221,19 @@ void write_file(const std::string& path, const std::string& text) {
     }
     std::ofstream out(path, std::ios::out | std::ios::binary | std::ios::trunc);
     if (!out) {
-        throw Error("IO_ERROR", "cannot write file", {{"path", path}});
+        const int err = errno;
+        throw Error("IO_ERROR", "cannot write file",
+                    {{"path", path},
+                     {"kind", "file"},
+                     {"cause", std::strerror(err)}});
     }
     out << text;
     if (!out) {
-        throw Error("IO_ERROR", "failed while writing file", {{"path", path}});
+        const int err = errno;
+        throw Error("IO_ERROR", "failed while writing file",
+                    {{"path", path},
+                     {"kind", "file"},
+                     {"cause", std::strerror(err)}});
     }
 }
 

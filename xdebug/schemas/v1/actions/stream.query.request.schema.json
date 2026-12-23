@@ -311,7 +311,8 @@
         },
         "stream": {
           "type": "string",
-          "description": "已加载的 stream 配置名称。"
+          "description": "已加载的 stream 配置名称。",
+          "minLength": 1
         },
         "time_range": {
           "type": "object",
@@ -427,5 +428,29 @@
     "constraints": [
       "required: stream, query; cache_scope: full(default) / range; filter.fields conditions AND; each mode exact/range/mask; packet filter requires position sop/eop"
     ]
+  },
+  "x-error-rules": [
+    {
+      "kind": "requires",
+      "when": {
+        "path": "args.cache_scope",
+        "then": [
+          "args.time_range"
+        ],
+        "equals": "range"
+      },
+      "message": "args.cache_scope=range requires args.time_range."
+    }
+  ],
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "stream.query",
+    "args": {
+      "stream": "req_stream",
+      "query": "summary"
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

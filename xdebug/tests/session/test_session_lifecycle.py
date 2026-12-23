@@ -35,7 +35,7 @@ def _wave_value_at_args() -> dict:
 
 
 def _registry(isolated_home: Path) -> dict:
-    sessions_root = isolated_home / ".xdebug" / "engine" / "sessions"
+    sessions_root = isolated_home / ".xverif" / "xdebug" / "engine" / "sessions"
     sessions = []
     for path in sorted(sessions_root.glob("*/state.json")):
         sessions.append(json.loads(path.read_text(encoding="utf-8")))
@@ -58,7 +58,7 @@ def _session_directory(isolated_home: Path, session_id: str) -> Path:
         path_hash = (path_hash * 1099511628211) & ((1 << 64) - 1)
     return (
         isolated_home
-        / ".xdebug"
+        / ".xverif" / "xdebug"
         / "engine"
         / "sessions"
         / f"{session_id[:16]}_{path_hash:016x}"
@@ -124,7 +124,7 @@ def _write_registry_session(isolated_home: Path, record: dict) -> None:
 
 def _direct_engine_directories(isolated_home: Path) -> list[Path]:
     return sorted(
-        (isolated_home / ".xdebug" / "engine" / "sessions").glob(
+        (isolated_home / ".xverif" / "xdebug" / "engine" / "sessions").glob(
             "direct_*"
         )
     )
@@ -174,7 +174,7 @@ def _read_ndjson(path: Path) -> list[dict]:
 
 def _engine_transport_events(isolated_home: Path, session_prefix: str) -> list[dict]:
     matches = sorted(
-        (isolated_home / ".xdebug" / "engine" / "sessions").glob(
+        (isolated_home / ".xverif" / "xdebug" / "engine" / "sessions").glob(
             f"{session_prefix}_*/owners/*/logs/transport.ndjson"
         )
     )
@@ -188,7 +188,7 @@ def _engine_transport_events(isolated_home: Path, session_prefix: str) -> list[d
 def _single_engine_log(isolated_home: Path, session_prefix: str, log_name: str) -> Path:
     directory_prefix = session_prefix[:16]
     matches = sorted(
-        (isolated_home / ".xdebug" / "engine" / "sessions").glob(
+        (isolated_home / ".xverif" / "xdebug" / "engine" / "sessions").glob(
             f"{directory_prefix}_*/owners/*/logs/{log_name}.ndjson"
         )
     )
@@ -201,7 +201,7 @@ def _engine_log_events(
 ) -> list[dict]:
     directory_prefix = session_prefix[:16]
     matches = sorted(
-        (isolated_home / ".xdebug" / "engine" / "sessions").glob(
+        (isolated_home / ".xverif" / "xdebug" / "engine" / "sessions").glob(
             f"{directory_prefix}_*/owners/*/logs/{log_name}.ndjson"
         )
     )
@@ -215,7 +215,7 @@ def _engine_log_events(
 def _single_npi_startup_log(isolated_home: Path, session_prefix: str) -> Path:
     directory_prefix = session_prefix[:16]
     matches = sorted(
-        (isolated_home / ".xdebug" / "engine" / "sessions").glob(
+        (isolated_home / ".xverif" / "xdebug" / "engine" / "sessions").glob(
             f"{directory_prefix}_*/owners/*/logs/npi_startup.log"
         )
     )
@@ -1042,7 +1042,7 @@ def test_invalid_session_state_is_isolated_for_list_and_fails_targeted_lookup(
         path_hash ^= byte
         path_hash = (path_hash * 1099511628211) & ((1 << 64) - 1)
     directory = (
-        isolated_home / ".xdebug" / "engine" / "sessions" /
+        isolated_home / ".xverif" / "xdebug" / "engine" / "sessions" /
         f"{session_id[:16]}_{path_hash:016x}"
     )
     directory.mkdir(parents=True, exist_ok=True)
@@ -1873,7 +1873,10 @@ def test_trace_driver_rejects_waveform_only_session(
             )
         )
         assert response.ok is False
-        assert response.response["error"]["code"] == "INVALID_REQUEST"
+        error = response.response["error"]
+        assert error["code"] == "SESSION_MODE_MISMATCH"
+        assert error["invalid_arg"] == "target.session_id"
+        assert error["available_values"] == ["design", "combined"]
     finally:
         _kill_all(cli_runner)
 
@@ -2163,4 +2166,3 @@ def test_list_load_config_replace_and_append(
         assert missing_validate.response["error"]["code"] == "LIST_NOT_FOUND"
     finally:
         _kill_all(cli_runner)
-

@@ -6,6 +6,7 @@
   "required": [
     "api_version",
     "action",
+    "args",
     "target"
   ],
   "properties": {
@@ -81,7 +82,8 @@
         },
         "clock": {
           "type": "string",
-          "description": "采样、统计或协议检查使用的 clock 信号路径。"
+          "description": "采样、统计或协议检查使用的 clock 信号路径。",
+          "minLength": 1
         },
         "edge": {
           "type": "string",
@@ -325,7 +327,8 @@
         },
         "signal": {
           "type": "string",
-          "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
+          "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
+          "minLength": 1
         },
         "slice_hint": {
           "type": "object",
@@ -350,11 +353,13 @@
         },
         "stream": {
           "type": "string",
-          "description": "已加载的 stream 配置名称。"
+          "description": "已加载的 stream 配置名称。",
+          "minLength": 1
         },
         "time": {
           "type": "string",
-          "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds."
+          "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds.",
+          "minLength": 1
         },
         "times": {
           "type": "array",
@@ -635,5 +640,81 @@
     "constraints": [
       "exactly one of: signal / list / apb / stream / axi; exactly one of: time / times; optional: clock, edge, edge_semantics, sample_point, offset, entry_offsets; cycle 偏移按 clock+edge 的沿 rank 计数（推荐），time 偏移会夹取到 FSDB 范围"
     ]
+  },
+  "x-error-rules": [
+    {
+      "kind": "required_any_of",
+      "alternatives": [
+        [
+          "args.time"
+        ],
+        [
+          "args.times"
+        ]
+      ],
+      "message": "Provide exactly one time form: args.time or args.times."
+    },
+    {
+      "kind": "mutually_exclusive",
+      "paths": [
+        "args.signal",
+        "args.list"
+      ],
+      "message": "args.signal and args.list are mutually exclusive."
+    },
+    {
+      "kind": "mutually_exclusive",
+      "paths": [
+        "args.signal",
+        "args.apb"
+      ],
+      "message": "args.signal and args.apb are mutually exclusive."
+    },
+    {
+      "kind": "mutually_exclusive",
+      "paths": [
+        "args.signal",
+        "args.stream"
+      ],
+      "message": "args.signal and args.stream are mutually exclusive."
+    },
+    {
+      "kind": "mutually_exclusive",
+      "paths": [
+        "args.signal",
+        "args.axi"
+      ],
+      "message": "args.signal and args.axi are mutually exclusive."
+    },
+    {
+      "kind": "mutually_exclusive",
+      "paths": [
+        "args.time",
+        "args.times"
+      ],
+      "message": "args.time and args.times are mutually exclusive."
+    },
+    {
+      "kind": "requires",
+      "when": {
+        "path": "args.slice_hint",
+        "then": [
+          "args.signal"
+        ],
+        "present": true
+      },
+      "message": "args.slice_hint requires args.signal."
+    }
+  ],
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "value.at",
+    "args": {
+      "signal": "top.signal",
+      "time": "0ns"
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

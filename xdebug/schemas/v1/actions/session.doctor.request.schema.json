@@ -84,5 +84,12 @@
     "constraints": [
       "none"
     ]
+  },
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "session.doctor",
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

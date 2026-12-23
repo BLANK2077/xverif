@@ -71,7 +71,8 @@
       "properties": {
         "name": {
           "type": "string",
-          "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+          "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+          "minLength": 1
         }
       },
       "additionalProperties": false
@@ -116,5 +117,12 @@
     "constraints": [
       "args:{} list all; optional name shows one config"
     ]
+  },
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "ahb.config.list",
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

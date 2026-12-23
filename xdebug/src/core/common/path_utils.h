@@ -8,6 +8,8 @@ namespace xdebug_core {
 
 std::string temporary_dir();
 std::string home_dir();
+std::string state_root();
+bool ensure_dir_tree(const std::string& path);
 std::string tool_home_dir(const ToolConfig& config);
 std::string tool_sessions_dir(const ToolConfig& config);
 bool is_valid_session_name(const std::string& session_id);

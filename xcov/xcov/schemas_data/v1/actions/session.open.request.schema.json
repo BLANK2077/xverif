@@ -29,6 +29,9 @@
           "type": "string"
         }
       },
+      "required": [
+        "name"
+      ],
       "type": "object"
     },
     "request_id": {
@@ -59,7 +62,18 @@
   "required": [
     "api_version",
     "action",
-    "target"
+    "target",
+    "args"
   ],
-  "type": "object"
+  "type": "object",
+  "x-correct-example": {
+    "action": "session.open",
+    "api_version": "xcov.v1",
+    "args": {
+      "name": "cov0"
+    },
+    "target": {
+      "vdb": "merged.vdb"
+    }
+  }
 }

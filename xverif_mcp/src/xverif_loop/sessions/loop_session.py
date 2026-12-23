@@ -846,8 +846,9 @@ class XdebugLoopSession:
                 cleanup=self.last_cleanup,
                 next_actions=[
                     {
-                        "tool": "xverif_debug_session_kill",
+                        "tool": "xverif_debug_session_close",
                         "session_id": self.session_id,
+                        "mode": "force",
                         "reason": "force close retires the unusable generation",
                     },
                 ],
@@ -1565,6 +1566,29 @@ class XdebugLoopSession:
                     out = dict(rsp)
                     out["json"] = shaped
                     out["error"] = shaped.get("error", rsp.get("error", {}))
+                    return out
+            if self.backend == "xcov":
+                backend_response = rsp.get("json") if isinstance(rsp.get("json"), dict) else rsp
+                error_obj = backend_response.get("error", rsp.get("error", {})) if isinstance(backend_response, dict) else rsp.get("error", {})
+                if output_format == "xout":
+                    structured = {
+                        "ok": False,
+                        "tool": "xcov",
+                        "xout": rsp.get("xout", ""),
+                        "error": error_obj,
+                    }
+                    if retain_transport_envelope:
+                        out = dict(rsp)
+                        out["error"] = error_obj
+                        out["json"] = backend_response
+                        return out
+                    return structured
+                if output_format == "json":
+                    return backend_response
+                if output_format == "envelope":
+                    out = dict(rsp)
+                    out["json"] = backend_response
+                    out["error"] = error_obj
                     return out
             return rsp
         self.logger.try_session(

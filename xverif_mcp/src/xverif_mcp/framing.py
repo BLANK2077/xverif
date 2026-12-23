@@ -10,7 +10,7 @@ from xverif_loop.json_contract import strict_json_loads
 
 _XDEBUG_HEADER = re.compile(r"^@xdebug\.(?P<action>.+)\.v1$")
 _XCOV_HEADER = re.compile(
-    r"^@xcov\.v1\s+(?:ok|error)\s+action=(?P<action>\S+)(?:\s|$)"
+    r"^@xcov\.v1\s+(?P<status>ok|error)\s+action=(?P<action>\S+)(?:\s|$)"
 )
 
 
@@ -32,7 +32,8 @@ def validate_xout_text(
         if match is None:
             raise ValueError("xdebug XOUT header must be @xdebug.<action>.v1")
         if expected_action is not None and match.group("action") != expected_action:
-            raise ValueError("xdebug XOUT action does not match request")
+            if match.group("action") != "error":
+                raise ValueError("xdebug XOUT action does not match request")
     elif tool == "xcov":
         match = _XCOV_HEADER.match(first_line)
         if match is None:
@@ -40,7 +41,8 @@ def validate_xout_text(
                 "xcov XOUT header must be @xcov.v1 <status> action=<action> ..."
             )
         if expected_action is not None and match.group("action") != expected_action:
-            raise ValueError("xcov XOUT action does not match request")
+            if match.group("status") != "error":
+                raise ValueError("xcov XOUT action does not match request")
 
 
 def frame_transport_xout(envelope: dict[str, Any]) -> str:

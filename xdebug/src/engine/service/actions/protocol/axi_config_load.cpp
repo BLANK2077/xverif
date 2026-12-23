@@ -148,10 +148,16 @@ public:
                 args["config_path"].get<std::string>();
         }
         nlohmann::json cfg_j; std::string err;
-        if (!load_config_from_args(config_args, cfg_j, err))
-            return protocol_invalid_arg_error(action_name(), "args.config",
-                                              err,
-                                              "inline args.config object or readable args.config_path");
+        if (!load_config_from_args(config_args, cfg_j, err)) {
+            const bool path_source = !args["config"].exists() &&
+                                     args["config_path"].exists();
+            return protocol_invalid_arg_error(
+                action_name(),
+                path_source ? "args.config_path" : "args.config",
+                err,
+                path_source ? "readable configuration file path"
+                            : "inline args.config object or readable args.config_path");
+        }
 
         AxiConfig cfg;
         if (!xdebug_waveform::parse_axi_config(cfg_j, cfg, err))

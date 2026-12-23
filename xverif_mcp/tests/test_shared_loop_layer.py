@@ -1283,7 +1283,8 @@ def test_unresolved_tombstone_blocks_same_name_with_reclaim_action(
     assert blocked["ok"] is False
     assert blocked["error"]["code"] == "SESSION_TOMBSTONE_EXISTS"
     assert blocked["error"]["tombstone_state"] == "orphan_suspected"
-    assert blocked["error"]["next_actions"][0]["tool"] == "xverif_debug_session_kill"
+    assert blocked["error"]["next_actions"][0]["tool"] == "xverif_debug_session_close"
+    assert blocked["error"]["next_actions"][0]["mode"] == "force"
     assert "locked_case" in manager.tombstones
 
 

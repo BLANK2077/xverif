@@ -148,5 +148,12 @@
     "action",
     "target"
   ],
-  "type": "object"
+  "type": "object",
+  "x-correct-example": {
+    "action": "functional_coverage.summary",
+    "api_version": "xcov.v1",
+    "target": {
+      "session_id": "cov0"
+    }
+  }
 }

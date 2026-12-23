@@ -6,6 +6,7 @@
   "required": [
     "api_version",
     "action",
+    "args",
     "target"
   ],
   "properties": {
@@ -322,5 +323,37 @@
     "constraints": [
       "also one of: config / config_path"
     ]
+  },
+  "x-error-rules": [
+    {
+      "kind": "required_any_of",
+      "alternatives": [
+        [
+          "args.config"
+        ],
+        [
+          "args.config_path"
+        ]
+      ],
+      "message": "Provide exactly one of args.config or args.config_path."
+    },
+    {
+      "kind": "mutually_exclusive",
+      "paths": [
+        "args.config",
+        "args.config_path"
+      ],
+      "message": "args.config and args.config_path are mutually exclusive."
+    }
+  ],
+  "x-correct-example": {
+    "api_version": "xdebug.v1",
+    "action": "stream.config.load",
+    "args": {
+      "config_path": "xdebug/configs/debug-lists.json"
+    },
+    "target": {
+      "session_id": "case_a"
+    }
   }
 }

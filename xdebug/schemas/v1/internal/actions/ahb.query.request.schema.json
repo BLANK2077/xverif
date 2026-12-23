@@ -354,7 +354,8 @@
             },
             "name": {
               "type": "string",
-              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+              "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs.",
+              "minLength": 1
             },
             "query": {
               "type": "object",
@@ -409,7 +410,17 @@
               "description": "返回 LogicValue 的显示格式；不改变比较、采样或底层四态值。"
             }
           },
-          "additionalProperties": false
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "not": {
+                "required": [
+                  "last",
+                  "query"
+                ]
+              }
+            }
+          ]
         },
         "limits": {
           "type": "object",
