@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "path": "skills",
+      "exclude": ["tests"]
+    },
+    {
+      "path": "skills/x-npi",
+      "include_only": ["ucapi"]
+    }
+  ]
+}

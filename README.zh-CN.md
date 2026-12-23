@@ -197,6 +197,8 @@ MCP 始终提供全部工具组、状态修改和文件输出能力；配置项�
 
 所有 MCP tool 通用支持 `xverif_output_path` / `xverif_output_append` 参数，可将响应同时写入文件；文件写入失败会返回 `OUTPUT_WRITE_FAILED`，不能把原 action 成功当作完整成功。
 
+使用 Antigravity CLI（`agy`）时，在本仓库内会自动发现根目录 `AGENTS.md` 与 `.agents/skills.json` 指向的 `skills/`；如需跨项目全局使用，运行 `make install-all-skill`（同步至 `~/.codex/skills`、`~/.claude/skills` 与 `~/.gemini/config/skills`），并通过 `agy mcp add` 或 `~/.gemini/config/mcp_config.json` 注册 MCP server（详见 [`xverif_mcp/README.md`](xverif_mcp/README.md)）。
+
 ## 推荐 Shell 入口
 
 为了在任意目录和非交互 shell 中稳定调用，建议把统一 wrapper 目录加入 `PATH`。示例中的 `<xverif-root>` 表示本仓库根目录，请按本机实际路径替换。
