@@ -123,6 +123,11 @@ class _Upstream:
                 self._error = exc
                 self._remote_stderr = _read_tail(remote_err) if remote_err is not None else ""
                 self._ready.set()
+                if isinstance(exc, anyio.get_cancelled_exc_class()):
+                    raise
+            finally:
+                if remote_err is not None:
+                    remote_err.close()
 
     async def session(self) -> ClientSession:
         """The live upstream session, or the reason it could not be established."""

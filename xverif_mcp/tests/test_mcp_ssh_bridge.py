@@ -11,6 +11,7 @@ The integration layer that reaches a real server lives in
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import os
@@ -128,6 +129,12 @@ def test_forwarding_keeps_site_variables_and_drops_credentials_and_bookkeeping()
         "XVERIF_MCP_SSH_SITE_TAG": "site-1",
         "SITE_API_TOKEN": "must-not-travel",
         "MY_PASSWORD": "must-not-travel",
+        "OPENAI_API_KEY": "must-not-travel",
+        "AWS_ACCESS_KEY_ID": "must-not-travel",
+        "GITHUB_PAT": "must-not-travel",
+        "SERVICE_AUTH": "must-not-travel",
+        "SERVICE_CREDENTIALS": "must-not-travel",
+        "KEYBOARD_LAYOUT": "us",
         "SSH_AUTH_SOCK": "<sock>/agent.sock",
         "PWD": "<cwd>",
         "SHLVL": "2",
@@ -138,11 +145,18 @@ def test_forwarding_keeps_site_variables_and_drops_credentials_and_bookkeeping()
     }
     names = forwarded_names(environ, frozenset())
     assert "SITE_TAG" in names
+    assert "PATH" in names
+    assert "KEYBOARD_LAYOUT" in names
     # A site variable that merely shares the bridge prefix is not the bridge's own config.
     assert "XVERIF_MCP_SSH_SITE_TAG" in names
     for dropped in (
         "SITE_API_TOKEN",
         "MY_PASSWORD",
+        "OPENAI_API_KEY",
+        "AWS_ACCESS_KEY_ID",
+        "GITHUB_PAT",
+        "SERVICE_AUTH",
+        "SERVICE_CREDENTIALS",
         "SSH_AUTH_SOCK",
         "PWD",
         "SHLVL",
@@ -239,6 +253,7 @@ def test_ssh_argv_places_the_payload_after_the_launcher() -> None:
     assert not any("PRIVATE KEY" in word for word in argv)
 
     remote = argv[argv.index(cfg.host) + 1 :]
+    assert argv[argv.index(cfg.host) - 1] == "--"
     assert remote[0] == "bash" and remote[1] == "-c"
     assert shlex.split(remote[2]) == [BOOTSTRAP_LAUNCHER]
     assert remote[4] == cfg.remote_python
@@ -262,15 +277,50 @@ def test_remote_command_survives_ssh_joining_and_remote_shell_reparsing() -> Non
     assert reparsed[6] == build_payload(cfg, b64)
 
 
-def test_launcher_is_quote_free() -> None:
+def test_launcher_quotes_positional_arguments_and_has_no_single_quote() -> None:
     launcher, module = remote_programs()
-    # shlex.quote protects exactly one shell layer; the remote shell removes it, so a quote
-    # inside the launcher would be re-read as shell source. The module name is a plain
-    # identifier for the same reason.
+    # shlex.quote wraps the launcher in single quotes; a single quote inside would escape
+    # that layer. Double quotes remain literal in the bash program and preserve $1/$2/$3.
     assert "'" not in launcher
-    assert '"' not in launcher
+    assert '"$1"' in launcher and '"$2"' in launcher and '"$3"' in launcher
     assert "\n" not in launcher
     assert all(part.isidentifier() for part in module.split("."))
+
+
+def test_remote_python_path_with_spaces_survives_shell_reparsing() -> None:
+    cfg = _config(XVERIF_MCP_SSH_REMOTE_PYTHON="/opt/My Python/python3")
+    _raw, b64 = build_env_frame({"PATH": "/usr/bin"}, frozenset(), cfg.remote_root)
+    argv = build_ssh_argv(cfg, b64)
+    remote = argv[argv.index(cfg.host) + 1 :]
+    reparsed = shlex.split(" ".join(remote))
+    assert reparsed[2] == BOOTSTRAP_LAUNCHER == 'exec "$1" -m "$2" "$3"'
+    assert reparsed[4] == "/opt/My Python/python3"
+    assert reparsed[5] == BOOTSTRAP_MODULE
+
+
+def test_launcher_keeps_interpreter_path_with_spaces_as_one_argument(tmp_path: Path) -> None:
+    launcher, _module = remote_programs()
+    spaced_dir = tmp_path / "python bin"
+    spaced_dir.mkdir()
+    spaced_python = spaced_dir / "python3"
+    spaced_python.symlink_to(sys.executable)
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            launcher,
+            "xverif-mcp-ssh-bootstrap",
+            str(spaced_python),
+            "this",
+            "payload",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Zen of Python" in result.stdout
 
 
 # ---------------------------------------------------------------------------
@@ -337,6 +387,50 @@ def test_bootstrap_rejects_a_corrupt_payload(tmp_path: Path) -> None:
     assert "binascii.Error" in result.stderr
 
 
+def test_upstream_closes_temporary_stderr_file_on_start_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mcp_ssh import bridge as bridge_module
+
+    opened: list[object] = []
+
+    class TrackingFile:
+        def __init__(self) -> None:
+            self.closed = False
+            opened.append(self)
+
+        def close(self) -> None:
+            self.closed = True
+
+        def write(self, _data: bytes) -> int:
+            return 0
+
+        def flush(self) -> None:
+            return None
+
+        def seek(self, *_args: object) -> int:
+            return 0
+
+        def read(self, *_args: object) -> bytes:
+            return b""
+
+    monkeypatch.setattr(bridge_module.tempfile, "TemporaryFile", TrackingFile)
+    cfg = _config(XVERIF_MCP_SSH_SSH_BIN="/nonexistent/xverif-mcp-ssh-test-ssh")
+    upstream = bridge_module._Upstream(cfg)
+
+    async def scenario() -> None:
+        await upstream.open()
+        try:
+            with pytest.raises(bridge_module.BridgeError):
+                await upstream.session()
+        finally:
+            await upstream.aclose()
+
+    asyncio.run(scenario())
+    assert opened
+    assert all(getattr(item, "closed") for item in opened)
+
+
 # ---------------------------------------------------------------------------
 # Bridge front end
 # ---------------------------------------------------------------------------
@@ -371,7 +465,7 @@ if words[:2] != ["bash", "-c"]:
 if len(words) != 7:
     print(f"ssh boundary: expected 7 remote words, got {len(words)}: {words!r}", file=sys.stderr)
     raise SystemExit(3)
-if words[2] != "exec $1 -m $2 $3":
+if words[2] != 'exec "$1" -m "$2" "$3"':
     print(f"ssh boundary: the launcher changed in transit: {words[2]!r}", file=sys.stderr)
     raise SystemExit(3)
 if words[3] != "xverif-mcp-ssh-bootstrap" or words[5] != "mcp_ssh.bootstrap":

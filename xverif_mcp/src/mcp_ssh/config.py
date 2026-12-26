@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import shlex
 from dataclasses import dataclass, replace
 from typing import Mapping
@@ -63,6 +64,19 @@ FRAME_VERSION_KEY = "xverif_ssh_env_v1"
 # A remote environment is not inherited by ssh, so the frame travels as one
 # base64 argument. Values with a sensitive-looking name are dropped, never forwarded.
 SENSITIVE_FRAGMENTS = ("TOKEN", "PASSWORD", "SECRET", "COOKIE")
+# Single-letter fragments such as "PAT" must match a whole underscore-delimited
+# name token: substring matching would drop PATH and break the remote server.
+SENSITIVE_NAME_TOKENS = frozenset({
+    "KEY",
+    "AUTH",
+    "CRED",
+    "CREDS",
+    "CREDENTIAL",
+    "CREDENTIALS",
+    "PAT",
+    "PASSWD",
+    "PASSPHRASE",
+})
 
 # The remote bootstrap reads the base64 frame from this variable, then removes it so
 # the value never lands in the MCP server's own environment.
@@ -285,7 +299,8 @@ def build_ssh_argv(cfg: BridgeConfig, frame_b64: str) -> list[str]:
     argv += list(cfg.ssh_options)
     # $0 of the launcher; then its positional arguments in the order it reads them:
     # interpreter, bootstrap module, payload.
-    argv += [cfg.host, "bash", "-c", shlex.quote(BOOTSTRAP_LAUNCHER), f"{SERVER_NAME}-bootstrap"]
+    # `--` prevents a host value beginning with '-' from being parsed as an ssh option.
+    argv += ["--", cfg.host, "bash", "-c", shlex.quote(BOOTSTRAP_LAUNCHER), f"{SERVER_NAME}-bootstrap"]
     argv += [shlex.quote(cfg.remote_python), BOOTSTRAP_MODULE]
     argv += [shlex.quote(build_payload(cfg, frame_b64))]
     return argv
@@ -310,6 +325,15 @@ def forwarded_names(environ: Mapping[str, str], deny: frozenset[str]) -> list[st
             continue
         upper = name.upper()
         if any(fragment in upper for fragment in SENSITIVE_FRAGMENTS):
+            continue
+        tokens = [
+            token for token in re.split(r"[^A-Z0-9]+", upper) if token
+        ]
+        if any(
+            token in SENSITIVE_NAME_TOKENS
+            or token.startswith(("AUTH", "CRED"))
+            for token in tokens
+        ):
             continue
         names.append(name)
     return sorted(names)
@@ -337,13 +361,15 @@ def build_env_frame(
 
 
 # The shell program bash runs, and the only part of the remote command that cannot be
-# base64, since it is the shell that would have to run it. It must contain no quote of its
-# own: the single layer of quoting ssh strips is exactly the one `shlex.quote` added.
+# base64, since it is the shell that would have to run it. It must contain no single quote
+# of its own because `shlex.quote` wraps it in single quotes for the one layer of quoting
+# ssh strips. Double quotes stay inside that argument and preserve positional arguments
+# (notably an interpreter path containing spaces) when bash executes the launcher.
 #
 # The payload is base64, so it is one word with no shell metacharacter in it and needs no
 # quoting here; the bootstrap module does the decoding, where a python exception can report
 # a malformed payload instead of a shell exiting on a stray token.
-BOOTSTRAP_LAUNCHER = "exec $1 -m $2 $3"
+BOOTSTRAP_LAUNCHER = 'exec "$1" -m "$2" "$3"'
 
 # The module the launcher runs: it applies the payload to its own environment and then
 # replaces itself with the MCP server. Kept as a real module rather than as an inline
