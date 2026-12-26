@@ -181,6 +181,11 @@
             },
             "edge": {
               "type": "string",
+              "enum": [
+                "posedge",
+                "negedge",
+                "dual"
+              ],
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "expr": {

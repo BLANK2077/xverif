@@ -322,8 +322,8 @@ bool SignalValueReader::scan_changes(
             cell.status = CellStatus::Ok;
             cell.value_time = curr_time;
             cell.has_value_time = true;
+            group_changed.push_back(slot);
         }
-        group_changed.push_back(it->second.front());
     }
     if (!guard.stop()) {
         error =

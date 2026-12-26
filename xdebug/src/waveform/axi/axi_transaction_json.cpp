@@ -26,8 +26,8 @@ void add_protocol_facts(AxiJson& out, const AxiTransaction& txn) {
         security_from_bit(txn.prot, txn.has_prot, txn.security_bit));
     const AttributeState privileged =
         attribute_from_bit(txn.prot, txn.has_prot, 0);
-    out["privileged"] = privileged == AttributeState::Yes    ? "unprivileged"
-                        : privileged == AttributeState::No   ? "privileged"
+    out["privileged"] = privileged == AttributeState::Yes    ? "privileged"
+                        : privileged == AttributeState::No   ? "unprivileged"
                                                              : "unknown";
     const AttributeState instruction =
         attribute_from_bit(txn.prot, txn.has_prot, 2);
@@ -47,7 +47,7 @@ void add_protocol_facts(AxiJson& out, const AxiTransaction& txn) {
                   attribute_from_bit(txn.lock, txn.has_lock, 0));
 
     const AxiProtocolFacts facts = axi_protocol_facts(
-        txn.addr, txn.len, txn.size, txn.data_width);
+        txn.addr, txn.len, txn.size, txn.data_width, txn.burst);
     if (facts.has_crosses_4kb) out["crosses_4kb"] = facts.crosses_4kb;
     if (facts.has_is_unaligned) out["is_unaligned"] = facts.is_unaligned;
     if (facts.has_is_narrow) out["is_narrow"] = facts.is_narrow;

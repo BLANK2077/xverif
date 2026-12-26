@@ -163,6 +163,7 @@ Json ai_signal_sampled_pulse_inspect(const Json& args, std::string& error) {
     bool sample_truncated = false;
     int sampled_high = 0, sampled_low = 0, sampled_unknown = 0;
     npiFsdbTime first_high = 0, last_high = 0;
+    bool has_first_high = false, has_last_high = false;
     ClockSampleScanner scanner(g_fsdb_file, clock_sample);
     if (!scanner.scan(sample_signals, begin, end, npiFsdbBinStrVal, 'b', -1,
         [&](const ClockSample& sample) -> bool {
@@ -176,8 +177,12 @@ Json ai_signal_sampled_pulse_inspect(const Json& args, std::string& error) {
             ExprTri v = it == values.end() ? ExprTri::Unknown : xdebug_waveform::expr_truth_value(it->second);
             if (v == ExprTri::True) {
                 sampled_high++;
-                if (first_high == 0) first_high = t;
+                if (!has_first_high) {
+                    first_high = t;
+                    has_first_high = true;
+                }
                 last_high = t;
+                has_last_high = true;
             } else if (v == ExprTri::False) {
                 sampled_low++;
             } else {
@@ -301,9 +306,7 @@ Json ai_signal_sampled_pulse_inspect(const Json& args, std::string& error) {
                 ? "payload changed but sampled valid was unknown"
                 : "payload changed but valid was not sampled high by the DUT clock";
             ++payload_risk_count;
-            ++risk_count;
             if (payload_reporting == "all") {
-                --risk_count;
                 push_finding(item);
             }
         }
@@ -343,8 +346,8 @@ Json ai_signal_sampled_pulse_inspect(const Json& args, std::string& error) {
     data["sampled_unknown_cycles"] = sampled_unknown;
     data["raw_valid_transition_count"] = valid_changes.size();
     data["payload_transition_count"] = payload_transition_count;
-    data["first_sampled_high_time"] = first_high == 0 ? Json(nullptr) : Json(format_time(first_high));
-    data["last_sampled_high_time"] = last_high == 0 ? Json(nullptr) : Json(format_time(last_high));
+    data["first_sampled_high_time"] = has_first_high ? Json(format_time(first_high)) : Json(nullptr);
+    data["last_sampled_high_time"] = has_last_high ? Json(format_time(last_high)) : Json(nullptr);
     data["findings"] = findings;
     return data;
 }
@@ -505,6 +508,16 @@ Json ai_protocol_handshake_inspect(const Json& args, std::string& error) {
                     }
                 }
             } else if (in_stall) {
+                if (check_data && v == ExprTri::True && r == ExprTri::True) {
+                    for (const auto& kv : values) {
+                        if (kv.first.find("data") == 0 && stall_data[kv.first] != kv.second) {
+                            data_violations++;
+                            add_finding({{"type", "data_changed_while_stalled"}, {"severity", "warning"},
+                                         {"begin", format_time(stall_begin)}, {"time", format_time(t)},
+                                         {"signal", kv.first}});
+                        }
+                    }
+                }
                 int cycles = stall_cycles;
                 if (cycles > max_stall) max_stall = cycles;
                 if (cycles > max_wait) {
@@ -625,7 +638,7 @@ Json ai_signal_anomaly_inspect(const Json& args, std::string& error) {
                 return invalid_signal_anomaly_inspect_checks(
                     arg_path + ".min_pulse_width",
                     arg_path + ".min_pulse_width must be a valid time string such as \"1ns\": " + parse_error,
-                    c["min_pulse_width"]);
+                    c.value("min_pulse_width", Json("1ns")));
             }
             if (glitch_width == 0) {
                 return invalid_signal_anomaly_inspect_checks(
@@ -659,7 +672,7 @@ Json ai_signal_anomaly_inspect(const Json& args, std::string& error) {
                 return invalid_signal_anomaly_inspect_checks(
                     arg_path + ".min_duration",
                     arg_path + ".min_duration must be a valid time string such as \"1us\": " + parse_error,
-                    c["min_duration"]);
+                    c.value("min_duration", Json("1us")));
             }
             if (stuck_duration == 0) {
                 return invalid_signal_anomaly_inspect_checks(
@@ -726,7 +739,7 @@ Json ai_signal_anomaly_inspect(const Json& args, std::string& error) {
                                  changes[i].second, 'b', signal)}},
                             signal_finding_count);
             }
-            if (check_glitch && i + 1 < changes.size()) {
+            if (check_glitch && i > 0 && i + 1 < changes.size()) {
                 npiFsdbTime width = changes[i + 1].first >= changes[i].first ? changes[i + 1].first - changes[i].first : 0;
                 if (width > 0 && width < glitch_width) {
                     add_finding({{"type", "glitch"}, {"signal", signal}, {"severity", "info"},

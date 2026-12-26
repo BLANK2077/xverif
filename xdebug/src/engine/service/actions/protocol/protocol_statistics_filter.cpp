@@ -183,7 +183,7 @@ StatisticsMatch match_statistics_transaction(
         result = tri_and(result, address_match);
     }
 
-    if (filter.has_security) {
+    if (filter.has_security && filter.security != StatisticsSecurity::All) {
         StatisticsMatch security_match = StatisticsMatch::Yes;
         if (transaction.security ==
             xdebug_waveform::SecurityState::Unknown) {

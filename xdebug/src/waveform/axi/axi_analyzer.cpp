@@ -7,6 +7,7 @@
 #include "../io/fsdb_scan_utils.h"
 #include "npi_fsdb.h"
 #include "npi_L1.h"
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
@@ -126,8 +127,11 @@ bool AxiAnalyzer::parse_hex_value(const std::string& hex_str, uint64_t& out) {
     if (hex_str.empty()) return false;
     const char* start = hex_str.c_str();
     char* end = nullptr;
-    out = strtoull(start, &end, 16);
-    return end != start;
+    errno = 0;
+    const unsigned long long parsed = strtoull(start, &end, 16);
+    if (end == start || *end != '\0' || errno == ERANGE) return false;
+    out = static_cast<uint64_t>(parsed);
+    return true;
 }
 
 bool AxiAnalyzer::id_matches(const std::string& txn_id, const char* id_str) {
@@ -875,11 +879,16 @@ bool AxiAnalyzer::get_latency_stats(const std::string& name, bool is_write,
     const AxiTransaction* min_t = &vec[0];
     double total = 0.0;
 
+    auto txn_latency = [](const AxiTransaction& t) -> double {
+        return t.resp_time >= t.addr_time
+            ? static_cast<double>(t.resp_time - t.addr_time)
+            : 0.0;
+    };
     for (const auto& txn : vec) {
-        double lat = static_cast<double>(txn.resp_time) - static_cast<double>(txn.addr_time);
+        double lat = txn_latency(txn);
         total += lat;
-        double max_lat = static_cast<double>(max_t->resp_time) - static_cast<double>(max_t->addr_time);
-        double min_lat = static_cast<double>(min_t->resp_time) - static_cast<double>(min_t->addr_time);
+        double max_lat = txn_latency(*max_t);
+        double min_lat = txn_latency(*min_t);
         if (lat > max_lat) max_t = &txn;
         if (lat < min_lat) min_t = &txn;
     }
@@ -903,7 +912,9 @@ bool AxiAnalyzer::get_latency_stats(const std::string& name, int filter, const c
 
     auto visit = [&](const AxiTransaction& txn) {
         if (!id_matches(txn.id, id_str)) return;
-        double lat = static_cast<double>(txn.resp_time) - static_cast<double>(txn.addr_time);
+        double lat = txn.resp_time >= txn.addr_time
+            ? static_cast<double>(txn.resp_time - txn.addr_time)
+            : 0.0;
         if (!seen) {
             out.max = lat;
             out.min = lat;
@@ -1227,12 +1238,12 @@ bool AxiAnalyzer::summarize_outstanding_in_range(const std::string& name,
             out.peak_write = it->write;
             out.peak_write_time = it->time;
         }
-        if (!out.has_first_nonzero && (it->read > 0 || it->write > 0)) {
+        const int visible_read = filter == 1 ? 0 : it->read;
+        const int visible_write = filter == 2 ? 0 : it->write;
+        if (!out.has_first_nonzero && (visible_read > 0 || visible_write > 0)) {
             out.has_first_nonzero = true;
             out.first_nonzero_time = it->time;
         }
-        const int visible_read = filter == 1 ? 0 : it->read;
-        const int visible_write = filter == 2 ? 0 : it->write;
         if (visible_read == previous_read && visible_write == previous_write) continue;
         ++out.change_point_count;
         if (max_change_points < 0 ||

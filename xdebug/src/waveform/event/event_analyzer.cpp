@@ -262,17 +262,21 @@ private:
     }
 
     TriValue compare(const std::string& lhs, const std::string& rhs) {
-        size_t width = std::max(bits_only(lhs).size(), bits_only(rhs).size());
-        std::string lhs_norm = normalize_for_compare(lhs, width);
-        std::string rhs_norm = normalize_for_compare(rhs, width);
+        std::string lhs_norm = normalize_for_compare(lhs, 1);
+        std::string rhs_norm = normalize_for_compare(rhs, 1);
+        const size_t width = std::max(lhs_norm.size(), rhs_norm.size());
+        if (lhs_norm.size() < width) lhs_norm.insert(lhs_norm.begin(), width - lhs_norm.size(), '0');
+        if (rhs_norm.size() < width) rhs_norm.insert(rhs_norm.begin(), width - rhs_norm.size(), '0');
         if (has_unknown_bit(lhs_norm) || has_unknown_bit(rhs_norm)) return TriValue::Unknown;
         return lhs_norm == rhs_norm ? TriValue::True : TriValue::False;
     }
 
     TriValue compare_order(const std::string& lhs, const std::string& rhs, const char* op) {
-        size_t width = std::max(bits_only(lhs).size(), bits_only(rhs).size());
-        std::string lhs_norm = normalize_for_compare(lhs, width);
-        std::string rhs_norm = normalize_for_compare(rhs, width);
+        std::string lhs_norm = normalize_for_compare(lhs, 1);
+        std::string rhs_norm = normalize_for_compare(rhs, 1);
+        const size_t width = std::max(lhs_norm.size(), rhs_norm.size());
+        if (lhs_norm.size() < width) lhs_norm.insert(lhs_norm.begin(), width - lhs_norm.size(), '0');
+        if (rhs_norm.size() < width) rhs_norm.insert(rhs_norm.begin(), width - rhs_norm.size(), '0');
         if (has_unknown_bit(lhs_norm) || has_unknown_bit(rhs_norm)) return TriValue::Unknown;
         int cmp = lhs_norm.compare(rhs_norm);
         bool result = false;

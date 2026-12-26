@@ -85,8 +85,24 @@ void test_protocol_facts() {
     auto unknown_len = axi_protocol_facts("1000", "z", "3", 64);
     expect(!unknown_len.has_crosses_4kb, "X length publishes no facts");
 
-    auto wide_size = axi_protocol_facts("1000", "0", "7", 64);
-    expect(!wide_size.has_crosses_4kb, "AxSIZE above 64B is rejected");
+    auto wide_size_128 = axi_protocol_facts("1000", "0", "7", 1024);
+    expect(wide_size_128.has_crosses_4kb && !wide_size_128.crosses_4kb,
+           "AxSIZE=7 (128B) is valid in AXI4");
+
+    auto wide_size = axi_protocol_facts("1000", "0", "8", 64);
+    expect(!wide_size.has_crosses_4kb, "AxSIZE above 128B is rejected");
+
+    auto unaligned_single = axi_protocol_facts("ffe", "0", "2", 32, "1");
+    expect(unaligned_single.has_crosses_4kb && !unaligned_single.crosses_4kb,
+           "unaligned single 4B beat at 0xffe stays within 4KB page");
+
+    auto fixed_burst = axi_protocol_facts("ffc", "3", "2", 32, "0");
+    expect(fixed_burst.has_crosses_4kb && !fixed_burst.crosses_4kb,
+           "FIXED burst never crosses 4KB");
+
+    auto wrap_burst = axi_protocol_facts("ffc", "3", "2", 32, "2");
+    expect(wrap_burst.has_crosses_4kb && !wrap_burst.crosses_4kb,
+           "WRAP burst stays inside aligned wrap boundary");
 }
 
 }  // namespace

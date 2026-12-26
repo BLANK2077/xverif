@@ -30,7 +30,7 @@ struct ApbTransaction {
     std::string pprot_signal;
     bool has_pstrb = false;
     bool has_pprot = false;
-    int security_bit = 0;
+    int security_bit = 1;
 };
 
 struct ApbContextTransaction {

@@ -82,6 +82,11 @@
         },
         "edge": {
           "type": "string",
+          "enum": [
+            "posedge",
+            "negedge",
+            "dual"
+          ],
           "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
         },
         "edge_semantics": {
@@ -339,24 +344,6 @@
           "type": "string",
           "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds.",
           "minLength": 1
-        },
-        "time_range": {
-          "type": "object",
-          "minProperties": 1,
-          "properties": {
-            "begin": {
-              "type": "string",
-              "minLength": 1,
-              "description": "闭区间起点；省略时使用可用波形窗口起点。"
-            },
-            "end": {
-              "type": "string",
-              "minLength": 1,
-              "description": "闭区间终点；省略时使用可用波形窗口终点。"
-            }
-          },
-          "additionalProperties": false,
-          "description": "Closed analysis interval. begin and end may be omitted independently to use the available waveform bounds."
         },
         "value_format": {
           "type": "string",

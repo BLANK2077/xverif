@@ -21,9 +21,9 @@ struct ApbConfig {
     // them; a missing signal means the attribute is not observable.
     std::string pstrb;
     std::string pprot;
-    // Which PPROT bit carries the secure/non-secure attribute. Arm APB puts it
-    // on bit 0; some VIP interfaces expose it on a different bit.
-    int security_bit = 0;
+    // Which PPROT bit carries the secure/non-secure attribute. ARM AMBA
+    // APB4/APB5 puts security on PPROT[1] (PPROT[0] is privileged).
+    int security_bit = 1;
     ClockSampleSpec clock_sample;
     ResetConfig reset;
 };

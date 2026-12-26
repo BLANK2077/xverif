@@ -919,6 +919,7 @@ Json ai_window_verify(const Json& args, std::string& error) {
             last_sample_time = sample.time;
             std::map<std::string, std::string> values = clock_sample_value_map(sample_signals, sample.values);
             bool has_eventually = false;
+            bool has_universal = false;
             bool all_eventually_seen = true;
             for (auto& st : states) {
                 ExprTri r = ExprTri::Unknown;
@@ -946,12 +947,15 @@ Json ai_window_verify(const Json& args, std::string& error) {
                 if (st.mode == "eventually") {
                     has_eventually = true;
                     if (st.pass == 0) all_eventually_seen = false;
-                } else if (r == ExprTri::Unknown || !pass) {
-                    decisive_proof = true;
-                    return false;
+                } else {
+                    has_universal = true;
+                    if (r == ExprTri::Unknown || !pass) {
+                        decisive_proof = true;
+                        return false;
+                    }
                 }
             }
-            if (has_eventually && all_eventually_seen) {
+            if (has_eventually && !has_universal && all_eventually_seen) {
                 decisive_proof = true;
                 return false;
             }
@@ -1044,23 +1048,33 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
         data["includes_initial_value"] = !changes.empty();
         int high_bursts = 0;
         npiFsdbTime first_high = 0, last_high = 0, last_fall = 0;
+        bool has_first_high = false, has_last_high = false, has_last_fall = false;
         bool prev_high = false;
+        const char value_radix = json_value_prefix(fmt);
         for (const auto& item : changes) {
-            bool high = !contains_xz_value(item.second) && xdebug_waveform::expr_bits_only(item.second).find('1') != std::string::npos;
+            const xdebug_core::LogicValue parsed =
+                xdebug_core::logic_value_from_fsdb_raw(item.second, value_radix);
+            bool high = parsed.valid && parsed.known &&
+                        parsed.bits.find('1') != std::string::npos;
             if (high) {
                 if (!prev_high) high_bursts++;
-                if (first_high == 0) first_high = item.first;
+                if (!has_first_high) {
+                    first_high = item.first;
+                    has_first_high = true;
+                }
                 last_high = item.first;
+                has_last_high = true;
             } else if (prev_high) {
                 last_fall = item.first;
+                has_last_fall = true;
             }
             prev_high = high;
         }
         data["activity"] = {
             {"high_burst_count", high_bursts},
-            {"first_high_time", first_high ? Json(format_time(first_high)) : Json(nullptr)},
-            {"last_high_time", last_high ? Json(format_time(last_high)) : Json(nullptr)},
-            {"last_fall_time", last_fall ? Json(format_time(last_fall)) : Json(nullptr)},
+            {"first_high_time", has_first_high ? Json(format_time(first_high)) : Json(nullptr)},
+            {"last_high_time", has_last_high ? Json(format_time(last_high)) : Json(nullptr)},
+            {"last_fall_time", has_last_fall ? Json(format_time(last_fall)) : Json(nullptr)},
             {"max_high_cycles", nullptr}
         };
         if (!changes.empty()) {

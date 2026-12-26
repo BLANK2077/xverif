@@ -201,7 +201,8 @@ public:
                 if (path.empty()) path = requested_path;
             }
         }
-        if (want_wave && !requested_path.empty() && !root_scope) {
+        const bool wave_root_found = requested_path.empty() || root_scope != nullptr;
+        if (want_wave && !want_design && !requested_path.empty() && !root_scope) {
             return make_handler_error(
                 "SCOPE_NOT_FOUND",
                 "waveform scope not found: " + requested_path,
@@ -492,12 +493,16 @@ public:
             design_result = walk_design_relationships(
                 requested_path, level, kDesignObjectBudget, ctx.resources);
             if (!requested_path.empty() && !design_result.root_found) {
-                return make_handler_error(
-                    "SCOPE_NOT_FOUND",
-                    "design scope not found: " + requested_path,
-                    {{"invalid_arg", "args.path"},
-                     {"missing_name", requested_path},
-                     {"missing_resource", "design scope"}});
+                if (!want_wave || !wave_root_found) {
+                    return make_handler_error(
+                        "SCOPE_NOT_FOUND",
+                        want_wave
+                            ? ("scope not found in waveform or design: " + requested_path)
+                            : ("design scope not found: " + requested_path),
+                        {{"invalid_arg", "args.path"},
+                         {"missing_name", requested_path},
+                         {"missing_resource", want_wave ? "scope" : "design scope"}});
+                }
             }
             for (const auto& item : design_result.items) {
                 Json value = {
@@ -505,7 +510,7 @@ public:
                     {"path", item.path},
                     {"kind", item.kind},
                     {"sources", Json::array({"design"})},
-                    {"queryable", true},
+                    {"queryable", false},
                     {"traceable", item.kind == "module" ||
                                       item.kind == "interface" ||
                                       item.kind == "port" ||

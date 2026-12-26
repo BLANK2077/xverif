@@ -278,11 +278,14 @@ bool parse_field_ref(const std::string& text, EventField& field) {
     size_t rb = text.find(']', colon == std::string::npos ? 0 : colon);
     if (lb == std::string::npos || colon == std::string::npos ||
         rb == std::string::npos || rb != text.size() - 1) return false;
+    const std::string left_s = text.substr(lb + 1, colon - lb - 1);
+    const std::string right_s = text.substr(colon + 1, rb - colon - 1);
+    if (left_s.empty() || right_s.empty()) return false;
     field.signal_alias = text.substr(0, lb);
     char* end = nullptr;
-    long left = strtol(text.substr(lb + 1, colon - lb - 1).c_str(), &end, 10);
+    long left = strtol(left_s.c_str(), &end, 10);
     if (!end || *end != '\0' || left < 0 || left > INT_MAX) return false;
-    long right = strtol(text.substr(colon + 1, rb - colon - 1).c_str(), &end, 10);
+    long right = strtol(right_s.c_str(), &end, 10);
     if (!end || *end != '\0' || right < 0 || right > INT_MAX) return false;
     field.left = static_cast<int>(left);
     field.right = static_cast<int>(right);

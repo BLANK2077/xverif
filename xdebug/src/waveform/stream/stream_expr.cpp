@@ -82,7 +82,11 @@ StreamValue literal_value(const std::string& literal) {
     }
     if (bits.empty()) bits = "x";
     if (width > 0) {
-        if (static_cast<int>(bits.size()) < width) bits.insert(bits.begin(), width - bits.size(), '0');
+        if (static_cast<int>(bits.size()) < width) {
+            const char msb = bits.front();
+            const char pad = (msb == 'x' || msb == 'z') ? msb : '0';
+            bits.insert(bits.begin(), width - bits.size(), pad);
+        }
         if (static_cast<int>(bits.size()) > width) bits = bits.substr(bits.size() - width);
     }
     return StreamValue{bits, !has_xz_bits(bits), width > 0};
@@ -194,15 +198,26 @@ StreamValue eval_node(const StreamExpression::Node& node,
                            lhs.width_reliable && rhs.width_reliable};
     }
     if (op == "==" || op == "!=" || op == ">" || op == ">=" || op == "<" || op == "<=") {
-        unsigned long long l = 0, r = 0;
-        if (!unsigned_value(lhs, l) || !unsigned_value(rhs, r)) return StreamValue{"x", false};
+        if (!lhs.known || !rhs.known || lhs.bits.empty() || rhs.bits.empty()) {
+            return StreamValue{"x", false};
+        }
+        for (char c : lhs.bits) {
+            if (c != '0' && c != '1') return StreamValue{"x", false};
+        }
+        for (char c : rhs.bits) {
+            if (c != '0' && c != '1') return StreamValue{"x", false};
+        }
+        const size_t width = std::max(lhs.bits.size(), rhs.bits.size());
+        const StreamValue la = align_left(lhs, width);
+        const StreamValue ra = align_left(rhs, width);
+        const int cmp = la.bits.compare(ra.bits);
         bool out = false;
-        if (op == "==") out = l == r;
-        else if (op == "!=") out = l != r;
-        else if (op == ">") out = l > r;
-        else if (op == ">=") out = l >= r;
-        else if (op == "<") out = l < r;
-        else if (op == "<=") out = l <= r;
+        if (op == "==") out = cmp == 0;
+        else if (op == "!=") out = cmp != 0;
+        else if (op == ">") out = cmp > 0;
+        else if (op == ">=") out = cmp >= 0;
+        else if (op == "<") out = cmp < 0;
+        else if (op == "<=") out = cmp <= 0;
         return one_bit(out);
     }
     error = "unsupported operator: " + op;

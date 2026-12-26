@@ -269,10 +269,9 @@ ChainResult build_chain(npiFsdbFileHandle fsdb,
             result.static_candidate_count = resolved.static_candidate_count;
             result.active_check_count = resolved.active_check_count;
         }
-        bool temporal = (active.activeTime != cur_time);
-        if (temporal) result.stats.temporal_boundaries++;
-
         std::string active_time = active.activeTime.empty() ? cur_time : active.activeTime;
+        bool temporal = (active_time != cur_time);
+        if (temporal) result.stats.temporal_boundaries++;
         npiFsdbTime active_tick = 0;
         std::string active_time_error;
         xdebug_core::TimeParseOptions active_time_options;

@@ -192,10 +192,12 @@
           "properties": {
             "bind_host": {
               "type": "string",
+              "minLength": 1,
               "description": "TCP session server 的监听主机地址。"
             },
             "host": {
               "type": "string",
+              "minLength": 1,
               "description": "要连接或启动 session server 的主机名。"
             },
             "name": {

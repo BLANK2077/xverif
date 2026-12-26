@@ -646,6 +646,14 @@ TraceBuildResult build_active_trace(
                         result.nodes.push_back(alias_node);
                         result.selected_path.push_back(nid);
                         result.node_count++;
+                        if (!current.parent_id.empty()) {
+                            result.edges.push_back({
+                                current.parent_id,
+                                nid,
+                                current.parent_relation.empty() ? "rhs_dependency" : current.parent_relation,
+                                current.parent_confidence.empty() ? "high" : current.parent_confidence
+                            });
+                        }
                         queue.push_back({
                             target,
                             current.time,
@@ -828,10 +836,13 @@ TraceBuildResult build_active_trace(
                     // Stop at primary inputs (module boundary).
                     bool next_is_input = false;
                     PortConnectionInfo next_port = resolve_input_port_connection(next);
-                    next_is_input = next_port.is_input_like;
+                    // Only treat an input port with no upper-level connection as
+                    // a primary input; connected submodule inputs continue tracing.
+                    next_is_input = next_port.is_input_like && next_port.target_signal.empty();
                     npiHandle next_hdl = npi_handle_by_name(next.c_str(), nullptr);
                     if (next_hdl) {
-                        next_is_input = next_is_input || is_primary_input(next_hdl);
+                        next_is_input = next_is_input ||
+                            (next_port.target_signal.empty() && is_primary_input(next_hdl));
                         npi_release_handle(next_hdl);
                     }
                     if (next_is_input) {

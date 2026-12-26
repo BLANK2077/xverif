@@ -39,12 +39,16 @@ static Json latency_stat_json(const xdebug_waveform::AxiStatResult& stat) {
         out["p99"] = nullptr;
         return out;
     }
-    out["min"] = xdebug_core::format_duration(g_fsdb_file, static_cast<npiFsdbTime>(stat.min));
-    out["max"] = xdebug_core::format_duration(g_fsdb_file, static_cast<npiFsdbTime>(stat.max));
-    out["avg"] = xdebug_core::format_duration(g_fsdb_file, static_cast<npiFsdbTime>(stat.avg));
-    out["p50"] = xdebug_core::format_duration(g_fsdb_file, static_cast<npiFsdbTime>(stat.p50));
-    out["p95"] = xdebug_core::format_duration(g_fsdb_file, static_cast<npiFsdbTime>(stat.p95));
-    out["p99"] = xdebug_core::format_duration(g_fsdb_file, static_cast<npiFsdbTime>(stat.p99));
+    auto clamp_duration = [](double value) -> npiFsdbTime {
+        if (!std::isfinite(value) || value <= 0.0) return 0;
+        return static_cast<npiFsdbTime>(value);
+    };
+    out["min"] = xdebug_core::format_duration(g_fsdb_file, clamp_duration(stat.min));
+    out["max"] = xdebug_core::format_duration(g_fsdb_file, clamp_duration(stat.max));
+    out["avg"] = xdebug_core::format_duration(g_fsdb_file, clamp_duration(stat.avg));
+    out["p50"] = xdebug_core::format_duration(g_fsdb_file, clamp_duration(stat.p50));
+    out["p95"] = xdebug_core::format_duration(g_fsdb_file, clamp_duration(stat.p95));
+    out["p99"] = xdebug_core::format_duration(g_fsdb_file, clamp_duration(stat.p99));
     return out;
 }
 

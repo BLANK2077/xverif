@@ -140,5 +140,40 @@ int main() {
     assert(xout.find("pointer\tkind\tvalue") == std::string::npos);
     assert(xout.find("XOUT_BEGIN") == std::string::npos);
     assert(xout.find("XOUT_END") == std::string::npos);
+
+    // Regression: filter.security = "all" must match Secure, NonSecure, and Unknown.
+    {
+        StatisticsFilter sec_all;
+        StatisticsFilterError sec_err;
+        assert(parse_statistics_filter(
+            Json{{"filter", {{"security", "all"}}}}, true, sec_all, sec_err,
+            true, true));
+        assert(sec_all.has_security);
+        assert(sec_all.security == StatisticsSecurity::All);
+        assert(match_statistics_transaction(
+                   sec_all,
+                   StatisticsTransactionView(
+                       true, "1000", "1",
+                       xdebug_waveform::SecurityState::Secure,
+                       xdebug_waveform::AttributeState::Unknown,
+                       xdebug_waveform::AttributeState::Unknown)) ==
+               StatisticsMatch::Yes);
+        assert(match_statistics_transaction(
+                   sec_all,
+                   StatisticsTransactionView(
+                       true, "1000", "1",
+                       xdebug_waveform::SecurityState::NonSecure,
+                       xdebug_waveform::AttributeState::Unknown,
+                       xdebug_waveform::AttributeState::Unknown)) ==
+               StatisticsMatch::Yes);
+        assert(match_statistics_transaction(
+                   sec_all,
+                   StatisticsTransactionView(
+                       true, "1000", "1",
+                       xdebug_waveform::SecurityState::Unknown,
+                       xdebug_waveform::AttributeState::Unknown,
+                       xdebug_waveform::AttributeState::Unknown)) ==
+               StatisticsMatch::Yes);
+    }
     return 0;
 }

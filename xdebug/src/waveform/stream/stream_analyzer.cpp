@@ -527,21 +527,29 @@ bool StreamAnalyzer::build_base(npiFsdbFileHandle file,
             if (!config.rdy.empty()) flow = flow && metadata.rdy;
             if (!config.bp.empty()) flow = flow && !metadata.bp;
             metadata.transfer = metadata.vld && flow && !metadata.reset;
-            if (!config.rdy.empty() && !config.bp.empty()) {
-                metadata.stall = metadata.vld &&
-                    (!metadata.rdy || metadata.bp);
-                if (!metadata.rdy && metadata.bp)
-                    metadata.stall_reason = "rdy_low_and_bp_high";
-                else if (!metadata.rdy)
-                    metadata.stall_reason = "rdy_low";
-                else if (metadata.bp)
-                    metadata.stall_reason = "bp_high";
-            } else if (!config.rdy.empty()) {
-                metadata.stall = metadata.vld && !metadata.rdy;
-                if (metadata.stall) metadata.stall_reason = "rdy_low";
-            } else if (!config.bp.empty()) {
-                metadata.stall = metadata.vld && metadata.bp;
-                if (metadata.stall) metadata.stall_reason = "bp_high";
+            if (!metadata.reset) {
+                if (!config.rdy.empty() && !config.bp.empty()) {
+                    metadata.stall = metadata.vld &&
+                        (!metadata.rdy || metadata.bp);
+                    if (!metadata.rdy && metadata.bp)
+                        metadata.stall_reason = "rdy_low_and_bp_high";
+                    else if (!metadata.rdy)
+                        metadata.stall_reason = "rdy_low";
+                    else if (metadata.bp)
+                        metadata.stall_reason = "bp_high";
+                } else if (!config.rdy.empty()) {
+                    metadata.stall = metadata.vld && !metadata.rdy;
+                    if (metadata.stall) metadata.stall_reason = "rdy_low";
+                } else if (!config.bp.empty()) {
+                    metadata.stall = metadata.vld && metadata.bp;
+                    if (metadata.stall) metadata.stall_reason = "bp_high";
+                }
+            }
+            if (metadata.reset && stream_packet_enabled(config)) {
+                finish_packet(single_packet, true);
+                for (auto& kv : channel_packets) {
+                    finish_packet(kv.second, true);
+                }
             }
 
             std::map<std::string, StreamValue> fields;
@@ -614,7 +622,7 @@ bool StreamAnalyzer::build_base(npiFsdbFileHandle file,
                     }
                     if (metadata.sop)
                         start_packet(*state, stable_fields, channel, false);
-                    else if (!state->active && metadata.eop)
+                    else if (!state->active)
                         start_packet(*state, stable_fields, channel, true);
                     if (state->active) {
                         append_packet(*state, ordinal, metadata.eop,
@@ -752,14 +760,14 @@ bool StreamQueryView::materialize(StreamAnalysis& analysis,
             ++analysis.partial_packet_count;
         else
             ++analysis.complete_packet_count;
-        bool retain = true;
+        bool channel_ok = true;
+        if (has_channel_filter) {
+            unsigned long long got = 0;
+            channel_ok = value_u64(state.packet.channel, got) &&
+                got == channel_filter_value;
+        }
+        bool retain = channel_ok;
         if (options_.filter.enabled) {
-            bool channel_ok = true;
-            if (has_channel_filter) {
-                unsigned long long got = 0;
-                channel_ok = value_u64(state.packet.channel, got) &&
-                    got == channel_filter_value;
-            }
             ValueFilterMatch result = ValueFilterMatch::No;
             const bool missing_boundary =
                 (options_.filter.position == "sop" &&
@@ -779,14 +787,14 @@ bool StreamQueryView::materialize(StreamAnalysis& analysis,
             retain = result == ValueFilterMatch::Yes;
             if (result == ValueFilterMatch::Unresolved)
                 ++analysis.unresolved_filter_count;
-            if (retain) {
-                ++analysis.matched_packet_count;
-                if (!analysis.has_matched_packet_evidence) {
-                    analysis.first_matched_packet = state.packet;
-                    analysis.has_matched_packet_evidence = true;
-                }
-                analysis.last_matched_packet = state.packet;
+        }
+        if (retain && (options_.filter.enabled || has_channel_filter)) {
+            ++analysis.matched_packet_count;
+            if (!analysis.has_matched_packet_evidence) {
+                analysis.first_matched_packet = state.packet;
+                analysis.has_matched_packet_evidence = true;
             }
+            analysis.last_matched_packet = state.packet;
         }
         if (retain) {
             const int retain_limit = options_.retain_limit == 0
@@ -911,6 +919,13 @@ bool StreamQueryView::materialize(StreamAnalysis& analysis,
             finish_stall(sample.time, cycle);
         }
 
+        if (sample.reset && stream_packet_enabled(config_)) {
+            finish_packet(single_packet, true);
+            for (auto& kv : channel_packets) {
+                finish_packet(kv.second, true);
+            }
+        }
+
         if (!sample.transfer) continue;
         StreamRow row = transfer_row(sample_id, cycle);
         ++analysis.transfer_count;
@@ -939,7 +954,7 @@ bool StreamQueryView::materialize(StreamAnalysis& analysis,
                 return false;
             }
             if (row.sop) start_packet(*state, row, false);
-            else if (!state->active && row.eop)
+            else if (!state->active)
                 start_packet(*state, row, true);
             if (state->active) {
                 append_packet_beat(*state, row);
@@ -955,6 +970,8 @@ bool StreamQueryView::materialize(StreamAnalysis& analysis,
                 ++analysis.unresolved_filter_count;
             selected = result == ValueFilterMatch::Yes;
             if (selected) ++analysis.matched_transfer_count;
+        } else if (has_channel_filter && selected) {
+            ++analysis.matched_transfer_count;
         }
         if (selected &&
             (!options_.filter.enabled || !stream_packet_enabled(config_))) {

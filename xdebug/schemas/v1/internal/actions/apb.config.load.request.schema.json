@@ -248,7 +248,7 @@
                 "pprot": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "可选 APB4/APB5 PPROT 保护属性信号路径；bit0 为 0 表示 secure、1 表示 non-secure。"
+                  "description": "可选 APB4/APB5 PPROT 保护属性信号路径；默认 PPROT[1] 为 0 表示 secure、1 表示 non-secure（可通过 security_bit 覆盖）。"
                 },
                 "reset": {
                   "type": "object",

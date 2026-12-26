@@ -135,6 +135,19 @@ public:
                 return event_invalid_arg_error(action_name(), arg, parse_error,
                                                expected);
             }
+            std::string reset_error;
+            ContractJsonView reset = args["reset"];
+            config.has_reset = reset.exists();
+            if (config.has_reset) {
+                Json reset_config = {
+                    {"signal", reset.value("signal", std::string())},
+                    {"polarity", reset.value("polarity", std::string())}
+                };
+                if (!parse_reset_config(reset_config, config.reset, reset_error))
+                    return event_invalid_arg_error(
+                        action_name(), "args.reset", reset_error,
+                        "reset object with signal and polarity");
+            }
             ContractJsonView signals = args["signals"];
             Json sigs = signals.exists()
                 ? signals.consume_subtree(
@@ -373,7 +386,11 @@ public:
         out["summary"]["line_limit"] = response_limit;
         const bool analysis_complete =
             !event_budget_exhausted && !scan_stats.sample_budget_exhausted;
-        const bool response_truncated = preview_arr.size() < matched_count;
+        const std::size_t inline_returned_count =
+            (!output_path.empty() || !include_events) ? 0 : preview_arr.size();
+        const bool response_truncated =
+            include_events && output_path.empty() &&
+            preview_arr.size() < matched_count;
         std::vector<std::string> truncation_scopes;
         if (event_budget_exhausted) truncation_scopes.push_back("analysis_events");
         if (scan_stats.sample_budget_exhausted) truncation_scopes.push_back("analysis_samples");
@@ -384,12 +401,15 @@ public:
             analysis_complete,
             response_truncated,
             matched_count,
-            preview_arr.size(),
+            inline_returned_count,
             truncation_scopes);
         if (!output_path.empty()) {
             std::string write_error;
             Json artifact = out;
-            if (include_events) artifact["events"] = arr;
+            if (include_events) {
+                artifact["events"] = arr;
+                artifact["summary"]["returned_count"] = arr.size();
+            }
             if (!xdebug_waveform::write_text_file_creating_dirs(output_path, artifact.dump(2) + "\n", write_error))
                 return make_handler_error("ACTION_FAILED", write_error, {{"cause_code", "EXPORT_FAILED"}});
             Json output_info = {{"path", output_path}, {"file_format", file_format}};

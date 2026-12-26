@@ -103,8 +103,20 @@ bool json_to_apb(
         has_pstrb ? value["pstrb"].get<std::string>() : std::string();
     config.pprot =
         has_pprot ? value["pprot"].get<std::string>() : std::string();
-    config.security_bit =
-        has_security_bit ? value["security_bit"].get<int>() : 0;
+    if (has_security_bit) {
+        if (!value["security_bit"].is_number_integer()) {
+            error = "APB security_bit must be an integer";
+            return false;
+        }
+        const int bit = value["security_bit"].get<int>();
+        if (bit < 0 || bit > 2) {
+            error = "APB security_bit must be 0, 1, or 2";
+            return false;
+        }
+        config.security_bit = bit;
+    } else {
+        config.security_bit = 1;
+    }
     config.clock_sample.clock = value["clock"].get<std::string>();
     std::string parse_error;
     if (!parse_reset_config(value["reset"], config.reset, parse_error)) {

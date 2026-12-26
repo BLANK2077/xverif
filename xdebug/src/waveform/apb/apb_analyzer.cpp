@@ -7,6 +7,7 @@
 #include "../io/fsdb_scan_utils.h"
 #include "npi_fsdb.h"
 #include "npi_L1.h"
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
@@ -49,8 +50,11 @@ bool ApbAnalyzer::parse_hex_value(const std::string& hex_str, uint64_t& out) {
     if (hex_str.empty()) return false;
     const char* start = hex_str.c_str();
     char* end = nullptr;
-    out = strtoull(start, &end, 16);
-    return end != start;
+    errno = 0;
+    const unsigned long long parsed = strtoull(start, &end, 16);
+    if (end == start || *end != '\0' || errno == ERANGE) return false;
+    out = static_cast<uint64_t>(parsed);
+    return true;
 }
 
 void ApbAnalyzer::configure_repository(AnalysisRepository* repository,

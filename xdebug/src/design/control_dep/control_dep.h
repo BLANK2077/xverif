@@ -93,6 +93,9 @@ private:
 
     // Get string representation of object type (for debugging)
     const char* get_type_str(int type);
+
+    // Active enclosing (condition_expr, control_stmt) stack for nested blocks.
+    std::vector<std::pair<npiHandle, npiHandle>> condition_stack_;
 };
 
 } // namespace xdebug_design

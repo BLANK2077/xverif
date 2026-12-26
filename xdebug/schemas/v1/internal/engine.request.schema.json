@@ -2554,7 +2554,7 @@
                 "pprot": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "可选 APB4/APB5 PPROT 保护属性信号路径；bit0 为 0 表示 secure、1 表示 non-secure。"
+                  "description": "可选 APB4/APB5 PPROT 保护属性信号路径；默认 PPROT[1] 为 0 表示 secure、1 表示 non-secure（可通过 security_bit 覆盖）。"
                 },
                 "reset": {
                   "type": "object",
@@ -7857,6 +7857,11 @@
             },
             "edge": {
               "type": "string",
+              "enum": [
+                "posedge",
+                "negedge",
+                "dual"
+              ],
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "line_limit": {
@@ -8533,6 +8538,11 @@
             },
             "edge": {
               "type": "string",
+              "enum": [
+                "posedge",
+                "negedge",
+                "dual"
+              ],
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "expr": {
@@ -8972,6 +8982,11 @@
             },
             "edge": {
               "type": "string",
+              "enum": [
+                "posedge",
+                "negedge",
+                "dual"
+              ],
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "expr": {
@@ -9344,6 +9359,11 @@
             },
             "edge": {
               "type": "string",
+              "enum": [
+                "posedge",
+                "negedge",
+                "dual"
+              ],
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "edge_semantics": {
@@ -9601,24 +9621,6 @@
               "type": "string",
               "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds.",
               "minLength": 1
-            },
-            "time_range": {
-              "type": "object",
-              "minProperties": 1,
-              "properties": {
-                "begin": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "闭区间起点；省略时使用可用波形窗口起点。"
-                },
-                "end": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "闭区间终点；省略时使用可用波形窗口终点。"
-                }
-              },
-              "additionalProperties": false,
-              "description": "Closed analysis interval. begin and end may be omitted independently to use the available waveform bounds."
             },
             "value_format": {
               "type": "string",
@@ -12022,6 +12024,11 @@
             },
             "edge": {
               "type": "string",
+              "enum": [
+                "posedge",
+                "negedge",
+                "dual"
+              ],
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "line_limit": {
@@ -13262,10 +13269,12 @@
           "properties": {
             "bind_host": {
               "type": "string",
+              "minLength": 1,
               "description": "TCP session server 的监听主机地址。"
             },
             "host": {
               "type": "string",
+              "minLength": 1,
               "description": "要连接或启动 session server 的主机名。"
             },
             "name": {
@@ -14402,6 +14411,11 @@
             },
             "edge": {
               "type": "string",
+              "enum": [
+                "posedge",
+                "negedge",
+                "dual"
+              ],
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "line_limit": {
@@ -14905,6 +14919,11 @@
             },
             "edge": {
               "type": "string",
+              "enum": [
+                "posedge",
+                "negedge",
+                "dual"
+              ],
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "line_limit": {
@@ -18726,6 +18745,11 @@
             },
             "edge": {
               "type": "string",
+              "enum": [
+                "posedge",
+                "negedge",
+                "dual"
+              ],
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "edge_semantics": {
@@ -19443,6 +19467,11 @@
             },
             "edge": {
               "type": "string",
+              "enum": [
+                "posedge",
+                "negedge",
+                "dual"
+              ],
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "edge_semantics": {
@@ -20850,6 +20879,11 @@
             },
             "edge": {
               "type": "string",
+              "enum": [
+                "posedge",
+                "negedge",
+                "dual"
+              ],
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "line_limit": {

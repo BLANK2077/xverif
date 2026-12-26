@@ -193,8 +193,20 @@ bool json_to_axi(
                 : std::string();
         }
     }
-    config.security_bit = has_security_bit
-        ? value["security_bit"].get<int>() : 1;
+    if (has_security_bit) {
+        if (!value["security_bit"].is_number_integer()) {
+            error = "AXI security_bit must be an integer";
+            return false;
+        }
+        const int bit = value["security_bit"].get<int>();
+        if (bit < 0 || bit > 2) {
+            error = "AXI security_bit must be 0, 1, or 2";
+            return false;
+        }
+        config.security_bit = bit;
+    } else {
+        config.security_bit = 1;
+    }
     config.clock_sample.clock = value["clock"].get<std::string>();
 
     std::string parse_error;

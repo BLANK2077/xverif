@@ -250,7 +250,12 @@ void AxiTransactionTracker::consume(const AxiSample& sample) {
     if (finished_) return;
     ++result_.diagnostics.sample_count;
     if (sample.reset_active) {
+        const bool had_outstanding =
+            read_outstanding_ > 0 || write_outstanding_ > 0;
         clear_for_reset();
+        if (had_outstanding) {
+            snapshot(sample.time);
+        }
         return;
     }
 

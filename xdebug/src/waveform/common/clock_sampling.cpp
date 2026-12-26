@@ -281,9 +281,9 @@ bool ClockSampleScanner::scan(const std::vector<ClockSampleSignal>& signals,
             : (spec.edge == ClockEdgeKind::Posedge ? WaveEdge::Posedge
                                                    : WaveEdge::Negedge);
 
-    std::vector<std::size_t> value_pos(entries.size(), value_indices.size());
+    std::vector<std::vector<std::size_t>> value_positions(entries.size());
     for (std::size_t pos = 0; pos < value_indices.size(); ++pos) {
-        value_pos[value_indices[pos]] = pos;
+        value_positions[value_indices[pos]].push_back(pos);
     }
     std::string previous_clock_raw = initial[clock_index].raw;
     std::vector<std::string> previous_values;
@@ -334,13 +334,17 @@ bool ClockSampleScanner::scan(const std::vector<ClockSampleSignal>& signals,
             }
             if (sample_before_edge) {
                 for (std::size_t index : changed) {
-                    const std::size_t pos = value_pos[index];
-                    if (pos >= value_indices.size()) continue;
+                    if (index >= value_positions.size()) continue;
+                    const auto& positions = value_positions[index];
+                    if (positions.empty()) continue;
                     const ReaderCell& cell = values[index];
-                    previous_values[pos] =
+                    const std::string formatted =
                         cell.status == CellStatus::Ok
                             ? value_with_prefix(cell.raw, prefix)
                             : std::string();
+                    for (std::size_t pos : positions) {
+                        previous_values[pos] = formatted;
+                    }
                 }
             }
             previous_clock_raw = current.raw;

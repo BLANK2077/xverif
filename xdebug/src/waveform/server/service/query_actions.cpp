@@ -449,10 +449,32 @@ Json ai_axi_channel_stall(const Json& args, std::string& error) {
         {"valid", valid, valid_h},
         {"ready", ready, ready_h}
     };
+    const bool has_reset = !cfg.reset.signal.empty();
+    if (has_reset) {
+        npiFsdbSigHandle reset_h = npi_fsdb_sig_by_name(g_fsdb_file, cfg.reset.signal.c_str(), nullptr);
+        if (reset_h) {
+            sample_signals.push_back({"reset", cfg.reset.signal, reset_h});
+        }
+    }
+    auto close_stall = [&](npiFsdbTime end_time) {
+        if (stall_cycles <= 0) return;
+        if (stall_cycles > max_stall) max_stall = stall_cycles;
+        if (stall_cycles > max_wait) {
+            add_finding({{"type", "long_stall"}, {"severity", "warning"},
+                         {"begin", format_time(stall_begin)}, {"end", format_time(end_time)},
+                         {"cycles", stall_cycles}});
+        }
+        stall_cycles = 0;
+    };
     ClockSampleScanner scanner(g_fsdb_file, clock_sample);
     if (!scanner.scan(sample_signals, begin, end, npiFsdbBinStrVal, 'b', -1,
         [&](const ClockSample& sample) -> bool {
             if (sample.values.size() < 2) return true;
+            if (sample.values.size() >= 3 &&
+                reset_is_active(cfg.reset, sample.values[2])) {
+                close_stall(sample.time);
+                return true;
+            }
             ExprTri v = xdebug_waveform::expr_truth_value(sample.values[0]);
             ExprTri r = xdebug_waveform::expr_truth_value(sample.values[1]);
             if (!have_activity && (v == ExprTri::True || r == ExprTri::True)) {
@@ -461,20 +483,15 @@ Json ai_axi_channel_stall(const Json& args, std::string& error) {
             }
             if (v == ExprTri::True && r == ExprTri::True) {
                 ++transfers;
-                if (stall_cycles > 0) {
-                    if (stall_cycles > max_stall) max_stall = stall_cycles;
-                    if (stall_cycles > max_wait) {
-                        add_finding({{"type", "long_stall"}, {"severity", "warning"},
-                                     {"begin", format_time(stall_begin)}, {"end", format_time(sample.time)},
-                                     {"cycles", stall_cycles}});
-                    }
-                    stall_cycles = 0;
-                }
+                close_stall(sample.time);
             } else if (v == ExprTri::True && r == ExprTri::False) {
                 if (stall_cycles == 0) stall_begin = sample.time;
                 ++stall_cycles;
-            } else if (r == ExprTri::True && v == ExprTri::False) {
-                ++ready_only;
+            } else {
+                close_stall(sample.time);
+                if (r == ExprTri::True && v == ExprTri::False) {
+                    ++ready_only;
+                }
             }
             return true;
         }, error, sample_count, truncated)) {

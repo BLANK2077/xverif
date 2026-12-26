@@ -142,9 +142,16 @@ void ControlDepTracer::analyze_stmt(npiHandle stmt, const char* target_signal,
                 bool is_target = expr_matches_signal(lhs, target_signal);
                 npi_release_handle(lhs);
 
-                if (is_target && current_condition) {
-                    // Found! Extract signals from the controlling condition
-                    extract_signals_from_expr(current_condition, results);
+                if (is_target) {
+                    if (!condition_stack_.empty()) {
+                        for (const auto& entry : condition_stack_) {
+                            if (entry.first) {
+                                extract_signals_from_expr(entry.first, results);
+                            }
+                        }
+                    } else if (current_condition) {
+                        extract_signals_from_expr(current_condition, results);
+                    }
                 }
             }
             break;
@@ -152,28 +159,25 @@ void ControlDepTracer::analyze_stmt(npiHandle stmt, const char* target_signal,
 
         case npiIf:
         case npiIfElse: {
-            // Get the condition expression
             npiHandle condition = npi_handle(npiCondition, stmt);
+            if (condition) condition_stack_.emplace_back(condition, stmt);
 
-            // Get the then-statement
             npiHandle then_stmt = npi_handle(npiStmt, stmt);
             if (then_stmt) {
-                // Pass the condition down to the then branch
                 analyze_stmt(then_stmt, target_signal, condition, results);
                 npi_release_handle(then_stmt);
             }
 
-            // Handle else branch if this is if-else
             if (stmt_type == npiIfElse) {
                 npiHandle else_stmt = npi_handle(npiElseStmt, stmt);
                 if (else_stmt) {
-                    // Same condition applies to else branch
                     analyze_stmt(else_stmt, target_signal, condition, results);
                     npi_release_handle(else_stmt);
                 }
             }
 
             if (condition) {
+                condition_stack_.pop_back();
                 npi_release_handle(condition);
             }
             break;
@@ -181,7 +185,6 @@ void ControlDepTracer::analyze_stmt(npiHandle stmt, const char* target_signal,
 
         case npiNamedBegin:
         case npiBegin: {
-            // New scope - iterate all statements in it
             analyze_scope(stmt, target_signal, current_condition, results);
             break;
         }
@@ -189,26 +192,29 @@ void ControlDepTracer::analyze_stmt(npiHandle stmt, const char* target_signal,
         case npiWhile:
         case npiDoWhile: {
             npiHandle condition = npi_handle(npiCondition, stmt);
+            if (condition) condition_stack_.emplace_back(condition, stmt);
             npiHandle body_stmt = npi_handle(npiStmt, stmt);
             if (body_stmt) {
                 analyze_stmt(body_stmt, target_signal, condition, results);
                 npi_release_handle(body_stmt);
             }
             if (condition) {
+                condition_stack_.pop_back();
                 npi_release_handle(condition);
             }
             break;
         }
 
         case npiWait: {
-            // Wait statement has a condition
             npiHandle condition = npi_handle(npiCondition, stmt);
+            if (condition) condition_stack_.emplace_back(condition, stmt);
             npiHandle wait_stmt = npi_handle(npiStmt, stmt);
             if (wait_stmt) {
                 analyze_stmt(wait_stmt, target_signal, condition, results);
                 npi_release_handle(wait_stmt);
             }
             if (condition) {
+                condition_stack_.pop_back();
                 npi_release_handle(condition);
             }
             break;
@@ -224,33 +230,20 @@ void ControlDepTracer::analyze_stmt(npiHandle stmt, const char* target_signal,
         }
 
         case npiCase: {
-            // For case statements, the condition is the case expression
             xdebug::NpiHandleGuard case_expr(npi_handle(npiCondition, stmt));
+            if (case_expr.get()) condition_stack_.emplace_back(case_expr.get(), stmt);
 
-            // Iterate case items
             xdebug::NpiIteratorGuard item_iter(npi_iterate(npiCaseItem, stmt));
             if (item_iter) {
                 while (npiHandle raw_item = npi_scan(item_iter.get())) {
                     xdebug::NpiHandleGuard item(raw_item);
-                    // Each case item may have a statement
                     xdebug::NpiHandleGuard item_stmt(npi_handle(npiStmt, item.get()));
                     if (item_stmt) {
-                        // The case expression itself is part of control
-                        // We could also check if the item has expressions
-                        xdebug::NpiHandleGuard item_expr(npi_handle(npiExpr, item.get()));
-                        if (item_expr) {
-                            // Combine case expression with item expression
-                            // For simplicity, we treat both as control signals
-                            analyze_stmt(item_stmt.get(), target_signal, case_expr.get(), results);
-                        } else {
-                            // Default case - still controlled by case expression
-                            analyze_stmt(item_stmt.get(), target_signal, case_expr.get(), results);
-                        }
-                    } else {
-                        continue;
+                        analyze_stmt(item_stmt.get(), target_signal, case_expr.get(), results);
                     }
                 }
             }
+            if (case_expr.get()) condition_stack_.pop_back();
             break;
         }
 
@@ -453,9 +446,16 @@ void ControlDepTracer::analyze_stmt_with_info(npiHandle stmt, const char* target
                 bool is_target = expr_matches_signal(lhs, target_signal);
                 npi_release_handle(lhs);
 
-                if (is_target && current_condition) {
-                    // Pass control_stmt for line number info, and current_condition for signal extraction
-                    extract_signals_from_expr_with_info(current_condition, control_stmt, results);
+                if (is_target) {
+                    if (!condition_stack_.empty()) {
+                        for (const auto& entry : condition_stack_) {
+                            if (entry.first) {
+                                extract_signals_from_expr_with_info(entry.first, entry.second, results);
+                            }
+                        }
+                    } else if (current_condition) {
+                        extract_signals_from_expr_with_info(current_condition, control_stmt, results);
+                    }
                 }
             }
             break;
@@ -464,9 +464,9 @@ void ControlDepTracer::analyze_stmt_with_info(npiHandle stmt, const char* target
         case npiIf:
         case npiIfElse: {
             npiHandle condition = npi_handle(npiCondition, stmt);
+            if (condition) condition_stack_.emplace_back(condition, stmt);
             npiHandle then_stmt = npi_handle(npiStmt, stmt);
             if (then_stmt) {
-                // Pass 'stmt' (the if statement) as control_stmt for line number info
                 analyze_stmt_with_info(then_stmt, target_signal, condition, stmt, results);
                 npi_release_handle(then_stmt);
             }
@@ -480,6 +480,7 @@ void ControlDepTracer::analyze_stmt_with_info(npiHandle stmt, const char* target
             }
 
             if (condition) {
+                condition_stack_.pop_back();
                 npi_release_handle(condition);
             }
             break;
@@ -494,12 +495,14 @@ void ControlDepTracer::analyze_stmt_with_info(npiHandle stmt, const char* target
         case npiWhile:
         case npiDoWhile: {
             npiHandle condition = npi_handle(npiCondition, stmt);
+            if (condition) condition_stack_.emplace_back(condition, stmt);
             npiHandle body_stmt = npi_handle(npiStmt, stmt);
             if (body_stmt) {
                 analyze_stmt_with_info(body_stmt, target_signal, condition, stmt, results);
                 npi_release_handle(body_stmt);
             }
             if (condition) {
+                condition_stack_.pop_back();
                 npi_release_handle(condition);
             }
             break;
@@ -507,12 +510,14 @@ void ControlDepTracer::analyze_stmt_with_info(npiHandle stmt, const char* target
 
         case npiWait: {
             npiHandle condition = npi_handle(npiCondition, stmt);
+            if (condition) condition_stack_.emplace_back(condition, stmt);
             npiHandle wait_stmt = npi_handle(npiStmt, stmt);
             if (wait_stmt) {
                 analyze_stmt_with_info(wait_stmt, target_signal, condition, stmt, results);
                 npi_release_handle(wait_stmt);
             }
             if (condition) {
+                condition_stack_.pop_back();
                 npi_release_handle(condition);
             }
             break;
@@ -529,23 +534,18 @@ void ControlDepTracer::analyze_stmt_with_info(npiHandle stmt, const char* target
 
         case npiCase: {
             xdebug::NpiHandleGuard case_expr(npi_handle(npiCondition, stmt));
+            if (case_expr.get()) condition_stack_.emplace_back(case_expr.get(), stmt);
             xdebug::NpiIteratorGuard item_iter(npi_iterate(npiCaseItem, stmt));
             if (item_iter) {
                 while (npiHandle raw_item = npi_scan(item_iter.get())) {
                     xdebug::NpiHandleGuard item(raw_item);
                     xdebug::NpiHandleGuard item_stmt(npi_handle(npiStmt, item.get()));
                     if (item_stmt) {
-                        xdebug::NpiHandleGuard item_expr(npi_handle(npiExpr, item.get()));
-                        if (item_expr) {
-                            analyze_stmt_with_info(item_stmt.get(), target_signal, case_expr.get(), stmt, results);
-                        } else {
-                            analyze_stmt_with_info(item_stmt.get(), target_signal, case_expr.get(), stmt, results);
-                        }
-                    } else {
-                        continue;
+                        analyze_stmt_with_info(item_stmt.get(), target_signal, case_expr.get(), stmt, results);
                     }
                 }
             }
+            if (case_expr.get()) condition_stack_.pop_back();
             break;
         }
 

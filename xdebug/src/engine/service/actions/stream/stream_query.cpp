@@ -536,12 +536,13 @@ public:
             };
         const bool packet_enabled =
             xdebug_waveform::stream_packet_enabled(config);
+        const bool has_channel_filter = !options.channel_filter.empty();
         const std::size_t transfer_total = static_cast<std::size_t>(
-            options.filter.enabled
+            (options.filter.enabled || has_channel_filter)
                 ? analysis.matched_transfer_count
                 : analysis.transfer_count);
         const std::size_t packet_total = static_cast<std::size_t>(
-            options.filter.enabled
+            (options.filter.enabled || has_channel_filter)
                 ? analysis.matched_packet_count
                 : analysis.complete_packet_count + analysis.partial_packet_count);
         if (query == "summary") {

@@ -152,7 +152,7 @@ def minimal_value(schema: dict[str, Any], name: str = "") -> Any:
         items = schema.get("items")
         min_items = int(schema.get("minItems", 1) or 1)
         if isinstance(items, dict):
-            return [minimal_value(items, name) for _ in range(min(1, max(1, min_items)))]
+            return [minimal_value(items, name) for _ in range(max(1, min_items))]
         return []
     effective = _merge_object_constraints(schema) if (
         schema.get("type") == "object" or "properties" in schema or "required" in schema

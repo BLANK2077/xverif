@@ -408,7 +408,7 @@ RUNTIME_CONSUMER_CONTRACTS_BY_ACTION: dict[
     ),
     "expr.eval_at": _runtime_consumer_contract(
         "expr.eval_at",
-        {"edge", "edge_semantics", "entry_offsets", "offset", "sample_point", "time_range"},
+        {"edge", "edge_semantics", "entry_offsets", "offset", "sample_point"},
     ),
     "expr.normalize": _runtime_consumer_contract(
         "expr.normalize", {"expr", "line_limit", "no_statement_only", "role", "signal"}
@@ -1223,6 +1223,12 @@ def collect_arg_schemas(specs: list[dict[str, Any]]) -> dict[str, dict[str, Any]
     arg_schemas["render_time_unit"] = copy.deepcopy(
         ADDITIONAL_ARG_SCHEMAS["render_time_unit"]
     )
+    arg_schemas["edge"] = copy.deepcopy(ADDITIONAL_ARG_SCHEMAS["edge"])
+    for authoritative_key in ("bind_host", "host"):
+        if authoritative_key in ADDITIONAL_ARG_SCHEMAS:
+            arg_schemas[authoritative_key] = copy.deepcopy(
+                ADDITIONAL_ARG_SCHEMAS[authoritative_key]
+            )
     # scope.list documents empty-string path as top-level scopes; the generic
     # non-empty-string tightening must not leak back from a prior schema.
     if "path" in arg_schemas:
