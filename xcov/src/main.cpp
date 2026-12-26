@@ -46,6 +46,26 @@ std::string trim_line(const std::string& text) {
     return text.substr(start, end - start);
 }
 
+bool read_line_bounded(std::istream& in, std::string& line, bool& too_large) {
+    line.clear();
+    too_large = false;
+    bool saw_any = false;
+    char ch = '\0';
+    while (in.get(ch)) {
+        saw_any = true;
+        if (ch == '\n') return true;
+        if (!too_large) {
+            if (line.size() < xcov::kMaxRequestBytes + 2) {
+                line.push_back(ch);
+            } else {
+                too_large = true;
+                line.clear();
+            }
+        }
+    }
+    return saw_any;
+}
+
 int run_once(xcov::Dispatcher& dispatcher, const std::string& text, bool json_output) {
     std::string request_id = "req-unknown";
     std::string action;
@@ -87,10 +107,11 @@ int stdio_loop(xcov::Dispatcher& dispatcher) {
     std::cout.flush();
 
     std::string line;
-    while (std::getline(std::cin, line)) {
-        const std::string text = trim_line(line);
-        if (text.empty()) continue;
-        if (text.size() > xcov::kMaxRequestBytes) {
+    bool too_large = false;
+    while (read_line_bounded(std::cin, line, too_large)) {
+        const std::string text = too_large ? std::string() : trim_line(line);
+        if (!too_large && text.empty()) continue;
+        if (too_large || text.size() > xcov::kMaxRequestBytes) {
             nlohmann::json rsp = xcov::error_response(
                 "", "req-unknown",
                 xcov::Error("REQUEST_BUDGET_EXCEEDED",

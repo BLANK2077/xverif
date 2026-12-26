@@ -28,23 +28,78 @@ namespace xcov {
 
 namespace {
 
+constexpr std::size_t kMaxCachedSourceFiles = 16;
+constexpr std::size_t kMaxCachedSourceFileBytes = 4u * 1024u * 1024u;
+
+struct CachedSourceFile {
+    dev_t device = 0;
+    ino_t inode = 0;
+    off_t size = 0;
+    long long mtime_sec = 0;
+    long long mtime_nsec = 0;
+    std::vector<std::string> lines;
+};
+
+bool same_source_identity(const CachedSourceFile& cached,
+                          const struct stat& info) {
+    return cached.device == info.st_dev &&
+           cached.inode == info.st_ino &&
+           cached.size == info.st_size &&
+           cached.mtime_sec == static_cast<long long>(info.st_mtim.tv_sec) &&
+           cached.mtime_nsec == static_cast<long long>(info.st_mtim.tv_nsec);
+}
+
+std::string read_source_line_uncached(const std::string& path, int line_no) {
+    std::ifstream in(path);
+    if (!in) return std::string();
+    std::string line;
+    for (int current = 1; current <= line_no; ++current) {
+        if (!std::getline(in, line)) return std::string();
+    }
+    while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) {
+        line.pop_back();
+    }
+    return line;
+}
+
 std::string read_source_line(const std::string& path, int line_no) {
     if (line_no <= 0 || path.empty()) return std::string();
     // Cache the whole file once: gap-heavy exports used to reopen and rescan
-    // the source for every uncovered line.
-    static std::map<std::string, std::vector<std::string>> cache;
-    auto it = cache.find(path);
-    if (it == cache.end()) {
-        std::vector<std::string> lines;
-        std::ifstream in(path);
-        if (in) {
-            std::string line;
-            while (std::getline(in, line)) lines.push_back(line);
-        }
-        it = cache.emplace(path, std::move(lines)).first;
+    // the source for every uncovered line.  Keep the cache bounded and validate
+    // the file identity/mtime on every lookup so long-lived --stdio-loop
+    // sessions neither grow without limit nor return stale source lines.
+    static std::map<std::string, CachedSourceFile> cache;
+    struct stat info;
+    if (stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode)) {
+        cache.erase(path);
+        return std::string();
     }
-    if (static_cast<std::size_t>(line_no) > it->second.size()) return std::string();
-    std::string line = it->second[static_cast<std::size_t>(line_no) - 1];
+    if (static_cast<std::size_t>(info.st_size) >
+        kMaxCachedSourceFileBytes) {
+        cache.erase(path);
+        return read_source_line_uncached(path, line_no);
+    }
+    auto it = cache.find(path);
+    if (it == cache.end() || !same_source_identity(it->second, info)) {
+        CachedSourceFile entry;
+        entry.device = info.st_dev;
+        entry.inode = info.st_ino;
+        entry.size = info.st_size;
+        entry.mtime_sec = static_cast<long long>(info.st_mtim.tv_sec);
+        entry.mtime_nsec = static_cast<long long>(info.st_mtim.tv_nsec);
+        std::ifstream in(path);
+        if (!in) {
+            cache.erase(path);
+            return std::string();
+        }
+        std::string line;
+        while (std::getline(in, line)) entry.lines.push_back(line);
+        if (cache.size() >= kMaxCachedSourceFiles) cache.clear();
+        it = cache.insert_or_assign(path, std::move(entry)).first;
+    }
+    const auto& lines = it->second.lines;
+    if (static_cast<std::size_t>(line_no) > lines.size()) return std::string();
+    std::string line = lines[static_cast<std::size_t>(line_no) - 1];
     while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) {
         line.pop_back();
     }
@@ -80,10 +135,17 @@ long elapsed_ms(std::chrono::steady_clock::time_point start) {
 
 nlohmann::json Dispatcher::dispatch(const nlohmann::json& req) {
     const auto start = std::chrono::steady_clock::now();
-    std::string action = req.value("action", std::string());
+    std::string action;
+    if (req.is_object()) {
+        const auto action_it = req.find("action");
+        if (action_it != req.end() && action_it->is_string()) {
+            action = action_it->get<std::string>();
+        }
+    }
     try {
-        validate_action_token(req.contains("action") ? req.at("action")
-                                                     : nlohmann::json());
+        validate_action_token(req.is_object() && req.contains("action")
+                                  ? req.at("action")
+                                  : nlohmann::json());
         const ActionContract& contract = ActionCatalog::instance().get(action);
         SchemaCatalog::instance().validate_request(req);
         const nlohmann::json normalized = normalize_request(req);
