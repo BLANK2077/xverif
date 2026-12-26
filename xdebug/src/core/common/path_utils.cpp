@@ -22,10 +22,18 @@ unsigned long long stable_path_hash(const std::string& value) {
 }
 
 std::string short_socket_path(const std::string& nominal_path) {
-    std::ostringstream oss;
-    oss << temporary_dir() << "/xdebug-" << static_cast<unsigned long long>(getuid())
-        << "-" << std::hex << stable_path_hash(nominal_path) << ".sock";
-    return oss.str();
+    const auto build = [&nominal_path](const std::string& directory) {
+        std::ostringstream oss;
+        oss << directory << "/xdebug-"
+            << static_cast<unsigned long long>(getuid()) << "-" << std::hex
+            << stable_path_hash(nominal_path) << ".sock";
+        return oss.str();
+    };
+    const std::string preferred = build(temporary_dir());
+    if (preferred.size() < 104) return preferred;
+    // XVERIF_TEST_TMPDIR or a deep workspace can itself exceed sun_path; fall
+    // back to /tmp so the generated socket path always remains bindable.
+    return build("/tmp");
 }
 
 std::string safe_dir_prefix(const std::string& session_id) {

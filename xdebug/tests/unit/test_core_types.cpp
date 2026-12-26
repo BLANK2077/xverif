@@ -176,6 +176,22 @@ int main() {
     assert(short_socket.find(test_temp_root() + "/xdebug-") == 0);
     assert(short_socket.size() < 104);
 
+    const char* old_test_tmp_for_socket = std::getenv("XVERIF_TEST_TMPDIR");
+    const std::string saved_test_tmp_for_socket =
+        old_test_tmp_for_socket ? old_test_tmp_for_socket : "";
+    const std::string long_test_tmp = test_temp_root() +
+        "/pytest-of-user/pytest-999/test_a_very_long_xdebug_runtime_state_path";
+    setenv("XVERIF_TEST_TMPDIR", long_test_tmp.c_str(), 1);
+    const std::string fallback_socket =
+        xdebug_core::socket_path(config, "case_a");
+    assert(fallback_socket.find("/tmp/xdebug-") == 0);
+    assert(fallback_socket.size() < 104);
+    if (old_test_tmp_for_socket) {
+        setenv("XVERIF_TEST_TMPDIR", saved_test_tmp_for_socket.c_str(), 1);
+    } else {
+        unsetenv("XVERIF_TEST_TMPDIR");
+    }
+
     const char* old_test_tmp = std::getenv("XVERIF_TEST_TMPDIR");
     const std::string saved_test_tmp = old_test_tmp ? old_test_tmp : "";
     std::vector<char> runtime_storage =
