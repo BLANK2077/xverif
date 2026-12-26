@@ -68,7 +68,23 @@ std::string bin_to_bits(const std::string& text) {
             return std::string();
         out.push_back(lower);
     }
-    return out.empty() ? "0" : out;
+    return out;
+}
+
+std::string oct_to_bits(const std::string& text) {
+    std::string out;
+    for (char c : text) {
+        if (c == '_' || std::isspace(static_cast<unsigned char>(c))) continue;
+        char lower = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (lower == 'x' || lower == 'z') {
+            out.append(3, lower);
+            continue;
+        }
+        if (lower < '0' || lower > '7') return std::string();
+        const int v = lower - '0';
+        for (int bit = 2; bit >= 0; --bit) out.push_back((v & (1 << bit)) ? '1' : '0');
+    }
+    return out;
 }
 
 std::string hex_to_bits(const std::string& text) {
@@ -86,7 +102,25 @@ std::string hex_to_bits(const std::string& text) {
         if (v < 0) return std::string();
         for (int bit = 3; bit >= 0; --bit) out.push_back((v & (1 << bit)) ? '1' : '0');
     }
-    return out.empty() ? "0" : out;
+    return out;
+}
+
+constexpr int kMaxLogicLiteralWidth = 65536;
+
+bool parse_explicit_width(const std::string& text, int& out_width) {
+    if (text.empty()) {
+        out_width = 0;
+        return true;
+    }
+    long long value = 0;
+    for (char c : text) {
+        if (!std::isdigit(static_cast<unsigned char>(c))) return false;
+        value = value * 10 + (c - '0');
+        if (value > kMaxLogicLiteralWidth) return false;
+    }
+    if (value <= 0) return false;
+    out_width = static_cast<int>(value);
+    return true;
 }
 
 std::string bits_to_hex(std::string bits) {
@@ -139,8 +173,11 @@ void apply_width(LogicValue& value, int width_hint) {
     value.width = width_hint;
     value.width_reliable = true;
     if (value.bits.empty()) return;
-    if (static_cast<int>(value.bits.size()) < width_hint)
-        value.bits.insert(value.bits.begin(), width_hint - value.bits.size(), '0');
+    if (static_cast<int>(value.bits.size()) < width_hint) {
+        const char msb = value.bits.front();
+        const char pad_bit = (msb == 'x' || msb == 'z') ? msb : '0';
+        value.bits.insert(value.bits.begin(), width_hint - value.bits.size(), pad_bit);
+    }
     if (static_cast<int>(value.bits.size()) > width_hint)
         value.bits = value.bits.substr(value.bits.size() - width_hint);
 }
@@ -235,12 +272,16 @@ LogicValue from_body(const std::string& raw, char radix, const std::string& body
             value.width = static_cast<int>(value.bits.size());
             value.width_reliable = !value.bits.empty();
         }
+    } else if (r == 'o') {
+        value.bits = oct_to_bits(clean);
     } else if (r == 'd') {
         if (clean.find_first_of("xz") != std::string::npos)
             return invalid_literal(raw, "decimal logic literal cannot contain x or z");
         value.bits = dec_to_bits(clean);
-    } else {
+    } else if (r == 'h') {
         value.bits = hex_to_bits(clean);
+    } else {
+        return invalid_literal(raw, "unsupported radix in logic value literal: " + raw);
     }
     if (value.bits.empty()) return invalid_literal(raw, "invalid logic value literal: " + raw);
     apply_width(value, width_hint);
@@ -312,7 +353,9 @@ LogicValue logic_value_from_fsdb_raw(const std::string& raw, char radix, int wid
     std::string body = s;
     size_t tick = s.find('\'');
     if (tick != std::string::npos && tick + 1 < s.size()) {
-        if (tick > 0) explicit_width = std::atoi(s.substr(0, tick).c_str());
+        if (tick > 0 && !parse_explicit_width(s.substr(0, tick), explicit_width)) {
+            return invalid_literal(raw, "invalid width in logic value literal: " + raw);
+        }
         r = s[tick + 1];
         body = s.substr(tick + 2);
     } else if (has_c_hex_prefix(s)) {
@@ -353,7 +396,12 @@ LogicValue parse_user_logic_literal(const std::string& text) {
 
     size_t tick = s.find('\'');
     if (tick != std::string::npos && tick + 1 < s.size()) {
-        int width = tick > 0 ? std::atoi(s.substr(0, tick).c_str()) : 0;
+        int width = 0;
+        if (tick > 0 && !parse_explicit_width(s.substr(0, tick), width)) {
+            return invalid_literal(
+                text,
+                "invalid width in logic value literal (must be integer in 1..65536): " + text);
+        }
         char radix = s[tick + 1];
         std::string body = s.substr(tick + 2);
         return from_body(text, radix, body, width, width > 0);

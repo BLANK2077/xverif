@@ -5,6 +5,7 @@
 #include "api/response.h"
 #include "api/xout_renderer.h"
 #include "core/diagnostic_error.h"
+#include "core/session/transport_common.h"
 #include "logging/action_log.h"
 
 #include <cstdlib>
@@ -243,6 +244,30 @@ Json make_envelope(const std::string& id, const Json& req, const Json& rsp,
     return out;
 }
 
+bool read_bounded_stdin_line(std::istream& input, std::string& line,
+                             std::size_t max_bytes, bool& too_large) {
+    line.clear();
+    too_large = false;
+    char ch = '\0';
+    bool saw_any = false;
+    while (input.get(ch)) {
+        saw_any = true;
+        if (ch == '\n') break;
+        if (too_large) continue;
+        if (line.size() >= max_bytes) {
+            too_large = true;
+            line.clear();
+            continue;
+        }
+        line.push_back(ch);
+    }
+    if (!saw_any) return false;
+    if (!too_large && !line.empty() && line.back() == '\r') {
+        line.pop_back();
+    }
+    return true;
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -263,9 +288,29 @@ int run_stdio_loop(const std::string& executable_dir, bool default_json) {
 
     std::string line;
     int seq = 0;
+    bool line_too_large = false;
 
-    while (std::getline(std::cin, line)) {
+    while (read_bounded_stdin_line(std::cin, line,
+                                   xdebug_core::kMaxSessionJsonBytes,
+                                   line_too_large)) {
         ++seq;
+        if (line_too_large) {
+            const std::string id = "req-" + std::to_string(seq);
+            Json ctx = {{"request_id", id},
+                        {"seq", seq},
+                        {"max_bytes", xdebug_core::kMaxSessionJsonBytes}};
+            const Json structured =
+                xdebug_core::DiagnosticErrorBuilder::schema(
+                    "REQUEST_TOO_LARGE",
+                    "stdio request line exceeds maximum allowed size")
+                    .to_json();
+            Json err = loop_error(id, Json::object(), structured, default_json);
+            bool written = write_jsonl(err);
+            xdebug_core::log_stdio_event("adhoc", "loop.request_too_large",
+                                         false, ctx);
+            if (!written) log_stdout_write_failed("adhoc", ctx);
+            continue;
+        }
         if (line.empty()) continue;
 
         // Parse the JSON request

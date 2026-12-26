@@ -496,7 +496,7 @@ static bool send_response(int fd, const Json& response) {
     return send_all(fd, wire.c_str(), wire.size());
 }
 
-static bool handle_client(int client_fd, bool& should_quit);
+static bool handle_client(int client_fd, bool& should_quit, bool* auth_passed = nullptr);
 
 static bool constant_time_equal(const std::string& left,
                                 const std::string& right) {
@@ -635,8 +635,10 @@ static int file_transport_loop(const std::string& file_dir) {
     return 0;
 }
 
-static bool handle_client(int client_fd, bool& should_quit) {
+static bool handle_client(int client_fd, bool& should_quit, bool* auth_passed) {
     should_quit = false;
+    if (auth_passed != nullptr) *auth_passed = false;
+    try {
     std::string line;
     const xdebug_core::TransportDeadline read_deadline(
         kTransportIoTimeoutMs);
@@ -662,17 +664,21 @@ static bool handle_client(int client_fd, bool& should_quit) {
                 error_response("AUTH_FAILED", "authentication failed"));
         }
     }
+    if (auth_passed != nullptr) *auth_passed = true;
     xdebug_core::RuntimeSchemaValidator schema_validator;
     xdebug_core::RuntimeSchemaValidationResult schema_validation =
         schema_validator.validate_internal_request(request);
     if (!schema_validation.ok) {
+        const std::string invalid_action =
+            (request.is_object() && request.contains("action") &&
+             request["action"].is_string())
+                ? request["action"].get<std::string>()
+                : std::string();
         return send_response(
             client_fd,
             schema_validation_error_response(
                 request,
-                request.is_object()
-                    ? request.value("action", std::string())
-                    : std::string(),
+                invalid_action,
                 schema_validation));
     }
     update_current_request_marker(request);
@@ -780,6 +786,19 @@ static bool handle_client(int client_fd, bool& should_quit) {
     // response-schema validation and keeps it only for XOUT presentation.
     resp["__xout"] = h->render_xout(xout_response);
     return send_response(client_fd, resp);
+    } catch (const std::exception& e) {
+        return send_response(
+            client_fd,
+            error_response(
+                "INTERNAL_ENGINE_EXCEPTION",
+                std::string("unhandled server request exception: ") + e.what()));
+    } catch (...) {
+        return send_response(
+            client_fd,
+            error_response(
+                "INTERNAL_ENGINE_EXCEPTION",
+                "unhandled server request exception"));
+    }
 }
 
 int server_main(int argc, char** argv) {
@@ -1192,10 +1211,16 @@ int server_main(int argc, char** argv) {
         xdebug_core::log_lifecycle_event("engine", g_session_id, "transport.listen_failed", false,
                                          {{"transport", g_transport}, {"socket_path", g_sock_path}, {"port", g_port}});
         close(g_srv_fd);
-        unlink(g_sock_path);
+        if (g_transport == "uds") unlink(g_sock_path);
         close_fsdb_file();
         npi_end();
         return 1;
+    }
+    {
+        int srv_flags = fcntl(g_srv_fd, F_GETFL, 0);
+        if (srv_flags >= 0) {
+            (void)fcntl(g_srv_fd, F_SETFL, srv_flags | O_NONBLOCK);
+        }
     }
     server_debug_log("listen: ok");
     xdebug_core::log_lifecycle_event("engine", g_session_id, "transport.listen_ok", true,
@@ -1262,10 +1287,13 @@ int server_main(int argc, char** argv) {
         if (client_fd < 0) continue;
 
         bool quit = false;
-        handle_client(client_fd, quit);
+        bool activity_counted = false;
+        handle_client(client_fd, quit, &activity_counted);
         close(client_fd);
-        last_active = time(nullptr);
-        touch_current_generation(registry, last_active);
+        if (activity_counted) {
+            last_active = time(nullptr);
+            touch_current_generation(registry, last_active);
+        }
 
         if (quit) break;
     }
@@ -1275,7 +1303,7 @@ int server_main(int argc, char** argv) {
     server_debug_log("normal_exit: cleanup begin");
     xdebug_core::log_lifecycle_event("engine", g_session_id, "server.cleanup_begin", true);
     close(g_srv_fd);
-    unlink(g_sock_path);
+    if (g_transport == "uds") unlink(g_sock_path);
     close_fsdb_file();
     npi_end();
     server_debug_log("normal_exit: cleanup done");

@@ -155,6 +155,18 @@ bool EngineAdapter::invoke(const Json& public_request,
         return false;
     }
 
+    if (!result.stdout_text.empty()) {
+        try {
+            Json parsed = Json::parse(result.stdout_text);
+            if (parsed.is_object()) {
+                response = normalize_engine_response(std::move(parsed));
+                return true;
+            }
+        } catch (const std::exception&) {
+            // Fall through to stderr / invalid-response diagnostics below.
+        }
+    }
+
     if (result.exit_code != 0 && !result.stderr_text.empty()) {
         const std::string message =
             "internal engine process failed before returning a response";

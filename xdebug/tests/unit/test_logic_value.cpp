@@ -295,5 +295,36 @@ int main() {
         assert(!unknown_dec.contains("value_format_reason"));
     }
 
+    // Batch 1 regressions: octal parsing, invalid radix, empty body, width
+    // bounds, invalid width prefix, and IEEE 1800 MSB x/z extension.
+    {
+        const LogicValue oct = parse_user_logic_literal("8'o10");
+        assert(oct.valid);
+        assert(oct.known);
+        assert(oct.width == 8);
+        assert(oct.bits == "00001000");
+        assert(logic_value_compact_string(oct) == "8'h08");
+
+        const LogicValue bad_radix = parse_user_logic_literal("8'q1");
+        assert(!bad_radix.valid);
+
+        const LogicValue empty_body = parse_user_logic_literal("'h");
+        assert(!empty_body.valid);
+
+        const LogicValue bad_width_prefix = parse_user_logic_literal("abc'h1");
+        assert(!bad_width_prefix.valid);
+
+        const LogicValue huge_width = parse_user_logic_literal("2147483647'h1");
+        assert(!huge_width.valid);
+
+        const LogicValue x_ext = parse_user_logic_literal("8'bx");
+        assert(x_ext.valid);
+        assert(x_ext.bits == "xxxxxxxx");
+
+        const LogicValue z_ext = parse_user_logic_literal("8'bz1");
+        assert(z_ext.valid);
+        assert(z_ext.bits == "zzzzzzz1");
+    }
+
     return 0;
 }

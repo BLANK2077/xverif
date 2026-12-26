@@ -122,21 +122,31 @@ ProcessResult ProcessRunner::run(const ProcessRequest& request) const {
         }
 
         const auto now = std::chrono::steady_clock::now();
-        if (!child_exited && request.timeout_ms > 0 &&
+        if (request.timeout_ms > 0 &&
             std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count() >=
                 request.timeout_ms) {
             result.timed_out = true;
-            if (!sent_sigterm) {
-                kill(-pid, SIGTERM);
-                sent_sigterm = true;
-                termination_time = now;
+            if (!child_exited) {
+                if (!sent_sigterm) {
+                    kill(-pid, SIGTERM);
+                    sent_sigterm = true;
+                    termination_time = now;
+                    stdin_pipe.write_end.reset();
+                } else if (std::chrono::duration_cast<std::chrono::milliseconds>(
+                               now - termination_time).count() >=
+                           (request.termination_grace_ms > 0
+                                ? request.termination_grace_ms
+                                : 0)) {
+                    kill(-pid, SIGKILL);
+                }
+            } else {
+                // The direct child already exited, but a detached grandchild
+                // still holds stdout/stderr open.  Stop draining once the
+                // timeout has elapsed instead of blocking indefinitely.
                 stdin_pipe.write_end.reset();
-            } else if (std::chrono::duration_cast<std::chrono::milliseconds>(
-                           now - termination_time).count() >=
-                       (request.termination_grace_ms > 0
-                            ? request.termination_grace_ms
-                            : 0)) {
-                kill(-pid, SIGKILL);
+                stdout_pipe.read_end.reset();
+                stderr_pipe.read_end.reset();
+                break;
             }
         }
 
@@ -165,16 +175,20 @@ ProcessResult ProcessRunner::run(const ProcessRequest& request) const {
             usleep(50000);
         }
 
-        if (stdin_index >= 0 &&
-            (fds[stdin_index].revents & (POLLOUT | POLLERR | POLLHUP))) {
-            size_t remaining = request.stdin_text.size() - stdin_offset;
-            ssize_t n = write(stdin_pipe.write_end.get(),
-                              request.stdin_text.data() + stdin_offset,
-                              remaining);
-            if (n > 0) stdin_offset += static_cast<size_t>(n);
-            if (stdin_offset == request.stdin_text.size() ||
-                (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+        if (stdin_index >= 0) {
+            const short revents = fds[stdin_index].revents;
+            if ((revents & (POLLERR | POLLHUP)) != 0) {
                 stdin_pipe.write_end.reset();
+            } else if ((revents & POLLOUT) != 0) {
+                size_t remaining = request.stdin_text.size() - stdin_offset;
+                ssize_t n = write(stdin_pipe.write_end.get(),
+                                  request.stdin_text.data() + stdin_offset,
+                                  remaining);
+                if (n > 0) stdin_offset += static_cast<size_t>(n);
+                if (stdin_offset == request.stdin_text.size() ||
+                    (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+                    stdin_pipe.write_end.reset();
+                }
             }
         }
         if (stdout_index >= 0 &&

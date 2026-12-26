@@ -58,5 +58,33 @@ int main() {
         assert(result.stderr_text.find("failed to exec") != std::string::npos);
     }
 
+    // Large stdin written to an immediately exiting child must not kill the
+    // caller via SIGPIPE when POLLERR/POLLHUP arrives.
+    {
+        xdebug::ProcessRequest request;
+        request.executable = "sh";
+        request.argv = {"-c", "exit 0"};
+        request.stdin_text.assign(256U * 1024U, 'A');
+        request.timeout_ms = 2000;
+        xdebug::ProcessResult result = runner.run(request);
+        assert(!result.timed_out);
+        assert(result.exit_code == 0);
+    }
+
+    // Detached grandchild holding stdout open must still respect timeout_ms
+    // after the direct child exits.
+    {
+        xdebug::ProcessRequest request;
+        request.executable = "sh";
+        request.argv = {"-c", "(setsid sleep 5 &) >/dev/null 2>&1; setsid sleep 5 &"};
+        request.timeout_ms = 200;
+        const auto begin = std::chrono::steady_clock::now();
+        xdebug::ProcessResult result = runner.run(request);
+        const long long elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - begin).count();
+        assert(result.timed_out);
+        assert(elapsed_ms < 2000);
+    }
+
     return 0;
 }

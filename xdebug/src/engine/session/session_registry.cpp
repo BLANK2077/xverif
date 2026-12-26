@@ -324,7 +324,9 @@ SessionRegistryResult SessionRegistry::touch_if_generation(
     if (fd < 0) return {SessionRegistryStatus::IoError,
                         "failed to open session activity marker"};
     const struct timespec times[2] = {{last_active, 0}, {last_active, 0}};
-    const bool ok = futimens(fd, times) == 0 && close(fd) == 0;
+    const bool utimens_ok = futimens(fd, times) == 0;
+    const bool close_ok = close(fd) == 0;
+    const bool ok = utimens_ok && close_ok;
     return ok ? SessionRegistryResult()
               : SessionRegistryResult(SessionRegistryStatus::IoError,
                                       "failed to update session activity marker");

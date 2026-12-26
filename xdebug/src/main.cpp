@@ -10,6 +10,7 @@
 #include "logging/action_log.h"
 #include "process/process_runner.h"
 
+#include <csignal>
 #include <deque>
 #include <dirent.h>
 #include <fstream>
@@ -135,11 +136,14 @@ void collect_log_files(const std::string& root,
         const std::string path = root + "/" + name;
         struct stat st;
         if (lstat(path.c_str(), &st) != 0) continue;
+        constexpr const char kNdjsonSuffix[] = ".ndjson";
+        constexpr size_t kNdjsonSuffixLen = sizeof(kNdjsonSuffix) - 1;
         if (S_ISDIR(st.st_mode)) {
             collect_log_files(path, files);
         } else if (S_ISREG(st.st_mode) &&
-                   ((name.size() >= 8 &&
-                     name.compare(name.size() - 8, 8, ".ndjson") == 0) ||
+                   ((name.size() >= kNdjsonSuffixLen &&
+                     name.compare(name.size() - kNdjsonSuffixLen,
+                                  kNdjsonSuffixLen, kNdjsonSuffix) == 0) ||
                      name == "npi_startup.log")) {
             files.push_back(path);
         }
@@ -266,6 +270,28 @@ bool write_redacted_log_copy(const std::string& source, const std::string& dest)
     return true;
 }
 
+void remove_dir_recursive(const std::string& root) {
+    DIR* dir = opendir(root.c_str());
+    if (!dir) {
+        unlink(root.c_str());
+        return;
+    }
+    while (dirent* entry = readdir(dir)) {
+        const std::string name = entry->d_name;
+        if (name == "." || name == "..") continue;
+        const std::string path = root + "/" + name;
+        struct stat st;
+        if (lstat(path.c_str(), &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) {
+            remove_dir_recursive(path);
+        } else {
+            unlink(path.c_str());
+        }
+    }
+    closedir(dir);
+    rmdir(root.c_str());
+}
+
 int run_redacted_log_bundle(const std::string& session_id, const std::string& out_path) {
     std::string old_mode = xdebug_core::xdebug_log_path_mode();
     setenv("XDEBUG_LOG_PATH_MODE", "hash", 1);
@@ -289,6 +315,7 @@ int run_redacted_log_bundle(const std::string& session_id, const std::string& ou
     req.argv.push_back(".");
     req.timeout_ms = 30000;
     xdebug::ProcessResult result = xdebug::ProcessRunner().run(req);
+    remove_dir_recursive(tmp);
     if (result.exit_code != 0) {
         std::cerr << result.stderr_text;
         return result.exit_code == 0 ? 1 : result.exit_code;
@@ -343,6 +370,7 @@ int run_log_command(int argc, char** argv, OutputFormat format) {
 } // namespace
 
 int main(int argc, char** argv) {
+    std::signal(SIGPIPE, SIG_IGN);
     if (argc == 2) {
         std::string arg(argv[1]);
         if (arg == "-h" || arg == "-help") {

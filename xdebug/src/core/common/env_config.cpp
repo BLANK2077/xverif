@@ -203,7 +203,7 @@ bool xdebug_log_env_config(LogEnvConfig& config, std::string& error) {
             "XDEBUG_LOG_MAX_BYTES", 0, 0, LLONG_MAX,
             config.max_bytes, error)) return false;
     if (!strict_env_ll(
-            "XDEBUG_LOG_MAX_FILES", 3, 1, LLONG_MAX,
+            "XDEBUG_LOG_MAX_FILES", 3, 1, 1000,
             config.max_files, error)) return false;
     config.path_mode = env_raw_string("XDEBUG_LOG_PATH_MODE");
     if (std::getenv("XDEBUG_LOG_PATH_MODE") != nullptr &&
@@ -235,7 +235,7 @@ bool xdebug_debug_enabled() {
 
 int xdebug_session_start_timeout_sec(std::string& error) {
     int value = 300;
-    if (!env_int("XDEBUG_SESSION_START_TIMEOUT_SEC", 300, 1, INT_MAX, value, error)) return -1;
+    if (!env_int("XDEBUG_SESSION_START_TIMEOUT_SEC", 300, 1, INT_MAX / 10, value, error)) return -1;
     return value;
 }
 

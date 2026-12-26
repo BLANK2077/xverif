@@ -200,6 +200,7 @@ bool write_file_atomic_append(const std::string& path, const std::string& payloa
     bool ok = true;
     while (left > 0) {
         ssize_t n = write(fd, data, left);
+        if (n < 0 && errno == EINTR) continue;
         if (n <= 0) {
             ok = false;
             break;
@@ -383,7 +384,9 @@ bool heavy_key(const std::string& key) {
 
 bool sensitive_lifecycle_key(const std::string& key) {
     return key == "ownership_token" ||
-           key == "ownership_token_hash";
+           key == "ownership_token_hash" ||
+           key == "transport_auth_token" ||
+           key == "auth_token";
 }
 
 bool opaque_raw_text_key(const std::string& key) {

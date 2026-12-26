@@ -17,8 +17,10 @@ public:
 
     UniqueResource& operator=(UniqueResource&& other) noexcept {
         if (this != &other) {
-            reset(other.release());
+            if (owns_) Releaser()(value_);
             empty_ = other.empty_;
+            value_ = other.release();
+            owns_ = value_ != empty_;
         }
         return *this;
     }
@@ -36,7 +38,9 @@ public:
         return old;
     }
 
-    void reset(T next = T()) {
+    void reset() { reset(empty_); }
+
+    void reset(T next) {
         if (owns_) Releaser()(value_);
         value_ = next;
         owns_ = next != empty_;

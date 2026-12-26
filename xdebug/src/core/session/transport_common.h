@@ -67,6 +67,8 @@ inline bool wait_for_socket(int fd, short events,
         const int rc = poll(&pfd, 1, timeout_ms);
         if (rc > 0) {
             if ((pfd.revents & events) != 0) return true;
+            if ((events & POLLIN) != 0 && (pfd.revents & POLLHUP) != 0)
+                return true;
             errno = EIO;
             return false;
         }
@@ -100,7 +102,10 @@ inline TransportIoStatus write_all_deadline(
                                         : TransportIoStatus::IoError;
             break;
         }
-        const ssize_t n = write(fd, data + offset, size - offset);
+        ssize_t n = send(fd, data + offset, size - offset, MSG_NOSIGNAL);
+        if (n < 0 && errno == ENOTSOCK) {
+            n = write(fd, data + offset, size - offset);
+        }
         if (n > 0) {
             offset += static_cast<std::size_t>(n);
             continue;
@@ -257,19 +262,25 @@ inline bool is_local_session_host(const std::string& server_host) {
 
 inline int connect_uds(const std::string& path,
                        const TransportDeadline& deadline = TransportDeadline()) {
+    struct sockaddr_un addr;
+    if (path.empty() || path.size() >= sizeof(addr.sun_path)) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (fd < 0) return -1;
-    struct sockaddr_un addr;
     memset(&addr, 0, sizeof(addr));
     addr.sun_family = AF_UNIX;
-    strncpy(addr.sun_path, path.c_str(), sizeof(addr.sun_path) - 1);
+    memcpy(addr.sun_path, path.c_str(), path.size());
+    addr.sun_path[path.size()] = '\0';
     int original_flags = 0;
     if (!set_nonblocking(fd, true, original_flags)) {
         close(fd);
         return -1;
     }
     int rc = connect(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr));
-    if (rc < 0 && errno == EINPROGRESS && wait_for_socket(fd, POLLOUT, deadline)) {
+    if (rc < 0 && (errno == EINPROGRESS || errno == EINTR) &&
+        wait_for_socket(fd, POLLOUT, deadline)) {
         int socket_error = 0;
         socklen_t error_size = sizeof(socket_error);
         if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &socket_error, &error_size) == 0 &&
@@ -309,7 +320,7 @@ inline int connect_tcp(const std::string& host, int port,
             continue;
         }
         int rc = connect(fd, p->ai_addr, p->ai_addrlen);
-        if (rc < 0 && errno == EINPROGRESS &&
+        if (rc < 0 && (errno == EINPROGRESS || errno == EINTR) &&
             wait_for_socket(fd, POLLOUT, deadline)) {
             int socket_error = 0;
             socklen_t error_size = sizeof(socket_error);

@@ -181,5 +181,24 @@ int main() {
     assert(too_big.status == "request_too_large");
     assert(too_big.message.find("transport limit") != std::string::npos);
 
+    // Malformed non-string version/id in requests/ must not crash the server
+    // loop with an uncaught nlohmann::json::type_error.
+    {
+        const std::string bad_req = dir + "/requests/bad-type.json";
+        std::ofstream out(bad_req.c_str(), std::ios::trunc);
+        out << "{\"version\":123,\"id\":456,\"created_at_us\":1,\"deadline_us\":9999999999999999,\"request\":{}}\n";
+        out.close();
+        xdebug_core::FileClaimResult claim =
+            xdebug_core::file_exchange_claim_one(dir, "worker-bad");
+        assert(!claim.ready);
+    }
+
+    // Rapid consecutive atomic writes in the same microsecond must not collide
+    // on temporary filenames.
+    for (int i = 0; i < 32; ++i) {
+        const std::string target = dir + "/rapid.json";
+        assert(xdebug_core::atomic_write_json_file(target, {{"seq", i}}));
+    }
+
     return 0;
 }

@@ -486,15 +486,15 @@ WaitForServerResult SessionManager::wait_for_server(const std::string& session_i
                                          {{"message", timeout_error}});
         return result;
     }
-    int loops = timeout_sec * 10;
+    const long long loops = static_cast<long long>(timeout_sec) * 10LL;
     debug_log("wait_for_server: session=%s pid=%d timeout_sec=%d",
               session_id.c_str(), pid, timeout_sec);
     xdebug_core::log_lifecycle_event("engine", session_id, "wait_for_server.begin", true,
                                      {{"pid", static_cast<int>(pid)}, {"timeout_sec", timeout_sec}});
 
-    for (int i = 0; i < loops; ++i) {
+    for (long long i = 0; i < loops; ++i) {
         usleep(100000);  // 100ms
-        result.elapsed_ms = (i + 1) * 100L;
+        result.elapsed_ms = static_cast<long>((i + 1) * 100LL);
 
         SessionInfo endpoint;
         bool endpoint_ready = read_endpoint_file(session_id, endpoint);

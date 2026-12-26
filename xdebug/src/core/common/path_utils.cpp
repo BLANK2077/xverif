@@ -21,19 +21,42 @@ unsigned long long stable_path_hash(const std::string& value) {
     return hash;
 }
 
+bool ensure_private_tmp_socket_dir(const std::string& dir) {
+    if (mkdir(dir.c_str(), 0700) != 0 && errno != EEXIST) {
+        return false;
+    }
+    struct stat st;
+    if (lstat(dir.c_str(), &st) != 0) return false;
+    if (!S_ISDIR(st.st_mode) || st.st_uid != getuid()) return false;
+    if ((st.st_mode & 0777) != 0700 && chmod(dir.c_str(), 0700) != 0) {
+        return false;
+    }
+    return true;
+}
+
 std::string short_socket_path(const std::string& nominal_path) {
-    const auto build = [&nominal_path](const std::string& directory) {
+    const unsigned long long uid = static_cast<unsigned long long>(getuid());
+    const unsigned long long hash = stable_path_hash(nominal_path);
+    const auto build = [uid, hash](const std::string& directory) {
         std::ostringstream oss;
-        oss << directory << "/xdebug-"
-            << static_cast<unsigned long long>(getuid()) << "-" << std::hex
-            << stable_path_hash(nominal_path) << ".sock";
+        oss << directory << "/xdebug-" << uid << "-" << std::hex << hash
+            << ".sock";
         return oss.str();
     };
     const std::string preferred = build(temporary_dir());
     if (preferred.size() < 104) return preferred;
     // XVERIF_TEST_TMPDIR or a deep workspace can itself exceed sun_path; fall
-    // back to /tmp so the generated socket path always remains bindable.
-    return build("/tmp");
+    // back to a user-owned 0700 subdirectory under /tmp so the generated
+    // socket path remains both bindable and isolated from other local users.
+    std::ostringstream private_dir;
+    private_dir << "/tmp/xdebug-" << uid;
+    const std::string fallback_dir = private_dir.str();
+    if (ensure_private_tmp_socket_dir(fallback_dir)) {
+        std::ostringstream sock;
+        sock << fallback_dir << "/s-" << std::hex << hash << ".sock";
+        return sock.str();
+    }
+    return preferred;
 }
 
 std::string safe_dir_prefix(const std::string& session_id) {

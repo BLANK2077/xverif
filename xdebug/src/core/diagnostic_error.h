@@ -19,7 +19,9 @@ inline bool sensitive_diagnostic_path(const std::string& path) {
             continue;
         }
         if (segment == "ownership_token" ||
-            segment == "ownership_token_hash") {
+            segment == "ownership_token_hash" ||
+            segment == "transport_auth_token" ||
+            segment == "auth_token") {
             return true;
         }
         segment.clear();
@@ -29,7 +31,9 @@ inline bool sensitive_diagnostic_path(const std::string& path) {
 
 inline bool sensitive_diagnostic_key(const std::string& key) {
     return key == "ownership_token" ||
-           key == "ownership_token_hash";
+           key == "ownership_token_hash" ||
+           key == "transport_auth_token" ||
+           key == "auth_token";
 }
 
 inline DiagnosticJson redact_sensitive_diagnostic_value(

@@ -220,11 +220,17 @@ bool write_response(const std::string& dir,
 bool validate_request_wrapper(const std::string& expected_id,
                               const Json& wrapper,
                               std::string& message) {
-    if (wrapper.value("version", std::string()) != kFileRpcVersion) {
+    if (!wrapper.is_object()) {
+        message = "request wrapper must be a JSON object";
+        return false;
+    }
+    if (!wrapper.contains("version") || !wrapper["version"].is_string() ||
+        wrapper["version"].get<std::string>() != kFileRpcVersion) {
         message = "unsupported or missing file RPC version";
         return false;
     }
-    if (wrapper.value("id", std::string()) != expected_id) {
+    if (!wrapper.contains("id") || !wrapper["id"].is_string() ||
+        wrapper["id"].get<std::string>() != expected_id) {
         message = "request id does not match filename";
         return false;
     }
@@ -326,13 +332,18 @@ AtomicWriteResult atomic_write_json_file_ex(const std::string& path,
         result.message = "failed to create parent or tmp directory";
         return result;
     }
-    std::ostringstream tmp;
-    tmp << join_path(actual_tmp_dir, "." + basename_of(path)) << ".tmp."
-        << getpid() << "." << file_exchange_now_us();
-    result.tmp_path = tmp.str();
-
+    static std::atomic<uint64_t> tmp_seq{0};
     int flags = O_CREAT | O_EXCL | O_WRONLY;
-    int fd = open(result.tmp_path.c_str(), flags, 0600);
+    int fd = -1;
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        std::ostringstream tmp;
+        tmp << join_path(actual_tmp_dir, "." + basename_of(path)) << ".tmp."
+            << getpid() << "." << file_exchange_now_us() << "."
+            << tmp_seq.fetch_add(1, std::memory_order_relaxed);
+        result.tmp_path = tmp.str();
+        fd = open(result.tmp_path.c_str(), flags, 0600);
+        if (fd >= 0 || errno != EEXIST) break;
+    }
     if (fd < 0) {
         result.err = errno;
         result.message = std::string("open tmp failed: ") + std::strerror(errno);
@@ -451,11 +462,22 @@ FileExchangeResult file_exchange_send_request(const std::string& dir,
                 return result;
             }
             result.elapsed_ms = static_cast<long>((file_exchange_now_us() - start) / 1000);
-            result.ok = response_wrapper.value("ok", false);
-            result.status = response_wrapper.value("status", std::string(result.ok ? "ok" : "server_error"));
-            result.message = response_wrapper.value("message", std::string());
+            result.ok = response_wrapper.contains("ok") && response_wrapper["ok"].is_boolean()
+                            ? response_wrapper["ok"].get<bool>()
+                            : false;
+            result.status =
+                response_wrapper.contains("status") && response_wrapper["status"].is_string()
+                    ? response_wrapper["status"].get<std::string>()
+                    : std::string(result.ok ? "ok" : "server_error");
+            result.message =
+                response_wrapper.contains("message") && response_wrapper["message"].is_string()
+                    ? response_wrapper["message"].get<std::string>()
+                    : std::string();
             result.response_wrapper = response_wrapper;
-            result.response = response_wrapper.value("response", Json::object());
+            result.response =
+                response_wrapper.contains("response") && response_wrapper["response"].is_object()
+                    ? response_wrapper["response"]
+                    : Json::object();
 
             if (env_config.keep_history) {
                 move_file(rsp_path, join_path(join_path(dir, "done"), result.request_id + ".response.json"));
@@ -587,7 +609,9 @@ int file_exchange_scan_stale_claims(const std::string& dir,
                 JsonFileReadStatus::Ok &&
             wrapper.contains("created_at_us") &&
             wrapper["created_at_us"].is_number_integer()) {
-            id = wrapper.value("id", id);
+            if (wrapper.contains("id") && wrapper["id"].is_string()) {
+                id = wrapper["id"].get<std::string>();
+            }
             if (wrapper.contains("claimed_at_us") && wrapper["claimed_at_us"].is_number_integer()) {
                 created = wrapper["claimed_at_us"].get<long long>();
             } else {

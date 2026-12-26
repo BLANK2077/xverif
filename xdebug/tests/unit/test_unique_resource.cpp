@@ -83,6 +83,36 @@ void test_empty_value_is_not_released() {
     assert(FakeReleaser::release_count == 0);
 }
 
+void test_reset_without_arg_preserves_non_zero_empty_sentinel() {
+    reset_counters();
+    {
+        FakeResource resource(5, -1);
+        resource.reset();
+        assert(!resource.valid());
+        assert(resource.get() == -1);
+        assert(FakeReleaser::release_count == 1);
+        assert(FakeReleaser::last_released == 5);
+    }
+    assert(FakeReleaser::release_count == 1);
+}
+
+void test_move_assign_preserves_empty_sentinel() {
+    reset_counters();
+    {
+        FakeResource dst;
+        FakeResource src(12, -1);
+        dst = std::move(src);
+        assert(!src.valid());
+        assert(dst.valid());
+        assert(dst.get() == 12);
+        dst.reset();
+        assert(!dst.valid());
+        assert(dst.get() == -1);
+    }
+    assert(FakeReleaser::release_count == 1);
+    assert(FakeReleaser::last_released == 12);
+}
+
 } // namespace
 
 int main() {
@@ -91,5 +121,7 @@ int main() {
     test_reset_releases_previous_value();
     test_release_disarms_destructor();
     test_empty_value_is_not_released();
+    test_reset_without_arg_preserves_non_zero_empty_sentinel();
+    test_move_assign_preserves_empty_sentinel();
     return 0;
 }

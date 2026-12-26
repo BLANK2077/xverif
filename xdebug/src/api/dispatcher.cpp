@@ -1248,6 +1248,22 @@ Json Dispatcher::handle_engine_forward(const Json& request,
 
 Json Dispatcher::handle_batch(const Json& request,
                               const Json& observability) {
+    constexpr int kMaxBatchDepth = 4;
+    if (batch_depth_ >= kMaxBatchDepth) {
+        Json error =
+            DiagnosticErrorBuilder::schema(
+                "INVALID_REQUEST",
+                "nested batch depth exceeds maximum allowed depth")
+                .invalid_arg("args.requests")
+                .expected("batch nesting depth <= 4")
+                .to_json();
+        return make_error(request, "batch", error);
+    }
+    struct BatchDepthGuard {
+        int& depth;
+        explicit BatchDepthGuard(int& d) : depth(d) { ++depth; }
+        ~BatchDepthGuard() { --depth; }
+    } depth_guard(batch_depth_);
     using BatchClock = std::chrono::steady_clock;
     Json args = request.value("args", Json::object());
     Json requests = args.value("requests", Json());
@@ -1309,19 +1325,33 @@ Json Dispatcher::handle_batch(const Json& request,
                 break;
             }
             const std::string child_action =
-                child.value("action", std::string());
+                (child.is_object() && child.contains("action") &&
+                 child["action"].is_string())
+                    ? child["action"].get<std::string>()
+                    : std::string();
             const ActionSpec* child_spec =
                 default_action_registry().find_spec(child_action);
             if (child_spec &&
                 (child_spec->handler_kind == "engine_forward" ||
-                 child_spec->handler_kind == "batch")) {
+                 child_spec->handler_kind == "batch") &&
+                child.is_object() &&
+                (!child.contains("limits") || child["limits"].is_object())) {
                 Json child_limits =
-                    child.value("limits", Json::object());
-                const int child_timeout_ms =
-                    child_limits.value("timeout_ms", remaining_ms);
-                child_limits["timeout_ms"] =
-                    std::min(child_timeout_ms, remaining_ms);
-                child["limits"] = child_limits;
+                    child.contains("limits") ? child["limits"] : Json::object();
+                if (!child_limits.contains("timeout_ms")) {
+                    child_limits["timeout_ms"] = remaining_ms;
+                    child["limits"] = child_limits;
+                } else if (child_limits["timeout_ms"].is_number_integer()) {
+                    const long long requested_timeout =
+                        child_limits["timeout_ms"].get<long long>();
+                    if (requested_timeout > 0) {
+                        const long long effective_timeout =
+                            std::min<long long>(requested_timeout, remaining_ms);
+                        child_limits["timeout_ms"] =
+                            static_cast<int>(effective_timeout);
+                        child["limits"] = child_limits;
+                    }
+                }
             }
         }
         Json child_observability = observability;

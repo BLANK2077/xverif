@@ -48,6 +48,7 @@ private:
     EngineAdapter adapter_;
     SessionCatalog sessions_;
     std::string last_xout_;
+    int batch_depth_ = 0;
 };
 
 } // namespace xdebug
