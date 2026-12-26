@@ -1254,14 +1254,6 @@ class NpiCoverageBackend(CoverageBackend):
         assert self._urg_index is not None
         return [dict(row) for row in self._urg_index.scopes]
 
-    def _walk_scopes(self, inst: Any, rows: List[Json]) -> None:
-        rows.append(self._scope_row_from_inst(inst))
-        for child in self._api().call("instance.instance_handles", inst):
-            try:
-                self._walk_scopes(child, rows)
-            finally:
-                self.release_if_handle(child)
-
     # ── URG XML 数据源 ──
 
     def _ensure_urg(self) -> None:

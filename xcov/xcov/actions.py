@@ -2632,11 +2632,6 @@ def _export_output_path(args: Json) -> str:
     return resolve_artifact_path(
         str(path), bool(output.get("allow_absolute_path", False)),
     )
-    if file_name and line is not None:
-        return f"{file_name}:{line}"
-    if file_name:
-        return str(file_name)
-    return ""
 
 
 def _md(value: Any) -> str:
@@ -2661,7 +2656,6 @@ def _yes_no_covered(value: Any, status: List[str] | None = None) -> str:
             field="covered",
         )
     return "yes" if value > 0 else "no"
-    return {"evidence": ev}
 
 
 def _code_item_label(row: Json) -> str:

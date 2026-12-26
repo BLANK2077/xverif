@@ -53,64 +53,72 @@ UcapiLibrary::UcapiLibrary() {
             {{"library", library_path_},
              {"reason", reason == nullptr ? std::string() : std::string(reason)}});
     }
-    auto bind = [&](const char* name) {
-        void* ptr = ::dlsym(handle_, name);
-        if (ptr == nullptr) {
-            throw Error("UCAPI_SYMBOL_MISSING", "libucapi is missing a required symbol",
-                        {{"symbol", name}, {"library", library_path_}});
+    try {
+        auto bind = [&](const char* name) {
+            void* ptr = ::dlsym(handle_, name);
+            if (ptr == nullptr) {
+                throw Error("UCAPI_SYMBOL_MISSING", "libucapi is missing a required symbol",
+                            {{"symbol", name}, {"library", library_path_}});
+            }
+            return ptr;
+        };
+        load = reinterpret_cast<ucapi::FnLoad>(bind("covdb_load"));
+        load_merge = reinterpret_cast<ucapi::FnLoadMerge>(bind("covdb_loadmerge"));
+        unload = reinterpret_cast<ucapi::FnUnload>(bind("covdb_unload"));
+        iterate = reinterpret_cast<ucapi::FnIterate>(bind("covdb_iterate"));
+        scan = reinterpret_cast<ucapi::FnScan>(bind("covdb_scan"));
+        release = reinterpret_cast<ucapi::FnRelease>(bind("covdb_release_handle"));
+        make_persistent =
+            reinterpret_cast<ucapi::FnMakePersistent>(bind("covdb_make_persistent_handle"));
+        get = reinterpret_cast<ucapi::FnGet>(bind("covdb_get"));
+        get_str = reinterpret_cast<ucapi::FnGetStr>(bind("covdb_get_str"));
+        get_qualified_handle = reinterpret_cast<ucapi::FnGetQualifiedHandle>(
+            bind("covdb_get_qualified_handle"));
+        qualified_iterate = reinterpret_cast<ucapi::FnQualifiedIterate>(
+            bind("covdb_qualified_iterate"));
+        get_assert_type =
+            reinterpret_cast<ucapi::FnGetAssertType>(bind("covdb_get_assert_type"));
+        get_object_type =
+            reinterpret_cast<ucapi::FnGetObjectType>(bind("covdb_get_object_type"));
+        set = reinterpret_cast<ucapi::FnSet>(bind("covdb_set"));
+        set_annotation =
+            reinterpret_cast<ucapi::FnSetAnnotation>(bind("covdb_set_annotation"));
+        get_annotation =
+            reinterpret_cast<ucapi::FnGetAnnotation>(bind("covdb_get_annotation"));
+        set_durable = reinterpret_cast<ucapi::FnSetDurable>(bind("covdb_set_durable"));
+        is_durable = reinterpret_cast<ucapi::FnIsDurable>(bind("covdb_is_durable"));
+        save_exclude_file =
+            reinterpret_cast<ucapi::FnSaveExcludeFile>(bind("covdb_save_exclude_file"));
+        save_attempted_file = reinterpret_cast<ucapi::FnSaveAttemptedFile>(
+            bind("covdb_save_attempted_file"));
+        load_exclude_file =
+            reinterpret_cast<ucapi::FnLoadExcludeFile>(bind("covdb_load_exclude_file"));
+        unload_exclusion =
+            reinterpret_cast<ucapi::FnUnloadExclusion>(bind("covdb_unload_exclusion"));
+        set_error_callback =
+            reinterpret_cast<ucapi::FnSetErrorCallback>(bind("covdb_set_error_callback"));
+        if (set_error_callback != nullptr) {
+            set_error_callback(&UcapiLibrary::error_callback, nullptr);
         }
-        return ptr;
-    };
-    load = reinterpret_cast<ucapi::FnLoad>(bind("covdb_load"));
-    load_merge = reinterpret_cast<ucapi::FnLoadMerge>(bind("covdb_loadmerge"));
-    unload = reinterpret_cast<ucapi::FnUnload>(bind("covdb_unload"));
-    iterate = reinterpret_cast<ucapi::FnIterate>(bind("covdb_iterate"));
-    scan = reinterpret_cast<ucapi::FnScan>(bind("covdb_scan"));
-    release = reinterpret_cast<ucapi::FnRelease>(bind("covdb_release_handle"));
-    make_persistent =
-        reinterpret_cast<ucapi::FnMakePersistent>(bind("covdb_make_persistent_handle"));
-    get = reinterpret_cast<ucapi::FnGet>(bind("covdb_get"));
-    get_str = reinterpret_cast<ucapi::FnGetStr>(bind("covdb_get_str"));
-    get_qualified_handle = reinterpret_cast<ucapi::FnGetQualifiedHandle>(
-        bind("covdb_get_qualified_handle"));
-    qualified_iterate = reinterpret_cast<ucapi::FnQualifiedIterate>(
-        bind("covdb_qualified_iterate"));
-    get_assert_type =
-        reinterpret_cast<ucapi::FnGetAssertType>(bind("covdb_get_assert_type"));
-    get_object_type =
-        reinterpret_cast<ucapi::FnGetObjectType>(bind("covdb_get_object_type"));
-    set = reinterpret_cast<ucapi::FnSet>(bind("covdb_set"));
-    set_annotation =
-        reinterpret_cast<ucapi::FnSetAnnotation>(bind("covdb_set_annotation"));
-    get_annotation =
-        reinterpret_cast<ucapi::FnGetAnnotation>(bind("covdb_get_annotation"));
-    set_durable = reinterpret_cast<ucapi::FnSetDurable>(bind("covdb_set_durable"));
-    is_durable = reinterpret_cast<ucapi::FnIsDurable>(bind("covdb_is_durable"));
-    save_exclude_file =
-        reinterpret_cast<ucapi::FnSaveExcludeFile>(bind("covdb_save_exclude_file"));
-    save_attempted_file = reinterpret_cast<ucapi::FnSaveAttemptedFile>(
-        bind("covdb_save_attempted_file"));
-    load_exclude_file =
-        reinterpret_cast<ucapi::FnLoadExcludeFile>(bind("covdb_load_exclude_file"));
-    unload_exclusion =
-        reinterpret_cast<ucapi::FnUnloadExclusion>(bind("covdb_unload_exclusion"));
-    set_error_callback =
-        reinterpret_cast<ucapi::FnSetErrorCallback>(bind("covdb_set_error_callback"));
-    if (set_error_callback != nullptr) {
-        set_error_callback(&UcapiLibrary::error_callback, nullptr);
+        configure = reinterpret_cast<ucapi::FnConfigure>(bind("covdb_configure"));
+        qualified_configure = reinterpret_cast<ucapi::FnQualifiedConfigure>(
+            bind("covdb_qualified_configure"));
+        version_fn = reinterpret_cast<ucapi::FnVersion>(bind("covdb_version"));
+        get_integer_annotation = reinterpret_cast<ucapi::FnGetIntegerAnnotation>(
+            bind("covdb_get_integer_annotation"));
+        is_line_metric = reinterpret_cast<ucapi::FnIsMetric>(bind("isLineMetric"));
+        is_tgl_metric = reinterpret_cast<ucapi::FnIsMetric>(bind("isTglMetric"));
+        is_assert_metric = reinterpret_cast<ucapi::FnIsMetric>(bind("isAssertMetric"));
+        is_testbench_metric =
+            reinterpret_cast<ucapi::FnIsMetric>(bind("isTestbenchMetric"));
+        is_path_metric = reinterpret_cast<ucapi::FnIsMetric>(bind("isPathMetric"));
+    } catch (...) {
+        if (handle_ != nullptr) {
+            ::dlclose(handle_);
+            handle_ = nullptr;
+        }
+        throw;
     }
-    configure = reinterpret_cast<ucapi::FnConfigure>(bind("covdb_configure"));
-    qualified_configure = reinterpret_cast<ucapi::FnQualifiedConfigure>(
-        bind("covdb_qualified_configure"));
-    version_fn = reinterpret_cast<ucapi::FnVersion>(bind("covdb_version"));
-    get_integer_annotation = reinterpret_cast<ucapi::FnGetIntegerAnnotation>(
-        bind("covdb_get_integer_annotation"));
-    is_line_metric = reinterpret_cast<ucapi::FnIsMetric>(bind("isLineMetric"));
-    is_tgl_metric = reinterpret_cast<ucapi::FnIsMetric>(bind("isTglMetric"));
-    is_assert_metric = reinterpret_cast<ucapi::FnIsMetric>(bind("isAssertMetric"));
-    is_testbench_metric =
-        reinterpret_cast<ucapi::FnIsMetric>(bind("isTestbenchMetric"));
-    is_path_metric = reinterpret_cast<ucapi::FnIsMetric>(bind("isPathMetric"));
 }
 
 const UcapiLibrary& UcapiLibrary::instance() {

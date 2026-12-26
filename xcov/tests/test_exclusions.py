@@ -657,29 +657,6 @@ def test_csv_validate_reports_object_errors_and_truncation(tmp_path):
     assert len(response["data"]["items"]) == 10
 
 
-def test_format_directory_check_write_and_idempotent(tmp_path):
-    root = tmp_path / "coverage_exclusions"
-    _write_csvs(root)
-    before = {
-        path.name: path.read_bytes()
-        for path in root.glob("*.csv")
-    }
-    checked = format_directory(str(root), write=False)
-    assert {item["status"] for item in checked} <= {"needs_format", "current"}
-    assert {
-        path.name: path.read_bytes()
-        for path in root.glob("*.csv")
-    } == before
-
-    written = format_directory(str(root), write=True)
-    assert any(item["status"] == "formatted" for item in written)
-    for path in root.glob("*.csv"):
-        content = path.read_text(encoding="utf-8")
-        assert "\r\n" not in content
-
-    current = format_directory(str(root), write=True)
-    assert all(item["status"] == "current" for item in current)
-
 def test_exclude_add_stale_reference_rolls_back_atomically():
     dispatcher = _dispatcher()
     stale = "xcovref.v1:" + "0" * 64

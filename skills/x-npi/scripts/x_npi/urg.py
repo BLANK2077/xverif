@@ -8,6 +8,7 @@ import re
 import subprocess
 import tempfile
 from typing import Any, Dict, List, Sequence, Tuple
+import xml.parsers.expat as expat
 import xml.etree.ElementTree as ET
 
 
@@ -189,6 +190,7 @@ def parse_summary(report_dir: str | os.PathLike[str]) -> UrgSummary:
     assertions: List[Json] = []
     stack: List[Json] = []
     saw_old_coverage = False
+    _reject_xml_dtd(artifacts["session.xml"])
     try:
         for event, elem in ET.iterparse(
             artifacts["session.xml"], events=("start", "end"),
@@ -276,6 +278,46 @@ def _scope_context(elem: ET.Element, stack: List[Json]) -> Json:
         "metrics": {},
         "attrs": {},
     }
+
+
+class _XmlPrologForbidden(Exception):
+    pass
+
+
+class _XmlPrologComplete(Exception):
+    pass
+
+
+def _reject_xml_dtd(xml_path: Path) -> None:
+    """Reject DTD/entity declarations before ElementTree can expand them."""
+
+    parser = expat.ParserCreate()
+
+    def reject(*_args: object) -> None:
+        raise _XmlPrologForbidden()
+
+    def complete(*_args: object) -> None:
+        raise _XmlPrologComplete()
+
+    parser.StartDoctypeDeclHandler = reject
+    parser.EntityDeclHandler = reject
+    parser.StartElementHandler = complete
+    try:
+        with xml_path.open("rb") as stream:
+            while True:
+                chunk = stream.read(64 * 1024)
+                if not chunk:
+                    parser.Parse(b"", True)
+                    break
+                parser.Parse(chunk, False)
+    except _XmlPrologComplete:
+        return
+    except _XmlPrologForbidden as exc:
+        raise UrgCoverageError(
+            "session.xml contains forbidden DTD/entity declarations"
+        ) from exc
+    except expat.ExpatError:
+        return
 
 
 def _finish_scope(

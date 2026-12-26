@@ -447,6 +447,19 @@ def test_x_npi_urg_parser_keeps_zero_denominator_exclusion(tmp_path: Path) -> No
     assert group["excluded"] == 2
 
 
+def test_x_npi_urg_parser_rejects_dtd_and_entities(tmp_path: Path) -> None:
+    report = tmp_path / "urg-report"
+    _write_urg_report(report)
+    xml = report / "session.xml"
+    xml.write_text(
+        "<!DOCTYPE session [<!ENTITY probe 'expanded'>]>\n"
+        + xml.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    with pytest.raises(UrgCoverageError, match="DTD/entity"):
+        parse_summary(report)
+
+
 def test_x_npi_urg_parser_accepts_missing_score_only_for_zero_object_summary(
     tmp_path: Path,
 ) -> None:

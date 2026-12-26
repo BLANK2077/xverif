@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
+import xml.parsers.expat as expat
 import xml.etree.ElementTree as ET
 
 from .errors import XcovError
@@ -186,6 +187,49 @@ def _declared_test_count(lines: Iterable[str]) -> int:
     )
 
 
+class _XmlPrologForbidden(Exception):
+    pass
+
+
+class _XmlPrologComplete(Exception):
+    pass
+
+
+def _reject_xml_dtd(xml_path: Path) -> None:
+    """Reject DTD/entity declarations before ElementTree can expand them."""
+
+    parser = expat.ParserCreate()
+
+    def reject(*_args: Any) -> None:
+        raise _XmlPrologForbidden()
+
+    def complete(*_args: Any) -> None:
+        raise _XmlPrologComplete()
+
+    parser.StartDoctypeDeclHandler = reject
+    parser.EntityDeclHandler = reject
+    parser.StartElementHandler = complete
+    try:
+        with xml_path.open("rb") as stream:
+            while True:
+                chunk = stream.read(64 * 1024)
+                if not chunk:
+                    parser.Parse(b"", True)
+                    break
+                parser.Parse(chunk, False)
+    except _XmlPrologComplete:
+        return
+    except _XmlPrologForbidden as exc:
+        raise XcovError(
+            "URG_XML_PARSE_FAILED",
+            "session.xml contains forbidden DTD/entity declarations",
+            path=str(xml_path),
+            parse_error="DTD/entity declarations are not allowed",
+        ) from exc
+    except expat.ExpatError:
+        return
+
+
 def _parse_xml(xml_path: Path, tests: Tuple[str, ...]) -> UrgSummaryIndex:
     metric_names: List[str] = []
     scope_rows: Dict[str, Json] = {}
@@ -194,6 +238,7 @@ def _parse_xml(xml_path: Path, tests: Tuple[str, ...]) -> UrgSummaryIndex:
     stack: List[Json] = []
     saw_old_coverage = False
 
+    _reject_xml_dtd(xml_path)
     try:
         events = ET.iterparse(xml_path, events=("start", "end"))
         for event, elem in events:

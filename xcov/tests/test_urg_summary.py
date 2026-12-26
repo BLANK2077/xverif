@@ -1148,6 +1148,14 @@ def test_parser_rejects_unknown_scope_type(tmp_path):
     assert raised.value.code == "URG_XML_UNSUPPORTED_SCOPE_TYPE"
 
 
+def test_parser_rejects_dtd_and_entity_declarations(tmp_path):
+    xml = "<!DOCTYPE session [<!ENTITY probe 'expanded'>]>\n" + SESSION_XML
+    with pytest.raises(XcovError) as raised:
+        parse_urg_summary(_report(tmp_path, xml))
+    assert raised.value.code == "URG_XML_PARSE_FAILED"
+    assert "DTD/entity" in raised.value.detail.get("parse_error", "")
+
+
 def test_parser_rejects_missing_required_artifact(tmp_path):
     for missing in ("session.xml", "tests.txt"):
         report = _report(tmp_path / missing.replace(".", "_"))
