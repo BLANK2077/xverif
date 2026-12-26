@@ -2084,9 +2084,14 @@ class NpiCoverageBackend(CoverageBackend):
         typ = _required_string(api, "coverage.type", hdl)
         name = _required_string(api, "coverage.name", hdl)
         path = dict(functional_path)
+        api_full_name = _optional_string(api, "coverage.full_name", hdl)
         if typ == "npiCovCovergroup":
             path = {"covergroup": name}
-            if group_filter is not None and name not in group_filter and full_name not in group_filter:
+            if (
+                group_filter is not None
+                and name not in group_filter
+                and api_full_name not in group_filter
+            ):
                 return
         elif typ == "npiCovCoverpoint":
             path["coverpoint"] = name
@@ -2094,7 +2099,7 @@ class NpiCoverageBackend(CoverageBackend):
             path["cross"] = name
         elif typ == "npiCovCoverBin":
             path["bin"] = name
-        full_name = _optional_string(api, "coverage.full_name", hdl)
+        full_name = api_full_name
         if not full_name:
             full_name = ".".join(
                 value for value in (

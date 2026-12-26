@@ -1890,6 +1890,72 @@ def test_functional_identity_is_the_scoped_npi_full_name():
     assert "_functional_full_name" not in source
 
 
+class _FakeFunctionalCovergroupHandle:
+    def type(self):
+        return "npiCovCovergroup"
+
+    def name(self):
+        return "cg"
+
+    def full_name(self):
+        return "top.cg"
+
+    def child_handles(self):
+        return []
+
+    def file_name(self):
+        return None
+
+    def line_no(self, test):
+        return None
+
+    def covered(self, test):
+        return 1
+
+    def coverable(self, test):
+        return 2
+
+    def count(self, test):
+        return 1
+
+    def __getattr__(self, name):
+        if name.startswith("has_status_"):
+            return lambda test: False
+        raise AttributeError(name)
+
+
+def test_functional_leaf_group_filter_without_direct_name_match():
+    backend = object.__new__(NpiCoverageBackend)
+    backend.api = _npi_binding()
+    backend.coverage_ref_namespace = "functional-test"
+    handle = _FakeFunctionalCovergroupHandle()
+    test_handle = object()
+
+    skipped: list = []
+    backend._walk_functional_leaf(
+        handle,
+        test_handle,
+        skipped,
+        {},
+        None,
+        None,
+        group_filter={"other.cg"},
+    )
+    assert skipped == []
+
+    matched: list = []
+    backend._walk_functional_leaf(
+        handle,
+        test_handle,
+        matched,
+        {},
+        None,
+        None,
+        group_filter={"top.cg"},
+    )
+    assert [row["full_name"] for row in matched] == ["top.cg"]
+
+
 def test_functional_component_evidence_must_match_npi_identity():
     with pytest.raises(NpiContractViolation) as raised:
         _validate_functional_identity(
