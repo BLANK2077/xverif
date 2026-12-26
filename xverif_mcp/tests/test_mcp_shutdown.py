@@ -132,3 +132,43 @@ def test_mcp_server_cleans_up_and_exits_on_sigterm(tmp_path) -> None:
     phases = [event.get("phase") for event in _server_events(log_root)]
     assert "mcp.shutdown.cleanup_end" in phases
     assert "mcp.shutdown.cleanup_timeout" not in phases
+
+
+def test_xverif_mcp_wrapper_execs_python_and_forwards_sigterm(tmp_path) -> None:
+    log_root = tmp_path / "mcp-logs"
+    env = dict(os.environ)
+    env["XVERIF_MCP_LOG_DIR"] = str(log_root)
+    env["PYTHON"] = sys.executable
+    env.pop("PYTHONPATH", None)
+    proc = subprocess.Popen(
+        [str(REPO_ROOT / "tools" / "xverif-mcp")],
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        deadline = time.monotonic() + 60.0
+        while time.monotonic() < deadline:
+            if any(
+                event.get("phase") == "mcp.shutdown.handlers_installed"
+                for event in _server_events(log_root)
+            ):
+                break
+            if proc.poll() is not None:
+                pytest.fail(f"server exited early: {proc.communicate()}")
+            time.sleep(0.1)
+        else:  # pragma: no cover - timeout path
+            pytest.fail("wrapper never reached the MCP server")
+        cmdline = Path(f"/proc/{proc.pid}/cmdline").read_bytes()
+        assert b"xverif_mcp.server" in cmdline
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=60)
+    finally:
+        if proc.poll() is None:  # pragma: no cover - defensive
+            proc.kill()
+            proc.wait(timeout=30)
+    assert proc.returncode == 128 + signal.SIGTERM, proc.stderr.read() if proc.stderr else ""
+    phases = [event.get("phase") for event in _server_events(log_root)]
+    assert "mcp.shutdown.cleanup_end" in phases
