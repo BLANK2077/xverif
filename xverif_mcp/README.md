@@ -252,7 +252,7 @@ LSF queue/resource 的解析优先级固定为 session open 显式参数、
 
 | 参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `xverif_output_path` | `str \| None` | `None` | 指定文件路径时，tool 响应会额外写入该文件；相对路径基于 MCP 进程工作目录，绝对路径直接使用；父目录必须已存在 |
+| `xverif_output_path` | `str \| None` | `None` | 指定文件路径时，tool 响应会额外写入该文件；相对路径基于 MCP 进程工作目录，绝对路径直接使用；父目录必须已存在；拒绝符号链接路径，覆盖写通过同目录临时文件 + 原子 `replace` 完成 |
 | `xverif_output_append` | `bool` | `False` | True 为追加写入，False（默认）为覆盖写入 |
 
 示例：

@@ -5,6 +5,7 @@ import inspect
 import json
 import os
 import signal
+import stat
 import tempfile
 import threading
 import time
@@ -235,14 +236,60 @@ def _tool_error(code: str, message: str, **extra: Any) -> dict:
     return error_payload(code, message, **extra)
 
 
+def _reject_unsafe_output_path(path: Path) -> None:
+    current = Path(path.anchor)
+    for part in path.parts[1:]:
+        current /= part
+        try:
+            info = current.lstat()
+        except FileNotFoundError:
+            return
+        if stat.S_ISLNK(info.st_mode):
+            raise OSError(f"output path must not traverse a symlink: {current}")
+
+
 def _write_output(result: Any, path: str, append: bool) -> None:
-    mode = "a" if append else "w"
     if isinstance(result, str):
         encoded = result
     else:
         encoded = strict_json_dumps(result, ensure_ascii=False, sort_keys=True)
-    with open(path, mode, encoding="utf-8") as f:
-        f.write(encoded)
+    target = Path(path)
+    _reject_unsafe_output_path(target)
+    if append:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        fd = os.open(target, flags, 0o666)
+        try:
+            stream = os.fdopen(fd, "a", encoding="utf-8")
+            fd = -1
+            with stream:
+                stream.write(encoded)
+        finally:
+            if fd >= 0:
+                os.close(fd)
+        return
+    stage_fd, stage_name = tempfile.mkstemp(
+        prefix=f".{target.name}.stage-",
+        dir=str(target.parent),
+    )
+    try:
+        stream = os.fdopen(stage_fd, "w", encoding="utf-8")
+        stage_fd = -1
+        with stream:
+            stream.write(encoded)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(stage_name, target)
+        stage_name = ""
+    finally:
+        if stage_fd >= 0:
+            os.close(stage_fd)
+        if stage_name:
+            try:
+                os.unlink(stage_name)
+            except FileNotFoundError:
+                pass
 
 
 def _output_write_failed(result: Any, path: str, exc: Exception) -> CallToolResult:
@@ -277,7 +324,7 @@ def _resolve_output_path(raw_path: Any) -> str:
         raise ValueError("output path must be a non-empty string without surrounding whitespace")
     if "\x00" in raw_path:
         raise ValueError("output path must not contain NUL")
-    return str(Path(raw_path).absolute())
+    return str(Path(os.path.abspath(raw_path)))
 
 
 def _write_tool_output(result: Any, path: Any, append: bool) -> Any:

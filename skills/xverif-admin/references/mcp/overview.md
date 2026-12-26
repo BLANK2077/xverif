@@ -13,7 +13,7 @@
 
 全部工具组、session 生命周期、配置/list/cursor、coverage exclusion 和文件写入始终可用。
 选择 xdebug action 前调用 `xverif_tools`，工具详情使用 `xverif_tool_help`。
-通用 `xverif_output_path` 相对 MCP 进程工作目录解析，也接受绝对路径；父目录需已存在。
+通用 `xverif_output_path` 相对 MCP 进程工作目录解析，也接受绝对路径；父目录需已存在；路径不得经过符号链接，覆盖写使用同目录临时文件原子替换。
 xdebug/xcov action 参数原样转发，输出路径遵守 native 合同；xcov 绝对导出仍需显式
 `allow_absolute_path` 和 `XVERIF_XCOV_EXPORT_ROOTS`，MCP 不自动注入许可。
 

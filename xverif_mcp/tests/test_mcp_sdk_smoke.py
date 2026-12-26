@@ -929,3 +929,49 @@ def test_output_serialization_failure_preserves_existing_file(monkeypatch, tmp_p
     assert response.isError
     assert json.loads(response.content[0].text)["error"]["code"] == "OUTPUT_SERIALIZATION_FAILED"
     assert target.read_text() == "preserve"
+
+
+def test_output_path_refuses_symlink_target_and_parent(tmp_path, monkeypatch):
+    target = tmp_path / "victim.txt"
+    target.write_text("keep")
+    link = tmp_path / "link.txt"
+    link.symlink_to(target)
+    content, _ = _call_tool(
+        monkeypatch,
+        "xverif_ping",
+        {"xverif_output_path": str(link)},
+    )
+    assert content.isError is True
+    assert json.loads(content.content[0].text)["error"]["code"] == "OUTPUT_WRITE_FAILED"
+
+    (tmp_path / "dir-link").symlink_to(tmp_path, target_is_directory=True)
+    content, _ = _call_tool(
+        monkeypatch,
+        "xverif_ping",
+        {"xverif_output_path": str(tmp_path / "dir-link" / "out.txt")},
+    )
+    assert content.isError is True
+    assert json.loads(content.content[0].text)["error"]["code"] == "OUTPUT_WRITE_FAILED"
+    assert target.read_text() == "keep"
+    assert link.is_symlink()
+    assert not (tmp_path / "out.txt").exists()
+
+
+def test_output_path_overwrite_is_atomic_on_replace_failure(tmp_path, monkeypatch):
+    target = tmp_path / "rsp.txt"
+    target.write_text("old")
+
+    def failing_replace(src, dst):
+        raise OSError("replace failed")
+
+    monkeypatch.setattr(os, "replace", failing_replace)
+    content, _ = _call_tool(
+        monkeypatch,
+        "xverif_ping",
+        {"xverif_output_path": str(target)},
+    )
+    assert content.isError is True
+    payload = json.loads(content.content[0].text)
+    assert payload["error"]["code"] == "OUTPUT_WRITE_FAILED"
+    assert target.read_text() == "old"
+    assert not list(tmp_path.glob(".rsp.txt.stage-*"))
