@@ -1355,9 +1355,64 @@ class NpiCoverageBackend(CoverageBackend):
             row.pop("_exclude_targets", None)
         return rows
 
+    def _lookup_instance_handle(self, scope: str) -> Any:
+        """Resolve an exact elaborated instance handle along its hierarchy path.
+
+        Synopsys Verdi libNPI.so ``chdl_database_hdl_t::get_handle_by_name`` can
+        segfault inside ``vbt_string_t::append`` when queried for a nonexistent
+        scope after exclusion load/unload mutations. Descending only along the
+        matching ancestor prefix from ``database.instance_handles`` avoids a
+        full hierarchy scan while never invoking the crashing miss path.
+        """
+        if not scope:
+            return None
+        api = self._api()
+        candidates = list(api.call("database.instance_handles", self.db))
+        while candidates:
+            matched = None
+            ancestor = None
+            ancestor_len = -1
+            released = 0
+            try:
+                for index, cand in enumerate(candidates):
+                    full = str(api.call("instance.full_name", cand) or "")
+                    if full == scope:
+                        matched = cand
+                        released = index + 1
+                        break
+                    if full and scope.startswith(full + ".") and len(full) > ancestor_len:
+                        if ancestor is not None:
+                            self.release_if_handle(ancestor)
+                        ancestor = cand
+                        ancestor_len = len(full)
+                    else:
+                        self.release_if_handle(cand)
+                    released = index + 1
+            except Exception:
+                if matched is not None:
+                    self.release_if_handle(matched)
+                if ancestor is not None:
+                    self.release_if_handle(ancestor)
+                for remaining in candidates[released:]:
+                    self.release_if_handle(remaining)
+                raise
+            for remaining in candidates[released:]:
+                self.release_if_handle(remaining)
+            if matched is not None:
+                if ancestor is not None:
+                    self.release_if_handle(ancestor)
+                return matched
+            if ancestor is None:
+                return None
+            try:
+                candidates = list(api.call("instance.instance_handles", ancestor))
+            finally:
+                self.release_if_handle(ancestor)
+        return None
+
     def exact_scope_items(self, metrics: List[str], scope: str, test: str = "merged") -> List[Json]:
         test_hdl = self._test_handle(test)
-        instance = self.db.handle_by_name(scope)
+        instance = self._lookup_instance_handle(scope)
         if not instance:
             return []
         rows: List[Json] = []
@@ -1444,7 +1499,7 @@ class NpiCoverageBackend(CoverageBackend):
         metric = payload["metric"]
         scope = payload["scope"]
         test_hdl = self._merged_only(test)
-        inst = self.db.handle_by_name(scope)
+        inst = self._lookup_instance_handle(scope)
         if not inst:
             raise XcovError("EXPORT_GAP_RESOLVE_MISSING", "NPI scope is missing", scope=scope)
         metric_hdl = None
@@ -1616,11 +1671,11 @@ class NpiCoverageBackend(CoverageBackend):
         if pinned:
             current = pinned
         elif locator.get("root") == "instance" and not locator.get("metric"):
-            current = self.db.handle_by_name(locator["scope"])
+            current = self._lookup_instance_handle(locator["scope"])
         elif locator.get("root") == "functional":
             current = self._api().call("test.testbench_metric_handle", test_hdl)
         else:
-            inst = self.db.handle_by_name(locator["scope"])
+            inst = self._lookup_instance_handle(locator["scope"])
             if not inst:
                 return {"status": "failed", "reason": "scope_missing"}
             try:
@@ -1668,7 +1723,7 @@ class NpiCoverageBackend(CoverageBackend):
             target_kind = str(record["target_kind"])
             matches: List[Json] = []
             if target_kind == "instance":
-                handle = self.db.handle_by_name(record["scope"])
+                handle = self._lookup_instance_handle(record["scope"])
                 if handle:
                     try:
                         if str(handle.type()) == "npiCovInstance" and str(handle.full_name()) == record["scope"]:
