@@ -106,7 +106,7 @@ xdebug helper 的 200ms grace、`xdebug log bundle` 的 30s、`mcp_ssh` 的 `Con
 | 路径 | 触发 | 清理 |
 | --- | --- | --- |
 | 正常 | stdin EOF、正常退出、显式 close | MCP lifespan + `atexit` → `close_all`；manager `_shutdown_cleanup` → `close_all` |
-| 信号 | SIGTERM | MCP：handler 起 daemon 线程执行有界 `close_all`（预算 `close_timeout + bkill_timeout`，默认 60s，上限 300s）后 `os._exit(128+15)`；manager：handler 置 `_stop` 让 accept 循环退出 → `finally` 清理，另有无条件 watchdog |
+| 信号 | SIGTERM | MCP：handler 仅写 self-pipe，watcher daemon 线程执行有界 `close_all`（预算 `close_timeout + bkill_timeout`，默认 60s，上限 300s）后 `os._exit(128+15)`；manager：handler 仅记录信号编号，accept 循环检测后置 `_stop` 并启动 watchdog → `finally` 清理 |
 | 硬杀 | SIGKILL、OOM、终端断连 | 本地清理**不会**执行。LSF：由 `-W` 兜底；Slurm：由 `-t` 兜底；direct：loop 读到 stdin EOF 自行退出；detached engine：`XDEBUG_SESSION_IDLE_TIMEOUT_SEC`（默认 24h）或后续 `session.gc` |
 
 ### 4.2 终止语义（必须 fail-closed）

@@ -119,4 +119,35 @@
 
 ## 核对与修复跟踪
 
-（待逐项核对后填写）
+逐项核对结论如下；每项修复独立提交，并在各自提交说明中记录关联测试。
+
+| 项 | 核对结论 | 修复提交 | 说明 |
+| --- | --- | --- | --- |
+| 1 | 属实 | `f74f49a8` | `_walk_functional_leaf` 在 covergroup 过滤读取未赋值 `full_name`；提前读取 NPI `coverage.full_name` 并补回归测试。 |
+| 2 | 属实（建议的 detail/reason 不符合 xentry 错误详情契约） | `e65c1182` | 将 `XentryError.message` 改为仅位置参数，保留合法 `details.message`；补非法 JSONL 测试。 |
+| 3 | 属实；另发现形式参数循环同样缺 EOF 守卫 | `24de1eaf` | 两处循环增加 EOF 终止；`disable_expr` 改为显式返回值而非 ClockIR 动态属性；补畸形输入测试。 |
+| 4 | 属实 | `b142b891` | 令牌改为仅子进程环境传递，server 启动即覆写清零并 `unsetenv`，移除 `--auth` argv 解析；TCP 缺令牌失败关闭。 |
+| 5 | 属实 | `2be2c7bd` | C++ 信号处理器仅写 `volatile sig_atomic_t`，主/文件循环检测后正常清理；补 SIGTERM 生命周期测试。 |
+| 6 | 属实；`tools/xdebug` 原本已有 exec 但存在末尾冒号 | `fc2c6d08` | 四个脚本补/修 `exec`，统一 `${VAR:+:${VAR}}`；补 wrapper exec + SIGTERM 转发测试。 |
+| 7 | 属实 | `95b031f3` | MCP signal handler 仅 `os.write` self-pipe，watcher 线程清理；wrapper handler 仅记录信号编号，主循环处理日志/停止/watchdog。 |
+| 8 | 属实 | `c18ab8d2`、`5a338d71` | 请求读/写加 30s 超时并同步 timeout 文档；accept 改 `poll`；TCP 鉴权前置且常量时间比较；UDS 超长路径失败、umask 原子创建 0600；file read 重试 EINTR；另修长临时目录下短 socket 路径回退 `/tmp` 防止生成路径超过 `sun_path`。 |
+| 9 | 属实 | `3bcf558d` | 优先 `close_range(3, ~0U, 0)`；回退按 fork 前 open_max 上限（≤65536）关闭。 |
+| 10 | 属实 | `8f7f8fed` | active request 计数加锁 + try/finally；清理已结束线程；socket 父目录 0700 + umask 原子 0600；makefile 上下文关闭；补三项回归测试。 |
+| 11 | 属实 | `72824f26` | launcher 引用 `$1/$2/$3`（保留 LAUNCHER 无单引号不变式）；host 前加 `--`；新增下划线分词敏感 token 匹配且保留 PATH；stderr 临时文件 finally 关闭并重抛 anyio 取消异常。 |
+| 12 | 属实 | `23b02228` | action 安全提取并进入结构化校验错误；源码缓存增加 identity/mtime 校验、16 文件/单文件 4MiB 上限及大文件按需读取；stdio-loop 有界逐字符读取超长行。 |
+| 13 | 属实（纵深防御；保留公开的绝对路径与覆盖语义） | `8209ea29` | 拒绝路径经过符号链接；覆盖写改为同目录临时文件 fsync + `os.replace` 原子替换；追加写用 `O_NOFOLLOW`；同步 README/skill 文档。 |
+| 14 | 属实 | `e78d0bdb` | `pythonpath` 修正 `xsva` 并补 `xloc`；Makefile `.PHONY/all/clean` 补 `xsva`；新增配置一致性合同测试。 |
+| 15 | 属实 | `9594e057` | 删除 actions.py/backend.py 死代码与重复测试；两份 URG 解析器在 ElementTree 前用 expat prolog 拒绝 DTD/实体并补测试；UCAPI 构造失败关闭 dlopen 句柄。 |
+
+其他附带提交：`7a300fb7` 保存本清单；`2feb7f31` 修正新增测试的替身命名与示例路径以通过仓库完整性门禁（`testinfra.unit`）；文档同步提交见 `git log`。
+
+详细验证结果见各提交说明和最终回归记录。
+
+## 最终回归记录
+
+- 构建：`make -C xdebug -j8`、`make -C xcov -j8` 均通过。
+- 全量确定性回归（host，沙箱外）：`SNPSLMD_LICENSE_FILE=27080@192.168.21.140 XVERIF_TEST_EXECUTION_ENV=host .conda-xverif/bin/pytest --xverif-gate regression -n auto -q`
+  - 结果：**2047 passed, 56 subtests passed, 0 failed**（wall time 590.3s），结果目录 `.xverif-test-results/20261226-205606-xj1rbm_m`。
+  - 环境说明：本机 `SNPSLMD_LICENSE_FILE=27080@eda.ic` 的域名解析指向代理 fake-ip，导致 VCS 许可连接失败；fixture 重建与回归命令显式使用本机地址 `27080@192.168.21.140`，未修改仓库或用户级许可证配置。
+- fixture：因 `tools/xdebug` 与 xdebug 源码改动而指纹失效的 27 个 fixture 已全部通过正式 `pytest --xverif-prepare` 重建并完成 probe 校验。
+- 补充提交：`cd5eccb4` 调整 C++ 单测断言避免机器特定路径字面量；测试新增文件均已纳入对应 suite 并通过全量回归。
