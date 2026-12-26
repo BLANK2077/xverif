@@ -70,12 +70,12 @@ class PropertyParser:
         if tk.kind == TokenKind.LPAREN:
             self._scanner.advance()  # (
             formal_args: list[str] = []
-            while self._scanner.peek().kind != TokenKind.RPAREN:
+            while self._scanner.peek().kind not in (TokenKind.RPAREN, TokenKind.EOF):
                 arg_tk = self._scanner.advance()
                 if arg_tk.kind != TokenKind.COMMA and arg_tk.kind != TokenKind.SEMICOLON:
                     if arg_tk.kind == TokenKind.KW_PROPERTY or arg_tk.kind == TokenKind.IDENT:
                         formal_args.append(arg_tk.text)
-            self._scanner.advance()  # )
+            self._scanner.try_advance(TokenKind.RPAREN)
         # skip optional ;
         self._scanner.try_advance(TokenKind.SEMICOLON)
 
@@ -85,7 +85,7 @@ class PropertyParser:
         local_vars = self._parse_local_var_declarations()
 
         # 解析 clock 和 disable
-        clock_info = self._parse_optional_clock_disable()
+        clock_info, disable_expr = self._parse_optional_clock_disable()
 
         # 解析 antecedent & consequent
         # 收集 implication 之前和之后的 raw text
@@ -123,7 +123,7 @@ class PropertyParser:
             raw_text=antecedent_raw if not saw_impl else
                      f"{antecedent_raw} {impl_kind} {consequent_raw}",
             clock=clock_info,
-            disable_expr=getattr(clock_info, 'disable_expr', ""),
+            disable_expr=disable_expr,
             local_vars=local_vars,
             antecedent_raw=antecedent_raw,
             implication=impl_kind,
@@ -348,9 +348,10 @@ class PropertyParser:
 
     # ── helpers ──
 
-    def _parse_optional_clock_disable(self) -> ClockIR:
+    def _parse_optional_clock_disable(self) -> tuple[ClockIR, str]:
         """解析可选的 @(posedge clk) 和 disable iff (expr)。"""
         clock = ClockIR()
+        disable_expr = ""
 
         # clock: @(posedge clk)
         tk = self._scanner.peek()
@@ -378,6 +379,9 @@ class PropertyParser:
             disable_tokens: list = []
             depth = 1
             while depth > 0:
+                dt = self._scanner.peek()
+                if dt.kind == TokenKind.EOF:
+                    break
                 dt = self._scanner.advance()
                 if dt.kind == TokenKind.LPAREN:
                     depth += 1
@@ -387,9 +391,9 @@ class PropertyParser:
                         break
                 disable_tokens.append(dt)
             self._scanner.try_advance(TokenKind.SEMICOLON)
-            clock.disable_expr = self._reconstruct_raw(disable_tokens) if disable_tokens else ""
+            disable_expr = self._reconstruct_raw(disable_tokens) if disable_tokens else ""
 
-        return clock
+        return clock, disable_expr
 
     def _parse_local_var_declarations(self) -> list[LocalVarIR]:
         """解析 property body 开头的 local variable declaration。"""
