@@ -743,6 +743,7 @@ class LoopWrapperServer:
         self._previous_handlers: dict[int, Any] = {}
         self._watchdog_lock = threading.Lock()
         self._watchdog_started = False
+        self._signal_number: Optional[int] = None
 
     def shutdown_budget_sec(self) -> float:
         """Bound how long a signal-driven cleanup may delay process exit."""
@@ -769,9 +770,9 @@ class LoopWrapperServer:
 
         def _on_signal(signum, frame):  # type: ignore[no-untyped-def]
             del frame
-            self.logger.try_uds("uds.shutdown.signal", True, signal=signum)
-            self._stop.set()
-            self._start_exit_watchdog(signum)
+            # 信号处理器只记录信号编号，不获取 logger/watchdog 锁；
+            # 日志、停止事件与退出 watchdog 在主循环中执行。
+            self._signal_number = int(signum)
 
         for signum in (signal.SIGTERM, signal.SIGINT):
             try:
@@ -862,6 +863,17 @@ class LoopWrapperServer:
                     os.close(self._ready_fd)
                     self._ready_fd = None
                 while not self._stop.is_set():
+                    if self._signal_number is not None:
+                        signum = self._signal_number
+                        self._signal_number = None
+                        self.logger.try_uds(
+                            "uds.shutdown.signal",
+                            True,
+                            signal=signum,
+                        )
+                        self._start_exit_watchdog(signum)
+                        self._stop.set()
+                        break
                     try:
                         conn, _ = srv.accept()
                     except socket.timeout:

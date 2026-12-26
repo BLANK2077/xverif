@@ -65,6 +65,7 @@ Other families: xcov=coverage; xbit=bit math; xentry=structured decode; xloc=loc
 
 _CLEANUP_LOCK = threading.Lock()
 _CLEANUP_COMPLETED = False
+_SHUTDOWN_WAKEUP_FD: Optional[int] = None
 
 
 def _cleanup_stateful_sessions() -> None:
@@ -116,6 +117,56 @@ def _bounded_cleanup_and_exit(signum: int) -> None:
         os._exit(128 + int(signum))
 
 
+def _shutdown_from_signal(signum: int) -> None:
+    """Run bounded cleanup outside the signal handler and exit."""
+
+    thread = threading.Thread(
+        target=_bounded_cleanup_and_exit,
+        args=(signum,),
+        name="xverif-mcp-shutdown",
+        daemon=True,
+    )
+    thread.start()
+    thread.join(_shutdown_budget_sec())
+    if thread.is_alive():
+        # The cleanup thread could be waiting on a lock held by the main
+        # thread.  Keep the timeout path bounded and avoid touching logger
+        # locks from this thread: log best-effort on a daemon helper.
+        timeout_logger = threading.Thread(
+            target=MCP_LOGGER.try_server,
+            args=("mcp.shutdown.cleanup_timeout", False),
+            kwargs={
+                "signal": signum,
+                "budget_sec": _shutdown_budget_sec(),
+            },
+            name="xverif-mcp-shutdown-timeout-log",
+            daemon=True,
+        )
+        timeout_logger.start()
+        timeout_logger.join(1.0)
+    os._exit(128 + int(signum))
+
+
+def _watch_shutdown_signals(read_fd: int) -> None:
+    try:
+        while True:
+            try:
+                data = os.read(read_fd, 1)
+            except InterruptedError:
+                continue
+            except OSError:
+                return
+            if not data:
+                return
+            _shutdown_from_signal(int(data[0]))
+            return
+    finally:
+        try:
+            os.close(read_fd)
+        except OSError:
+            pass
+
+
 def _install_shutdown_handlers() -> None:
     """Clean up owned sessions when the MCP client terminates this process.
 
@@ -125,23 +176,26 @@ def _install_shutdown_handlers() -> None:
 
     atexit.register(_cleanup_stateful_sessions)
 
+    global _SHUTDOWN_WAKEUP_FD
+    if _SHUTDOWN_WAKEUP_FD is None:
+        read_fd, write_fd = os.pipe()
+        os.set_blocking(write_fd, False)
+        _SHUTDOWN_WAKEUP_FD = write_fd
+        threading.Thread(
+            target=_watch_shutdown_signals,
+            args=(read_fd,),
+            name="xverif-mcp-signal-watch",
+            daemon=True,
+        ).start()
+    wakeup_fd = _SHUTDOWN_WAKEUP_FD
+
     def _on_sigterm(signum, frame):  # type: ignore[no-untyped-def]
         del frame
-        thread = threading.Thread(
-            target=_bounded_cleanup_and_exit,
-            args=(signum,),
-            name="xverif-mcp-shutdown",
-            daemon=True,
-        )
-        thread.start()
-        thread.join(_shutdown_budget_sec())
-        MCP_LOGGER.try_server(
-            "mcp.shutdown.cleanup_timeout",
-            False,
-            signal=signum,
-            budget_sec=_shutdown_budget_sec(),
-        )
-        os._exit(128 + int(signum))
+        # 信号处理器只做无锁的 os.write，由专用线程执行清理与日志。
+        try:
+            os.write(wakeup_fd, bytes((int(signum) & 0xFF,)))
+        except OSError:
+            pass
 
     try:
         signal.signal(signal.SIGTERM, _on_sigterm)
