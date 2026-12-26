@@ -1,8 +1,8 @@
-.PHONY: all xdebug xbit xentry xloc xcov xwaveform clean install-all-skill remove-legacy-xverif-skills install-xverif-skill install-xverif-admin-skill install-xwiki-skill install-x-npi-skill install-xsimdebug-skill _install-agent-skill coverage-fast coverage-full coverage-check
+.PHONY: all xdebug xbit xentry xloc xsva xcov xwaveform clean install-all-skill remove-legacy-xverif-skills install-xverif-skill install-xverif-admin-skill install-xwiki-skill install-x-npi-skill install-xsimdebug-skill _install-agent-skill coverage-fast coverage-full coverage-check
 
 PYTHON ?= python3
 
-all: xdebug xbit xentry xloc xcov xwaveform
+all: xdebug xbit xentry xloc xsva xcov xwaveform
 
 xdebug:
 	$(MAKE) -C xdebug
@@ -15,6 +15,9 @@ xentry:
 
 xloc:
 	$(MAKE) -C xloc
+
+xsva:
+	$(MAKE) -C xsva
 
 xcov:
 	$(MAKE) -C xcov
@@ -101,6 +104,7 @@ clean:
 	$(MAKE) -C xbit clean
 	$(MAKE) -C xentry clean
 	$(MAKE) -C xloc clean
+	$(MAKE) -C xsva clean
 	$(MAKE) -C xcov clean
 	$(MAKE) -C xwaveform clean
 

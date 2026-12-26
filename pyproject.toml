@@ -29,7 +29,8 @@ pythonpath = [
   "xentry/src",
   "xcov",
   "xwaveform/src",
-  "xsva/src",
+  "xsva",
+  "xloc",
   "xverif_mcp/src",
   "xdebug/tests",
 ]
