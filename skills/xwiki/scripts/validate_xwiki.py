@@ -92,15 +92,27 @@ def _hook_file_path(data: dict[str, Any], root: Path | None) -> Path | None:
     return path.resolve()
 
 
+def _normalize_newlines(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _extract_frontmatter_raw(text: str) -> tuple[str, str] | None:
+    normalized = _normalize_newlines(text)
+    if not normalized.startswith("---\n"):
+        return None
+    end = normalized.find("\n---\n", 4)
+    if end >= 0:
+        return normalized[4:end], normalized[end + 5 :]
+    if normalized.endswith("\n---"):
+        return normalized[4:-4], ""
+    return None
+
+
 def _parse_frontmatter(text: str) -> tuple[dict[str, str], str] | None:
-    if not text.startswith("---\n"):
+    extracted = _extract_frontmatter_raw(text)
+    if extracted is None:
         return None
-    marker = "\n---\n"
-    end = text.find(marker, 4)
-    if end < 0:
-        return None
-    raw = text[4:end]
-    body = text[end + len(marker) :]
+    raw, body = extracted
     meta: dict[str, str] = {}
     current_key: str | None = None
     for line in raw.splitlines():
@@ -156,13 +168,11 @@ def _parse_rtl_revision_value(key: str, value: str) -> Any:
 
 
 def _parse_rtl_revisions(text: str) -> tuple[bool, list[dict[str, Any]] | None, str | None]:
-    if not text.startswith("---\n"):
+    extracted = _extract_frontmatter_raw(text)
+    if extracted is None:
         return False, None, None
-    marker = "\n---\n"
-    end = text.find(marker, 4)
-    if end < 0:
-        return False, None, None
-    lines = text[4:end].splitlines()
+    raw, _body = extracted
+    lines = raw.splitlines()
     matches = [index for index, line in enumerate(lines) if line.startswith("rtl_revisions:")]
     if not matches:
         return False, None, None
@@ -247,8 +257,34 @@ def _link_exists(source: Path, target: str) -> bool:
     return False
 
 
+def _strip_fenced_code_blocks(text: str) -> str:
+    out: list[str] = []
+    fence_char: str | None = None
+    fence_len = 0
+    for line in _normalize_newlines(text).splitlines():
+        stripped = line.lstrip()
+        if fence_char is None:
+            match = re.match(r"^(`{3,}|~{3,})", stripped)
+            if match:
+                fence_char = match.group(1)[0]
+                fence_len = len(match.group(1))
+                continue
+            out.append(line)
+        else:
+            close_re = re.compile(rf"^{re.escape(fence_char)}{{{fence_len},}}\s*$")
+            if close_re.match(stripped):
+                fence_char = None
+                fence_len = 0
+    return "\n".join(out)
+
+
+def _strip_inline_code(text: str) -> str:
+    return re.sub(r"(`+)([^`]|(?<!`)(?:`+)(?!`))*?\1", "", text)
+
+
 def _validate_links(root: Path, path: Path, text: str, findings: list[Finding]) -> None:
-    for match in LINK_RE.finditer(text):
+    cleaned = _strip_inline_code(_strip_fenced_code_blocks(text))
+    for match in LINK_RE.finditer(cleaned):
         target = _clean_link_target(match.group(1))
         if not target or _is_external_link(target):
             continue
@@ -264,7 +300,8 @@ def _validate_links(root: Path, path: Path, text: str, findings: list[Finding]) 
 
 
 def _validate_log(root: Path, path: Path, text: str, findings: list[Finding]) -> None:
-    headings = [line for line in text.splitlines() if line.startswith("## ")]
+    cleaned = _strip_fenced_code_blocks(text)
+    headings = [line for line in cleaned.splitlines() if line.startswith("## ")]
     rel_path = _rel(path, root)
     if not headings:
         findings.append(Finding("LOG_DATE_HEADING_MISSING", rel_path, "log.md must contain dated ## entries"))
@@ -365,8 +402,16 @@ def _validate_issue_rtl_revisions(root: Path, path: Path, text: str, findings: l
             findings.append(Finding("RTL_DIRTY_INVALID", rel_path, f"{prefix}.dirty must be true or false"))
 
 
+def _is_hidden_path(path: Path, root: Path) -> bool:
+    try:
+        parts = path.relative_to(root).parts
+    except ValueError:
+        parts = path.parts
+    return any(part.startswith(".") for part in parts)
+
+
 def _directory_requires_local_index(directory: Path, root: Path) -> bool:
-    if directory == root:
+    if directory == root or _is_hidden_path(directory, root):
         return False
     rel = directory.relative_to(root)
     first = rel.parts[0] if rel.parts else ""
@@ -389,11 +434,14 @@ def _validate_required_structure(root: Path, findings: list[Finding]) -> None:
     if not index.exists():
         findings.append(Finding("INDEX_MISSING", "index.md", "root index.md is required"))
 
+    checked_required_dirs: set[Path] = set()
+
     for dirname in REQUIRED_TOP_LEVEL_DIRS:
         directory = root / dirname
         if not directory.is_dir():
             findings.append(Finding("REQUIRED_DIR_MISSING", dirname, f"{dirname}/ directory is required"))
             continue
+        checked_required_dirs.add(directory.resolve())
         for filename in RESERVED_NAMES:
             path = directory / filename
             if not path.exists():
@@ -413,6 +461,7 @@ def _validate_required_structure(root: Path, findings: list[Finding]) -> None:
             if not directory.is_dir():
                 findings.append(Finding("REQUIRED_DIR_MISSING", rel_dir, f"{rel_dir}/ directory is required"))
                 continue
+            checked_required_dirs.add(directory.resolve())
             for filename in RESERVED_NAMES:
                 path = directory / filename
                 if not path.exists():
@@ -425,6 +474,8 @@ def _validate_required_structure(root: Path, findings: list[Finding]) -> None:
                     )
 
     for directory in sorted(path for path in root.rglob("*") if path.is_dir()):
+        if directory.resolve() in checked_required_dirs:
+            continue
         if not _directory_requires_local_index(directory, root):
             continue
         if not _directory_has_wiki_content(directory):
@@ -446,6 +497,8 @@ def validate_wiki(root: Path) -> list[Finding]:
     _validate_required_structure(root, findings)
 
     for path in sorted(root.rglob("*.md")):
+        if _is_hidden_path(path, root):
+            continue
         try:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:

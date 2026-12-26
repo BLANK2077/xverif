@@ -758,3 +758,133 @@ def test_value_and_json_helpers_are_deterministic() -> None:
     assert active("X") is False
     assert known("10xz") is False
     assert split_limited([1, 2, 3], 2) == ([1, 2], True)
+
+
+def test_urg_rejects_symlinks_and_accepts_code_only_report(tmp_path: Path) -> None:
+    report = tmp_path / "code-only-report"
+    _write_urg_report(report)
+    (report / "groups.txt").unlink()
+    (report / "asserts.txt").unlink()
+    summary = parse_summary(report)
+    assert summary.tests == ("case_a",)
+
+    report_link = tmp_path / "report-link"
+    report_link.symlink_to(report)
+    with pytest.raises(UrgCoverageError, match="symlink"):
+        parse_summary(report_link)
+
+    dangling = tmp_path / "dangling-report"
+    dangling.symlink_to(tmp_path / "nonexistent")
+    database = tmp_path / "db.vdb"
+    database.mkdir()
+    with pytest.raises(UrgCoverageError, match="symlink"):
+        export_summary(database, dangling)
+
+
+def test_container_functional_non_colon_coverpoint_resolves_scope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    csv_root = tmp_path / "csv"
+    csv_root.mkdir()
+    for name, schema, kind, header in (
+        ("code_exclusions.csv", "xcov-code-exclusions.v1", "code", "scope,metric,line,object,bin,reason\n"),
+        ("functional_exclusions.csv", "xcov-functional-exclusions.v1", "functional", "scope,line,covergroup,coverpoint,cross,bin,reason\n"),
+        ("assertion_exclusions.csv", "xcov-assertion-exclusions.v1", "assertion", "scope,line,assertion,assertion_kind,reason\n"),
+    ):
+        (csv_root / name).write_text(
+            f"# schema_version={schema}\n# coverage_kind={kind}\n{header}",
+            encoding="utf-8",
+        )
+    (csv_root / "container_exclusions.csv").write_text(
+        "# schema_version=xcov-container-exclusions.v1\n"
+        "# coverage_kind=container\n"
+        "target_kind,scope,covergroup,item,expansion_root,reason\n"
+        "coverpoint,top.u_dut,cg_bus,cp_mode,,exclude non-colon coverpoint\n"
+        "cross,top.u_dut,cg_bus,cx_bus,,exclude non-colon cross\n",
+        encoding="utf-8",
+    )
+    cp = SyntheticCoverageHandle("npiCovCoverpoint", "cp_mode", "top.u_dut.cg_bus.cp_mode")
+    cx = SyntheticCoverageHandle("npiCovCross", "cx_bus", "top.u_dut.cg_bus.cx_bus")
+    cg = SyntheticCoverageHandle("npiCovCovergroup", "cg_bus", "top.u_dut.cg_bus", children=[cp, cx])
+    func_root = SyntheticCoverageHandle("npiCovMetric", "functional", "functional", children=[cg])
+    database = SyntheticCoverageDb(SyntheticInstance("top", {}))
+    native_test = SyntheticCompileTest(func_root)
+    monkeypatch.setattr("x_npi.coverage._cov", lambda: SyntheticCovModule())
+
+    published = compile_csv_to_el(database, native_test, csv_root, tmp_path / "el")
+    container = published[3]
+    assert container["matched_count"] == 2
+    assert cp.report_time is True
+    assert cx.report_time is True
+
+
+def test_wave_time_in_scientific_and_negedge_initial_high(monkeypatch: pytest.MonkeyPatch) -> None:
+    from x_npi import wave as xwave
+
+    converted: list[tuple[float, str]] = []
+
+    class _Vct:
+        def __init__(self) -> None:
+            self._entries = [(5, "1"), (15, "0"), (25, "1"), (35, "0")]
+            self._idx = 0
+
+        def goto_time(self, t: int) -> bool:
+            self._idx = 0
+            while self._idx + 1 < len(self._entries) and self._entries[self._idx + 1][0] <= t:
+                self._idx += 1
+            return True
+
+        def time(self) -> int:
+            return self._entries[self._idx][0]
+
+        def value(self, fmt: object) -> str:
+            return self._entries[self._idx][1]
+
+        def goto_next(self) -> bool:
+            self._idx += 1
+            return self._idx < len(self._entries)
+
+        def release(self) -> None:
+            pass
+
+    class _Sig:
+        def create_vct(self) -> _Vct:
+            return _Vct()
+
+    class _WaveHandle:
+        def min_time(self) -> int:
+            return 0
+
+        def max_time(self) -> int:
+            return 40
+
+        def sig_by_name(self, name: str) -> object | None:
+            return _Sig() if name in {"top.clk", "top.d"} else None
+
+        def load_vc_by_range(self, b: int, e: int) -> None:
+            pass
+
+        def unload_vc(self) -> None:
+            pass
+
+    class _WaveMod:
+        class VctFormat_e:
+            BinStrVal = "bin"
+
+        def convert_time_in(self, fh: object, val: float, unit: str) -> int:
+            converted.append((val, unit))
+            return int(val)
+
+        def sig_vec_value_at(self, fh: object, sigs: list[str], t: int, fmt: object) -> list[str]:
+            if sigs == ["top.clk"] and t == 9:
+                return ["1"]
+            return [f"v{t}" for _ in sigs]
+
+    monkeypatch.setattr(xwave, "_waveform", lambda: _WaveMod())
+    fh = _WaveHandle()
+    assert xwave.time_in(fh, "1e3ns") == 1000
+    assert xwave.time_in(fh, "2.5 us") == 2
+    assert converted == [(1000.0, "ns"), (2.5, "us")]
+
+    rows = list(xwave.EdgeSampleScan(fh, "top.clk", ["top.d"], begin=10, end=40, edge="negedge"))
+    assert [row["time"] for row in rows] == [15, 35]

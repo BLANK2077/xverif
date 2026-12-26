@@ -74,10 +74,11 @@ g++ -std=c++17 -O2 -Ixcov/src -I"${VCS_HOME}/linux64/include" \
 先确认 VDB 版本由 fixture 的 `current.json` 决定，不要按目录名猜：
 
 ```bash
-build/ucapi_probe metrics  <vdb>
-build/ucapi_probe condalgo <vdb> 'route_matrix.u_only.g_lane[0].u_leaf'
-build/ucapi_probe funcalgo <vdb> 'u_leaf_0000'
-build/ucapi_traversal tgl <vdb> 'route_matrix.u_only.g_lane[0].u_leaf'
+build/ucapi_probe dumpfunc <vdb>
+build/ucapi_probe funcagg  <vdb>
+build/ucapi_traversal metrics <vdb>
+build/ucapi_traversal cond <vdb> 'route_matrix.u_only.g_lane[0].u_leaf'
+build/ucapi_traversal tgl  <vdb> 'route_matrix.u_only.g_lane[0].u_leaf'
 ```
 
 最终本次审计的原始证据在 [results/](results/)：

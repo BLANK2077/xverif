@@ -92,7 +92,7 @@ Use this directory for RTL, interfaces, microarchitecture, protocols, parameters
 """,
             ("de", "index"),
         ),
-        Page("de/log.md", "de_issue", "DE Log", "Local update log for design topics.", _log_body("DE Log", today), ("de", "log")),
+        Page("de/log.md", "de", "DE Log", "Local update log for design topics.", _log_body("DE Log", today), ("de", "log")),
         Page(
             "dv/index.md",
             "dv",
@@ -106,7 +106,7 @@ Use this directory for testbench, sequence, checker, scoreboard, coverage, tests
 """,
             ("dv", "index"),
         ),
-        Page("dv/log.md", "dv_issue", "DV Log", "Local update log for verification topics.", _log_body("DV Log", today), ("dv", "log")),
+        Page("dv/log.md", "dv", "DV Log", "Local update log for verification topics.", _log_body("DV Log", today), ("dv", "log")),
         Page(
             "de_issue/index.md",
             "de_issue",

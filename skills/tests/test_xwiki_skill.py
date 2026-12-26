@@ -153,3 +153,43 @@ def test_xwiki_validator_requires_and_checks_issue_rtl_revisions(tmp_path: Path)
         "RTL_REPOSITORY_DUPLICATE",
         "RTL_REPOSITORY_ABSOLUTE",
     } <= codes
+
+
+def test_xwiki_ignores_hidden_git_dir_handles_crlf_and_code_blocks(tmp_path: Path) -> None:
+    init = _load("xwiki_init_git", SKILL / "scripts/init_xwiki.py")
+    validate = _load("xwiki_validate_git", SKILL / "scripts/validate_xwiki.py")
+    wiki = tmp_path / "wiki"
+    assert init.main(["--wiki-dir", str(wiki)]) == 0
+
+    # Verify de/log.md and dv/log.md have matching object_type
+    assert "object_type: de\n" in (wiki / "de/log.md").read_text(encoding="utf-8")
+    assert "object_type: dv\n" in (wiki / "dv/log.md").read_text(encoding="utf-8")
+
+    # Simulate a .git repository directory inside wiki
+    (wiki / ".git/objects/ab").mkdir(parents=True)
+    (wiki / ".git/README.md").write_text("unformatted internal git note\n", encoding="utf-8")
+
+    # Add a CRLF page with fenced and inline code containing example links
+    crlf_page = (
+        "---\r\n"
+        "type: Topic\r\n"
+        "title: Code Example\r\n"
+        "description: Page with code block examples.\r\n"
+        "object_type: dv\r\n"
+        "---\r\n"
+        "Inline `[not a link](missing_inline.md)`.\r\n"
+        "```markdown\r\n"
+        "[not a link](missing_fenced.md)\r\n"
+        "```\r\n"
+    )
+    (wiki / "dv/code_example.md").write_bytes(crlf_page.encode("utf-8"))
+
+    # Add fenced example heading to log.md
+    log_path = wiki / "dv/log.md"
+    log_path.write_text(
+        log_path.read_text(encoding="utf-8")
+        + "\n```markdown\n## not-a-date-inside-fence\n```\n",
+        encoding="utf-8",
+    )
+
+    assert validate.validate_wiki(wiki) == []

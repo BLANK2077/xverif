@@ -101,30 +101,55 @@ def close_covdb(db: Any) -> None:
 
 def test_names(db: Any) -> List[str]:
     names = []
-    for test in _handles(db, "test_handles"):
-        try:
-            names.append(str(_method(test, "name")()))
-        except Exception as exc:
-            raise CoverageExclusionError("pynpi test.name failed") from exc
+    handles = _handles(db, "test_handles")
+    released = 0
+    try:
+        for index, test in enumerate(handles):
+            try:
+                names.append(str(_method(test, "name")()))
+            except Exception as exc:
+                raise CoverageExclusionError("pynpi test.name failed") from exc
+            finally:
+                _release(test)
+                released = index + 1
+    finally:
+        for test in handles[released:]:
+            _release(test)
     return sorted(names)
 
 
 def merged_test_handle(db: Any) -> Any:
     cov = _cov()
-    merged = None
-    for test in _handles(db, "test_handles"):
-        if merged is None:
-            merged = test
-            continue
-        try:
-            merged = cov.merge_test(merged, test)
-        except Exception as exc:
-            raise CoverageExclusionError("pynpi cov.merge_test failed") from exc
-        if not merged:
-            raise CoverageExclusionError("pynpi cov.merge_test returned no handle")
-    if merged is None:
+    handles = _handles(db, "test_handles")
+    if not handles:
         raise CoverageExclusionError("coverage database has no tests")
-    return merged
+    merged = handles[0]
+    if len(handles) == 1:
+        return merged
+    released: set[int] = set()
+    try:
+        for test in handles[1:]:
+            prev = merged
+            try:
+                merged = cov.merge_test(prev, test)
+            except Exception as exc:
+                raise CoverageExclusionError("pynpi cov.merge_test failed") from exc
+            if not merged:
+                raise CoverageExclusionError("pynpi cov.merge_test returned no handle")
+            if prev is not merged:
+                _release(prev)
+                released.add(id(prev))
+            if test is not merged:
+                _release(test)
+                released.add(id(test))
+        return merged
+    except BaseException:
+        for handle in handles:
+            if id(handle) not in released:
+                _release(handle)
+        if merged and id(merged) not in released and all(merged is not h for h in handles):
+            _release(merged)
+        raise
 
 
 def load_exclusion_files(
@@ -387,6 +412,8 @@ class _WalkContext:
         covergroup: str = "",
         coverpoint: str = "",
         cross: str = "",
+        functional_scope: str = "",
+        functional_group: str = "",
     ) -> None:
         self.source_file = source_file
         self.source_line = source_line
@@ -397,6 +424,8 @@ class _WalkContext:
         self.covergroup = covergroup
         self.coverpoint = coverpoint
         self.cross = cross
+        self.functional_scope = functional_scope
+        self.functional_group = functional_group
 
 
 class _SelectorIndex:
@@ -669,10 +698,17 @@ def _walk_code(
             "root": "metric", "scope": scope, "metric": metric,
             "path": list(path), "type": typ, "name": name,
         })
-    for child_index, child in enumerate(_handles(handle, "child_handles")):
-        try:
-            _walk_code(child, metric, scope, test, index, context, apply, (*path, child_index))
-        finally:
+    children = _handles(handle, "child_handles")
+    released = 0
+    try:
+        for child_index, child in enumerate(children):
+            try:
+                _walk_code(child, metric, scope, test, index, context, apply, (*path, child_index))
+            finally:
+                _release(child)
+                released = child_index + 1
+    finally:
+        for child in children[released:]:
             _release(child)
 
 
@@ -723,10 +759,15 @@ def _walk_functional(
     full_name = _optional_string_call(handle, "full_name")
     context = _source_context(handle, test, parent)
     if typ == "npiCovCovergroup":
-        context = _WalkContext(**{
-            **context.__dict__, "covergroup": name, "coverpoint": "", "cross": "",
-        })
         scope, group = _functional_group_identity(name, full_name)
+        context = _WalkContext(**{
+            **context.__dict__,
+            "covergroup": name,
+            "coverpoint": "",
+            "cross": "",
+            "functional_scope": scope,
+            "functional_group": group,
+        })
         if not index.has_functional_prefix(scope, group):
             return
     elif typ == "npiCovCoverpoint":
@@ -741,7 +782,10 @@ def _walk_functional(
             "npiCovCoverpoint": "coverpoint",
             "npiCovCross": "cross",
         }[typ]
-        scope, group = _functional_group_identity(context.covergroup, full_name)
+        if context.functional_group:
+            scope, group = context.functional_scope, context.functional_group
+        else:
+            scope, group = _functional_group_identity(context.covergroup, full_name)
         item = "" if target_kind == "covergroup" else name
         key = ("container", target_kind, scope, group, item)
         index.observe(index.candidate_ids((key,)), handle, test, apply, {
@@ -765,10 +809,17 @@ def _walk_functional(
         index.observe(index.candidate_ids(keys), handle, test, apply, {
             "root": "functional", "path": list(path), "type": typ, "name": name,
         })
-    for child_index, child in enumerate(_handles(handle, "child_handles")):
-        try:
-            _walk_functional(child, test, index, context, apply, (*path, child_index))
-        finally:
+    children = _handles(handle, "child_handles")
+    released = 0
+    try:
+        for child_index, child in enumerate(children):
+            try:
+                _walk_functional(child, test, index, context, apply, (*path, child_index))
+            finally:
+                _release(child)
+                released = child_index + 1
+    finally:
+        for child in children[released:]:
             _release(child)
 
 

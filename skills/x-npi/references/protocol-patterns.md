@@ -46,8 +46,9 @@ W channel 可以先于 AW handshake，因此写状态机先缓存 W burst，再�
 数量不匹配或 response dependency 违反属于 hard error，不返回部分 summary；扫描窗口结束仍
 pending 是成功结果，并在 final pending/outstanding 与 reset-cleared 字段中区分。
 
-标准 phase latency 同时统计：AW 到首 W、AW 到末 W、首 W 到末 W、末 W 到 B、AR 到首 R、
-AR 到末 R、首 R 到末 R。`transactions` 不含 payload，只有 `full` 返回 data beats。
+标准 phase latency 同时统计：`arvalid_to_ar`（ARVALID 有效到 AR handshake）、`ar_to_first_r`（AR 到首 R）、
+`ar_to_rlast`（AR 到末 R / RLAST）、`awvalid_to_aw`（AWVALID 有效到 AW handshake）、`aw_to_first_w`（AW 到首 W）、
+`aw_to_wlast`（AW 到末 W / WLAST）、`aw_to_b`（AW 到 B）。`transactions` 不含 payload，只有 `full` 返回 data beats。
 
 ## Valid-ready / backpressure stream
 

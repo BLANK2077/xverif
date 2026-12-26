@@ -217,20 +217,24 @@ def test_cleanup_stateful_sessions_waits_for_in_progress_cleanup(monkeypatch) ->
     assert waiter_saw_finished is True
 
 
-def test_run_bkill_treats_already_finished_as_idempotent(tmp_path) -> None:
+def test_lsf_run_bkill_treats_already_finished_as_idempotent(tmp_path) -> None:
+    import sys
     from xverif_loop.config import resolve_mcp_runtime_config
     from xverif_loop.logging import resolve_logger
     from xverif_loop.sessions.launchers import _run_bkill
 
-    fake_bkill = tmp_path / "fake_bkill.sh"
-    fake_bkill.write_text(
-        "#!/bin/sh\necho 'Job <999>: Job has already finished' >&2\nexit 255\n",
+    bkill_script = tmp_path / "bkill_already_finished.py"
+    bkill_script.write_text(
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        "sys.stderr.write('Job <999>: Job has already finished\\n')\n"
+        "sys.exit(255)\n",
         encoding="utf-8",
     )
-    fake_bkill.chmod(0o755)
+    bkill_script.chmod(0o755)
     env = {
         "XVERIF_MCP_BACKEND": "lsf",
-        "XVERIF_LSF_BKILL": str(fake_bkill),
+        "XVERIF_LSF_BKILL": str(bkill_script),
         "XVERIF_MCP_LOG_DIR": str(tmp_path / "logs"),
     }
     runtime = resolve_mcp_runtime_config(env)

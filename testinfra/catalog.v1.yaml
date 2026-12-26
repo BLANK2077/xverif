@@ -119,7 +119,7 @@ suites:
     domains: [coverage]
     runner: {kind: pytest, path: xcov/tests/test_cpp_parity.py}
     fixtures: [xcov.comprehensive]
-    capabilities: [child_process]
+    capabilities: [child_process, npi]
     hermetic: false
     deterministic: true
     gates: [regression, nightly]
@@ -136,8 +136,8 @@ suites:
       paths:
         - xcov/tests/test_ucapi_actions.py
         - xcov/tests/test_ucapi_legacy_port.py
-    fixtures: [xcov.comprehensive]
-    capabilities: [child_process]
+    fixtures: [xcov.comprehensive, xcov.large_summary, xcov.modinfo_complex, xcov.modinfo_edge_layouts, xcov.zero_coverable]
+    capabilities: [child_process, npi]
     hermetic: false
     deterministic: true
     gates: [regression, nightly]
@@ -150,8 +150,8 @@ suites:
     intent: [contract, semantics, lifecycle]
     domains: [coverage]
     runner: {kind: pytest, path: xcov/tests/test_cpp_capability.py}
-    fixtures: [xcov.comprehensive, xcov.zero_coverable, xcov.modinfo_edge_layouts, xcov.modinfo_complex, xcov.large_summary, xcov.functional_multi_instance, xcov.strict_policy]
-    capabilities: [child_process]
+    fixtures: [xcov.comprehensive, xcov.exclusion, xcov.zero_coverable, xcov.modinfo_edge_layouts, xcov.modinfo_complex, xcov.large_summary, xcov.functional_multi_instance, xcov.strict_policy]
+    capabilities: [child_process, npi]
     hermetic: false
     deterministic: true
     gates: [regression, nightly]
@@ -660,6 +660,7 @@ suites:
     intent: [contract, lifecycle]
     domains: [mcp, session, fake-lsf]
     runner: {kind: pytest, path: xdebug/tests/mcp/test_xdebug_mcp_e2e.py, marker: mcp_fake_lsf}
+    fixtures: [xdebug.design_uart, xdebug.ai_complex_wave, xdebug.active_driver]
     capabilities: [child_process, mcp_process, npi, fake_lsf]
     hermetic: false
     deterministic: true
@@ -672,6 +673,7 @@ suites:
     intent: [smoke, lifecycle]
     domains: [mcp, session, real-lsf]
     runner: {kind: pytest, path: xdebug/tests/mcp/test_xdebug_mcp_e2e.py, marker: mcp_real_lsf}
+    fixtures: [xdebug.design_uart, xdebug.ai_complex_wave, xdebug.active_driver]
     capabilities: [child_process, mcp_process, npi, real_lsf]
     availability: optional
     hermetic: false
@@ -1038,7 +1040,7 @@ suites:
     intent: [benchmark, contract, semantics]
     domains: [waveform, apb, axi, stream, cache]
     runner: {kind: pytest, path: xdebug/tests/benchmark/test_analysis_cache_baseline.py}
-    fixtures: [xdebug.apb_vip, xdebug.axi_vip, xdebug.stream_v1]
+    fixtures: [xdebug.ahb_vip, xdebug.apb_vip, xdebug.axi_vip, xdebug.stream_v1]
     capabilities: [child_process, npi, fsdb]
     hermetic: false
     deterministic: true

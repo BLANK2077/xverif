@@ -12,7 +12,7 @@ Resource action 的 request 由以下部分组成：
 - `target.session_id`：引用已打开的 managed session；
 - `args`：action-specific 参数；
 - `limits`：仅在该 action schema 公布时使用；
-- `output.format: xout|json`：显式覆盖默认格式。
+- 输出格式通过 CLI 标志切换（`tools/xdebug -` 默认输出 XOUT，`tools/xdebug --json -` 输出 JSON；MCP 通过 tool 参数 `format: xout|json` 选择），`xdebug.v1` 请求顶层不包含 `output` 字段。
 
 `requires:none` action/variant 禁止 `target`。例如 `expr.normalize(args.expr)` 不带
 session；`expr.normalize(args.signal)` 必须有 design resource。不要把 MCP 的顶层

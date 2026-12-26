@@ -73,14 +73,24 @@ def main() -> int:
             if output.exists() or output.is_symlink():
                 raise ValueError("--output must not already exist")
             output.parent.mkdir(parents=True, exist_ok=True)
+            file_summary = {
+                **result_summary,
+                "returned": len(rows),
+                "truncated": False,
+            }
             output.write_text(
                 json.dumps(
-                    ok("coverage_summary", {"items": rows}, result_summary),
+                    ok("coverage_summary", {"items": rows}, file_summary),
                     ensure_ascii=False, indent=2, sort_keys=True,
                 ) + "\n",
                 encoding="utf-8",
             )
-            result_summary["output"] = str(output.resolve())
+            result_summary = {
+                **result_summary,
+                "returned": 0,
+                "truncated": False,
+                "output": str(output.resolve()),
+            }
             shown = []
         print_json(ok("coverage_summary", {"items": shown}, result_summary))
         return 0

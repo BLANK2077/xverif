@@ -17,8 +17,10 @@ FIXED_SUMMARY_OPTIONS = (
     "-xml_verbose", "-format", "text", "-show", "summary",
 )
 REQUIRED_ARTIFACTS = (
-    "session.xml", "tests.txt", "dashboard.txt", "modlist.txt",
-    "groups.txt", "asserts.txt",
+    "session.xml", "tests.txt",
+)
+OPTIONAL_ARTIFACTS = (
+    "dashboard.txt", "modlist.txt", "groups.txt", "asserts.txt",
 )
 PUBLIC_METRICS = {
     "Line": "line",
@@ -130,14 +132,20 @@ def export_summary(
     """Run the one supported full64 URG summary command and publish atomically."""
 
     database = Path(vdb).resolve(strict=True)
-    report = Path(report_dir).resolve(strict=False)
-    if report.exists() or report.is_symlink():
-        raise UrgCoverageError("report_dir must not already exist")
+    raw_report = Path(report_dir)
+    if raw_report.is_symlink() or raw_report.exists():
+        raise UrgCoverageError("report_dir must not already exist or be a symlink")
+    report = raw_report.parent.resolve(strict=False) / raw_report.name
+    if report.is_symlink() or report.exists():
+        raise UrgCoverageError("report_dir must not already exist or be a symlink")
     report.parent.mkdir(parents=True, exist_ok=True)
     exclusion = None
     if elfile is not None:
-        exclusion = Path(elfile).resolve(strict=True)
-        if not exclusion.is_file() or exclusion.is_symlink():
+        raw_exclusion = Path(elfile)
+        if raw_exclusion.is_symlink():
+            raise UrgCoverageError("elfile must be a regular non-symlink file")
+        exclusion = raw_exclusion.resolve(strict=True)
+        if not exclusion.is_file():
             raise UrgCoverageError("elfile must be a regular non-symlink file")
     with tempfile.TemporaryDirectory(prefix=".x-npi-urg-", dir=report.parent) as temp:
         staging = Path(temp) / "report"
@@ -176,12 +184,19 @@ def export_summary(
 
 
 def parse_summary(report_dir: str | os.PathLike[str]) -> UrgSummary:
-    report = Path(report_dir).resolve(strict=True)
+    raw_report = Path(report_dir)
+    if raw_report.is_symlink():
+        raise UrgCoverageError("report_dir must not be a symlink")
+    report = raw_report.resolve(strict=True)
     artifacts = {name: report / name for name in REQUIRED_ARTIFACTS}
     invalid = [
         name for name, path in artifacts.items()
-        if not path.is_file() or path.is_symlink() or path.stat().st_size == 0
+        if path.is_symlink() or not path.is_file() or path.stat().st_size == 0
     ]
+    for name in OPTIONAL_ARTIFACTS:
+        path = report / name
+        if path.is_symlink() or (path.exists() and (not path.is_file() or path.stat().st_size == 0)):
+            invalid.append(name)
     if invalid:
         raise UrgCoverageError(f"fixed URG summary artifacts are invalid: {invalid}")
     tests = _parse_tests(artifacts["tests.txt"])

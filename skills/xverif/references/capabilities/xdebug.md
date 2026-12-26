@@ -48,7 +48,7 @@ canonical value 对象中区分 requested/effective format。不要用 `args.for
 换算成绝对时间：
 
 ```json
-{"action":"value.at","target":{"session_id":"case_a"},
+{"api_version":"xdebug.v1","action":"value.at","target":{"session_id":"case_a"},
  "args":{"signal":"top.u.data","time":"100ns",
          "offset":{"unit":"cycle","cycles":2,"clock":"top.u.clk","edge":"posedge"}}}
 ```

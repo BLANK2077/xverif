@@ -23,7 +23,8 @@ def _public_snippet(payload: dict, style: str) -> str:
     if style == "json":
         return "```json\n" + rendered + "\n```"
     if style == "shell":
-        return "printf '%s\\n' '" + rendered + "' | xdebug -"
+        escaped = rendered.replace("'", "'\"'\"'")
+        return "printf '%s\\n' '" + escaped + "' | xdebug -"
     raise ValueError(f"unknown public snippet format: {style}")
 
 

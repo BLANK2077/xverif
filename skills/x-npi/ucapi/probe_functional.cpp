@@ -1910,11 +1910,18 @@ void annotround(const char* vdb) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 2) {
-        std::printf("usage: probe <dumpfunc|dumpinst|dumpids|containers|strict|elread> <path>\n");
+    if (argc < 3) {
+        std::printf("usage: probe <mode> <vdb_path> [extra_arg]\n");
         return 2;
     }
     std::string mode = argv[1];
+    auto need_extra = [&]() -> bool {
+        if (argc < 4) {
+            std::printf("usage: probe %s <vdb_path> <extra_arg>\n", mode.c_str());
+            return false;
+        }
+        return true;
+    };
     if (mode == "dumpfunc") dumpfunc(argv[2]);
     else if (mode == "dumpinst") dumpinst(argv[2]);
     else if (mode == "dumpids") dumpids(argv[2]);
@@ -1923,16 +1930,16 @@ int main(int argc, char** argv) {
     else if (mode == "elread") elread(argv[2]);
     else if (mode == "funcexcl") funcexcl(argv[2]);
     else if (mode == "containerprop") containerprop(argv[2]);
-    else if (mode == "strictload") strictload(argv[2], argv[3]);
-    else if (mode == "defaultload") defaultload(argv[2], argv[3]);
-    else if (mode == "saveel") saveel(argv[2], argv[3]);
+    else if (mode == "strictload") { if (!need_extra()) return 2; strictload(argv[2], argv[3]); }
+    else if (mode == "defaultload") { if (!need_extra()) return 2; defaultload(argv[2], argv[3]); }
+    else if (mode == "saveel") { if (!need_extra()) return 2; saveel(argv[2], argv[3]); }
     else if (mode == "annot") annot(argv[2]);
-    else if (mode == "binmap") binmap(argv[2], argv[3]);
+    else if (mode == "binmap") { if (!need_extra()) return 2; binmap(argv[2], argv[3]); }
     else if (mode == "crossexcl") crossexcl(argv[2]);
-    else if (mode == "varobj") varobj(argv[2], argv[3]);
+    else if (mode == "varobj") { if (!need_extra()) return 2; varobj(argv[2], argv[3]); }
     else if (mode == "timing") timing(argv[2]);
     else if (mode == "deep") deep(argv[2]);
-    else if (mode == "unload") unload(argv[2], argv[3]);
+    else if (mode == "unload") { if (!need_extra()) return 2; unload(argv[2], argv[3]); }
     else if (mode == "restore") restore(argv[2]);
     else if (mode == "funcagg") funcagg(argv[2]);
     else if (mode == "quals") quals(argv[2]);

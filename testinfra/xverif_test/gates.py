@@ -50,7 +50,7 @@ def filter_plan(plan: ExecutionPlan, suite_ids: list[str]) -> ExecutionPlan:
 
 def changed_paths(repo_root: Path, base: str) -> tuple[str, ...]:
     result = subprocess.run(
-        ["git", "diff", "--name-only", "--diff-filter=ACMRTUXB", base, "--"],
+        ["git", "diff", "--name-only", "--diff-filter=ACDMRTUXB", base, "--"],
         cwd=repo_root,
         text=True,
         capture_output=True,

@@ -208,11 +208,9 @@ addSignal -h 18 /aw_fire
 成功时重点读：
 
 - `summary.config_path`
-- `summary.rc_path`
+- `summary.output.path`
 - `summary.group_count`
 - `summary.signal_count`
-- `summary.expr_signal_count`
-- `summary.marker_count`
 - `summary.written`
 - `summary.valid`
 - `data.validation.signals`
@@ -225,4 +223,4 @@ addSignal -h 18 /aw_fire
 - `RC_VALIDATION_FAILED`
 - `RC_WRITE_FAILED`
 
-默认不要把完整 rc 文本粘给用户。需要证明生成内容时使用 `args.output.verbose:true` 或读取生成的 rc 文件摘要；不要传旧 include 参数。
+默认不要把完整 rc 文本粘给用户。需要证明生成内容时优先读取 `data.rc_preview` 或生成的 rc 文件摘要（`summary.output.path`）；`args.output` 仅允许 `path`，不要传未知字段或旧 include 参数。

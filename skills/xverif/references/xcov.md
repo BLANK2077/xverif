@@ -39,8 +39,8 @@ C++/UCAPI 不启动 URG 子进程、不 import pynpi；显式 `urg` 路径使用
 一个 native stdio-loop 最多一个 live xcov session；需要多个 VDB session 时，由 MCP 或
 `xcov_lsf` 内部 manager 为每个 session 启动独立 loop（LSF 下即独立 `bsub -I` job）。
 
-本文件只讲原生 `xcov.v1` JSON envelope。MCP tool 参数和 MCP session 请使用
-`xverif-mcp`；SDK-free LSF 的同 envelope 入口见 `xverif-admin`。
+本文件只讲原生 `xcov.v1` JSON envelope。MCP tool 参数和 MCP session 请查看
+[MCP 入口](surfaces/mcp.md)；SDK-free LSF 的同 envelope 入口见 `xverif-admin`。
 
 显式 `urg` 后端使用固定 URG summary/text report 读取 coverage，并仅在 exclusion 时惰性
 加载 pynpi、打开 VDB；受限沙箱内 license 可能不可达。默认 `ucapi` 后端
@@ -214,7 +214,7 @@ assert export（输出目录内保留 `asserts.txt`，并生成 `assert.json`、
 - `navigation.xout` 的覆盖率是 subtree 统计；metric XOUT 的覆盖率是 self 统计，不得混用。
 - `assert.summary` 输出基础覆盖率和 attempts/real successes/without attempts；不输出
   kind/category/severity/failures/incomplete/first_match/file/line。需要完整 assertion
-  Markdown 时使用 `export.assert`。
+  缺口明细（`assert.json` / `assert.xout` 与 `asserts.txt`）时使用 `export.assert`。
 - 找不到 NPI API 支撑的 URG 字段时，不要做 fallback，不要要求 xcov 返回占位字段；应说明该字段做不到。
 
 ## 排障

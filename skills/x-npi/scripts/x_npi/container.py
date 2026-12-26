@@ -1,7 +1,9 @@
 """Standalone exact container exclusion planning for x-npi."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
+import tempfile
 from typing import Any, Dict, Iterable, List, Sequence, Tuple
 
 from .exclusion_csv import (
@@ -72,9 +74,15 @@ def write_csv_set(directory: str | Path, container_rows: Iterable[Json]) -> List
     document = ExclusionDocument("container", path, [
         ExclusionGroup("", [dict(row) for row in container_rows]),
     ])
-    temporary = root / f".{path.name}.new"
-    temporary.write_text(format_document(document), encoding="utf-8")
-    temporary.replace(path)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=root)
+    temporary = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(format_document(document))
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
     written.append(str(path))
     return written
 

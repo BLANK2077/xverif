@@ -75,33 +75,26 @@ def test_batch_result_bytes_serializes_error_and_response() -> None:
     }
 
 
-def test_execute_one_rejects_bad_json_contract_and_xout_errors(monkeypatch) -> None:
+def test_execute_one_rejects_bad_json_contract_and_xout_errors() -> None:
     import asyncio
-    from mcp.types import TextContent
 
-    async def _run_text(text: str):
-        async def _fake_call_tool(tool, args):
-            del tool, args
-            return ([TextContent(type="text", text=text)], None)
+    with pytest.raises(ValueError, match="boolean ok"):
+        server._interpret_batch_text_result('{"not_ok": 1}')
 
-        monkeypatch.setattr(server.mcp, "call_tool", _fake_call_tool)
-        return await server._execute_one("xverif_bit_convert", {"value": "bad"})
-
-    ok, err, _, resp = asyncio.run(_run_text('{"not_ok": 1}'))
-    assert ok is False
-    assert err is not None and err["code"] == "BATCH_RESULT_INVALID"
-    assert resp is None
-
-    ok, err, _, resp = asyncio.run(_run_text("@xbit.error.v1\n\ncode: PARSE_ERROR\n"))
-    assert ok is False
-    assert err is not None and err["code"] == "TOOL_RESULT_ERROR"
-    assert resp == "@xbit.error.v1\n\ncode: PARSE_ERROR\n"
+    assert server._interpret_batch_text_result("@xbit.error.v1\n\ncode: PARSE_ERROR\n") is False
+    assert (
+        server._interpret_batch_text_result(
+            "@xcov.bogus.v1\n\nerror:\n  code: SCHEMA_INVALID\n"
+        )
+        is False
+    )
 
     ok, err, _, resp = asyncio.run(
-        _run_text("@xcov.bogus.v1\n\nerror:\n  code: SCHEMA_INVALID\n")
+        server._execute_one("xverif_bit_convert", {"value": "NOT_VALID"})
     )
     assert ok is False
     assert err is not None and err["code"] == "TOOL_RESULT_ERROR"
+    assert resp is not None and "@xbit.error.v1" in resp
 
 
 def test_xsva_adapter_preserves_tool_timeout_error() -> None:

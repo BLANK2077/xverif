@@ -212,12 +212,24 @@ def _run_gate_preflight(config: pytest.Config) -> None:
     )
     unavailable: dict[str, str] = {}
     required_errors: list[str] = []
-    host_dependencies = {"npi", "mcp_process", "real_lsf", "real_slurm"}
+    host_dependencies = {
+        "npi",
+        "mcp_process",
+        "real_lsf",
+        "real_slurm",
+        "vcs",
+        "vcs_uvm",
+        "vip_ahb",
+        "vip_apb",
+        "vip_axi",
+    }
+    is_host = os.environ.get("XVERIF_TEST_EXECUTION_ENV") == "host"
     requires_host = any(
         host_dependencies & set(selected.suite.capabilities)
         for selected in plan.suites
+        if selected.required
     )
-    if requires_host and os.environ.get("XVERIF_TEST_EXECUTION_ENV") != "host":
+    if requires_host and not is_host:
         required_errors.append(
             "selected suites require XVERIF_TEST_EXECUTION_ENV=host"
         )
@@ -228,6 +240,12 @@ def _run_gate_preflight(config: pytest.Config) -> None:
             for name in selected.suite.capabilities
             if not capabilities[name].available
         ]
+        if (
+            not selected.required
+            and not is_host
+            and (host_dependencies & set(selected.suite.capabilities))
+        ):
+            reasons.append("requires XVERIF_TEST_EXECUTION_ENV=host")
         for fixture_id in selected.suite.fixtures:
             try:
                 store.resolve(fixture_id)
@@ -374,12 +392,21 @@ def pytest_cmdline_main(config: pytest.Config) -> int | None:
                 return pytest.ExitCode.OK
             if operation == "rerun-failed":
                 report_path = Path(config.getoption("xverif_rerun_failed")).resolve()
-                payload = json.loads(report_path.read_text(encoding="utf-8"))
+                try:
+                    payload = json.loads(report_path.read_text(encoding="utf-8"))
+                    if not isinstance(payload, dict) or not isinstance(payload.get("gate"), str):
+                        raise ValueError("report must be a JSON object with string 'gate'")
+                except (OSError, json.JSONDecodeError, ValueError) as exc:
+                    raise pytest.UsageError(
+                        f"cannot read rerun-failed report {report_path}: {exc}"
+                    ) from exc
                 suites = sorted(
                     {
                         item["suite_id"]
                         for item in payload.get("items", [])
-                        if item.get("outcome") == "failed" and item.get("suite_id") != "unmapped"
+                        if isinstance(item, dict)
+                        and item.get("outcome") == "failed"
+                        and item.get("suite_id") != "unmapped"
                     }
                 )
                 if not suites:
@@ -409,7 +436,7 @@ def xverif_fixture(xverif_fixture_store: FixtureStore) -> Any:
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(
-    config: pytest.Config, items: list[pytest.Item]
+    session: pytest.Session, config: pytest.Config, items: list[pytest.Item]
 ) -> None:
     catalog: Catalog = config._xverif_catalog  # type: ignore[attr-defined]
     plan: ExecutionPlan = config._xverif_plan  # type: ignore[attr-defined]
@@ -428,10 +455,11 @@ def pytest_collection_modifyitems(
     unmapped: list[str] = []
     for item in items:
         owners = catalog.owners_for_path(Path(str(item.path)), repo_root)
+        markers = {marker.name for marker in item.iter_markers()}
         if len(owners) == 1:
-            suite = owners[0]
+            required_marker = owners[0].pytest_marker()
+            suite = owners[0] if (not required_marker or required_marker in markers) else None
         else:
-            markers = {marker.name for marker in item.iter_markers()}
             matched = [suite for suite in owners if suite.pytest_marker() in markers]
             suite = matched[0] if len(matched) == 1 else None
         if suite is None:
@@ -452,11 +480,8 @@ def pytest_collection_modifyitems(
             + "\n  ".join(sorted(unmapped))
         )
     if selected_commands:
-        if not items:
-            raise pytest.UsageError("cannot attach external suite items without a pytest session")
-        parent = items[0].session
         for suite in selected_commands:
-            external = ExternalSuiteItem.from_suite(parent, suite)
+            external = ExternalSuiteItem.from_suite(session, suite)
             if suite.id in unavailable:
                 external.add_marker(pytest.mark.skip(reason=unavailable[suite.id]))
             apply_xdist_resource_group(external, suite)
@@ -506,6 +531,7 @@ def pytest_xdist_node_collection_finished(node: Any, ids: list[str]) -> None:
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    global _RESULT_MANAGER, _ENGINE_GUARD, _PROGRESS_REPORTER
     if _ENGINE_GUARD is not None and not hasattr(session.config, "workerinput"):
         survivors = _ENGINE_GUARD.cleanup()
         if survivors:
@@ -516,19 +542,28 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
             outcome="passed" if int(session.exitstatus) == 0 else "failed"
         )
     if _RESULT_MANAGER is not None and not hasattr(session.config, "workerinput"):
+        session.config._xverif_result_run_dir = _RESULT_MANAGER.run_dir  # type: ignore[attr-defined]
         _RESULT_MANAGER.finish(int(session.exitstatus))
+    if not hasattr(session.config, "workerinput"):
+        _RESULT_MANAGER = None
+        _ENGINE_GUARD = None
+        _PROGRESS_REPORTER = None
+        _ITEM_OUTCOMES.clear()
 
 
 def pytest_terminal_summary(
     terminalreporter: Any, exitstatus: int, config: pytest.Config
 ) -> None:
-    if _RESULT_MANAGER is not None and not hasattr(config, "workerinput"):
+    run_dir: Path | None = getattr(config, "_xverif_result_run_dir", None)
+    if run_dir is None and _RESULT_MANAGER is not None:
+        run_dir = _RESULT_MANAGER.run_dir
+    if run_dir is not None and not hasattr(config, "workerinput"):
         terminalreporter.write_line(
             "xverif results: "
-            + _RESULT_MANAGER.run_dir.relative_to(_repo_root(config)).as_posix()
+            + run_dir.relative_to(_repo_root(config)).as_posix()
         )
         timing = json.loads(
-            (_RESULT_MANAGER.run_dir / "timing.json").read_text(encoding="utf-8")
+            (run_dir / "timing.json").read_text(encoding="utf-8")
         )
         terminalreporter.write_line(
             f"xverif wall time: {timing['duration_sec']:.1f}s; "

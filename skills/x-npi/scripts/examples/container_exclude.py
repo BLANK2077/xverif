@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,6 +13,7 @@ sys.path.insert(0, str(ROOT))
 
 from x_npi.container import plan_container_records, write_csv_set
 from x_npi.coverage import close_covdb, compile_csv_to_el, merged_test_handle, open_covdb
+from x_npi.exclusion_csv import FILE_NAMES, KINDS
 from x_npi.jsonio import error, ok, print_json
 from x_npi.runtime import json_stdout_quarantine, pynpi_lifecycle
 from x_npi.urg import export_summary, parse_summary
@@ -59,16 +62,26 @@ def main() -> int:
                 covergroups=args.covergroup, coverpoints=args.coverpoint,
                 crosses=args.cross, reason=args.reason,
             )
-            csv_paths = write_csv_set(args.csv_directory, records)
-            with pynpi_lifecycle([sys.argv[0]]):
-                db = open_covdb(args.vdb, strict=args.strict)
-                try:
-                    published = compile_csv_to_el(
-                        db, merged_test_handle(db),
-                        args.csv_directory, args.output_directory,
-                    )
-                finally:
-                    close_covdb(db)
+            csv_root = Path(args.csv_directory).resolve()
+            csv_root.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix=".x-npi-container-csv-", dir=csv_root.parent) as stage_tmp:
+                staged_csv = Path(stage_tmp) / "csv"
+                staged_csv.mkdir()
+                for kind in KINDS[:3]:
+                    existing = csv_root / FILE_NAMES[kind]
+                    if existing.is_file() and not existing.is_symlink():
+                        shutil.copy2(existing, staged_csv / FILE_NAMES[kind])
+                write_csv_set(staged_csv, records)
+                with pynpi_lifecycle([sys.argv[0]]):
+                    db = open_covdb(args.vdb, strict=args.strict)
+                    try:
+                        published = compile_csv_to_el(
+                            db, merged_test_handle(db),
+                            staged_csv, args.output_directory,
+                        )
+                    finally:
+                        close_covdb(db)
+            csv_paths = write_csv_set(csv_root, records)
             print_json(ok("container_exclude", {"items": published}, {
                 "requested_exact_target_count": len(records),
                 "csv_paths": csv_paths,

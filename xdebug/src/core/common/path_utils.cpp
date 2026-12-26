@@ -2,9 +2,10 @@
 
 #include "common/env_config.h"
 
+#include <cerrno>
+#include <cstdio>
 #include <iomanip>
 #include <sstream>
-#include <cerrno>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -46,10 +47,10 @@ std::string short_socket_path(const std::string& nominal_path) {
     const std::string preferred = build(temporary_dir());
     if (preferred.size() < 104) return preferred;
     // XVERIF_TEST_TMPDIR or a deep workspace can itself exceed sun_path; fall
-    // back to a user-owned 0700 subdirectory under /tmp so the generated
+    // back to a user-owned 0700 subdirectory under P_tmpdir so the generated
     // socket path remains both bindable and isolated from other local users.
     std::ostringstream private_dir;
-    private_dir << "/tmp/xdebug-" << uid;
+    private_dir << P_tmpdir << "/xdebug-" << uid;
     const std::string fallback_dir = private_dir.str();
     if (ensure_private_tmp_socket_dir(fallback_dir)) {
         std::ostringstream sock;

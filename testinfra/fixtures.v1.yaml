@@ -303,7 +303,8 @@ fixtures:
   - id: xdebug.stream_differential_tool
     build_capabilities: [make, gxx, npi]
     source_dir: xdebug
-    inputs: [Makefile, help.txt, "specs/actions/actions.yaml", "src/**/*", "tests/stream_differential/**/*.cpp", "tests/stream_differential/**/*.h", "third_party/**/*", "tools/sync_action_metadata.py", "tools/sync_help_text.py"]
+    inputs: [Makefile, help.txt, "specs/actions/actions.yaml", "src/**/*", "tests/stream_differential/**/*.cpp", "tests/stream_differential/**/*.h", "third_party/**/*", "tools/check_npi_toolchain.py", "tools/sync_action_metadata.py", "tools/sync_help_text.py"]
+    extra_inputs: ["mk/*.mk"]
     builder:
       argv: [make, stream-differential-test-dist, "STREAM_DIFFERENTIAL_DIST={resources}/out"]
       cwd: "{source}"
@@ -378,7 +379,7 @@ fixtures:
       - {name: simulation_log, path: out/regression/test/apb_vip_test/sim.log, kind: file, min_bytes: 1}
     probes:
       - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --xdebug, "{repo}/tools/xdebug", --fsdb-glob, out/regression/test/apb_vip_test/waves.fsdb, --daidir-glob, out/regression/build/simv.daidir, --text-glob, out/regression/test/apb_vip_test/sim.log, --uvm-zero]
-    tool_env: [VERDI_HOME]
+    tool_env: [VCS_HOME, VERDI_HOME, DESIGNWARE_HOME, SVT_AMBA_VIP_HOME, SVT_COMMON_HOME]
 
   - id: xdebug.apb_xamba_vip
     build_capabilities: [make, vcs, npi]
@@ -432,7 +433,7 @@ fixtures:
       - {name: vf_oracle, path: out/regression/test/axi_vf_switch/axi_handshake.jsonl, kind: file, min_bytes: 1}
     probes:
       - argv: [python3, "{repo}/testinfra/leaf/probe_fixture.py", --resources, "{resources}", --xdebug, "{repo}/tools/xdebug", --fsdb-glob, out/regression/test/axi_multi_id_test/waves.fsdb, --daidir-glob, out/regression/build/simv.daidir, --text-glob, out/regression/test/axi_multi_id_test/sim.log, --uvm-zero]
-    tool_env: [VERDI_HOME]
+    tool_env: [VCS_HOME, VERDI_HOME, DESIGNWARE_HOME, SVT_AMBA_VIP_HOME, SVT_COMMON_HOME]
 
   - id: xdebug.axi_xamba_vip
     build_capabilities: [make, vcs, npi]
@@ -504,6 +505,7 @@ fixtures:
     build_capabilities: [make, gxx, npi]
     source_dir: xdebug/tests/active_trace_chain
     inputs: [Makefile, chain_test.cpp, chain_test.h]
+    extra_inputs: ["mk/*.mk", "xdebug/src/core/npi/compat.h", "xdebug/src/core/common/unique_resource.h"]
     builder:
       argv: [make, chain_test, "BUILD={resources}/build"]
       cwd: "{source}"
@@ -563,7 +565,7 @@ fixtures:
     build_capabilities: [child_process, make, vcs, npi]
     source_dir: xdebug/tests/active_trace_chain/phase4
     inputs: ["**/*.sv", "**/*.tcl"]
-    extra_inputs: [testinfra/leaf/prepare_active_trace.py]
+    extra_inputs: [testinfra/leaf/prepare_active_trace.py, xdebug/tests/active_trace_chain/composite/chain_dut.sv]
     builder:
       argv: [python3, "{repo}/testinfra/leaf/prepare_active_trace.py", --group, phase4, --source, "{repo}/xdebug/tests/active_trace_chain", --resources, "{resources}"]
       timeout_sec: 7200

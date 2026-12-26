@@ -351,3 +351,56 @@ def test_vip_waveform_fixtures_are_self_authored() -> None:
         manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
         assert "environment_reference" not in manifest, source_dir
         assert "setup_reference" not in manifest, source_dir
+
+
+def test_affected_fixture_ids_covers_every_source_and_registry_file() -> None:
+    registry = FixtureRegistry.load(
+        ROOT / "testinfra/fixtures.v1.yaml",
+        ROOT / "testinfra/schemas/fixtures.v1.schema.json",
+    )
+    store = FixtureStore(ROOT, registry)
+    all_ids = tuple(spec.id for spec in registry.fixtures)
+    assert store.affected_fixture_ids(["testinfra/fixtures.v1.yaml"]) == all_ids
+    assert store.affected_fixture_ids(["testinfra/xverif_test/interpreters.py"]) == all_ids
+
+    missed: list[tuple[str, str]] = []
+    for spec in registry.fixtures:
+        for path in store._source_files(spec):
+            rel = path.relative_to(ROOT).as_posix()
+            if spec.id not in store.affected_fixture_ids([rel]):
+                missed.append((spec.id, rel))
+    assert missed == []
+
+
+def test_prepare_reclaims_dead_pid_claim_and_wraps_builder_timeout(tmp_path: Path) -> None:
+    import pytest
+    from testinfra.xverif_test.fixtures import FixtureError
+
+    store, spec = make_store(tmp_path)
+    claim = store.root / spec.id / ".prepare.claim"
+    claim.mkdir(parents=True)
+    (claim / "owner.json").write_text(
+        json.dumps({"pid": 99999999, "token": "dead-owner"}),
+        encoding="utf-8",
+    )
+    resources = store.prepare(spec.id)
+    assert (resources / "out.txt").read_text(encoding="utf-8") == "ok"
+
+    slow_spec = FixtureSpec(
+        id="demo.timeout",
+        source_dir="fixture",
+        inputs=("*.sv",),
+        extra_inputs=(),
+        builder={
+            "argv": ["python3", "-c", "import time; time.sleep(30)"],
+            "timeout_sec": 1,
+        },
+        outputs=(FixtureOutput("text", "out.txt", "file", 1),),
+        tool_env=(),
+        build_capabilities=(),
+    )
+    slow_store = FixtureStore(
+        tmp_path, FixtureRegistry("xverif-fixture-registry.v1", (slow_spec,))
+    )
+    with pytest.raises(FixtureError, match="timed out"):
+        slow_store.prepare(slow_spec.id)

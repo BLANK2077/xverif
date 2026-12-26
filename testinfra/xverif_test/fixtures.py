@@ -5,12 +5,14 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
+import uuid
 import fnmatch
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Iterable
 
 import jsonschema
@@ -174,11 +176,25 @@ class FixtureStore:
                 return target / "resources"
 
         claim = fixture_root / ".prepare.claim"
+        claim_token = f"{os.getpid()}-{time.time_ns()}-{uuid.uuid4().hex}"
         notify("claim")
         deadline = time.monotonic() + 3600.0
         while True:
             try:
                 claim.mkdir(mode=0o700)
+                owner_tmp = claim / f".owner.{os.getpid()}.{time.time_ns()}.tmp"
+                owner_tmp.write_text(
+                    json.dumps(
+                        {
+                            "pid": os.getpid(),
+                            "token": claim_token,
+                            "created_at_unix_ns": time.time_ns(),
+                        },
+                        sort_keys=True,
+                    ) + "\n",
+                    encoding="utf-8",
+                )
+                os.replace(owner_tmp, claim / "owner.json")
                 break
             except FileExistsError:
                 if not rebuild:
@@ -189,18 +205,16 @@ class FixtureStore:
                         return target / "resources"
                     except FixtureError:
                         pass
-                try:
-                    stale = time.time() - claim.stat().st_mtime > 24 * 60 * 60
-                except FileNotFoundError:
-                    continue
-                if stale:
+                if _is_claim_stale(claim):
                     stale_claim = fixture_root / (
                         f".prepare.claim.stale-{time.time_ns()}-{os.getpid()}"
                     )
                     try:
                         os.replace(claim, stale_claim)
-                    except FileNotFoundError:
+                    except OSError:
                         pass
+                    else:
+                        shutil.rmtree(stale_claim, ignore_errors=True)
                     continue
                 if time.monotonic() >= deadline:
                     raise FixtureError(
@@ -209,13 +223,6 @@ class FixtureStore:
                 time.sleep(0.1)
 
         try:
-            (claim / "owner.json").write_text(
-                json.dumps(
-                    {"pid": os.getpid(), "created_at_unix_ns": time.time_ns()},
-                    sort_keys=True,
-                ) + "\n",
-                encoding="utf-8",
-            )
             if not rebuild:
                 try:
                     target = self._published_target(spec, fingerprint)
@@ -266,30 +273,71 @@ class FixtureStore:
                 shutil.rmtree(staging, ignore_errors=True)
                 raise
         finally:
-            shutil.rmtree(claim, ignore_errors=True)
+            if _claim_owned_by(claim, claim_token):
+                shutil.rmtree(claim, ignore_errors=True)
 
     def clean(self) -> None:
         if self.root.exists():
             shutil.rmtree(self.root)
 
     def affected_fixture_ids(self, changed: Iterable[str]) -> tuple[str, ...]:
-        paths = tuple(changed)
-        if any(path.startswith("testinfra/xverif_test/fixtures") for path in paths):
+        paths = tuple(PurePosixPath(str(path).replace("\\", "/")).as_posix() for path in changed)
+        global_triggers = {
+            "testinfra/fixtures.v1.yaml",
+            "testinfra/schemas/fixtures.v1.schema.json",
+            "testinfra/xverif_test/interpreters.py",
+        }
+        if any(
+            path.startswith("testinfra/xverif_test/fixtures") or path in global_triggers
+            for path in paths
+        ):
             return tuple(spec.id for spec in self.registry.fixtures)
+        changed_set = set(paths)
         affected: list[str] = []
         for spec in self.registry.fixtures:
+            probe_rel = self._probe_script_paths(spec)
+            if changed_set & probe_rel:
+                affected.append(spec.id)
+                continue
             prefix = spec.source_dir.rstrip("/") + "/"
             for path in paths:
-                if any(fnmatch.fnmatch(path, pattern) for pattern in spec.extra_inputs):
+                if any(_glob_matches(path, pattern) for pattern in spec.extra_inputs):
                     affected.append(spec.id)
                     break
                 if not path.startswith(prefix):
                     continue
                 relative = path[len(prefix):]
-                if any(fnmatch.fnmatch(relative, pattern) for pattern in spec.inputs):
+                if any(_glob_matches(relative, pattern) for pattern in spec.inputs):
                     affected.append(spec.id)
                     break
         return tuple(affected)
+
+    def _probe_script_paths(self, spec: FixtureSpec) -> set[str]:
+        results: set[str] = set()
+        values = {
+            "repo": str(self.repo_root),
+            "source": str((self.repo_root / spec.source_dir).resolve()),
+        }
+        for probe in spec.probes:
+            for value in probe.get("argv", []):
+                raw = str(value)
+                candidate = (
+                    raw.replace("{repo}/", "")
+                    if "{repo}/" in raw
+                    else raw.replace("{source}/", spec.source_dir.rstrip("/") + "/")
+                )
+                if candidate == raw and (
+                    raw.startswith("/") or raw.startswith("-") or "{" in raw
+                ):
+                    continue
+                if "{" in candidate:
+                    try:
+                        expanded = Path(raw.format(**values)).resolve()
+                        candidate = expanded.relative_to(self.repo_root).as_posix()
+                    except (KeyError, ValueError):
+                        continue
+                results.add(PurePosixPath(candidate.replace("\\", "/")).as_posix())
+        return results
 
     def _source_files(self, spec: FixtureSpec) -> tuple[Path, ...]:
         files: set[Path] = set()
@@ -302,12 +350,10 @@ class FixtureStore:
             for path in self.repo_root.glob(pattern):
                 if path.is_file():
                     files.add(path.resolve())
-        for probe in spec.probes:
-            for value in probe.get("argv", []):
-                candidate = str(value).replace("{repo}/", "")
-                path = self.repo_root / candidate
-                if path.is_file():
-                    files.add(path.resolve())
+        for candidate in self._probe_script_paths(spec):
+            path = self.repo_root / candidate
+            if path.is_file():
+                files.add(path.resolve())
         return tuple(sorted(files))
 
     def _run_builder(self, spec: FixtureSpec, staging: Path) -> None:
@@ -324,21 +370,19 @@ class FixtureStore:
         cwd = Path(str(spec.builder.get("cwd", "{repo}")).format(**values))
         env = self.effective_builder_env(spec)
         log_path = staging / "builder.log"
-        with log_path.open("w", encoding="utf-8") as log:
-            result = subprocess.run(
-                argv,
-                cwd=cwd,
-                env=env,
-                text=True,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                timeout=int(spec.builder.get("timeout_sec", 1200)),
-                check=False,
-            )
-        if result.returncode != 0:
+        timeout_sec = int(spec.builder.get("timeout_sec", 1200))
+        rc = _run_logged_subprocess(
+            argv,
+            cwd=cwd,
+            env=env,
+            log_path=log_path,
+            timeout_sec=timeout_sec,
+            label=f"fixture builder for {spec.id}",
+        )
+        if rc != 0:
             tail = log_path.read_text(encoding="utf-8", errors="replace")[-4000:]
             raise FixtureError(
-                f"fixture builder failed for {spec.id}: rc={result.returncode}\n{tail}"
+                f"fixture builder failed for {spec.id}: rc={rc}\n{tail}"
             )
 
     def _run_probes(
@@ -367,21 +411,19 @@ class FixtureStore:
             for key, value in probe.get("env", {}).items():
                 env[str(key)] = str(value).format(**values)
             log_path = staging / f"probe-{index}.log"
-            with log_path.open("w", encoding="utf-8") as log:
-                result = subprocess.run(
-                    argv,
-                    cwd=cwd,
-                    env=env,
-                    text=True,
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
-                    timeout=int(probe.get("timeout_sec", 1200)),
-                    check=False,
-                )
-            if result.returncode != 0:
+            timeout_sec = int(probe.get("timeout_sec", 1200))
+            rc = _run_logged_subprocess(
+                argv,
+                cwd=cwd,
+                env=env,
+                log_path=log_path,
+                timeout_sec=timeout_sec,
+                label=f"fixture semantic probe {index + 1} for {spec.id}",
+            )
+            if rc != 0:
                 tail = log_path.read_text(encoding="utf-8", errors="replace")[-4000:]
                 raise FixtureError(
-                    f"fixture semantic probe failed for {spec.id}: rc={result.returncode}\n{tail}"
+                    f"fixture semantic probe failed for {spec.id}: rc={rc}\n{tail}"
                 )
 
     def _validate_published(self, spec: FixtureSpec, target: Path, fingerprint: str) -> None:
@@ -447,6 +489,138 @@ class FixtureStore:
             os.replace(temporary, fixture_root / "current.json")
         finally:
             temporary.unlink(missing_ok=True)
+
+
+def _glob_matches(rel_path: str, pattern: str) -> bool:
+    path_parts = PurePosixPath(rel_path).parts
+    pat_parts = PurePosixPath(pattern).parts
+
+    def _match(pi: int, qi: int) -> bool:
+        while qi < len(pat_parts):
+            token = pat_parts[qi]
+            if token == "**":
+                while qi + 1 < len(pat_parts) and pat_parts[qi + 1] == "**":
+                    qi += 1
+                if qi + 1 == len(pat_parts):
+                    return True
+                for skip in range(pi, len(path_parts) + 1):
+                    if _match(skip, qi + 1):
+                        return True
+                return False
+            if pi >= len(path_parts) or not fnmatch.fnmatchcase(path_parts[pi], token):
+                return False
+            pi += 1
+            qi += 1
+        return pi == len(path_parts)
+
+    return _match(0, 0)
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _is_claim_stale(claim: Path) -> bool:
+    owner_path = claim / "owner.json"
+    try:
+        owner = json.loads(owner_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        try:
+            return time.time() - claim.stat().st_mtime > 10.0
+        except FileNotFoundError:
+            return False
+    except (OSError, json.JSONDecodeError):
+        try:
+            return time.time() - claim.stat().st_mtime > 10.0
+        except FileNotFoundError:
+            return False
+    pid = owner.get("pid")
+    if isinstance(pid, int) and not isinstance(pid, bool):
+        return not _pid_alive(pid)
+    try:
+        return time.time() - claim.stat().st_mtime > 24 * 60 * 60
+    except FileNotFoundError:
+        return False
+
+
+def _claim_owned_by(claim: Path, token: str) -> bool:
+    try:
+        owner = json.loads((claim / "owner.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    return owner.get("token") == token
+
+
+def _terminate_process_group(proc: subprocess.Popen[str]) -> None:
+    if proc.poll() is not None:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except OSError:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+    try:
+        proc.wait(timeout=5.0)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+    try:
+        proc.wait(timeout=5.0)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def _run_logged_subprocess(
+    argv: list[str],
+    *,
+    cwd: Path,
+    env: dict[str, str],
+    log_path: Path,
+    timeout_sec: int,
+    label: str,
+) -> int:
+    with log_path.open("w", encoding="utf-8") as log:
+        proc = subprocess.Popen(
+            argv,
+            cwd=cwd,
+            env=env,
+            text=True,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        try:
+            return proc.wait(timeout=timeout_sec)
+        except subprocess.TimeoutExpired as exc:
+            _terminate_process_group(proc)
+            tail = ""
+            try:
+                tail = log_path.read_text(encoding="utf-8", errors="replace")[-4000:]
+            except OSError:
+                pass
+            raise FixtureError(f"{label} timed out after {timeout_sec}s\n{tail}") from exc
+        except BaseException:
+            _terminate_process_group(proc)
+            raise
 
 
 def _compatibility_identity(value: str) -> str:

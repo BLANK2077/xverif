@@ -513,17 +513,7 @@ async def _execute_one(
                 int((time.monotonic() - t0) * 1000),
                 None,
             )
-        try:
-            payload = strict_json_loads(text)
-        except json.JSONDecodeError:
-            validate_xout_text(text)
-            ok = not _is_xout_error_text(text)
-        else:
-            if type(payload) is not dict:
-                raise ValueError("JSON MCP result must be an object")
-            ok = payload.get("ok")
-            if type(ok) is not bool:
-                raise ValueError("JSON MCP result requires boolean ok")
+        ok = _interpret_batch_text_result(text)
         return (
             ok,
             None if ok else _batch_error("TOOL_RESULT_ERROR", "MCP tool returned ok=false"),
@@ -541,6 +531,20 @@ async def _execute_one(
             int((time.monotonic() - t0) * 1000),
             None,
         )
+
+
+def _interpret_batch_text_result(text: str) -> bool:
+    try:
+        payload = strict_json_loads(text)
+    except json.JSONDecodeError:
+        validate_xout_text(text)
+        return not _is_xout_error_text(text)
+    if type(payload) is not dict:
+        raise ValueError("JSON MCP result must be an object")
+    ok = payload.get("ok")
+    if type(ok) is not bool:
+        raise ValueError("JSON MCP result requires boolean ok")
+    return ok
 
 
 def _is_xout_error_text(text: str) -> bool:

@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from collections import Counter, deque
 from dataclasses import dataclass
+import re
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, Sequence
+
+_TIME_STRING_RE = re.compile(
+    r"^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*([A-Za-z]+)\s*$"
+)
 
 
 Json = Dict[str, Any]
@@ -47,18 +52,11 @@ def close_fsdb(file_handle: Any) -> None:
 def time_in(file_handle: Any, value: float | int | str, unit: str | None = None) -> int:
     waveform = _waveform()
     if isinstance(value, str):
-        stripped = value.strip()
-        number = ""
-        suffix = ""
-        for ch in stripped:
-            if ch.isdigit() or ch in ".+-":
-                number += ch
-            else:
-                suffix += ch
-        if not number or not suffix:
+        match = _TIME_STRING_RE.match(value)
+        if not match:
             raise ValueError(f"time string must include number and unit: {value}")
-        value = float(number)
-        unit = suffix
+        value = float(match.group(1))
+        unit = match.group(2)
     unit = unit or "ps"
     out = waveform.convert_time_in(file_handle, value, unit)
     if out is None:
@@ -243,7 +241,15 @@ class EdgeSampleScan(Iterable[Json]):
     def _iter_negedge_bulk(self) -> Iterator[Json]:
         waveform = _waveform()
         fmt = waveform.VctFormat_e.BinStrVal
+        min_time = int(self.file_handle.min_time())
         prev: str | None = None
+        if self.begin > min_time:
+            initial = waveform.sig_vec_value_at(
+                self.file_handle, [self.clock], self.begin - 1, fmt
+            )
+            if initial is None or len(initial) != 1:
+                raise RuntimeError("failed to read initial clock value for negedge sampling")
+            prev = str(initial[0])
         for item in iter_signal_changes(self.file_handle, self.clock, self.begin, self.end, fmt):
             cur = str(item["value"])
             if prev == "1" and cur == "0":
