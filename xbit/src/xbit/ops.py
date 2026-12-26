@@ -65,11 +65,20 @@ def concat(values: list[BitVector]) -> BitVector:
     return BitVector(width, value, state=state, x_mask=x_mask, z_mask=z_mask)
 
 
+_MAX_REPEAT_WIDTH = 1_048_576
+
+
 def repeat(count: int, value: BitVector) -> BitVector:
     if count < 0:
         raise EvalError("repeat count must be non-negative", count=count)
     if count == 0:
         raise EvalError("repeat count must be positive", count=count)
+    total_width = count * value.width
+    if total_width > _MAX_REPEAT_WIDTH:
+        raise WidthError(
+            "repeat result width exceeds maximum allowed width",
+            width=total_width,
+        )
     return concat([value] * count)
 
 
@@ -117,7 +126,8 @@ def align(value: BitVector, to: int) -> BitVector:
     if to <= 0:
         raise WidthError("alignment must be positive", to=to)
     aligned = ((value.value + to - 1) // to) * to
-    width = max(value.width, aligned.bit_length() or 1)
+    min_width = (aligned.bit_length() + 1) if value.signed else (aligned.bit_length() or 1)
+    width = max(value.width, min_width)
     return BitVector(width, aligned, signed=value.signed)
 
 
@@ -178,8 +188,9 @@ def binary_arithmetic(op: str, a: BitVector, b: BitVector) -> BitVector:
 
 def binary_bitwise(op: str, a: BitVector, b: BitVector) -> BitVector:
     width = common_width(a, b)
-    aa = a.resize(width)
-    bb = b.resize(width)
+    signed = a.signed and b.signed
+    aa = a.resize(width, signed_extend=signed, signed=signed)
+    bb = b.resize(width, signed_extend=signed, signed=signed)
     state = "4state" if aa.state == "4state" or bb.state == "4state" else "2state"
     if aa.unknown_mask or bb.unknown_mask:
         aa.require_known(op)
@@ -192,7 +203,7 @@ def binary_bitwise(op: str, a: BitVector, b: BitVector) -> BitVector:
         value = aa.value ^ bb.value
     else:
         raise EvalError("unsupported bitwise operator", op=op)
-    return BitVector(width, value, signed=False, state=state)
+    return BitVector(width, value, signed=signed, state=state)
 
 
 def compare(op: str, a: BitVector, b: BitVector) -> BitVector:
@@ -216,12 +227,19 @@ def shift(op: str, a: BitVector, b: BitVector) -> BitVector:
     a.require_known(op)
     b.require_known(op)
     amount = b.value
-    mask_value = (1 << a.width) - 1
     if op in {"<<", "<<<"}:
+        if amount >= a.width:
+            return BitVector(a.width, 0, signed=a.signed)
+        mask_value = (1 << a.width) - 1
         return BitVector(a.width, (a.value << amount) & mask_value, signed=a.signed)
     if op == ">>":
+        if amount >= a.width:
+            return BitVector(a.width, 0, signed=a.signed)
         return BitVector(a.width, a.value >> amount, signed=a.signed)
     if op == ">>>":
+        if amount >= a.width:
+            fill = ((1 << a.width) - 1) if (a.signed and (a.signed_value or 0) < 0) else 0
+            return BitVector(a.width, fill, signed=a.signed)
         signed_val = a.signed_value if a.signed else a.value
         assert signed_val is not None
         return BitVector(a.width, signed_val >> amount, signed=a.signed)

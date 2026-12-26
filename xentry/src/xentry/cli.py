@@ -29,7 +29,7 @@ def load_request_arg(arg: str) -> dict:
         try:
             with open(arg, "r", encoding="utf-8") as source:
                 text = source.read()
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             raise JsonError(f"cannot read JSON request file: {arg}: {exc}") from exc
     try:
         request = json.loads(text)

@@ -3,7 +3,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .bitvector import BitVector
-from .errors import EvalError, ParseError, UnknownVariable
+from .errors import (
+    DivisionByZero,
+    EvalError,
+    FourStateUnsupported,
+    ParseError,
+    UnknownVariable,
+    WidthError,
+)
 from .literal import parse_value
 from .ops import (
     binary_arithmetic,
@@ -75,6 +82,12 @@ def tokenize(expr: str) -> list[Token]:
             continue
         if ch == "'":
             i += 1
+            if i < len(expr) and expr[i] in "sS":
+                i += 1
+            if i < len(expr) and expr[i] in "bBoOdDhH":
+                i += 1
+                if i < len(expr) and expr[i] in "+-":
+                    i += 1
             while i < len(expr) and (expr[i].isalnum() or expr[i] in "_?"):
                 i += 1
             tokens.append(Token("number", expr[start:i], start))
@@ -124,9 +137,8 @@ class Parser:
             raise ParseError("trailing token in expression", token=tok.text, pos=tok.pos)
         return value
 
-    def parse_expr(self, min_prec: int) -> BitVector:
-        left = self.parse_prefix()
-        left = self.parse_postfix(left)
+    def parse_expr(self, min_prec: int, *, evaluate: bool = True) -> BitVector:
+        left = self.parse_prefix(evaluate=evaluate)
         while True:
             tok = self.peek()
             if tok.text == "?":
@@ -134,70 +146,122 @@ class Parser:
                 if prec < min_prec:
                     break
                 self.pop()
-                then_value = self.parse_expr(0)
-                self.expect(":")
-                else_value = self.parse_expr(prec)
+                if not evaluate:
+                    self.parse_expr(0, evaluate=False)
+                    self.expect(":")
+                    self.parse_expr(prec, evaluate=False)
+                    left = BitVector.bool(False)
+                    continue
+                cond = left.truthy()
+                if cond:
+                    then_value = self.parse_expr(0, evaluate=True)
+                    self.expect(":")
+                    else_pos = self.pos
+                    try:
+                        else_value = self.parse_expr(prec, evaluate=True)
+                    except (DivisionByZero, WidthError, FourStateUnsupported, EvalError):
+                        self.pos = else_pos
+                        self.parse_expr(prec, evaluate=False)
+                        left = then_value
+                        continue
+                else:
+                    then_pos = self.pos
+                    then_value: BitVector | None = None
+                    try:
+                        then_value = self.parse_expr(0, evaluate=True)
+                    except (DivisionByZero, WidthError, FourStateUnsupported, EvalError):
+                        self.pos = then_pos
+                        self.parse_expr(0, evaluate=False)
+                    self.expect(":")
+                    else_value = self.parse_expr(prec, evaluate=True)
+                    if then_value is None:
+                        left = else_value
+                        continue
                 # The two branches are unified to the wider width before the condition selects one
                 # (IEEE 1800-2017 11.4.11 and 11.6): `1'b1 ? 4'hf : 8'h0f` is 8 bits wide, not 4.
                 width = max(then_value.width, else_value.width)
                 both_signed = then_value.signed and else_value.signed
                 then_value = then_value.resize(width, signed_extend=both_signed, signed=both_signed)
                 else_value = else_value.resize(width, signed_extend=both_signed, signed=both_signed)
-                left = then_value if left.truthy() else else_value
+                left = then_value if cond else else_value
                 continue
             prec = self.precedence(tok.text)
             if prec < min_prec:
                 break
             op = self.pop().text
-            right = self.parse_expr(prec + 1)
+            if not evaluate:
+                self.parse_expr(prec + 1, evaluate=False)
+                left = BitVector.bool(False)
+                continue
+            if op == "&&" and not left.truthy():
+                self.parse_expr(prec + 1, evaluate=False)
+                left = BitVector.bool(False)
+                continue
+            if op == "||" and left.truthy():
+                self.parse_expr(prec + 1, evaluate=False)
+                left = BitVector.bool(True)
+                continue
+            right = self.parse_expr(prec + 1, evaluate=True)
             left = self.apply_binary(op, left, right)
         return left
 
-    def parse_prefix(self) -> BitVector:
+    def parse_prefix(self, *, evaluate: bool = True) -> BitVector:
         tok = self.peek()
         if tok.text in {"+", "-", "!", "~"}:
             op = self.pop().text
-            value = self.parse_prefix()
+            value = self.parse_prefix(evaluate=evaluate)
+            if not evaluate:
+                return BitVector.bool(False)
             return self.apply_unary(op, value)
+        atom = self.parse_atom(evaluate=evaluate)
+        return self.parse_postfix(atom, evaluate=evaluate)
+
+    def parse_atom(self, *, evaluate: bool = True) -> BitVector:
+        tok = self.peek()
         if tok.text == "(":
             self.pop()
-            value = self.parse_expr(0)
+            value = self.parse_expr(0, evaluate=evaluate)
             self.expect(")")
             return value
         if tok.text == "{":
-            return self.parse_braces()
+            return self.parse_braces(evaluate=evaluate)
         if tok.kind == "number":
             self.pop()
-            return parse_value(tok.text, state=self.state)
+            parsed = parse_value(tok.text, state=self.state)
+            return parsed if evaluate else BitVector.bool(False)
         if tok.kind == "ident":
             self.pop()
             if tok.text not in self.variables:
                 raise UnknownVariable("unknown variable", name=tok.text)
-            return self.variables[tok.text]
+            return self.variables[tok.text] if evaluate else BitVector.bool(False)
         raise ParseError("expected expression", token=tok.text, pos=tok.pos)
 
-    def parse_postfix(self, value: BitVector) -> BitVector:
+    def parse_postfix(self, value: BitVector, *, evaluate: bool = True) -> BitVector:
         while self.match("["):
-            msb = self.parse_expr(0)
-            msb.require_known("slice index")
+            msb = self.parse_expr(0, evaluate=evaluate)
+            if evaluate:
+                msb.require_known("slice index")
             if self.match(":"):
-                lsb = self.parse_expr(0)
-                lsb.require_known("slice index")
+                lsb = self.parse_expr(0, evaluate=evaluate)
+                if evaluate:
+                    lsb.require_known("slice index")
                 self.expect("]")
-                value = slice_bits(value, msb.value, lsb.value)
+                if evaluate:
+                    value = slice_bits(value, msb.as_int(), lsb.as_int())
             else:
                 self.expect("]")
-                value = index_bit(value, msb.value)
+                if evaluate:
+                    value = index_bit(value, msb.as_int())
         return value
 
-    def parse_braces(self) -> BitVector:
+    def parse_braces(self, *, evaluate: bool = True) -> BitVector:
         """Parse a brace group: `{a, b}` concatenation or `{count{body}}` replication."""
         self.expect("{")
-        value = self.parse_brace_body()
+        value = self.parse_brace_body(evaluate=evaluate)
         self.expect("}")
         return value
 
-    def parse_brace_body(self) -> BitVector:
+    def parse_brace_body(self, *, evaluate: bool = True) -> BitVector:
         """Parse the content of a brace group, without its outer `{` / `}`.
 
         Both brace forms begin with `{`, so the first element is parsed and the following token
@@ -211,25 +275,30 @@ class Parser:
         """
         open_index = self.pos
         try:
-            first = self.parse_expr(0)
+            first = self.parse_expr(0, evaluate=evaluate)
             if self.peek().text != "{":
-                return self.parse_concatenation_tail(first)
+                return self.parse_concatenation_tail(first, evaluate=evaluate)
         except ParseError:
             pass
 
         # The concatenation reading failed; the only other form is `count{body}`.
         self.pos = open_index
-        count = self.parse_expr(0)
-        count.require_known("repeat count")
+        count = self.parse_expr(0, evaluate=evaluate)
+        if evaluate:
+            count.require_known("repeat count")
         self.expect("{")
-        body = self.parse_brace_body()
+        body = self.parse_brace_body(evaluate=evaluate)
         self.expect("}")
-        return repeat(count.value, body)
+        if not evaluate:
+            return BitVector.bool(False)
+        return repeat(count.as_int(), body)
 
-    def parse_concatenation_tail(self, first: BitVector) -> BitVector:
+    def parse_concatenation_tail(self, first: BitVector, *, evaluate: bool = True) -> BitVector:
         items = [first]
         while self.match(","):
-            items.append(self.parse_expr(0))
+            items.append(self.parse_expr(0, evaluate=evaluate))
+        if not evaluate:
+            return BitVector.bool(False)
         return concat(items)
 
     @staticmethod
@@ -263,11 +332,11 @@ class Parser:
         if op == "+":
             return value
         if op == "-":
-            return BitVector(value.width, -value.as_int(value.signed), signed=True)
+            return BitVector(value.width, -value.as_int(value.signed), signed=value.signed)
         if op == "!":
             return BitVector.bool(not value.truthy())
         if op == "~":
-            return BitVector(value.width, ~value.value, signed=False)
+            return BitVector(value.width, ~value.value, signed=value.signed)
         raise EvalError("unsupported unary operator", op=op)
 
     @staticmethod
@@ -297,7 +366,8 @@ def eval_expr(
 ) -> BitVector:
     value = Parser(expr, variables, state=state).parse()
     if width is not None:
-        value = value.resize(width, signed_extend=bool(signed), signed=value.signed if signed is None else signed)
+        effective_signed = value.signed if signed is None else signed
+        value = value.resize(width, signed_extend=effective_signed, signed=effective_signed)
     if signed is not None:
         value = value.with_signed(signed)
     return value

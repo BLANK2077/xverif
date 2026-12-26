@@ -38,7 +38,9 @@ def _validate_request(request: Any) -> tuple[str, dict]:
         raise EvalError("id must be a string or integer")
     method = request.get("method")
     if not isinstance(method, str) or method not in _METHOD_PARAMS:
-        raise EvalError("unknown method", method=method)
+        if isinstance(method, str):
+            raise EvalError("unknown method", method=method)
+        raise EvalError("unknown method", method=repr(method))
     params = request.get("params")
     if not isinstance(params, dict):
         raise EvalError("params must be an object")
@@ -48,8 +50,8 @@ def _validate_request(request: Any) -> tuple[str, dict]:
     if set(params) - required - optional:
         raise EvalError("params contain unknown fields")
     state = params.get("state", "2state")
-    if state not in {"2state", "4state"}:
-        raise EvalError("state must be 2state or 4state", state=state)
+    if not isinstance(state, str) or state not in {"2state", "4state"}:
+        raise EvalError("state must be 2state or 4state", state=state if isinstance(state, str) else repr(state))
     for field in ("value", "expr"):
         if field in params and not isinstance(params[field], str):
             raise EvalError(f"params.{field} must be a string")

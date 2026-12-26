@@ -12,8 +12,11 @@ from .literal import parse_value
 
 def extract_values(payload: Any, *, state: str = "2state") -> dict[str, BitVector]:
     if isinstance(payload, (str, Path)):
-        with open(payload, "r", encoding="utf-8") as fh:
-            payload = json.load(fh)
+        try:
+            with open(payload, "r", encoding="utf-8") as fh:
+                payload = json.load(fh)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ParseError(f"cannot load --values JSON file: {exc}") from exc
     if not isinstance(payload, dict):
         raise ParseError("--values JSON must be an object")
     out: dict[str, BitVector] = {}

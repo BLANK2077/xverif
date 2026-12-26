@@ -99,10 +99,14 @@ def _validate_result(value: Any, op: str) -> None:
     for field, expected in canonical.items():
         _require(value[field] == expected, f"$.result.{field}", "contradicts canonical value")
     if op in _BOOL_RESULT_OPS:
-        _require(value["known"] and isinstance(value["bool"], bool),
-                 "$.result.bool", "expected known boolean")
-        _require(value["bool"] is (value["unsigned"] != 0),
-                 "$.result.bool", "contradicts unsigned value")
+        if op == "eval" and not value["known"]:
+            _require(value["bool"] is None,
+                     "$.result.bool", "expected null bool for unknown eval result")
+        else:
+            _require(value["known"] and isinstance(value["bool"], bool),
+                     "$.result.bool", "expected known boolean")
+            _require(value["bool"] is (value["unsigned"] != 0),
+                     "$.result.bool", "contradicts unsigned value")
 
 
 def validate_response(response: Any, *, expected_op: str | None = None) -> None:
@@ -159,7 +163,10 @@ def success(op: str, *, result: Any, warnings: list[str] | None = None,
             evaluated: dict[str, str] | None = None) -> dict:
     result_payload = result.to_result() if isinstance(result, BitVector) else result
     if isinstance(result, BitVector) and op in _BOOL_RESULT_OPS:
-        result_payload["bool"] = result.truthy()
+        if op == "eval" and not result.known:
+            result_payload["bool"] = None
+        else:
+            result_payload["bool"] = result.truthy()
     response = {"ok": True, "schema": SCHEMA_RESULT, "op": op,
                 "result": result_payload, "warnings": list(warnings or [])}
     if op == "check":
@@ -171,11 +178,30 @@ def success(op: str, *, result: Any, warnings: list[str] | None = None,
     return response
 
 
+def _sanitize_error_details(details: dict[str, Any]) -> dict[str, Any]:
+    sanitized: dict[str, Any] = {}
+    for field, value in details.items():
+        expected = _ERROR_DETAIL_TYPES.get(field)
+        if expected is None:
+            continue
+        if expected is str:
+            sanitized[field] = value if isinstance(value, str) else repr(value)
+        elif expected is int and isinstance(value, int) and not isinstance(value, bool):
+            sanitized[field] = value
+    return sanitized
+
+
 def failure(error: Exception, *, op: str | None = None) -> dict:
     if isinstance(error, XbitError):
         err = error.to_error()
+        if "details" in err and isinstance(err["details"], dict):
+            cleaned = _sanitize_error_details(err["details"])
+            if cleaned:
+                err["details"] = cleaned
+            else:
+                err.pop("details", None)
     else:
-        err = {"code": "INTERNAL_ERROR", "message": str(error)}
+        err = {"code": "INTERNAL_ERROR", "message": str(error) or type(error).__name__}
     response = {"ok": False, "schema": SCHEMA_ERROR, "error": err}
     if op:
         response["op"] = op
@@ -201,7 +227,8 @@ def to_xout(payload: dict) -> str:
         lines.extend((f"  unsigned: {result['unsigned']}",
                       f"  signed: {result['signed_value']}"))
     if "bool" in result:
-        lines.append(f"  bool: {str(result['bool']).lower()}")
+        bool_text = "unknown" if result["bool"] is None else str(result["bool"]).lower()
+        lines.append(f"  bool: {bool_text}")
     if "matched" in payload:
         lines.append(f"  matched: {str(payload['matched']).lower()}")
     return "\n".join(lines) + "\n"

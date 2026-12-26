@@ -425,6 +425,60 @@ enabled: true
         request = json.dumps({"api_version": "xentry.v1", "action": "explain", "config": CONFIG})
         self.assertEqual(self.run_cli_proc("--pretty", request).returncode, 2)
 
+    def test_error_response_sanitizes_empty_and_non_str_details(self):
+        from xentry.decode import validate_entry
+
+        bad_config = {
+            **CONFIG,
+            "fields": [{"type": "u8"}],
+        }
+        try:
+            validate_entry(bad_config)
+            self.fail("expected UnsupportedConfigField")
+        except Exception as exc:
+            payload = error_response(exc, action="validate")
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["error"]["code"], "UNSUPPORTED_CONFIG_FIELD")
+        self.assertNotIn("field", payload["error"].get("details", {}))
+
+    def test_canonicalizes_bits_and_yaml_edge_cases_and_single_warnings_header(self):
+        from xentry.config import load_config_text
+        from xentry.decode import explain_config
+        from xentry.errors import ConfigError
+
+        padded = {
+            **CONFIG,
+            "total_bits": 8,
+            "fields": [{"name": "a", "bits": " [07:00] "}],
+        }
+        explained = explain_config(padded)
+        self.assertEqual(explained["fields"][0]["bits"], "[7:0]")
+
+        parsed = load_config_text(
+            'name: "demo\\" # keep"\n'
+            'fields:\n'
+            '  -\n'
+            '    name: f0\n'
+            '    bits: "[3:0]"\n'
+        )
+        self.assertEqual(parsed["name"], 'demo\\" # keep')
+        self.assertEqual(parsed["fields"][0]["name"], "f0")
+        self.assertEqual(load_config_text('name: "\n')["name"], '"')
+        with self.assertRaises(ConfigError):
+            load_config_text("\tname: bad\n")
+
+        overlap_cfg = {
+            **CONFIG,
+            "total_bits": 8,
+            "fields": [
+                {"name": "f0", "bits": "[7:0]"},
+                {"name": "f1", "bits": "[3:0]"},
+                {"name": "f2", "bits": "[7:4]"},
+            ],
+        }
+        xout = to_xout(explain_config(overlap_cfg))
+        self.assertEqual(xout.count("warnings:"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

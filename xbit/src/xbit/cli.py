@@ -44,10 +44,12 @@ def emit(payload: dict, *, json_mode: bool, pretty: bool) -> int:
 
 def parse_input(value: str, args: argparse.Namespace) -> BitVector:
     parsed = parse_value(value, state=args.state)
+    signed_override = getattr(args, "signed", None)
     if getattr(args, "width", None) is not None:
-        parsed = parsed.resize(args.width, signed_extend=bool(getattr(args, "signed", False)))
-    if getattr(args, "signed", None) is not None:
-        parsed = parsed.with_signed(args.signed)
+        effective_signed = parsed.signed if signed_override is None else signed_override
+        parsed = parsed.resize(args.width, signed_extend=effective_signed, signed=effective_signed)
+    if signed_override is not None:
+        parsed = parsed.with_signed(signed_override)
     return parsed
 
 

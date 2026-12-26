@@ -42,6 +42,7 @@ class TextResponseBuilder:
         self.tool = tool
         self.lines: list[str] = []
         self.pending_section: str | None = None
+        self.current_section: str | None = None
         self.in_section = False
         self.wrote_content = False
 
@@ -50,7 +51,10 @@ class TextResponseBuilder:
             self.lines.append(f"@{self.tool}.{action}.v1")
 
     def emit_section(self, name: str) -> None:
-        self.pending_section = _sanitize_key(name)
+        sanitized = _sanitize_key(name)
+        if self.current_section == sanitized and self.pending_section is None:
+            return
+        self.pending_section = sanitized
 
     def _ensure_section(self) -> bool:
         if self.pending_section is None:
@@ -58,6 +62,7 @@ class TextResponseBuilder:
         if self.wrote_content:
             self.lines.append("")
         self.lines.append(f"{self.pending_section}:")
+        self.current_section = self.pending_section
         self.pending_section = None
         self.in_section = True
         self.wrote_content = True
@@ -147,13 +152,48 @@ def to_xout(payload: dict) -> str:
     return out.render()
 
 
+_ERROR_STRING_FIELDS = frozenset({"actual_type", "bits", "data", "field", "key", "message"})
+_ERROR_INT_FIELDS = frozenset({
+    "fragment_width", "line", "seq", "total_bits", "total_valid_bits",
+    "valid_lsb", "valid_width",
+})
+_ERROR_ALLOWED_FIELDS = _ERROR_STRING_FIELDS | _ERROR_INT_FIELDS | {"value"}
+
+
+def _sanitize_error_details(details: dict[str, Any]) -> dict[str, Any]:
+    sanitized: dict[str, Any] = {}
+    for key, item in details.items():
+        if key not in _ERROR_ALLOWED_FIELDS:
+            continue
+        if key in _ERROR_STRING_FIELDS:
+            text = item if isinstance(item, str) else repr(item)
+            if text:
+                sanitized[key] = text
+        elif key in _ERROR_INT_FIELDS:
+            if isinstance(item, int) and not isinstance(item, bool):
+                sanitized[key] = item
+        else:  # "value"
+            if isinstance(item, int) and not isinstance(item, bool):
+                sanitized[key] = item
+            else:
+                text = item if isinstance(item, str) else repr(item)
+                if text:
+                    sanitized[key] = text
+    return sanitized
+
+
 def error_response(exc: Exception, *, action: str = "", request_id: Any = None) -> dict:
     if isinstance(exc, XentryError):
-        error = {"code": exc.code, "message": exc.message}
+        error: dict[str, Any] = {
+            "code": exc.code,
+            "message": exc.message or exc.code,
+        }
         if exc.details:
-            error["details"] = exc.details
+            cleaned = _sanitize_error_details(exc.details)
+            if cleaned:
+                error["details"] = cleaned
     else:
-        error = {"code": "INTERNAL_ERROR", "message": str(exc)}
+        error = {"code": "INTERNAL_ERROR", "message": str(exc) or type(exc).__name__}
     canonical_action = action if action in ACTIONS else "error"
     payload = {
         "ok": False,

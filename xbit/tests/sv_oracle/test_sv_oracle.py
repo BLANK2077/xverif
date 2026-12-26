@@ -42,12 +42,12 @@ class Divergence:
 VALUE_DIVERGENCES: dict[str, Divergence] = {
     # VCS refuses the magnitude instead of promoting it: `Warning-[DCTL] Decimal constant
     # '4294967296' is too large as a 32bit signed constant ... using converted signed value '0'`.
-    # An unsized decimal of that magnitude needs 33 bits, which is what xbit keeps, so here xbit is
-    # the conformant side and the simulator cannot serve as the reference.
+    # An unsized positive signed decimal of magnitude 2^32 needs 34 bits (33 magnitude + 1 sign bit)
+    # to remain positive in two's complement, which is what xbit keeps.
     "lit_unsized_dec_big": Divergence(
-        reason="VCS 把超出 32 位有符号范围的十进制常量置 0（非符合 LRM），xbit 保留 33 位真值",
-        vcs=(33, "0" * 33),
-        xbit=(33, "1" + "0" * 32),
+        reason="VCS 把超出 32 位有符号范围的十进制常量置 0（非符合 LRM），xbit 保留带符号位的 34 位正真值",
+        vcs=(34, "0" * 34),
+        xbit=(34, "01" + "0" * 32),
     ),
 }
 

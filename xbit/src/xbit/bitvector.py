@@ -43,6 +43,8 @@ class BitVector:
         if width is None:
             if value < 0:
                 width = max(32, (-value).bit_length() + 1)
+            elif signed:
+                width = max(32, value.bit_length() + 1)
             else:
                 width = max(32, value.bit_length() or 1)
         return cls(width=width, value=value, signed=signed)
@@ -135,13 +137,15 @@ class BitVector:
         groups = (self.width + 3) // 4
         for idx in range(groups - 1, -1, -1):
             shift = idx * 4
-            nibble_mask = 0xF << shift
+            bits_in_group = min(4, self.width - shift)
+            valid_mask = (1 << bits_in_group) - 1
+            nibble_mask = valid_mask << shift
             x = (self.x_mask & nibble_mask) >> shift
             z = (self.z_mask & nibble_mask) >> shift
             val = (self.value & nibble_mask) >> shift
-            if x and not z and x == 0xF:
+            if x and not z and x == valid_mask:
                 digits.append("x")
-            elif z and not x and z == 0xF:
+            elif z and not x and z == valid_mask:
                 digits.append("z")
             elif x or z:
                 digits.append("?")

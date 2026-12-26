@@ -107,7 +107,11 @@ def normalize_config(data: dict) -> tuple[EntryConfig, list[dict]]:
             raise ConfigError("each field must be an object")
         for key in raw:
             if key in UNSUPPORTED_FIELD or key not in SUPPORTED_FIELD:
-                raise UnsupportedConfigField("unsupported field config key", field=raw.get("name", ""), key=key)
+                raw_name = raw.get("name")
+                details = {"key": key}
+                if isinstance(raw_name, str) and raw_name:
+                    details["field"] = raw_name
+                raise UnsupportedConfigField("unsupported field config key", **details)
         if "name" not in raw or "bits" not in raw:
             raise ConfigError("field requires name and bits")
         fname = raw["name"]
@@ -117,12 +121,13 @@ def normalize_config(data: dict) -> tuple[EntryConfig, list[dict]]:
             raise ConfigError("duplicate field name", field=fname)
         names.add(fname)
         msb, lsb, width = parse_bits(raw["bits"])
+        canonical_bits = f"[{msb}:{lsb}]"
         if msb >= total_bits:
-            raise ConfigError("field range exceeds total_bits", field=fname, bits=raw["bits"], total_bits=total_bits)
+            raise ConfigError("field range exceeds total_bits", field=fname, bits=canonical_bits, total_bits=total_bits)
         description = raw.get("description")
         if description is not None and not isinstance(description, str):
             raise ConfigError("field description must be a string", field=fname)
-        field = FieldConfig(fname, raw["bits"], msb, lsb, width, description)
+        field = FieldConfig(fname, canonical_bits, msb, lsb, width, description)
         fields.append(field)
         overlaps = sorted({occupied[bit] for bit in range(lsb, msb + 1) if bit in occupied})
         if overlaps:
@@ -154,6 +159,8 @@ def parse_yaml_subset(text: str) -> dict:
         if not line.strip():
             i += 1
             continue
+        if line.startswith("\t"):
+            raise ConfigError("tabs are not allowed for YAML indentation", line=lineno)
         if line.startswith(" "):
             raise ConfigError("top-level YAML keys must not be indented", line=lineno)
         key, value = _split_key_value(line, lineno)
@@ -175,14 +182,16 @@ def _parse_fields(lines: list[tuple[int, str]], start: int) -> tuple[list[dict],
         if not line.strip():
             i += 1
             continue
+        if line.startswith("\t"):
+            raise ConfigError("tabs are not allowed for YAML indentation", line=lineno)
         if not line.startswith(" "):
             break
         stripped = line.strip()
-        if stripped.startswith("- "):
+        if stripped == "-" or stripped.startswith("- "):
             if current is not None:
                 fields.append(current)
             current = {}
-            rest = stripped[2:]
+            rest = stripped[1:].lstrip()
             if rest:
                 key, value = _split_key_value(rest, lineno)
                 current[key] = _parse_scalar(value)
@@ -200,14 +209,19 @@ def _parse_fields(lines: list[tuple[int, str]], start: int) -> tuple[list[dict],
 def _strip_comment(line: str) -> str:
     in_quote = False
     quote = ""
+    escaped = False
     for idx, ch in enumerate(line):
-        if ch in {"'", '"'}:
-            if not in_quote:
-                in_quote = True
-                quote = ch
+        if in_quote:
+            if escaped:
+                escaped = False
+            elif quote == '"' and ch == "\\":
+                escaped = True
             elif quote == ch:
                 in_quote = False
-        elif ch == "#" and not in_quote:
+        elif ch in {"'", '"'}:
+            in_quote = True
+            quote = ch
+        elif ch == "#":
             return line[:idx].rstrip()
     return line.rstrip()
 
@@ -225,7 +239,10 @@ def _split_key_value(line: str, lineno: int) -> tuple[str, str]:
 def _parse_scalar(value: str) -> Any:
     if value == "":
         return ""
-    if (value.startswith('"') and value.endswith('"')) or (value.startswith("'") and value.endswith("'")):
+    if len(value) >= 2 and (
+        (value.startswith('"') and value.endswith('"'))
+        or (value.startswith("'") and value.endswith("'"))
+    ):
         return value[1:-1]
     if value.lower() == "true":
         return True

@@ -245,6 +245,87 @@ class CliTests(unittest.TestCase):
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["result"]["unsigned"], 255)
 
+    def test_unary_postfix_precedence_and_short_circuit(self):
+        from xbit.eval import eval_expr
+
+        a = parse_value("4'b0010")
+        self.assertEqual(eval_expr("!a[0]", {"a": a}).value, 1)
+        self.assertEqual(eval_expr("!a[1]", {"a": a}).value, 0)
+        b = parse_value("16'h0101")
+        self.assertEqual(eval_expr("-b[15:8]", {"b": b}).value, 0xFF)
+        self.assertEqual(eval_expr("1'b0 && (8'd1 / 8'd0)").value, 0)
+        self.assertEqual(eval_expr("1'b1 || (8'd1 / 8'd0)").value, 1)
+        self.assertEqual(eval_expr("1'b0 ? (8'd1 / 8'd0) : 8'h5a").value, 0x5A)
+
+    def test_signed_unsized_positive_large_and_repeat_shift_safety(self):
+        from xbit.errors import EvalError
+        from xbit.eval import eval_expr
+
+        big = parse_value("4294967295")
+        self.assertEqual(big.width, 33)
+        self.assertEqual(big.signed_value, 4294967295)
+        self.assertEqual(eval_expr("4294967295 < 0").value, 0)
+        with self.assertRaises(EvalError):
+            eval_expr("{-1{4'ha}}")
+        shifted = eval_expr("8'hff << 64'hffffffffffffffff")
+        self.assertEqual(shifted.value, 0)
+        self.assertEqual(shifted.width, 8)
+        aligned = ops.align(parse_value("8'sd127"), 8)
+        self.assertEqual(aligned.signed_value, 128)
+
+    def test_four_state_literals_left_extension_hex_and_eval_serialization(self):
+        from xbit.eval import eval_expr
+
+        dec_x = parse_value("8'dx", state="4state")
+        self.assertEqual(dec_x.to_bin(), "xxxx_xxxx")
+        dec_z = parse_value("8'dz", state="4state")
+        self.assertEqual(dec_z.to_bin(), "zzzz_zzzz")
+        ext_x = parse_value("8'bx", state="4state")
+        self.assertEqual(ext_x.to_bin(), "xxxx_xxxx")
+        one_x = parse_value("1'bx", state="4state")
+        self.assertEqual(one_x.to_sv("h"), "1'hx")
+        self.assertEqual(parse_value(one_x.to_sv("h"), state="4state").to_bin(), "x")
+        eval_x = success("eval", result=eval_expr("4'bx", state="4state"))
+        self.assertTrue(eval_x["ok"])
+        self.assertIsNone(eval_x["result"]["bool"])
+        with self.assertRaises(ParseError):
+            parse_value("8'b12")
+        with self.assertRaises(ParseError):
+            parse_value("8'b_")
+
+    def test_signed_bitwise_and_resize_and_agent_malformed_types(self):
+        from xbit.cli import parse_input
+        from xbit.eval import eval_expr
+        from types import SimpleNamespace
+
+        bw = eval_expr("4'sb1111 & 8'sb11111111")
+        self.assertTrue(bw.signed)
+        self.assertEqual(bw.signed_value, -1)
+        resized = parse_input(
+            "4'shf",
+            SimpleNamespace(state="2state", width=8, signed=None),
+        )
+        self.assertTrue(resized.signed)
+        self.assertEqual(resized.signed_value, -1)
+
+        env = os.environ.copy()
+        env["PYTHONPATH"] = os.pathsep.join(
+            part for part in (str(SRC), env.get("PYTHONPATH", "")) if part
+        )
+        proc = subprocess.run(
+            [sys.executable, "-m", "xbit.cli", "agent", "serve", "--stdio"],
+            input=json.dumps({"method": 123, "params": {}}) + "\n",
+            cwd=str(ROOT),
+            env=env,
+            check=True,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        payload = json.loads(proc.stdout)
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["error"]["code"], "EVAL_ERROR")
+
 
 if __name__ == "__main__":
     unittest.main()
