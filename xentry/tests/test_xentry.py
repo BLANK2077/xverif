@@ -18,7 +18,7 @@ from xentry.contracts import ResponseContractError, validate_response
 from xentry.decode import decode_entry
 from xentry.errors import ConfigError, FragmentError, UnsupportedConfigField
 from xentry.format import error_response, to_xout
-from xentry.fragments import bytes_to_bits, parse_hex_bytes
+from xentry.fragments import bytes_to_bits, load_fragments_file, parse_hex_bytes
 
 
 CONFIG = {
@@ -103,6 +103,17 @@ class FragmentTests(unittest.TestCase):
             with self.subTest(mutation=mutation):
                 with self.assertRaises(FragmentError):
                     decode_entry(config, [{**base, **mutation}])
+
+    def test_load_fragments_file_invalid_json_preserves_parse_message(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fragments.jsonl"
+            path.write_text("{invalid json}\n", encoding="utf-8")
+            with self.assertRaises(FragmentError) as raised:
+                load_fragments_file(str(path))
+            self.assertEqual(raised.exception.details["line"], 1)
+            self.assertIn("message", raised.exception.details)
+            payload = error_response(raised.exception, action="decode")
+            validate_response(payload, expected_action="decode")
 
 
 class DecodeTests(unittest.TestCase):
