@@ -2635,6 +2635,17 @@ def test_engine_server_network_layer_uses_bounded_io_and_auth_first() -> None:
     assert "if (n < 0 && errno == EINTR) continue;" in server
 
 
+def test_spawn_server_closes_inherited_fds_without_small_fallback_cap() -> None:
+    manager = (
+        XDEBUG / "src" / "engine" / "session" / "session_manager.cpp"
+    ).read_text(encoding="utf-8")
+    assert "SYS_close_range" in manager
+    assert "close_result" not in manager
+    assert "max_fd = 256" not in manager
+    assert "inherited_fd_limit = 65536" in manager
+    assert "for (int i = 3; i < inherited_fd_limit; ++i) close(i);" in manager
+
+
 def test_internal_request_schema_closes_payload_routing_and_observability() -> None:
     schema = json.loads(
         (

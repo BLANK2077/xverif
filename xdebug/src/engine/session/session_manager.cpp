@@ -19,6 +19,7 @@
 #include <unistd.h>
 #include <sys/wait.h>
 #include <sys/time.h>
+#include <sys/syscall.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <limits.h>
@@ -231,6 +232,12 @@ pid_t SessionManager::spawn_server(const std::string& session_id, const std::vec
     }
     envp.push_back(nullptr);
 
+    int inherited_fd_limit = 65536;
+    const long open_max = sysconf(_SC_OPEN_MAX);
+    if (open_max > 0 && open_max < inherited_fd_limit) {
+        inherited_fd_limit = static_cast<int>(open_max);
+    }
+
     pid_t pid = fork();
     if (pid < 0) {
         return -1;
@@ -247,9 +254,15 @@ pid_t SessionManager::spawn_server(const std::string& session_id, const std::vec
 
         // Close inherited file descriptors (fds > 2) to avoid leaking
         // pipe ends and other handles into the daemonised engine server.
-        int max_fd = sysconf(_SC_OPEN_MAX);
-        if (max_fd <= 0 || max_fd > 65536) max_fd = 256;
-        for (int i = 3; i < max_fd; ++i) close(i);
+        long close_range_result = -1;
+#ifdef SYS_close_range
+        do {
+            close_range_result = syscall(SYS_close_range, 3U, ~0U, 0U);
+        } while (close_range_result != 0 && errno == EINTR);
+#endif
+        if (close_range_result != 0) {
+            for (int i = 3; i < inherited_fd_limit; ++i) close(i);
+        }
 
         // Child process - exec server
         execve(self_path, argv.data(), envp.data());
