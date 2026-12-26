@@ -114,7 +114,7 @@ std::filesystem::path default_export_root() {
 
 std::string resolve_artifact_path(const std::string& path,
                                   bool allow_absolute_path) {
-    if (path.empty() || path != std::string(path)) {
+    if (path.empty() || path.find('\0') != std::string::npos) {
         throw Error("OUTPUT_PATH_UNSAFE",
                     "output path must be a non-empty string",
                     {{"path", path}});
@@ -176,19 +176,16 @@ std::string resolve_artifact_path(const std::string& path,
     std::error_code ec;
     for (const auto& root : roots) {
         if (!path_is_within(lexical, root)) continue;
-        if (raw.is_absolute()) {
-            const auto canonical_root = std::filesystem::weakly_canonical(root, ec);
-            if (ec) continue;
-            const auto canonical = std::filesystem::weakly_canonical(lexical, ec);
-            if (ec || !path_is_within(canonical, canonical_root)) continue;
-            if (path_has_symlink(lexical, root)) {
-                throw Error("OUTPUT_PATH_UNSAFE",
-                            "output path must not traverse a symlink",
-                            {{"path", path}});
-            }
-            return canonical.string();
+        const auto canonical_root = std::filesystem::weakly_canonical(root, ec);
+        if (ec) continue;
+        const auto canonical = std::filesystem::weakly_canonical(lexical, ec);
+        if (ec || !path_is_within(canonical, canonical_root)) continue;
+        if (path_has_symlink(lexical, root)) {
+            throw Error("OUTPUT_PATH_UNSAFE",
+                        "output path must not traverse a symlink",
+                        {{"path", path}});
         }
-        return lexical.string();
+        return raw.is_absolute() ? canonical.string() : lexical.string();
     }
     throw Error("OUTPUT_PATH_UNSAFE",
                 "absolute output path is outside configured xcov export roots",

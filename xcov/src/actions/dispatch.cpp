@@ -1908,8 +1908,16 @@ void merge_instance_delta(Session& sess, const std::string& root,
     auto& stored = sess.instance_deltas[root];
     std::set<const void*> known;
     for (const auto& key : stored) known.insert(key.object_handle);
+    std::vector<ExclusionKey> duplicates;
     for (const auto& key : delta) {
-        if (known.insert(key.object_handle).second) stored.push_back(key);
+        if (known.insert(key.object_handle).second) {
+            stored.push_back(key);
+        } else if (key.object_handle != nullptr) {
+            duplicates.push_back(key);
+        }
+    }
+    if (!duplicates.empty()) {
+        sess.backend->release_exclusion_keys(duplicates);
     }
 }
 
@@ -2309,9 +2317,21 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
                     {"coverage_ref", ref}, {"reason", reason}};
                 if (metric == "toggle" && row.contains("object")) {
                     synthesized_entry["toggle_object"] = row.at("object");
-                    if (row.contains("missing_edges")) {
+                    if (row.contains("missing_edges") &&
+                        row.at("missing_edges").is_array()) {
                         synthesized_entry["toggle_edges"] =
                             row.at("missing_edges");
+                        std::vector<std::string> edges;
+                        for (const auto& edge : row.at("missing_edges")) {
+                            if (edge.is_string()) {
+                                edges.push_back(edge.get<std::string>());
+                            }
+                        }
+                        if (!edges.empty() && row.at("object").is_string()) {
+                            sess.backend->register_toggle_ref(
+                                ref, scope, row.at("object").get<std::string>(),
+                                edges);
+                        }
                     }
                 }
                 if (metric == "functional") {
@@ -2454,7 +2474,6 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
                                         edge_value.get<std::string>(), adding,
                                         reason)) {
                                     applied = true;
-                                    break;
                                 }
                             }
                         }
@@ -2536,14 +2555,21 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
             item["status"] = "failed";
             item["error"] = exc.message();
         }
-        if (refs_atomic && adding &&
+        if (refs_atomic &&
             (item["status"] == "failed" || item["status"] == "invalid")) {
             refs_failed = true;
-            failed_ref = item.value("coverage_ref", std::string());
+            if (failed_ref.empty()) {
+                failed_ref = item.value("coverage_ref", std::string());
+            }
         }
         items.push_back(item);
     }
     if (refs_failed) {
+        std::size_t failed_count = 0;
+        for (const auto& it_item : items) {
+            const std::string st = it_item.value("status", std::string());
+            if (st == "failed" || st == "invalid") ++failed_count;
+        }
         sess.backend->unload_exclusions();
         try {
             sess.backend->load_exclusions(refs_baseline.path);
@@ -2558,7 +2584,7 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
         throw Error("EXCLUSION_APPLY_FAILED",
                     "every coverage_ref in the batch must resolve; no changes applied",
                     {{"failed_ref", failed_ref},
-                     {"failed_count", 1}});
+                     {"failed_count", failed_count > 0 ? failed_count : 1}});
     }
     if (records_changed) sess.mark_reason_mutation();
     return ok_response(req, completeness_summary(items.size(), items.size()),
@@ -2599,9 +2625,9 @@ nlohmann::json Dispatcher::action_export_exclude(const nlohmann::json& req) {
                 "// Format Version: 2\n"
                 "//==================================================\n";
         }
-        functional_el += "ANNOTATION: \"" + row.reason + "\"\n";
+        functional_el += "ANNOTATION: \"" + escape_el_text(row.reason) + "\"\n";
         functional_el += "covergroup " + row.covergroup + "\n";
-        functional_el += "\tcoveritem \"" + row.item + "\"\n";
+        functional_el += "\tcoveritem \"" + escape_el_text(row.item) + "\"\n";
     }
     if (!functional_el.empty()) {
         std::string existing;
@@ -3589,14 +3615,16 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
         {
             std::ifstream input(code_tmp);
             std::vector<std::string> output;
+            std::vector<std::string> pending_annotations;
             std::vector<std::string> block;
             bool in_block = false;
             bool has_code = false;
             bool in_functional = false;
             auto is_code_line = [](const std::string& line) {
                 static const char* prefixes[] = {
-                    "Block ", "Toggle ", "Branch ", "Condition ", "FSM ",
-                    "Transition ", "Assert ", "Cover ", "Sequence "};
+                    "Block ", "Toggle ", "Branch ", "Condition ",
+                    "FSM ", "Fsm ", "State ", "Transition ",
+                    "Assert ", "Cover ", "Sequence "};
                 for (const char* prefix : prefixes) {
                     if (line.rfind(prefix, 0) == 0) return true;
                 }
@@ -3616,16 +3644,27 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
                     flush();
                     in_block = true;
                     in_functional = false;
+                    block.insert(block.end(), pending_annotations.begin(),
+                                 pending_annotations.end());
+                    pending_annotations.clear();
                     block.push_back(line);
                 } else if (line.rfind("covergroup", 0) == 0) {
                     flush();
+                    pending_annotations.clear();
                     in_functional = true;
                 } else if (in_functional) {
                     continue;
                 } else if (in_block) {
                     block.push_back(line);
                     if (is_code_line(line)) has_code = true;
+                } else if (line.rfind("ANNOTATION:", 0) == 0) {
+                    pending_annotations.push_back(line);
                 } else {
+                    if (!pending_annotations.empty()) {
+                        output.insert(output.end(), pending_annotations.begin(),
+                                      pending_annotations.end());
+                        pending_annotations.clear();
+                    }
                     output.push_back(line);
                 }
             }
@@ -3652,23 +3691,23 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
                 if (kind == "cover_property") kind = "cover property";
                 else if (kind == "cover_sequence") kind = "cover sequence";
                 if (kind.empty()) kind = "assert";
-                manual_assertion += "ANNOTATION: \"" + record.reason + "\"\n";
+                manual_assertion += "ANNOTATION: \"" + escape_el_text(record.reason) + "\"\n";
                 manual_assertion += "INSTANCE:" + record.scope + "\n";
                 manual_assertion += "Assert " + record.name + " \"" + kind + "\"\n";
                 continue;
             }
             if (record.target_kind == "instance") {
-                container_el += "ANNOTATION: \"" + record.reason + "\"\n";
+                container_el += "ANNOTATION: \"" + escape_el_text(record.reason) + "\"\n";
                 container_el += "INSTANCE:" + record.scope + "\n";
                 continue;
             }
             if (record.target_kind.empty() || record.covergroup.empty()) {
                 continue;
             }
-            manual_functional += "ANNOTATION: \"" + record.reason + "\"\n";
+            manual_functional += "ANNOTATION: \"" + escape_el_text(record.reason) + "\"\n";
             manual_functional += "covergroup " + record.covergroup + "\n";
             if (!record.item.empty()) {
-                manual_functional += "\tcoveritem \"" + record.item + "\"\n";
+                manual_functional += "\tcoveritem \"" + escape_el_text(record.item) + "\"\n";
             }
         }
         std::string functional_el = manual_functional;
@@ -3824,6 +3863,7 @@ nlohmann::json Dispatcher::action_exclude_container(const nlohmann::json& req) {
         sess.exclusion_records;
     const std::map<std::string, std::vector<ExclusionKey>> baseline_deltas =
         sess.instance_deltas;
+    std::vector<ExclusionKey> retired_deltas;
     nlohmann::json items = nlohmann::json::array();
     bool records_changed = false;
     std::size_t remove_matches = 0;
@@ -3947,7 +3987,12 @@ nlohmann::json Dispatcher::action_exclude_container(const nlohmann::json& req) {
                     sess.exclusion_records.erase(key);
                 }
                 if (delta_it != sess.instance_deltas.end()) {
-                    sess.backend->release_exclusion_keys(delta_it->second);
+                    // Defer handle release until the entire transaction
+                    // succeeds so rollback via baseline_deltas never restores
+                    // dangling handles.
+                    retired_deltas.insert(retired_deltas.end(),
+                                          delta_it->second.begin(),
+                                          delta_it->second.end());
                     sess.instance_deltas.erase(delta_it);
                 }
                 // Re-add external EL state (skipping files deleted after load),
@@ -4026,6 +4071,9 @@ nlohmann::json Dispatcher::action_exclude_container(const nlohmann::json& req) {
                          "Only remove instance exclusions recorded by this session."})}});
     }
     if (records_changed) sess.mark_reason_mutation();
+    if (!retired_deltas.empty()) {
+        sess.backend->release_exclusion_keys(retired_deltas);
+    }
     } catch (...) {
         sess.backend->unload_exclusions();
         try {
@@ -4417,13 +4465,17 @@ nlohmann::json Dispatcher::action_csv_apply(const nlohmann::json& req) {
 
 nlohmann::json Dispatcher::action_csv_format(const nlohmann::json& req) {
     const nlohmann::json args = req.value("args", nlohmann::json::object());
-    const std::string directory = args.value("directory", std::string());
+    const std::string raw_directory = args.value("directory", std::string());
     const bool write = args.value("write", false);
+    const bool allow_absolute_path = args.value("allow_absolute_path", false);
     nlohmann::json items = nlohmann::json::array();
-    if (directory.empty()) {
+    if (raw_directory.empty()) {
         throw Error("SCHEMA_INVALID", "directory is required",
                     {{"path", "$.args.directory"}});
     }
+    const std::string directory =
+        write ? resolve_artifact_path(raw_directory, allow_absolute_path)
+              : raw_directory;
     if (!file_exists(directory)) {
         throw Error("EXCLUSION_CSV_NOT_FOUND",
                     "exclusion CSV directory not found",
@@ -4468,8 +4520,16 @@ nlohmann::json Dispatcher::action_csv_format(const nlohmann::json& req) {
                 out << "\n# source_file=" << group.first << "\n";
                 for (const CsvRow* row : group.second) emit_row(*row);
             }
-            if (write) write_file(path, out.str());
-            items.push_back({{"status", "formatted"},
+            const std::string formatted = out.str();
+            const std::string current = read_file(path);
+            std::string status = "current";
+            if (write) {
+                if (current != formatted) write_file(path, formatted);
+                status = "formatted";
+            } else if (current != formatted) {
+                status = "needs_format";
+            }
+            items.push_back({{"status", status},
                              {"path", path},
                              {"record_count", document.rows.size()}});
         }

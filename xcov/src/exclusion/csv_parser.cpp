@@ -121,6 +121,7 @@ CsvDocument parse_csv(const std::string& path) {
     };
     while (std::getline(stream, line)) {
         ++line_number;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
         if (buffer.empty()) {
             const std::string stripped = trimmed(line);
             if (stripped.empty()) continue;
@@ -159,7 +160,7 @@ CsvDocument parse_csv(const std::string& path) {
 }
 
 std::string csv_escape_field(const std::string& value) {
-    if (value.find_first_of(",\"\n") == std::string::npos) return value;
+    if (value.find_first_of(",\"\n\r") == std::string::npos) return value;
     std::string out = "\"";
     for (char ch : value) {
         if (ch == '"') out.push_back('"');

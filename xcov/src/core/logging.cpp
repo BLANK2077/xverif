@@ -61,8 +61,17 @@ void log_event(const std::string& kind,
     if (!logging_enabled()) return;
     try {
         std::lock_guard<std::mutex> lock(g_mutex);
+        std::string safe_session = session_id.empty() ? "adhoc" : session_id;
+        for (char& ch : safe_session) {
+            const unsigned char u = static_cast<unsigned char>(ch);
+            if (!((u >= 'A' && u <= 'Z') || (u >= 'a' && u <= 'z') ||
+                  (u >= '0' && u <= '9') || ch == '_' || ch == '-' || ch == '.')) {
+                ch = '_';
+            }
+        }
+        if (safe_session == "." || safe_session == "..") safe_session = "adhoc";
         const std::string root = log_root() + "/backend/sessions/" +
-                                 (session_id.empty() ? "adhoc" : session_id) + "/logs";
+                                 safe_session + "/logs";
         ensure_directories(root);
         std::ofstream out(root + "/" + kind + ".ndjson", std::ios::app);
         if (!out) return;

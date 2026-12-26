@@ -514,13 +514,21 @@ void SchemaCatalog::validate_request(const nlohmann::json& req) const {
 }
 
 void SchemaCatalog::validate_stdio_request(const nlohmann::json& req) const {
-    if (req.value("action", std::string()) == "stdio.quit") {
+    if (!req.is_object()) {
+        throw Error("SCHEMA_INVALID", "request must be a JSON object",
+                    {{"path", "$"}});
+    }
+    const std::string action =
+        (req.contains("action") && req.at("action").is_string())
+            ? req.at("action").get<std::string>()
+            : std::string();
+    if (action == "stdio.quit") {
         validate_node(req, stdio_quit_, "$");
         return;
     }
-    const std::string action = req.value("action", std::string());
     if (!has_action(action)) {
-        if (req.value("request_id", std::string()).empty()) {
+        if (!req.contains("request_id") || !req.at("request_id").is_string() ||
+            req.at("request_id").get<std::string>().empty()) {
             throw Error("SCHEMA_INVALID", "stdio request_id is required",
                         {{"path", "$.request_id"}});
         }

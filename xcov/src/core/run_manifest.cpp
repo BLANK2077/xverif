@@ -29,20 +29,26 @@ Error mismatch(const std::string& message) {
 }
 
 std::string read_text_file(const std::string& path) {
+    std::error_code ec;
+    const fs::file_status st = fs::status(path, ec);
+    if (ec || !fs::is_regular_file(st)) {
+        throw mismatch("run manifest is missing or is not a regular file");
+    }
+    constexpr std::uintmax_t kMaxManifestBytes = 16U * 1024U * 1024U;
+    const std::uintmax_t file_size = fs::file_size(path, ec);
+    if (ec || file_size > kMaxManifestBytes) {
+        throw mismatch("run manifest exceeds maximum allowed size");
+    }
     std::ifstream input(path, std::ios::binary);
     if (!input) {
         throw mismatch("run manifest is missing or cannot be resolved");
     }
-    input.seekg(0, std::ios::end);
-    const std::streamoff size = input.tellg();
-    if (size < 0) {
-        throw mismatch("run manifest is not valid JSON");
-    }
-    input.seekg(0, std::ios::beg);
-    std::string text(static_cast<std::size_t>(size), '\0');
-    input.read(&text[0], size);
-    if (!input && !input.eof()) {
-        throw mismatch("run manifest is missing or cannot be resolved");
+    std::string text(static_cast<std::size_t>(file_size), '\0');
+    if (file_size > 0) {
+        input.read(&text[0], static_cast<std::streamsize>(file_size));
+        if (!input && !input.eof()) {
+            throw mismatch("run manifest is missing or cannot be resolved");
+        }
     }
     return text;
 }

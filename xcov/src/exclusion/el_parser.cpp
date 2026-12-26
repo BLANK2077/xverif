@@ -632,6 +632,8 @@ ElDocument parse_el(const std::string& path) {
             bool has_child = false;
             for (std::size_t j = i + 1; j < document.entries.size(); ++j) {
                 const ElEntry& next = document.entries[j];
+                if (next.section_kind != entry.section_kind ||
+                    next.section_name != entry.section_name) break;
                 if (is_functional_header(next)) break;
                 if (next.object_kind == "coveritem" || next.object_kind == "bins") {
                     has_child = true;
@@ -655,6 +657,8 @@ ElDocument parse_el(const std::string& path) {
             bool has_bin = false;
             for (std::size_t j = i + 1; j < document.entries.size(); ++j) {
                 const ElEntry& next = document.entries[j];
+                if (next.section_kind != entry.section_kind ||
+                    next.section_name != entry.section_name) break;
                 if (next.object_kind == "coveritem" || is_functional_header(next)) break;
                 if (next.object_kind == "bins") {
                     has_bin = true;
@@ -678,6 +682,8 @@ ElDocument parse_el(const std::string& path) {
             bool covered_by_item = false;
             for (std::size_t j = i; j > 0; --j) {
                 const ElEntry& prev = document.entries[j - 1];
+                if (prev.section_kind != entry.section_kind ||
+                    prev.section_name != entry.section_name) break;
                 if (prev.object_kind == "coveritem") {
                     covered_by_item = !prev.annotation.empty();
                     break;
@@ -694,6 +700,8 @@ ElDocument parse_el(const std::string& path) {
             bool has_child = false;
             for (std::size_t j = i + 1; j < document.entries.size(); ++j) {
                 const ElEntry& next = document.entries[j];
+                if (next.section_kind != entry.section_kind ||
+                    next.section_name != entry.section_name) break;
                 if (next.object_kind == "Fsm" || is_functional_header(next)) break;
                 if (next.object_kind == "State" || next.object_kind == "Transition") {
                     has_child = true;
@@ -714,6 +722,8 @@ ElDocument parse_el(const std::string& path) {
             bool covered_by_fsm = false;
             for (std::size_t j = i; j > 0; --j) {
                 const ElEntry& prev = document.entries[j - 1];
+                if (prev.section_kind != entry.section_kind ||
+                    prev.section_name != entry.section_name) break;
                 if (prev.object_kind == "Fsm") {
                     covered_by_fsm = !prev.annotation.empty();
                     break;

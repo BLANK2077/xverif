@@ -508,9 +508,9 @@ void UcapiBackend::refresh_functional_scope_metrics() {
         scopes_[pos->second].metrics[MetricKind::Functional] = entry.second;
     }
     // VDBs such as large_summary put every group on leaf scopes; URG still
-    // publishes a test-level functional total at the testbench top. Only use
-    // this fallback when top has no direct group, so modinfo_complex keeps
-    // its 56/84 top value.
+    // publishes a test-level functional total at the testbench top ("top").
+    // Only use this fallback when top has no direct group, so modinfo_complex
+    // keeps its 56/84 top value and non-"top" roots match URG attribution.
     auto top = scope_positions_.find("top");
     if (top != scope_positions_.end() && totals.find("top") == totals.end()) {
         MetricAggregate total = functional_totals();
@@ -649,6 +649,7 @@ void UcapiBackend::finalize_scope_metrics() {
 MetricAggregate UcapiBackend::assert_totals() const {
     MetricAggregate aggregate;
     for (const auto& row : assertions()) {
+        if (row.excluded) continue;
         const long success = row.type == 1 ? row.all_successes : row.real_successes;
         aggregate.covered += success > 0 ? 1 : 0;
         aggregate.coverable += 1;
@@ -1533,7 +1534,7 @@ bool find_leaf_by_locator(const UcapiLibrary& api, ucapi::Handle test,
             if (!found && candidates.size() == 1) {
                 *out_obj = candidates.front();
                 found = true;
-            } else if (!found) {
+            } else {
                 for (auto handle : candidates) api.release(handle);
             }
             if (found) {
@@ -1756,7 +1757,7 @@ bool UcapiBackend::set_exclusion(const std::string& coverage_ref_value,
         api.set_durable(region, test_, object, 1);
     }
     api.release(object);
-    api.release(region);
+    if (region != nullptr) api.release(region);
     return rc == 0;
 }
 
@@ -2053,7 +2054,7 @@ bool UcapiBackend::exclude_leaf(const std::string& scope_name,
         api.set_durable(region, test_, object, 1);
     }
     api.release(object);
-    api.release(region);
+    if (region != nullptr) api.release(region);
     return rc == 0;
 }
 
@@ -2092,9 +2093,28 @@ bool UcapiBackend::set_toggle_edge(const std::string& scope_name,
                 if (changed) return;
                 const int type = api.get(node, region, test_, ucapi::kType);
                 const std::string name = safe_str(api.get_str(node, ucapi::kName));
+                const auto base_matches = [&](const std::string& p) {
+                    if (base.empty()) return false;
+                    const bool base_has_index =
+                        base.find('[') != std::string::npos;
+                    std::size_t pos = 0;
+                    while ((pos = p.find(base, pos)) != std::string::npos) {
+                        const bool left_ok =
+                            (pos == 0 || p[pos - 1] == '.' ||
+                             p[pos - 1] == '/');
+                        const std::size_t end = pos + base.size();
+                        const bool right_ok =
+                            (end == p.size() || p[end] == '.' ||
+                             p[end] == '/' ||
+                             (!base_has_index && p[end] == '['));
+                        if (left_ok && right_ok) return true;
+                        pos += 1;
+                    }
+                    return false;
+                };
                 if (is_leaf_type(type) &&
                     normalize(name) == wanted_edge &&
-                    parent.find(base) != std::string::npos) {
+                    base_matches(parent)) {
                     const long covered =
                         api.get(node, region, test_, ucapi::kCovered);
                     if (excluded && exclusion_policy_ == "strict" &&
@@ -2195,8 +2215,6 @@ std::size_t UcapiBackend::clear_exclusion_keys(
                 api.set(key.object_handle, key.region_handle, test_,
                         ucapi::kCovStatus, updated);
             }
-            api.release(key.object_handle);
-            if (key.region_handle != nullptr) api.release(key.region_handle);
             ++processed;
             continue;
         }
@@ -2262,29 +2280,34 @@ std::size_t UcapiBackend::exclude_line(const std::string& scope_name,
                 while ((object = api.scan(objects)) != nullptr) collect(object);
                 api.release(objects);
             }
-            for (ucapi::Handle leaf : leaves) {
-                ++matched;
-                if (exclusion_policy_ == "strict") {
+            if (exclusion_policy_ == "strict") {
+                for (ucapi::Handle leaf : leaves) {
                     const long covered =
                         api.get(leaf, region, test_, ucapi::kCovered);
                     if (covered > 0) {
                         strict_skipped = true;
-                        api.release(leaf);
-                        continue;
+                        break;
                     }
                 }
-                const int status = api.get(leaf, region, test_, ucapi::kCovStatus);
-                const int updated = status | ucapi::kStatusExcludedAtReportTime;
-                if (updated != status &&
-                    api.set(leaf, region, test_, ucapi::kCovStatus, updated) == 0) {
-                    ++changed;
-                    if (!reason.empty() && !annotation_written) {
-                        api.set_annotation(leaf, "cov_comment", reason.c_str());
-                        api.set_durable(region, test_, leaf, 1);
-                        annotation_written = true;
+            }
+            if (strict_skipped) {
+                for (ucapi::Handle leaf : leaves) api.release(leaf);
+            } else {
+                for (ucapi::Handle leaf : leaves) {
+                    ++matched;
+                    const int status = api.get(leaf, region, test_, ucapi::kCovStatus);
+                    const int updated = status | ucapi::kStatusExcludedAtReportTime;
+                    if (updated != status &&
+                        api.set(leaf, region, test_, ucapi::kCovStatus, updated) == 0) {
+                        ++changed;
+                        if (!reason.empty() && !annotation_written) {
+                            api.set_annotation(leaf, "cov_comment", reason.c_str());
+                            api.set_durable(region, test_, leaf, 1);
+                            annotation_written = true;
+                        }
                     }
+                    api.release(leaf);
                 }
-                api.release(leaf);
             }
             api.release(region);
         }
@@ -2852,38 +2875,45 @@ std::size_t UcapiBackend::exclude_functional(const std::string& scope,
     invalidate_caches();
     const UcapiLibrary& api = UcapiLibrary::instance();
     std::size_t changed = 0;
-    ucapi::Handle metrics = api.iterate(test_, ucapi::kMetrics);
-    if (metrics == nullptr) return 0;
+    struct ScopedHandle {
+        const UcapiLibrary& api;
+        ucapi::Handle handle;
+        ScopedHandle(const UcapiLibrary& a, ucapi::Handle h) : api(a), handle(h) {}
+        ~ScopedHandle() {
+            if (handle != nullptr) api.release(handle);
+        }
+        ScopedHandle(const ScopedHandle&) = delete;
+        ScopedHandle& operator=(const ScopedHandle&) = delete;
+    };
+    ScopedHandle metrics_guard(api, api.iterate(test_, ucapi::kMetrics));
+    if (metrics_guard.handle == nullptr) return 0;
     ucapi::Handle metric;
-    while ((metric = api.scan(metrics)) != nullptr) {
+    while ((metric = api.scan(metrics_guard.handle)) != nullptr) {
         if (!api.is_testbench_metric(metric)) continue;
-        ucapi::Handle groups =
-            api.qualified_iterate(test_, metric, ucapi::kDefinitions);
-        if (groups == nullptr) continue;
+        ScopedHandle groups_guard(
+            api, api.qualified_iterate(test_, metric, ucapi::kDefinitions));
+        if (groups_guard.handle == nullptr) continue;
         ucapi::Handle group;
-        while ((group = api.scan(groups)) != nullptr) {
-            ucapi::Handle persistent_group = api.make_persistent(group);
-            ucapi::Handle variants = api.qualified_iterate(
-                persistent_group, metric, ucapi::kDefinitions);
+        while ((group = api.scan(groups_guard.handle)) != nullptr) {
+            ScopedHandle persistent_group_guard(api, api.make_persistent(group));
+            ScopedHandle variants_guard(
+                api, api.qualified_iterate(persistent_group_guard.handle,
+                                           metric, ucapi::kDefinitions));
             ucapi::Handle variant;
-            while (variants != nullptr &&
-                   (variant = api.scan(variants)) != nullptr) {
-                ucapi::Handle persistent_variant =
-                    api.make_persistent(variant);
+            while (variants_guard.handle != nullptr &&
+                   (variant = api.scan(variants_guard.handle)) != nullptr) {
+                ScopedHandle persistent_variant_guard(
+                    api, api.make_persistent(variant));
                 const std::string full_name = safe_str(
-                    api.get_str(persistent_variant, ucapi::kFullName));
+                    api.get_str(persistent_variant_guard.handle, ucapi::kFullName));
                 const bool name_match =
                     full_name == covergroup ||
                     (!scope.empty() && full_name == scope + "::" + covergroup);
-                if (!name_match) {
-                    api.release(persistent_variant);
-                    continue;
-                }
+                if (!name_match) continue;
                 if (target_kind == "covergroup") {
                     changed += exclude_leaf_node(
-                        api, persistent_variant, nullptr, test_, reason,
+                        api, persistent_variant_guard.handle, nullptr, test_, reason,
                         excluded, exclusion_policy_ == "strict");
-                    api.release(persistent_variant);
                     continue;
                 }
                 std::string bin_qualifier;
@@ -2941,44 +2971,38 @@ std::size_t UcapiBackend::exclude_functional(const std::string& scope,
                                 ucapi::kContainer) {
                                 return;
                             }
-                            ucapi::Handle nested =
-                                api.iterate(node, ucapi::kObjects);
+                            ScopedHandle nested_guard(
+                                api, api.iterate(node, ucapi::kObjects));
                             ucapi::Handle nested_child;
-                            while (nested != nullptr &&
-                                   (nested_child = api.scan(nested)) != nullptr) {
+                            while (nested_guard.handle != nullptr &&
+                                   (nested_child = api.scan(nested_guard.handle)) != nullptr) {
                                 walk(nested_child,
                                      ancestor.empty() ? node_name : ancestor);
                             }
-                            if (nested != nullptr) api.release(nested);
                         };
-                    ucapi::Handle kids = api.iterate(region, ucapi::kObjects);
+                    ScopedHandle kids_guard(
+                        api, api.iterate(region, ucapi::kObjects));
                     ucapi::Handle kid;
-                    while (kids != nullptr &&
-                           (kid = api.scan(kids)) != nullptr) {
+                    while (kids_guard.handle != nullptr &&
+                           (kid = api.scan(kids_guard.handle)) != nullptr) {
                         walk(kid, std::string());
                     }
-                    if (kids != nullptr) api.release(kids);
                 };
-                ucapi::Handle instances =
-                    api.iterate(persistent_variant, ucapi::kInstances);
+                ScopedHandle instances_guard(
+                    api, api.iterate(persistent_variant_guard.handle,
+                                     ucapi::kInstances));
                 bool used_instance = false;
-                if (instances != nullptr) {
+                if (instances_guard.handle != nullptr) {
                     ucapi::Handle instance;
-                    while ((instance = api.scan(instances)) != nullptr) {
+                    while ((instance = api.scan(instances_guard.handle)) != nullptr) {
                         used_instance = true;
                         visit(instance);
                     }
-                    api.release(instances);
                 }
-                if (!used_instance) visit(persistent_variant);
-                api.release(persistent_variant);
+                if (!used_instance) visit(persistent_variant_guard.handle);
             }
-            if (variants != nullptr) api.release(variants);
-            api.release(persistent_group);
         }
-        api.release(groups);
     }
-    api.release(metrics);
     return changed;
 }
 

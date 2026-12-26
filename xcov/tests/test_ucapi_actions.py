@@ -3178,3 +3178,154 @@ def test_stdio_loop_ready_echoes_environment_fingerprint():
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait(timeout=10)
+
+
+def test_stdio_loop_rejects_non_string_request_id_for_unknown_action():
+    env = _env()
+    proc = subprocess.Popen(
+        [str(CPP_BINARY), "--stdio-loop"],
+        cwd=str(ROOT), env=env, text=True,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    try:
+        ready = json.loads(proc.stdout.readline())
+        assert ready["type"] == "ready"
+        proc.stdin.write(json.dumps({
+            "api_version": "xcov.v1",
+            "action": "bogus.action",
+            "request_id": 123,
+        }) + "\n")
+        proc.stdin.flush()
+        payload = json.loads(proc.stdout.readline())
+        assert payload["ok"] is False
+        assert payload["json"]["error"]["code"] == "SCHEMA_INVALID"
+    finally:
+        proc.stdin.close()
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+def test_run_manifest_directory_returns_provenance_mismatch(tmp_path):
+    env = _env()
+    proc = subprocess.run(
+        [str(CPP_BINARY), "--json", "-"],
+        input=json.dumps({
+            "api_version": "xcov.v1",
+            "request_id": "req-dir-manifest",
+            "action": "session.open",
+            "target": {
+                "vdb": str(tmp_path / "missing.vdb"),
+                "run_manifest": str(tmp_path),
+            },
+            "args": {"name": "c0"},
+        }),
+        cwd=str(ROOT), env=env, text=True, capture_output=True, check=False,
+    )
+    payload = json.loads(proc.stdout)
+    assert payload["ok"] is False
+    assert payload["error"]["code"] == "RESOURCE_PROVENANCE_MISMATCH"
+
+
+def test_csv_format_write_enforces_sandbox_and_status_transitions(tmp_path):
+    csv_dir = tmp_path / "fmt"
+    csv_dir.mkdir()
+    # CRLF + unsorted source_file groups triggers needs_format
+    (csv_dir / "code_exclusions.csv").write_bytes(
+        b"# schema_version=xcov-code-exclusions.v1\r\n"
+        b"# coverage_kind=code\r\n"
+        b"scope,metric,line,object,bin,reason\r\n"
+        b"# source_file=b.sv\r\n"
+        b"top,line,10,,,reason_b\r\n"
+        b"# source_file=a.sv\r\n"
+        b"top,line,20,,,reason_a\r\n"
+    )
+    env = _env()
+    env["XVERIF_XCOV_EXPORT_ROOTS"] = str(tmp_path)
+
+    def run_req(args):
+        proc = subprocess.run(
+            [str(CPP_BINARY), "--json", "-"],
+            input=json.dumps({
+                "api_version": "xcov.v1",
+                "request_id": "req-fmt",
+                "action": "exclude.csv.format",
+                "args": args,
+            }),
+            cwd=str(ROOT), env=env, text=True, capture_output=True, check=False,
+        )
+        return json.loads(proc.stdout)
+
+    denied = run_req({"directory": str(csv_dir), "write": True})
+    assert denied["ok"] is False
+    assert denied["error"]["code"] == "OUTPUT_PATH_UNSAFE"
+
+    dry = run_req({"directory": str(csv_dir), "write": False})
+    assert dry["ok"] is True, dry
+    assert dry["data"]["items"][0]["status"] == "needs_format"
+
+    written = run_req({
+        "directory": str(csv_dir),
+        "write": True,
+        "allow_absolute_path": True,
+    })
+    assert written["ok"] is True, written
+    assert written["data"]["items"][0]["status"] == "formatted"
+    formatted_text = (csv_dir / "code_exclusions.csv").read_text(encoding="utf-8")
+    assert "\r" not in formatted_text
+    assert formatted_text.index("# source_file=a.sv") < formatted_text.index("# source_file=b.sv")
+
+    clean = run_req({"directory": str(csv_dir), "write": False})
+    assert clean["ok"] is True, clean
+    assert clean["data"]["items"][0]["status"] == "current"
+
+
+def test_relative_symlink_export_path_is_rejected(tmp_path):
+    workspace = tmp_path / "ws"
+    outside = tmp_path / "outside"
+    workspace.mkdir()
+    outside.mkdir()
+    export_dir = workspace / ".xverif" / "xcov_exports"
+    export_dir.mkdir(parents=True)
+    link_dir = export_dir / "escape"
+    link_dir.symlink_to(outside)
+    env = _env()
+    env.pop("XVERIF_XCOV_EXPORT_ROOTS", None)
+    proc = subprocess.run(
+        [str(CPP_BINARY), "--json", "-"],
+        input=json.dumps({
+            "api_version": "xcov.v1",
+            "request_id": "req-rel-symlink",
+            "action": "exclude.csv.format",
+            "args": {"directory": "escape", "write": True},
+        }),
+        cwd=str(workspace), env=env, text=True, capture_output=True, check=False,
+    )
+    payload = json.loads(proc.stdout)
+    assert payload["ok"] is False
+    assert payload["error"]["code"] == "OUTPUT_PATH_UNSAFE"
+
+
+def test_csv_compile_escapes_quotes_and_backslashes_in_el_annotation(
+        loop, tmp_path):
+    csv_dir = tmp_path / "escape-csv"
+    _seed_required_csvs(csv_dir)
+    (csv_dir / "container_exclusions.csv").write_text(
+        "# schema_version=xcov-container-exclusions.v1\n"
+        "# coverage_kind=container\n"
+        "target_kind,scope,covergroup,item,expansion_root,reason\n"
+        'instance,top.u_core0,,,top.u_core0,"quote ""here"" and \\slash"\n',
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "escape-el"
+    compiled = loop.call("exclude.csv.compile", {
+        "directory": str(csv_dir),
+        "output_directory": str(out_dir),
+        "allow_absolute_path": True,
+    })
+    assert compiled["ok"], compiled
+    container_el = (out_dir / "container.el").read_text(encoding="utf-8")
+    assert r'ANNOTATION: "quote \"here\" and \\slash"' in container_el, container_el
