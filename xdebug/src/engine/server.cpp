@@ -86,6 +86,9 @@ static int g_crash_fd = -1;
 static char g_crash_prefix[512] = {};
 static char g_current_action[128] = {};
 static char g_current_request_id[128] = {};
+// 信号处理器只写 sig_atomic_t，真正的清理在主事件循环正常退出路径执行。
+static volatile sig_atomic_t g_stop_requested = 0;
+static volatile sig_atomic_t g_stop_signal = 0;
 // A session process owns exactly one vendor NPI context.  Keep data actions
 // strictly serialized even if a future transport implementation dispatches
 // accepted clients concurrently.
@@ -183,16 +186,29 @@ static void server_debug_log(const char* fmt, ...) {
     fflush(g_debug_log);
 }
 
-static void cleanup_and_exit(int sig) {
+// async-signal-safe: 仅记录停止请求，禁止在信号上下文中调用 I/O、C++ 析构或 NPI。
+static void request_stop(int sig) {
+    g_stop_signal = sig;
+    g_stop_requested = 1;
+}
+
+static void install_stop_signal_handlers() {
+    struct sigaction action;
+    memset(&action, 0, sizeof(action));
+    action.sa_handler = request_stop;
+    sigemptyset(&action.sa_mask);
+    // 不设置 SA_RESTART，保证 select() 等阻塞系统调用能及时返回 EINTR。
+    action.sa_flags = 0;
+    sigaction(SIGTERM, &action, nullptr);
+    sigaction(SIGINT, &action, nullptr);
+}
+
+static void log_stop_signal_if_requested() {
+    if (!g_stop_requested) return;
+    const int sig = static_cast<int>(g_stop_signal);
     server_debug_log("signal_exit sig=%d", sig);
     xdebug_core::log_lifecycle_event("engine", g_session_id, "server.signal_exit", false,
                                      {{"signal", sig}});
-    if (g_srv_fd >= 0) close(g_srv_fd);
-    if (strlen(g_sock_path) > 0) unlink(g_sock_path);
-    close_fsdb_file();
-    if (g_debug_log) { fclose(g_debug_log); g_debug_log = nullptr; }
-    if (g_crash_fd >= 0) { close(g_crash_fd); g_crash_fd = -1; }
-    exit(0);
 }
 
 static void write_const(int fd, const char* s) {
@@ -535,7 +551,7 @@ static int file_transport_loop(const std::string& file_dir) {
     touch_current_generation(registry, last_active);
     xdebug_core::log_lifecycle_event("engine", g_session_id, "transport.file_loop_begin", true,
                                      {{"file_dir", file_dir}, {"idle_timeout_sec", g_idle_timeout_sec}});
-    while (true) {
+    while (!g_stop_requested) {
         time_t now = time(nullptr);
         if (now > last_active && static_cast<long long>(now - last_active) >= g_idle_timeout_sec) {
             xdebug_core::log_lifecycle_event("engine", g_session_id, "server.idle_timeout", true,
@@ -1021,14 +1037,14 @@ int server_main(int argc, char** argv) {
     delete[] npi_argv;
 
     // Set up signal handlers
-    signal(SIGTERM, cleanup_and_exit);
-    signal(SIGINT, cleanup_and_exit);
+    install_stop_signal_handlers();
     install_crash_signal_handlers();
 
     get_sock_path(g_sock_path, g_session_id);
     if (g_transport == "file") {
         std::string file_dir = xdebug_core::file_transport_dir(xdebug_design_session_dir(g_session_id));
         int rc = file_transport_loop(file_dir);
+        log_stop_signal_if_requested();
         close_fsdb_file();
         npi_end();
         xdebug_core::log_lifecycle_event("engine", g_session_id, "server.normal_exit", rc == 0);
@@ -1162,7 +1178,7 @@ int server_main(int argc, char** argv) {
     touch_current_generation(registry, last_active);
 
     // Accept loop
-    while (true) {
+    while (!g_stop_requested) {
         fd_set rfds;
         FD_ZERO(&rfds);
         FD_SET(g_srv_fd, &rfds);
@@ -1171,9 +1187,13 @@ int server_main(int argc, char** argv) {
         tv.tv_usec = 0;
         int ready = select(g_srv_fd + 1, &rfds, nullptr, nullptr, &tv);
         if (ready < 0) {
-            if (errno == EINTR) continue;
+            if (errno == EINTR) {
+                if (g_stop_requested) break;
+                continue;
+            }
             break;
         }
+        if (g_stop_requested) break;
         time_t now = time(nullptr);
         if (ready == 0) {
             if (now > last_active && static_cast<long long>(now - last_active) >= g_idle_timeout_sec) {
@@ -1198,6 +1218,7 @@ int server_main(int argc, char** argv) {
     }
 
     // Cleanup
+    log_stop_signal_if_requested();
     server_debug_log("normal_exit: cleanup begin");
     xdebug_core::log_lifecycle_event("engine", g_session_id, "server.cleanup_begin", true);
     close(g_srv_fd);

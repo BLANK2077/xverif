@@ -930,6 +930,53 @@ def test_session_file_transport_open_query_doctor_and_close(
 
 @pytest.mark.session
 @pytest.mark.waveform
+def test_tcp_auth_token_hidden_and_sigterm_exits_through_normal_cleanup(
+    resource_targets: dict,
+    cli_runner: CliRunner,
+    isolated_home: Path,
+) -> None:
+    name = "tcp_auth_signal"
+    try:
+        opened = cli_runner.run(
+            _request(
+                "session.open",
+                target=resource_targets["waveform"],
+                args={"name": name, "transport": "tcp"},
+            ),
+            timeout_sec=120,
+        )
+        assert opened.ok, opened.response
+        session = _registry_session(isolated_home, name)
+        pid = session["server_pid"]
+        token = session["auth_token"]
+        assert session["transport"] == "tcp"
+        assert token
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
+        environ = Path(f"/proc/{pid}/environ").read_bytes()
+        assert token.encode("ascii") not in cmdline
+        assert b"--auth" not in cmdline
+        assert token.encode("ascii") not in environ
+
+        os.kill(pid, signal.SIGTERM)
+        deadline = time.monotonic() + 10
+        events: list[dict] = []
+        while time.monotonic() < deadline:
+            events = _engine_log_events(isolated_home, name, "lifecycle")
+            if any(event["phase"] == "server.normal_exit" for event in events):
+                break
+            time.sleep(0.05)
+        else:
+            pytest.fail("SIGTERM cleanup did not complete")
+        phases = [event["phase"] for event in events]
+        assert "server.signal_exit" in phases
+        assert "server.cleanup_begin" in phases
+        assert "server.normal_exit" in phases
+    finally:
+        _kill_all(cli_runner)
+
+
+@pytest.mark.session
+@pytest.mark.waveform
 def test_session_tcp_auth_secure_random_failure_fails_closed(
     resource_targets: dict,
     cli_runner: CliRunner,
