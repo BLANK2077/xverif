@@ -2619,6 +2619,22 @@ def test_tcp_transport_auth_token_uses_private_child_environment() -> None:
     assert "unsetenv(xdebug_core::kTransportAuthTokenEnv)" in server
 
 
+def test_engine_server_network_layer_uses_bounded_io_and_auth_first() -> None:
+    server = (XDEBUG / "src" / "engine" / "server.cpp").read_text(
+        encoding="utf-8"
+    )
+    assert "FD_SET(" not in server
+    assert "poll(&pfd, 1, 1000)" in server
+    assert "TransportDeadline read_deadline(" in server
+    assert "read_bounded_line_deadline(" in server
+    assert server.index("constant_time_equal(auth_token, g_auth_token)") < (
+        server.index("schema_validator.validate_internal_request(request)")
+    )
+    assert "umask(0177)" in server
+    assert "socket_path_length >= sizeof(addr.sun_path)" in server
+    assert "if (n < 0 && errno == EINTR) continue;" in server
+
+
 def test_internal_request_schema_closes_payload_routing_and_observability() -> None:
     schema = json.loads(
         (

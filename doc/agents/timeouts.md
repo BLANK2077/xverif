@@ -63,6 +63,7 @@ agent / MCP client
 | file transport ping/quit | `XDEBUG_FILE_TRANSPORT_PING_TIMEOUT_MS` | 2000ms | close 退化为 100ms → SIGTERM/SIGKILL |
 | UDS/TCP 控制请求 | 硬编码 2000ms | 2000ms | 同上 |
 | UDS/TCP 数据请求 | `limits.timeout_ms`（缺省无 deadline） | 无 | 只有显式给出才有限时；缺省可无限阻塞 |
+| UDS/TCP 请求读取/响应写回 | 无（硬编码 30000ms） | 30000ms | 读请求超时直接关闭连接；写回超时放弃响应并关闭连接，避免单客户端长期占用单线程引擎 |
 | file claim 陈旧 | `XDEBUG_FILE_CLAIM_TIMEOUT_MS` | 600000ms | 只判 claim 失败，**不杀 worker** |
 | helper 子进程 | `limits.timeout_ms`（0=不限时） | 0 | `kill(-pid, SIGTERM)` → grace → `kill(-pid, SIGKILL)`（整组） |
 

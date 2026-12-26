@@ -318,6 +318,7 @@ def test_session_open_list_doctor_close_for_each_resource_mode(
         assert native["session_id"] == name
         assert native["server_pid"] > 0
         assert Path(native["socket_path"]).exists()
+        assert Path(native["socket_path"]).stat().st_mode & 0o777 == 0o600
 
         closed = cli_runner.run(
             _request("session.close", target={"session_id": name})
@@ -956,6 +957,40 @@ def test_tcp_auth_token_hidden_and_sigterm_exits_through_normal_cleanup(
         assert token.encode("ascii") not in cmdline
         assert b"--auth" not in cmdline
         assert token.encode("ascii") not in environ
+
+        def _raw_request(payload: bytes) -> dict:
+            with socket.create_connection(
+                (session["host"], session["port"]),
+                timeout=5.0,
+            ) as conn:
+                conn.sendall(payload + b"\n")
+                line = conn.makefile("r", encoding="utf-8").readline()
+            return json.loads(line)
+
+        wrong_auth = _raw_request(
+            json.dumps({
+                "api_version": "xdebug.internal.v1",
+                "action": "value.at",
+                "routing": {"transport_auth_token": "wrong"},
+                "args": "schema-invalid",
+            }).encode("utf-8")
+        )
+        assert wrong_auth["ok"] is False
+        assert wrong_auth["error"]["code"] == "AUTH_FAILED"
+
+        non_object_auth = _raw_request(b"[]")
+        assert non_object_auth["ok"] is False
+        assert non_object_auth["error"]["code"] == "AUTH_FAILED"
+
+        authenticated_invalid = _raw_request(
+            json.dumps({
+                "api_version": "xdebug.internal.v1",
+                "routing": {"transport_auth_token": token},
+            }).encode("utf-8")
+        )
+        assert authenticated_invalid["ok"] is False
+        assert authenticated_invalid["error"]["code"] != "AUTH_FAILED"
+        assert authenticated_invalid["error"]["error_layer"] == "schema"
 
         os.kill(pid, signal.SIGTERM)
         deadline = time.monotonic() + 10

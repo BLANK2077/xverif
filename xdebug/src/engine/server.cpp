@@ -35,7 +35,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/socket.h>
-#include <sys/select.h>
+#include <poll.h>
 #include <sys/un.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -93,6 +93,7 @@ static volatile sig_atomic_t g_stop_signal = 0;
 // strictly serialized even if a future transport implementation dispatches
 // accepted clients concurrently.
 static std::mutex g_npi_request_mutex;
+static constexpr int kTransportIoTimeoutMs = 30000;
 
 static void touch_current_generation(
     xdebug_engine::SessionRegistry& registry,
@@ -412,7 +413,9 @@ static void end_npi_startup_capture() {
 }
 
 static bool send_all(int fd, const char* buf, size_t len) {
-    return xdebug_core::write_all_deadline(fd, buf, len) ==
+    return xdebug_core::write_all_deadline(
+               fd, buf, len,
+               xdebug_core::TransportDeadline(kTransportIoTimeoutMs)) ==
            xdebug_core::TransportIoStatus::Ok;
 }
 
@@ -495,6 +498,34 @@ static bool send_response(int fd, const Json& response) {
 
 static bool handle_client(int client_fd, bool& should_quit);
 
+static bool constant_time_equal(const std::string& left,
+                                const std::string& right) {
+    const std::size_t max_length =
+        left.size() > right.size() ? left.size() : right.size();
+    std::size_t diff = left.size() ^ right.size();
+    for (std::size_t index = 0; index < max_length; ++index) {
+        const unsigned char left_byte =
+            index < left.size() ? static_cast<unsigned char>(left[index]) : 0;
+        const unsigned char right_byte =
+            index < right.size() ? static_cast<unsigned char>(right[index]) : 0;
+        diff |= static_cast<std::size_t>(left_byte ^ right_byte);
+    }
+    return diff == 0;
+}
+
+static std::string request_transport_auth_token(const Json& request) {
+    if (!request.is_object()) return std::string();
+    const auto routing_it = request.find("routing");
+    if (routing_it == request.end() || !routing_it->is_object()) {
+        return std::string();
+    }
+    const auto token_it = routing_it->find("transport_auth_token");
+    if (token_it == routing_it->end() || !token_it->is_string()) {
+        return std::string();
+    }
+    return token_it->get<std::string>();
+}
+
 static bool run_file_request_through_handler(const Json& request, Json& response, bool& should_quit) {
     should_quit = false;
     int sv[2] = {-1, -1};
@@ -512,6 +543,7 @@ static bool run_file_request_through_handler(const Json& request, Json& response
     char buf[4096];
     while (true) {
         ssize_t n = read(sv[0], buf, sizeof(buf));
+        if (n < 0 && errno == EINTR) continue;
         if (n <= 0) break;
         output.append(buf, n);
     }
@@ -606,9 +638,12 @@ static int file_transport_loop(const std::string& file_dir) {
 static bool handle_client(int client_fd, bool& should_quit) {
     should_quit = false;
     std::string line;
+    const xdebug_core::TransportDeadline read_deadline(
+        kTransportIoTimeoutMs);
     const xdebug_core::TransportIoStatus read_status =
         xdebug_core::read_bounded_line_deadline(
-            client_fd, line, xdebug_core::kMaxSessionJsonBytes);
+            client_fd, line, xdebug_core::kMaxSessionJsonBytes,
+            read_deadline);
     if (read_status == xdebug_core::TransportIoStatus::TooLarge) {
         return send_response(client_fd, request_too_large_response());
     }
@@ -619,6 +654,14 @@ static bool handle_client(int client_fd, bool& should_quit) {
     } catch (...) {
         return send_response(client_fd, error_response("INVALID_JSON", "request must be a JSON object"));
     }
+    if (g_transport == "tcp") {
+        const std::string auth_token = request_transport_auth_token(request);
+        if (g_auth_token.empty() || !constant_time_equal(auth_token, g_auth_token)) {
+            return send_response(
+                client_fd,
+                error_response("AUTH_FAILED", "authentication failed"));
+        }
+    }
     xdebug_core::RuntimeSchemaValidator schema_validator;
     xdebug_core::RuntimeSchemaValidationResult schema_validation =
         schema_validator.validate_internal_request(request);
@@ -627,15 +670,10 @@ static bool handle_client(int client_fd, bool& should_quit) {
             client_fd,
             schema_validation_error_response(
                 request,
-                request.value("action", std::string()),
+                request.is_object()
+                    ? request.value("action", std::string())
+                    : std::string(),
                 schema_validation));
-    }
-    const Json routing =
-        request.value("routing", Json::object());
-    if (g_transport == "tcp" &&
-        routing.value("transport_auth_token", std::string()) !=
-            g_auth_token) {
-        return send_response(client_fd, error_response("AUTH_FAILED", "authentication failed"));
     }
     update_current_request_marker(request);
     const std::string action = request.value("action", std::string());
@@ -1104,6 +1142,21 @@ int server_main(int argc, char** argv) {
         xdebug_core::log_lifecycle_event("engine", g_session_id, "transport.tcp_bind_ok", true,
                                          {{"host", g_host}, {"port", g_port}});
     } else {
+        struct sockaddr_un addr;
+        memset(&addr, 0, sizeof(addr));
+        addr.sun_family = AF_UNIX;
+        const std::size_t socket_path_length = strlen(g_sock_path);
+        if (socket_path_length == 0 ||
+            socket_path_length >= sizeof(addr.sun_path)) {
+            server_debug_log("socket_path too long: %zu bytes", socket_path_length);
+            xdebug_core::log_lifecycle_event(
+                "engine", g_session_id, "transport.uds_path_too_long", false,
+                {{"socket_path", g_sock_path},
+                 {"max_bytes", sizeof(addr.sun_path) - 1}});
+            close_fsdb_file();
+            npi_end();
+            return 1;
+        }
         g_srv_fd = socket(AF_UNIX, SOCK_STREAM, 0);
         if (g_srv_fd < 0) {
             server_debug_log("socket: failed");
@@ -1114,11 +1167,13 @@ int server_main(int argc, char** argv) {
         }
         unlink(g_sock_path);
         server_debug_log("socket_path: %s", g_sock_path);
-        struct sockaddr_un addr;
-        memset(&addr, 0, sizeof(addr));
-        addr.sun_family = AF_UNIX;
-        strncpy(addr.sun_path, g_sock_path, sizeof(addr.sun_path) - 1);
-        if (bind(g_srv_fd, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
+        memcpy(addr.sun_path, g_sock_path, socket_path_length);
+        addr.sun_path[socket_path_length] = '\0';
+        const mode_t previous_umask = umask(0177);
+        const int bind_result =
+            bind(g_srv_fd, (struct sockaddr*)&addr, sizeof(addr));
+        umask(previous_umask);
+        if (bind_result < 0) {
             server_debug_log("bind: failed path=%s", g_sock_path);
             xdebug_core::log_lifecycle_event("engine", g_session_id, "transport.uds_bind_failed", false,
                                              {{"socket_path", g_sock_path}});
@@ -1127,7 +1182,6 @@ int server_main(int argc, char** argv) {
             npi_end();
             return 1;
         }
-        chmod(g_sock_path, 0600);
         server_debug_log("bind: ok");
         xdebug_core::log_lifecycle_event("engine", g_session_id, "transport.uds_bind_ok", true,
                                          {{"socket_path", g_sock_path}});
@@ -1179,13 +1233,11 @@ int server_main(int argc, char** argv) {
 
     // Accept loop
     while (!g_stop_requested) {
-        fd_set rfds;
-        FD_ZERO(&rfds);
-        FD_SET(g_srv_fd, &rfds);
-        struct timeval tv;
-        tv.tv_sec = 1;
-        tv.tv_usec = 0;
-        int ready = select(g_srv_fd + 1, &rfds, nullptr, nullptr, &tv);
+        struct pollfd pfd;
+        pfd.fd = g_srv_fd;
+        pfd.events = POLLIN;
+        pfd.revents = 0;
+        int ready = poll(&pfd, 1, 1000);
         if (ready < 0) {
             if (errno == EINTR) {
                 if (g_stop_requested) break;
@@ -1204,6 +1256,7 @@ int server_main(int argc, char** argv) {
             }
             continue;
         }
+        if ((pfd.revents & POLLIN) == 0) break;
 
         int client_fd = accept(g_srv_fd, nullptr, nullptr);
         if (client_fd < 0) continue;
