@@ -1247,14 +1247,14 @@ bool StreamAnalyzer::analyze_legacy(npiFsdbFileHandle file,
             analysis.partial_packet_count++;
         else
             analysis.complete_packet_count++;
-        bool retain = true;
+        bool channel_ok = true;
+        if (has_channel_filter) {
+            unsigned long long got = 0;
+            channel_ok = value_u64(state.packet.channel, got) &&
+                         got == channel_filter_value;
+        }
+        bool retain = channel_ok;
         if (options.filter.enabled) {
-            bool channel_ok = true;
-            if (has_channel_filter) {
-                unsigned long long got = 0;
-                channel_ok = value_u64(state.packet.channel, got) &&
-                             got == channel_filter_value;
-            }
             ValueFilterMatch result = ValueFilterMatch::No;
             const bool missing_boundary =
                 (options.filter.position == "sop" && state.packet.partial_begin) ||
@@ -1272,14 +1272,14 @@ bool StreamAnalyzer::analyze_legacy(npiFsdbFileHandle file,
             retain = result == ValueFilterMatch::Yes;
             if (result == ValueFilterMatch::Unresolved)
                 analysis.unresolved_filter_count++;
-            if (retain) {
-                analysis.matched_packet_count++;
-                if (!analysis.has_matched_packet_evidence) {
-                    analysis.first_matched_packet = state.packet;
-                    analysis.has_matched_packet_evidence = true;
-                }
-                analysis.last_matched_packet = state.packet;
+        }
+        if (retain && (options.filter.enabled || has_channel_filter)) {
+            analysis.matched_packet_count++;
+            if (!analysis.has_matched_packet_evidence) {
+                analysis.first_matched_packet = state.packet;
+                analysis.has_matched_packet_evidence = true;
             }
+            analysis.last_matched_packet = state.packet;
         }
         if (retain) {
             const int retain_limit = options.retain_limit == 0
@@ -1411,17 +1411,19 @@ bool StreamAnalyzer::analyze_legacy(npiFsdbFileHandle file,
         if (!config.rdy.empty()) flow = flow && row.rdy;
         if (!config.bp.empty()) flow = flow && !row.bp;
         row.transfer = row.vld && flow && !row.reset;
-        if (!config.rdy.empty() && !config.bp.empty()) {
-            row.stall = row.vld && (!row.rdy || row.bp);
-            if (!row.rdy && row.bp) row.stall_reason = "rdy_low_and_bp_high";
-            else if (!row.rdy) row.stall_reason = "rdy_low";
-            else if (row.bp) row.stall_reason = "bp_high";
-        } else if (!config.rdy.empty()) {
-            row.stall = row.vld && !row.rdy;
-            if (row.stall) row.stall_reason = "rdy_low";
-        } else if (!config.bp.empty()) {
-            row.stall = row.vld && row.bp;
-            if (row.stall) row.stall_reason = "bp_high";
+        if (!row.reset) {
+            if (!config.rdy.empty() && !config.bp.empty()) {
+                row.stall = row.vld && (!row.rdy || row.bp);
+                if (!row.rdy && row.bp) row.stall_reason = "rdy_low_and_bp_high";
+                else if (!row.rdy) row.stall_reason = "rdy_low";
+                else if (row.bp) row.stall_reason = "bp_high";
+            } else if (!config.rdy.empty()) {
+                row.stall = row.vld && !row.rdy;
+                if (row.stall) row.stall_reason = "rdy_low";
+            } else if (!config.bp.empty()) {
+                row.stall = row.vld && row.bp;
+                if (row.stall) row.stall_reason = "bp_high";
+            }
         }
         if (row.vld) analysis.vld_cycles++;
         if (row.stall) analysis.stall_cycles++;
@@ -1472,6 +1474,13 @@ bool StreamAnalyzer::analyze_legacy(npiFsdbFileHandle file,
             finish_stall(t, cycle);
         }
 
+        if (row.reset && stream_packet_enabled(config)) {
+            finish_packet(single_packet, true);
+            for (auto& kv : channel_packets) {
+                finish_packet(kv.second, true);
+            }
+        }
+
         if (row.transfer) {
             analysis.transfer_count++;
             if (stream_packet_enabled(config)) {
@@ -1490,7 +1499,7 @@ bool StreamAnalyzer::analyze_legacy(npiFsdbFileHandle file,
                 }
 
                 if (row.sop) start_packet(*state, row, false);
-                else if (!state->active && row.eop) start_packet(*state, row, true);
+                else if (!state->active) start_packet(*state, row, true);
 
                 if (state->active) {
                     append_packet_beat(*state, row);
@@ -1506,6 +1515,8 @@ bool StreamAnalyzer::analyze_legacy(npiFsdbFileHandle file,
                     analysis.unresolved_filter_count++;
                 selected = result == ValueFilterMatch::Yes;
                 if (selected) analysis.matched_transfer_count++;
+            } else if (has_channel_filter && selected) {
+                analysis.matched_transfer_count++;
             }
             if (selected && (!options.filter.enabled || !stream_packet_enabled(config))) {
                 if (!analysis.has_transfer_evidence) {
