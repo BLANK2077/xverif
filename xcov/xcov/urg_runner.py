@@ -438,6 +438,7 @@ class UrgRunner:
                 stderr=subprocess.PIPE,
                 text=True,
                 encoding="utf-8",
+                errors="replace",
                 cwd=cwd,
                 env=env if env is not None else os.environ,
                 # Isolate the group so a timed-out URG cannot leave
@@ -560,6 +561,7 @@ class UrgRunner:
                 stderr=subprocess.PIPE,
                 text=True,
                 encoding="utf-8",
+                errors="replace",
                 cwd=cwd,
                 env=env if env is not None else os.environ,
                 start_new_session=True,
@@ -684,6 +686,7 @@ class UrgRunner:
                 stderr=subprocess.PIPE,
                 text=True,
                 encoding="utf-8",
+                errors="replace",
                 cwd=cwd,
                 env=env if env is not None else os.environ,
                 start_new_session=True,

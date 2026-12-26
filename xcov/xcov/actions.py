@@ -10,14 +10,16 @@ import tempfile
 import time
 from typing import Any, Dict, Iterable, List, Optional
 
-from .backend import METRICS
+from .backend import METRICS, _canonical_assertion_kind
 from .coverage_contract import is_score_bearing_row
 from .errors import XcovError, error_response
 from .exclusions_csv import (
+    ASSERTION_KINDS,
     FILE_NAMES,
     KINDS,
     ExclusionDocument,
     ExclusionGroup,
+    _validate_row,
     exclusion_paths,
     format_document,
     format_directory,
@@ -756,36 +758,35 @@ class Dispatcher:
         stage_dir = Path(tempfile.mkdtemp(
             prefix=f".{run_name}.tmp-", dir=str(output_root),
         ))
-
-        # ── Single URG call for all scopes × all metrics ──
-        with tempfile.TemporaryDirectory(
-            prefix=".xcov-urg-export-", dir=stage_dir,
-        ) as urg_dir:
-            hier_path = Path(urg_dir) / "combined.hier"
-            hier_path.write_text(combined_hier, encoding="utf-8")
-            urg_args = [
-                "urg", "-full64", "-dir", sess.vdb, "-report", urg_dir,
-                "-format", "text", "-legacy", "-metric", combined_urg_metric,
-                "-hier", str(hier_path),
-            ]
-            urg_args.extend(sess.el_file_arg)
-            result = UrgRunner(session_id=sess.session_id).run(urg_args, timeout=600)
-            if result.returncode != 0:
-                raise XcovError(
-                    "URG_FAILED", f"URG export failed (exit {result.returncode})",
-                    stderr=result.stderr[:500],
-                    urg_execution=result.scheduler,
-                )
-            modinfo_path = Path(urg_dir) / "modinfo.txt"
-            empty_selection = not modinfo_path.is_file()
-            if empty_selection:
-                combined_text = ""
-            else:
-                _ensure_artifact_budget(modinfo_path, "urg_modinfo_text")
-                combined_text = modinfo_path.read_text(encoding="utf-8", errors="replace")
-
         items: List[Json] = []
         try:
+            # ── Single URG call for all scopes × all metrics ──
+            with tempfile.TemporaryDirectory(
+                prefix=".xcov-urg-export-", dir=stage_dir,
+            ) as urg_dir:
+                hier_path = Path(urg_dir) / "combined.hier"
+                hier_path.write_text(combined_hier, encoding="utf-8")
+                urg_args = [
+                    "urg", "-full64", "-dir", sess.vdb, "-report", urg_dir,
+                    "-format", "text", "-legacy", "-metric", combined_urg_metric,
+                    "-hier", str(hier_path),
+                ]
+                urg_args.extend(sess.el_file_arg)
+                result = UrgRunner(session_id=sess.session_id).run(urg_args, timeout=600)
+                if result.returncode != 0:
+                    raise XcovError(
+                        "URG_FAILED", f"URG export failed (exit {result.returncode})",
+                        stderr=result.stderr[:500],
+                        urg_execution=result.scheduler,
+                    )
+                modinfo_path = Path(urg_dir) / "modinfo.txt"
+                empty_selection = not modinfo_path.is_file()
+                if empty_selection:
+                    combined_text = ""
+                else:
+                    _ensure_artifact_budget(modinfo_path, "urg_modinfo_text")
+                    combined_text = modinfo_path.read_text(encoding="utf-8", errors="replace")
+
             raw_dir = stage_dir / "raw"
             raw_dir.mkdir()
             shared_raw_name = "modinfo.urg.txt"
@@ -1161,9 +1162,13 @@ class Dispatcher:
                     "code": "EXPORT_FILE_INVALID", "path": str(path), "message": str(exc),
                 })
                 continue
+            if not isinstance(payload, dict):
+                preflight_errors.append({"code": "EXPORT_FILE_INVALID", "path": str(path)})
+                continue
             metric = payload.get("metric")
-            locator_meta = payload.get("exclusion_locator") or {}
-            if metric not in {"line", "condition", "branch", "toggle", "fsm", "assert", "functional"} \
+            locator_meta = payload.get("exclusion_locator")
+            if not isinstance(locator_meta, dict) \
+                    or metric not in {"line", "condition", "branch", "toggle", "fsm", "assert", "functional"} \
                     or locator_meta.get("version") != "xcov.urg_semantic.v1":
                 preflight_errors.append({"code": "EXPORT_FILE_INVALID", "path": str(path)})
                 continue
@@ -1192,10 +1197,28 @@ class Dispatcher:
                 groups = [{"gaps": payload.get("gaps", [])}]
             else:
                 groups = payload.get("fsm_groups", [])
+            if not isinstance(groups, list):
+                preflight_errors.append({"code": "EXPORT_FILE_INVALID", "path": str(path)})
+                continue
+            malformed_group = False
             for group in groups:
+                if not isinstance(group, dict):
+                    malformed_group = True
+                    break
                 rows = group.get("uncovered", group.get("gaps", []))
+                if not isinstance(rows, list):
+                    malformed_group = True
+                    break
                 for gap in rows:
+                    if not isinstance(gap, dict):
+                        malformed_group = True
+                        break
                     gap_rows[gap.get("gap_id")] = (gap, group)
+                if malformed_group:
+                    break
+            if malformed_group:
+                preflight_errors.append({"code": "EXPORT_FILE_INVALID", "path": str(path)})
+                continue
             for gap_entry in entry["items"]:
                 gap_id = gap_entry["gap_id"]
                 reason = _required_reason(gap_entry["reason"])
@@ -1480,102 +1503,136 @@ class Dispatcher:
                 for i, row in enumerate(group.rows):
                     stats["total_rows"] += 1
                     kind = doc.kind
-                    csv_line = i + 1  # 1-based
+                    csv_line = int(row.get("_line_no") or (i + 1))
+
+                    def _error_item(
+                        error_type: str,
+                        field: Optional[str],
+                        message: str,
+                        note: Optional[str] = None,
+                    ) -> Json:
+                        item: Json = {
+                            "status": "error",
+                            "row": csv_line,
+                            "coverage_kind": kind,
+                            "error_type": error_type,
+                            "field": field,
+                            "message": message,
+                        }
+                        if group.source_file:
+                            item["source_file"] = group.source_file
+                        if note:
+                            item["note"] = note
+                        return item
 
                     if kind == "container":
-                        resolution = resolved_map.get((kind, group.source_file, row["_line_no"]))
+                        resolution = resolved_map.get((kind, group.source_file, csv_line))
                         if resolution is not None and resolution["status"] == "matched":
                             stats["matched"] += 1
                         else:
                             stats["object_not_found"] += 1
-                            all_errors.append({
-                                "status": "error", "row": row["_line_no"],
-                                "coverage_kind": kind, "source_file": group.source_file,
-                                "error_type": "OBJECT_NOT_FOUND", "field": None,
-                                "message": "容器 CSV 行在 VDB 中未唯一匹配",
-                                "note": "instance 必须是 URG XML 真实 fullname；functional 容器必须精确匹配 group/point/cross。",
-                            })
+                            all_errors.append(_error_item(
+                                "OBJECT_NOT_FOUND",
+                                None,
+                                "容器 CSV 行在 VDB 中未唯一匹配",
+                                "instance 必须是 URG XML 真实 fullname；functional 容器必须精确匹配 group/point/cross。",
+                            ))
                         continue
 
                     # Level 1: CSV format check
-                    err = _check_csv_row_format(kind, row, csv_line)
+                    err = _check_csv_row_format(kind, row, csv_line, group.source_file)
                     if err:
                         all_errors.append(err)
                         stats["csv_format"] += 1
                         continue
 
                     # Level 2: Selector format check
-                    metric = (row.get("metric") or "").strip()
-                    if not metric:
-                        err = {
-                            "status": "error", "row": csv_line, "coverage_kind": kind,
-                            "source_file": group.source_file,
-                            "error_type": "CSV_FORMAT", "field": "metric",
-                            "message": "metric 列不能为空",
-                        }
-                        all_errors.append(err)
-                        stats["csv_format"] += 1
-                        continue
+                    metric = ""
+                    if kind == "code":
+                        metric = (row.get("metric") or "").strip()
+                        if not metric:
+                            all_errors.append(_error_item(
+                                "CSV_FORMAT", "metric", "metric 列不能为空",
+                            ))
+                            stats["csv_format"] += 1
+                            continue
 
-                    if metric not in _VALID_METRICS:
-                        err = {
-                            "status": "error", "row": csv_line, "coverage_kind": kind,
-                            "source_file": group.source_file,
-                            "error_type": "SELECTOR_FORMAT", "field": "metric",
-                            "message": f"不支持的 metric: {metric}。合法值: {', '.join(sorted(_VALID_METRICS))}",
-                            "note": _selector_note(metric),
-                        }
-                        all_errors.append(err)
-                        stats["selector_format"] += 1
-                        continue
+                        if metric not in _VALID_METRICS:
+                            all_errors.append(_error_item(
+                                "SELECTOR_FORMAT",
+                                "metric",
+                                f"不支持的 metric: {metric}。合法值: {', '.join(sorted(_VALID_METRICS))}",
+                                _selector_note(metric),
+                            ))
+                            stats["selector_format"] += 1
+                            continue
+                    elif kind == "functional":
+                        metric = "functional"
+                        if not (row.get("covergroup") or "").strip() or not (row.get("bin") or "").strip():
+                            all_errors.append(_error_item(
+                                "SELECTOR_FORMAT",
+                                "covergroup",
+                                "functional exclusion 必须填写 covergroup 和 bin",
+                                _selector_note(metric),
+                            ))
+                            stats["selector_format"] += 1
+                            continue
+                        has_cp = bool((row.get("coverpoint") or "").strip())
+                        has_cr = bool((row.get("cross") or "").strip())
+                        if has_cp == has_cr:
+                            all_errors.append(_error_item(
+                                "SELECTOR_FORMAT",
+                                "coverpoint",
+                                "functional exclusion 必须且只能填写 coverpoint 或 cross 之一",
+                                _selector_note(metric),
+                            ))
+                            stats["selector_format"] += 1
+                            continue
+                    elif kind == "assertion":
+                        metric = "assert"
+                        if not (row.get("assertion") or "").strip():
+                            all_errors.append(_error_item(
+                                "SELECTOR_FORMAT",
+                                "assertion",
+                                "assertion 列不能为空",
+                                _selector_note(metric),
+                            ))
+                            stats["selector_format"] += 1
+                            continue
+                        akind = (row.get("assertion_kind") or "").strip()
+                        if akind not in ASSERTION_KINDS:
+                            all_errors.append(_error_item(
+                                "SELECTOR_FORMAT",
+                                "assertion_kind",
+                                f"不支持的 assertion_kind: {akind}。合法值: {', '.join(ASSERTION_KINDS)}",
+                                _selector_note(metric),
+                            ))
+                            stats["selector_format"] += 1
+                            continue
 
                     # Level 3: Object existence (from resolutions)
                     key = (kind, group.source_file, csv_line)
                     resolution = resolved_map.get(key)
                     if resolution is None:
                         stats["object_not_found"] += 1
-                        err = {
-                            "status": "error", "row": csv_line, "coverage_kind": kind,
-                            "source_file": group.source_file,
-                            "error_type": "OBJECT_NOT_FOUND", "field": None,
-                            "message": "CSV 行在 VDB 中无匹配对象",
-                            "note": _selector_note(metric),
-                        }
-                        all_errors.append(err)
+                        all_errors.append(_error_item(
+                            "OBJECT_NOT_FOUND",
+                            None,
+                            "CSV 行在 VDB 中无匹配对象",
+                            _selector_note(metric),
+                        ))
                     elif resolution["status"] == "matched":
                         stats["matched"] += 1
                     else:
                         stats["object_not_found"] += 1
-                        err = {
-                            "status": "error", "row": csv_line, "coverage_kind": kind,
-                            "source_file": group.source_file,
-                            "error_type": "OBJECT_NOT_FOUND", "field": None,
-                            "message": f"解析状态: {resolution['status']} — {resolution.get('validity', resolution.get('reason', ''))}",
-                            "note": _selector_note(metric),
-                        }
-                        all_errors.append(err)
+                        all_errors.append(_error_item(
+                            "OBJECT_NOT_FOUND",
+                            None,
+                            f"解析状态: {resolution['status']} — {resolution.get('validity', resolution.get('reason', ''))}",
+                            _selector_note(metric),
+                        ))
 
         shown = all_errors[:10]
-        summary = {
-            "total_rows": stats["total_rows"],
-            "total_errors": len(all_errors),
-            "matched_count": stats["matched"],
-            "csv_format_errors": stats["csv_format"],
-            "selector_format_errors": stats["selector_format"],
-            "object_not_found_errors": stats["object_not_found"],
-            "returned_count": len(shown),
-            "response_truncated": len(all_errors) > 10,
-            "note": (
-                "仅显示前 10 条错误。完整统计见 summary。"
-                "CSV_FORMAT: CSV 格式/列值错误。"
-                "SELECTOR_FORMAT: metric 不支持或字段缺失。"
-                "OBJECT_NOT_FOUND: CSV 行在 VDB 中无匹配对象。"
-                "运行 export action 获取 modinfo/grpinfo 确认准确的 scope/signal/branch/condition/coverpoint/bin 名称。"
-            ),
-        }
-        if len(all_errors) > 10:
-            summary["note"] += f" 另有 {len(all_errors) - 10} 条错误未显示。"
-
         return ok_response(
             req,
             completeness_summary(
@@ -1655,6 +1712,11 @@ class Dispatcher:
                     sess.backend.unload_exclusions(test="merged")
                 backups: Dict[str, Path] = {}
                 replaced: List[str] = []
+                baseline_records = dict(sess.exclusion_records)
+                baseline_reason_revision = sess.reason_revision
+                baseline_persisted_revision = sess.persisted_reason_revision
+                baseline_loaded_without_reasons = sess.loaded_el_without_reasons
+                baseline_loaded_file_count = sess.loaded_el_file_count
                 try:
                     for kind in ("code", "functional", "assertion", "container"):
                         destination = output_dir / f"{kind}.el"
@@ -1670,6 +1732,7 @@ class Dispatcher:
                             "path": str(destination),
                             "status": "published",
                         })
+                    _fsync_directory(output_dir)
                     sess.backend.load_exclusions(
                         [
                             str(output_dir / f"{kind}.el")
@@ -1682,8 +1745,13 @@ class Dispatcher:
                     sess.mark_reasons_persisted()
                     sess.loaded_el_without_reasons = False
                     sess.loaded_el_file_count = 4
-                    _fsync_directory(output_dir)
                 except Exception:
+                    sess.exclusion_records.clear()
+                    sess.exclusion_records.update(baseline_records)
+                    sess.reason_revision = baseline_reason_revision
+                    sess.persisted_reason_revision = baseline_persisted_revision
+                    sess.loaded_el_without_reasons = baseline_loaded_without_reasons
+                    sess.loaded_el_file_count = baseline_loaded_file_count
                     for kind in reversed(("code", "functional", "assertion", "container")):
                         destination = output_dir / f"{kind}.el"
                         if kind in replaced and destination.exists():
@@ -1745,6 +1813,7 @@ class Dispatcher:
             if previous_reason is not None:
                 continue
             document = by_kind[kind]
+            _validate_row(document.path, 1, kind, row)
             group = next((item for item in document.groups if item.source_file == source_file), None)
             if group is None:
                 group = ExclusionGroup(source_file, [])
@@ -1863,36 +1932,38 @@ def _csv_directory(req: Json) -> str:
     return str(action_args(req).get("directory", "coverage_exclusions"))
 
 
-def _check_csv_row_format(kind: str, row: dict, csv_line: int) -> dict | None:
+def _check_csv_row_format(
+    kind: str,
+    row: dict,
+    csv_line: int,
+    source_file: str = "",
+) -> dict | None:
     """校验单行 CSV 格式。返回 error dict 或 None。"""
+    src = source_file or row.get("_source_file") or ""
+
+    def _err(field: str, message: str) -> dict:
+        item: dict = {
+            "status": "error", "row": csv_line, "coverage_kind": kind,
+            "error_type": "CSV_FORMAT", "field": field,
+            "message": message,
+        }
+        if src:
+            item["source_file"] = src
+        return item
+
     scope = (row.get("scope") or "").strip()
     if not scope:
-        return {
-            "status": "error", "row": csv_line, "coverage_kind": kind,
-            "source_file": row.get("_source_file") or "",
-            "error_type": "CSV_FORMAT", "field": "scope",
-            "message": "scope 列不能为空",
-        }
+        return _err("scope", "scope 列不能为空")
     line_val = row.get("line", "")
     if (line_val == "" or line_val is None) and not (
         kind == "code" and row.get("metric") == "toggle"
     ):
-        return {
-            "status": "error", "row": csv_line, "coverage_kind": kind,
-            "source_file": row.get("_source_file") or "",
-            "error_type": "CSV_FORMAT", "field": "line",
-            "message": "line 列不能为空",
-        }
+        return _err("line", "line 列不能为空")
     try:
         if line_val not in ("", None):
             int(line_val)
     except (ValueError, TypeError):
-        return {
-            "status": "error", "row": csv_line, "coverage_kind": kind,
-            "source_file": row.get("_source_file") or "",
-            "error_type": "CSV_FORMAT", "field": "line",
-            "message": f"line 列值 '{line_val}' 不是合法数字",
-        }
+        return _err("line", f"line 列值 '{line_val}' 不是合法数字")
     return None
 
 
@@ -1986,7 +2057,9 @@ def _source_and_line(item: Json) -> tuple[str, int]:
                     target_file = str(Path(target_file).resolve().relative_to(Path.cwd().resolve()))
                 except ValueError:
                     target_file = Path(target_file).name
-            return source_file or target_file, target_line
+            chosen_file = source_file or target_file
+            if chosen_file:
+                return chosen_file, target_line
     candidates = [item.get("gap") or {}, item.get("group") or {}]
     pending: List[Any] = list(candidates)
     while pending:
@@ -1995,7 +2068,7 @@ def _source_and_line(item: Json) -> tuple[str, int]:
             at = candidate.get("at")
             if isinstance(at, str) and ":" in at:
                 file_name, line_text = at.rsplit(":", 1)
-                if line_text.isdigit():
+                if line_text.isdigit() and (source_file or file_name):
                     return source_file or file_name, int(line_text)
             line = candidate.get("line")
             if isinstance(line, int) and line > 0:
@@ -2007,7 +2080,8 @@ def _source_and_line(item: Json) -> tuple[str, int]:
                         )
                     except ValueError:
                         candidate_file = Path(candidate_file).name
-                return source_file or candidate_file, line
+                if source_file or candidate_file:
+                    return source_file or candidate_file, line
             pending.extend(candidate.values())
         elif isinstance(candidate, list):
             pending.extend(candidate)
@@ -2015,7 +2089,7 @@ def _source_and_line(item: Json) -> tuple[str, int]:
         return source_file, 0
     raise XcovError(
         "EXCLUSION_CSV_IDENTITY_MISSING",
-        "gap 缺少可持久化的源码行号；本次 exclude.add 未生效任何条目",
+        "gap 缺少可持久化的源码文件或行号；本次 exclude.add 未生效任何条目",
         gap_id=item.get("gap_id"), atomic_result="none_applied",
     )
 
@@ -2033,11 +2107,14 @@ def _gap_csv_rows(item: Json) -> List[Json]:
             "cross": str(gap.get("cross") or ""), "bin": str(gap.get("bin") or ""),
         }]
     if metric == "assert":
+        assertion_kind = _canonical_assertion_kind(
+            gap.get("kind") or gap.get("assert_kind") or gap.get("type")
+        )
         return [{
             "coverage_kind": "assertion", "source_file": source_file,
             "scope": str(gap.get("scope") or ""), "line": str(line),
             "assertion": str(gap.get("full_name") or gap.get("name") or ""),
-            "assertion_kind": str(gap.get("kind") or ""),
+            "assertion_kind": assertion_kind,
         }]
     rows = []
     for target in item["targets"]:

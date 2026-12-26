@@ -929,6 +929,33 @@ def _selector_note(metric: str) -> str:
     return "\n".join(lines)
 
 
+_ASSERTION_KIND_MAP = {
+    "assertion": "assertion",
+    "assert": "assertion",
+    "npiCovAssert": "assertion",
+    "npiCovAssertBin": "assertion",
+    "cover_property": "cover_property",
+    "cover property": "cover_property",
+    "npiCovCoverProperty": "cover_property",
+    "cover_sequence": "cover_sequence",
+    "cover sequence": "cover_sequence",
+    "npiCovCoverSequence": "cover_sequence",
+}
+
+
+def _canonical_assertion_kind(value: Any) -> str:
+    text = str(value or "").strip()
+    return _ASSERTION_KIND_MAP.get(text, text)
+
+
+def _scope_matches(candidate: str, scope_filter: str) -> bool:
+    return (
+        candidate == scope_filter
+        or candidate.startswith(scope_filter + ".")
+        or candidate.startswith(scope_filter + "::")
+    )
+
+
 def _portable_csv_row(row: Json) -> Optional[Json]:
     metric = str(row.get("metric") or "")
     evidence = row.get("evidence") or {}
@@ -937,30 +964,42 @@ def _portable_csv_row(row: Json) -> Optional[Json]:
         relative = os.path.relpath(source_file, os.getcwd())
         source_file = os.path.basename(source_file) if relative.startswith(".." + os.sep) else relative
     line = evidence.get("line")
-    if not source_file or not isinstance(line, int) or line < 1:
+    if not source_file:
         return None
+    if metric == "toggle":
+        line_str = str(line) if isinstance(line, int) and line >= 1 else ""
+    else:
+        if not isinstance(line, int) or line < 1:
+            return None
+        line_str = str(line)
     if metric in {"line", "toggle", "branch", "condition", "fsm"}:
         object_value, bin_value = {
             "line": ("", ""),
-            "toggle": (row.get("toggle_signal") or row.get("name") or "", row.get("value") or ""),
+            "toggle": (
+                row.get("toggle_bit") or row.get("toggle_signal") or row.get("name") or "",
+                row.get("toggle_transition") or row.get("name") or "",
+            ),
             "branch": (row.get("branch") or "", row.get("branch_bin") or row.get("name") or ""),
             "condition": (row.get("condition") or "", row.get("condition_bin") or row.get("name") or ""),
             "fsm": (row.get("fsm") or "", row.get("name") or ""),
         }[metric]
         return {"coverage_kind": "code", "source_file": source_file,
                 "scope": row.get("scope") or "", "metric": metric,
-                "line": str(line), "object": str(object_value), "bin": str(bin_value)}
+                "line": line_str, "object": str(object_value), "bin": str(bin_value)}
     if metric == "functional":
         return {"coverage_kind": "functional", "source_file": source_file,
-                "scope": row.get("scope") or "", "line": str(line),
+                "scope": row.get("scope") or "", "line": line_str,
                 "covergroup": row.get("covergroup") or "",
                 "coverpoint": row.get("coverpoint") or "", "cross": row.get("cross") or "",
                 "bin": row.get("bin") or ""}
     if metric == "assert":
+        assertion_kind = _canonical_assertion_kind(
+            row.get("assert_kind") or row.get("kind") or row.get("type")
+        )
         return {"coverage_kind": "assertion", "source_file": source_file,
-                "scope": row.get("scope") or "", "line": str(line),
+                "scope": row.get("scope") or "", "line": line_str,
                 "assertion": row.get("full_name") or row.get("name") or "",
-                "assertion_kind": row.get("type") or ""}
+                "assertion_kind": assertion_kind}
     return None
 
 
@@ -1295,10 +1334,17 @@ class NpiCoverageBackend(CoverageBackend):
         rows: List[Json] = []
         design_metrics = [metric for metric in wanted if metric != "functional"]
         if design_metrics and not functional_only:
-            for inst in self._api().call("database.instance_handles", self.db):
-                try:
-                    self._walk_items(inst, test_hdl, design_metrics, scope, rows)
-                finally:
+            instances = list(self._api().call("database.instance_handles", self.db))
+            released = 0
+            try:
+                for index, inst in enumerate(instances):
+                    try:
+                        self._walk_items(inst, test_hdl, design_metrics, scope, rows)
+                    finally:
+                        self.release_if_handle(inst)
+                        released = index + 1
+            finally:
+                for inst in instances[released:]:
                     self.release_if_handle(inst)
         if "functional" in wanted:
             self._walk_functional_items(test_hdl, scope, rows)
@@ -1356,10 +1402,17 @@ class NpiCoverageBackend(CoverageBackend):
         if metric == "functional":
             self._walk_functional_items(test_hdl, scope, rows, pin)
         else:
-            for inst in self._api().call("database.instance_handles", self.db):
-                try:
-                    self._walk_items(inst, test_hdl, [metric], scope, rows, pin)
-                finally:
+            instances = list(self._api().call("database.instance_handles", self.db))
+            released = 0
+            try:
+                for index, inst in enumerate(instances):
+                    try:
+                        self._walk_items(inst, test_hdl, [metric], scope, rows, pin)
+                    finally:
+                        self.release_if_handle(inst)
+                        released = index + 1
+            finally:
+                for inst in instances[released:]:
                     self.release_if_handle(inst)
         return rows
 
@@ -1394,58 +1447,64 @@ class NpiCoverageBackend(CoverageBackend):
         inst = self.db.handle_by_name(scope)
         if not inst:
             raise XcovError("EXPORT_GAP_RESOLVE_MISSING", "NPI scope is missing", scope=scope)
-        metric_hdl = getattr(inst, METRIC_METHODS[metric])()
-        if not metric_hdl:
-            self.release_if_handle(inst)
-            raise XcovError("EXPORT_GAP_RESOLVE_MISSING", "NPI metric is missing", scope=scope, metric=metric)
-        leaf_types = {
-            "line": {"npiCovStmtBin"},
-            "condition": {"npiCovConditionBin"},
-            "branch": {"npiCovBranchBin"},
-            "toggle": {"npiCovToggleBin"},
-            "fsm": {"npiCovStateBin", "npiCovTransBin", "npiCovSeqBin"},
-        }[metric]
-        records: List[Json] = []
-
-        def walk(handle: Any, path: tuple[int, ...], ancestors: List[Json],
-                 inherited_file: str = "", inherited_line: int = 0) -> None:
-            typ = handle.type()
-            name = str(handle.name() or "")
-            current = {"type": typ, "name": name}
-            try:
-                handle_file = str(handle.file_name() or "")
-            except Exception:
-                handle_file = ""
-            try:
-                handle_line = int(handle.line_no(test_hdl) or 0)
-            except Exception:
-                handle_line = 0
-            source_file = handle_file or inherited_file
-            source_line = handle_line or inherited_line
-            if typ in leaf_types:
-                covered = int(handle.covered(test_hdl))
-                coverable = int(handle.coverable(test_hdl))
-                if covered < coverable:
-                    records.append({
-                        "path": list(path),
-                        "type": typ,
-                        "name": name,
-                        "missing": coverable - covered,
-                        "ancestors": [*ancestors, current],
-                        "source_file": source_file,
-                        "source_line": source_line,
-                    })
-            children = handle.child_handles()
-            for index, child in enumerate(children):
-                try:
-                    walk(
-                        child, (*path, index), [*ancestors, current],
-                        source_file, source_line,
-                    )
-                finally:
-                    self.release_if_handle(child)
-
+        metric_hdl = None
         try:
+            metric_hdl = getattr(inst, METRIC_METHODS[metric])()
+            if not metric_hdl:
+                raise XcovError("EXPORT_GAP_RESOLVE_MISSING", "NPI metric is missing", scope=scope, metric=metric)
+            leaf_types = {
+                "line": {"npiCovStmtBin"},
+                "condition": {"npiCovConditionBin"},
+                "branch": {"npiCovBranchBin"},
+                "toggle": {"npiCovToggleBin"},
+                "fsm": {"npiCovStateBin", "npiCovTransBin", "npiCovSeqBin"},
+            }[metric]
+            records: List[Json] = []
+
+            def walk(handle: Any, path: tuple[int, ...], ancestors: List[Json],
+                     inherited_file: str = "", inherited_line: int = 0) -> None:
+                typ = handle.type()
+                name = str(handle.name() or "")
+                current = {"type": typ, "name": name}
+                try:
+                    handle_file = str(handle.file_name() or "")
+                except Exception:
+                    handle_file = ""
+                try:
+                    handle_line = int(handle.line_no(test_hdl) or 0)
+                except Exception:
+                    handle_line = 0
+                source_file = handle_file or inherited_file
+                source_line = handle_line or inherited_line
+                if typ in leaf_types:
+                    covered = int(handle.covered(test_hdl))
+                    coverable = int(handle.coverable(test_hdl))
+                    if covered < coverable:
+                        records.append({
+                            "path": list(path),
+                            "type": typ,
+                            "name": name,
+                            "missing": coverable - covered,
+                            "ancestors": [*ancestors, current],
+                            "source_file": source_file,
+                            "source_line": source_line,
+                        })
+                children = list(handle.child_handles())
+                released = 0
+                try:
+                    for index, child in enumerate(children):
+                        try:
+                            walk(
+                                child, (*path, index), [*ancestors, current],
+                                source_file, source_line,
+                            )
+                        finally:
+                            self.release_if_handle(child)
+                            released = index + 1
+                finally:
+                    for child in children[released:]:
+                        self.release_if_handle(child)
+
             walk(metric_hdl, (), [])
         finally:
             self.release_if_handle(metric_hdl)
@@ -1556,7 +1615,7 @@ class NpiCoverageBackend(CoverageBackend):
         pinned = self.locator_handles.get(_locator_key(locator))
         if pinned:
             current = pinned
-        elif locator.get("root") == "instance":
+        elif locator.get("root") == "instance" and not locator.get("metric"):
             current = self.db.handle_by_name(locator["scope"])
         elif locator.get("root") == "functional":
             current = self._api().call("test.testbench_metric_handle", test_hdl)
@@ -1564,8 +1623,10 @@ class NpiCoverageBackend(CoverageBackend):
             inst = self.db.handle_by_name(locator["scope"])
             if not inst:
                 return {"status": "failed", "reason": "scope_missing"}
-            current = getattr(inst, METRIC_METHODS[locator["metric"]])()
-            self.release_if_handle(inst)
+            try:
+                current = getattr(inst, METRIC_METHODS[locator["metric"]])()
+            finally:
+                self.release_if_handle(inst)
         if not current:
             return {"status": "failed", "reason": "metric_missing"}
         if not pinned:
@@ -1868,12 +1929,20 @@ class NpiCoverageBackend(CoverageBackend):
         worker_env = {**os.environ, "PYTHONPATH": python_path, "VERDI_HOME": resolve_verdi_home()}
         worker_env.pop("XVERIF_XCOV_VERDI_HOME", None)
         with tempfile.TemporaryDirectory(dir=Path(path).parent, prefix=".xcov-el-") as stage:
-            result = subprocess.run(
-                [sys.executable, "-m", "xcov._exclusion_snapshot"],
-                input=json.dumps(request),
-                cwd=stage, env=worker_env,
-                text=True, errors="replace", stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-            )
+            try:
+                result = subprocess.run(
+                    [sys.executable, "-m", "xcov._exclusion_snapshot"],
+                    input=json.dumps(request),
+                    cwd=stage, env=worker_env,
+                    text=True, errors="replace", stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                    timeout=300,
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise XcovError(
+                    "EXCLUSION_EXPORT_FAILED",
+                    "report-time exclusion snapshot timed out",
+                    timeout_sec=300,
+                ) from exc
             candidate = Path(stage) / "snapshot.el"
             if result.returncode or not candidate.is_file() or candidate.is_symlink():
                 raise XcovError(
@@ -1930,17 +1999,24 @@ class NpiCoverageBackend(CoverageBackend):
         callback: Callable[[Any, Json], None],
     ) -> None:
         rows: List[Json] = []
-        for inst in self._api().call("database.instance_handles", self.db):
-            try:
-                self._walk_items(
-                    inst,
-                    test_hdl,
-                    [metric for metric in METRICS if metric != "functional"],
-                    None,
-                    rows,
-                    callback,
-                )
-            finally:
+        instances = list(self._api().call("database.instance_handles", self.db))
+        released = 0
+        try:
+            for index, inst in enumerate(instances):
+                try:
+                    self._walk_items(
+                        inst,
+                        test_hdl,
+                        [metric for metric in METRICS if metric != "functional"],
+                        None,
+                        rows,
+                        callback,
+                    )
+                finally:
+                    self.release_if_handle(inst)
+                    released = index + 1
+        finally:
+            for inst in instances[released:]:
                 self.release_if_handle(inst)
         self._walk_functional_items(test_hdl, None, rows, callback)
 
@@ -1956,7 +2032,7 @@ class NpiCoverageBackend(CoverageBackend):
     ) -> None:
         api = self._api()
         inst_full = _required_string(api, "instance.full_name", inst)
-        if scope is None or str(inst_full).startswith(scope):
+        if scope is None or _scope_matches(str(inst_full), scope):
             for metric in wanted:
                 method = METRIC_METHODS.get(metric)
                 if not method:
@@ -1976,17 +2052,24 @@ class NpiCoverageBackend(CoverageBackend):
                         self.release_if_handle(metric_hdl)
         if not recurse_instances:
             return
-        for child in api.call("instance.instance_handles", inst):
-            try:
-                self._walk_items(
-                    child,
-                    test_hdl,
-                    wanted,
-                    scope,
-                    rows,
-                    handle_callback,
-                )
-            finally:
+        children = list(api.call("instance.instance_handles", inst))
+        released = 0
+        try:
+            for index, child in enumerate(children):
+                try:
+                    self._walk_items(
+                        child,
+                        test_hdl,
+                        wanted,
+                        scope,
+                        rows,
+                        handle_callback,
+                    )
+                finally:
+                    self.release_if_handle(child)
+                    released = index + 1
+        finally:
+            for child in children[released:]:
                 self.release_if_handle(child)
 
     def release_if_handle(self, hdl: Any) -> None:
@@ -2006,22 +2089,27 @@ class NpiCoverageBackend(CoverageBackend):
             raise RuntimeError(
                 "functional coverage must use the authoritative functional walker"
             )
-        for index, child in enumerate(
-            self._api().call("coverage.child_handles", hdl)
-        ):
-            try:
-                self._walk_leaf(
-                    child,
-                    metric,
-                    scope,
-                    test_hdl,
-                    rows,
-                    {},
-                    None,
-                    handle_callback,
-                    (index,),
-                )
-            finally:
+        children = list(self._api().call("coverage.child_handles", hdl))
+        released = 0
+        try:
+            for index, child in enumerate(children):
+                try:
+                    self._walk_leaf(
+                        child,
+                        metric,
+                        scope,
+                        test_hdl,
+                        rows,
+                        {},
+                        None,
+                        handle_callback,
+                        (index,),
+                    )
+                finally:
+                    self.release_if_handle(child)
+                    released = index + 1
+        finally:
+            for child in children[released:]:
                 self.release_if_handle(child)
 
     def _walk_functional_items(
@@ -2039,23 +2127,30 @@ class NpiCoverageBackend(CoverageBackend):
         if not metric_hdl:
             return
         try:
-            for index, child in enumerate(self._api().call(
+            children = list(self._api().call(
                 "coverage.child_handles",
                 metric_hdl,
-            )):
-                try:
-                    self._walk_functional_leaf(
-                        child,
-                        test_hdl,
-                        rows,
-                        {},
-                        scope,
-                        None,
-                        handle_callback,
-                        (index,),
-                        group_filter,
-                    )
-                finally:
+            ))
+            released = 0
+            try:
+                for index, child in enumerate(children):
+                    try:
+                        self._walk_functional_leaf(
+                            child,
+                            test_hdl,
+                            rows,
+                            {},
+                            scope,
+                            None,
+                            handle_callback,
+                            (index,),
+                            group_filter,
+                        )
+                    finally:
+                        self.release_if_handle(child)
+                        released = index + 1
+            finally:
+                for child in children[released:]:
                     self.release_if_handle(child)
         finally:
             self.release_if_handle(metric_hdl)
@@ -2113,7 +2208,7 @@ class NpiCoverageBackend(CoverageBackend):
         own_source = _functional_source(typ, name, full_name, raw_evidence)
         row_source = own_source or parent_source
         evidence = dict(row_source["evidence"]) if row_source else raw_evidence
-        if scope_filter is None or str(scope or full_name).startswith(scope_filter):
+        if scope_filter is None or _scope_matches(str(scope or full_name), scope_filter):
             covered = _required_integer(
                 api,
                 "coverage.covered",
@@ -2177,22 +2272,27 @@ class NpiCoverageBackend(CoverageBackend):
                 }
             if handle_callback is not None and is_score_bearing_row(rows[-1]):
                 handle_callback(hdl, rows[-1])
-        for index, child in enumerate(
-            api.call("coverage.child_handles", hdl)
-        ):
-            try:
-                self._walk_functional_leaf(
-                    child,
-                    test_hdl,
-                    rows,
-                    path,
-                    scope_filter,
-                    own_source or parent_source,
-                    handle_callback,
-                    (*traversal_path, index),
-                    group_filter,
-                )
-            finally:
+        children = list(api.call("coverage.child_handles", hdl))
+        released = 0
+        try:
+            for index, child in enumerate(children):
+                try:
+                    self._walk_functional_leaf(
+                        child,
+                        test_hdl,
+                        rows,
+                        path,
+                        scope_filter,
+                        own_source or parent_source,
+                        handle_callback,
+                        (*traversal_path, index),
+                        group_filter,
+                    )
+                finally:
+                    self.release_if_handle(child)
+                    released = index + 1
+        finally:
+            for child in children[released:]:
                 self.release_if_handle(child)
 
     def _walk_leaf(
@@ -2309,22 +2409,27 @@ class NpiCoverageBackend(CoverageBackend):
         rows.append(row)
         if handle_callback is not None and is_score_bearing_row(row):
             handle_callback(hdl, row)
-        for index, child in enumerate(
-            api.call("coverage.child_handles", hdl)
-        ):
-            try:
-                self._walk_leaf(
-                    child,
-                    metric,
-                    scope,
-                    test_hdl,
-                    rows,
-                    path,
-                    own_source or parent_source,
-                    handle_callback,
-                    (*traversal_path, index),
-                )
-            finally:
+        children = list(api.call("coverage.child_handles", hdl))
+        released = 0
+        try:
+            for index, child in enumerate(children):
+                try:
+                    self._walk_leaf(
+                        child,
+                        metric,
+                        scope,
+                        test_hdl,
+                        rows,
+                        path,
+                        own_source or parent_source,
+                        handle_callback,
+                        (*traversal_path, index),
+                    )
+                finally:
+                    self.release_if_handle(child)
+                    released = index + 1
+        finally:
+            for child in children[released:]:
                 self.release_if_handle(child)
 
 

@@ -51,10 +51,13 @@ def _instance_has_no_self_metric(text: str, scope: str, metric: str) -> bool:
     aliases = {
         "SCORE": "score", "LINE": "line", "COND": "condition",
         "TOGGLE": "toggle", "FSM": "fsm", "BRANCH": "branch",
+        "ASSERT": "assert", "GROUP": "functional", "PATH": "path",
     }
-    columns = [aliases[name] for name in table.group("header").split()]
+    columns = [aliases.get(name, name.lower()) for name in table.group("header").split()]
     values = table.group("values").split()
-    return dict(zip(columns, values, strict=True)).get(metric) == "--"
+    if len(columns) != len(values):
+        return False
+    return dict(zip(columns, values)).get(metric) == "--"
 
 
 def _module_has_only_target(text: str, module: str, scope: str) -> bool:
@@ -473,10 +476,12 @@ def _line_gaps(section: str, source_files: List[str]) -> List[Json]:
     for match in re.finditer(
         r"^\s*(\d+)\s+(\d+)/(\d+)\s+==>\s+(.+)$", section, re.MULTILINE
     ):
+        line_no = int(match.group(1))
         missing = int(match.group(3)) - int(match.group(2))
         for _ in range(missing):
             gaps.append({
-                "at": _at(source_files, int(match.group(1))),
+                "line": line_no,
+                "at": _at(source_files, line_no),
                 "statement": match.group(4).strip(),
                 "hits": 0,
                 "required": "execute this statement",
@@ -507,7 +512,12 @@ def _line_groups(section: str, source_files: List[str]) -> List[Json]:
     contexts.sort(key=lambda item: item["line"])
     gaps = _line_gaps(section, source_files)
     for gap_index, gap in enumerate(gaps, 1):
-        line_no = int(str(gap["at"]).rsplit(":", 1)[1])
+        if isinstance(gap.get("line"), int):
+            line_no = gap["line"]
+        elif isinstance(gap.get("at"), str) and ":" in gap["at"]:
+            line_no = int(gap["at"].rsplit(":", 1)[1])
+        else:
+            raise CoverageExportParseError("line", "", "line gap is missing line number")
         owner = None
         for index, context in enumerate(contexts):
             next_line = next(

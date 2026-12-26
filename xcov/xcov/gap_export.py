@@ -77,13 +77,18 @@ def _parse_assert_gaps(text: str) -> List[Json]:
         end = start + end_match.start() if end_match else len(text)
         for line in text[start + len(heading):end].splitlines():
             fields = line.split()
-            if len(fields) < 5 or not fields[0].startswith(("top.", "top::")):
+            if len(fields) < 5:
                 continue
             numeric = fields[1:]
             if not all(value.isdigit() for value in numeric):
                 continue
             full_name = fields[0]
-            scope, name = full_name.rsplit(".", 1)
+            if "." in full_name:
+                scope, name = full_name.rsplit(".", 1)
+            elif "::" in full_name:
+                scope, name = full_name.rsplit("::", 1)
+            else:
+                scope, name = "", full_name
             count = int(numeric[-3]) if kind == "npiCovAssert" else int(numeric[-2])
             rows.append({
                 "metric": "assert",

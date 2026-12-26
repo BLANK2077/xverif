@@ -1385,7 +1385,6 @@ def _canonical_branch_mask(
         if field == "one_positions":
             if (
                 not isinstance(raw_field, list)
-                or not raw_field
                 or any(
                     not isinstance(item, int)
                     or isinstance(item, bool)
@@ -1399,7 +1398,7 @@ def _canonical_branch_mask(
                     backend_type,
                     row_index,
                     f"branch_mask.{field}",
-                    "non-empty unique list of non-negative integers",
+                    "unique list of non-negative integers",
                     raw_field,
                 )
             out[field] = list(raw_field)

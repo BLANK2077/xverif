@@ -671,3 +671,153 @@ def test_exclude_add_stale_reference_rolls_back_atomically():
     assert error["detail.atomic_result"] == "none_applied"
     assert error["detail.rollback_performed"] is True
     assert error["detail.successful_count"] == 0
+
+
+def test_csv_validate_handles_valid_non_code_rows_and_container_errors(tmp_path):
+    root = tmp_path / "coverage_exclusions"
+    _write_csvs(root)
+    response = _request(
+        _dispatcher(),
+        "exclude.csv.validate",
+        {"directory": str(root)},
+    )
+    assert response["ok"] is True, response.get("error")
+    assert response["summary"]["total_count"] == 0, response["data"]["items"]
+
+    (root / "container_exclusions.csv").write_text(
+        "# schema_version=xcov-container-exclusions.v1\n"
+        "# coverage_kind=container\n"
+        "target_kind,scope,covergroup,item,expansion_root,reason\n"
+        "instance,top.no_such_inst,,,top.no_such_inst,missing container\n",
+        encoding="utf-8",
+    )
+    container_resp = _request(
+        _dispatcher(),
+        "exclude.csv.validate",
+        {"directory": str(root)},
+    )
+    assert container_resp["ok"] is True, container_resp.get("error")
+    assert container_resp["summary"]["total_count"] == 1
+    item = container_resp["data"]["items"][0]
+    assert item["coverage_kind"] == "container"
+    assert item["error_type"] == "OBJECT_NOT_FOUND"
+    assert "source_file" not in item
+
+
+def test_branch_mask_all_zero_passes_canonical_contract():
+    from xcov.backend import _branch_mask_hint
+    from xcov.coverage_contract import _canonical_branch_mask
+
+    hint = _branch_mask_hint("00")
+    assert hint == {"encoding": "multi_bit", "one_positions": []}
+    canonical = _canonical_branch_mask(hint, "NPI_CONTRACT_VIOLATION", "npi", 0)
+    assert canonical == {"encoding": "multi_bit", "one_positions": []}
+
+
+def test_portable_csv_row_and_gap_csv_rows_canonical_values():
+    from xcov.actions import _gap_csv_rows
+    from xcov.backend import _portable_csv_row, _scope_matches
+
+    assert_row = _portable_csv_row({
+        "metric": "assert",
+        "scope": "top.u_dut",
+        "type": "npiCovAssert",
+        "name": "a_req",
+        "full_name": "top.u_dut.a_req",
+        "evidence": {"file": "dut.sv", "line": 42},
+    })
+    assert assert_row is not None
+    assert assert_row["assertion_kind"] == "assertion"
+
+    toggle_row = _portable_csv_row({
+        "metric": "toggle",
+        "scope": "top.u_dut",
+        "toggle_signal": "valid",
+        "toggle_bit": "valid[0]",
+        "toggle_transition": "0->1",
+        "name": "0 -> 1",
+        "evidence": {"file": "dut.sv", "line": None},
+    })
+    assert toggle_row is not None
+    assert toggle_row["object"] == "valid[0]"
+    assert toggle_row["bin"] == "0->1"
+    assert toggle_row["line"] == ""
+
+    gap_rows = _gap_csv_rows({
+        "metric": "assert",
+        "source_files": ["dut.sv"],
+        "targets": [],
+        "gap": {
+            "scope": "top.u_dut",
+            "full_name": "top.u_dut.c_seq",
+            "type": "npiCovCoverSequence",
+            "line": 88,
+        },
+        "group": {},
+    })
+    assert gap_rows[0]["assertion_kind"] == "cover_sequence"
+
+    assert _scope_matches("top.u_a", "top.u_a") is True
+    assert _scope_matches("top.u_a.sub", "top.u_a") is True
+    assert _scope_matches("top.u_a::cg", "top.u_a") is True
+    assert _scope_matches("top.u_ab", "top.u_a") is False
+
+
+def test_gap_export_parses_non_top_and_package_assert_gaps():
+    from xcov.gap_export import _parse_assert_gaps
+
+    text = (
+        "Assertions Uncovered:\n"
+        "tb_top.u_dut.a_fail 0 1 0 1\n"
+        "pkg::a_pkg 0 2 0 2\n"
+        "-------------------------\n"
+    )
+    rows = _parse_assert_gaps(text)
+    assert len(rows) == 2
+    assert rows[0]["scope"] == "tb_top.u_dut" and rows[0]["name"] == "a_fail"
+    assert rows[1]["scope"] == "pkg" and rows[1]["name"] == "a_pkg"
+
+
+def test_code_export_handles_extra_columns_and_missing_source_at():
+    from xcov.code_export import _instance_has_no_self_metric, _line_groups
+
+    modinfo = (
+        "Module Instance : top.u_dut\n"
+        "Instance :\n\n"
+        "SCORE  LINE   COND   TOGGLE FSM    BRANCH ASSERT GROUP\n"
+        "50.00  --     50.00  50.00  --     50.00  100.00 80.00\n"
+    )
+    assert _instance_has_no_self_metric(modinfo, "top.u_dut", "line") is True
+    assert _instance_has_no_self_metric(modinfo, "top.u_dut", "assert") is False
+
+    section = (
+        "ALWAYS 10 2 1 50.00\n"
+        "12  0/1  ==>  x = 1;\n"
+    )
+    groups = _line_groups(section, [])
+    assert len(groups) == 1
+    assert groups[0]["uncovered"][0]["at"] is None
+    assert groups[0]["uncovered"][0]["statement"] == "x = 1;"
+
+
+def test_exclude_add_exports_malformed_json_reports_export_file_invalid(tmp_path):
+    bad_file = tmp_path / "bad.json"
+    bad_file.write_text('["not", "an", "object"]', encoding="utf-8")
+    response = _request(
+        _dispatcher(),
+        "exclude.add",
+        {
+            "exports": [
+                {
+                    "path": str(bad_file),
+                    "items": [{"gap_id": "L0001", "reason": "bad json"}],
+                }
+            ]
+        },
+    )
+    assert response["ok"] is False
+    assert response["error"]["code"] == "EXCLUSION_EXPORT_PREFLIGHT_FAILED"
+    assert any(
+        err.get("code") == "EXPORT_FILE_INVALID"
+        for err in response["error"].get("detail.errors", [])
+    )
