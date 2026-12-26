@@ -240,6 +240,74 @@ def test_loop_wrapper_cleanup_is_idempotent_on_repeated_signals(tmp_path):
     assert phases.count("uds.shutdown.cleanup.end") == 1
 
 
+def test_loop_wrapper_releases_active_request_after_dispatch_exception(tmp_path, monkeypatch):
+    monkeypatch.setenv("XVERIF_LOOP_LOG_DIR", str(tmp_path / "logs"))
+    service = LoopWrapperService(mode="direct", xdebug_bin="false", xcov_bin="false")
+
+    def crash(request):
+        raise RuntimeError("dispatch exploded")
+
+    monkeypatch.setattr(service, "dispatch", crash)
+    server = LoopWrapperServer(str(tmp_path / "wrapper.sock"), service=service)
+    left, right = socket.socketpair()
+    errors: list[BaseException] = []
+
+    def run_client() -> None:
+        try:
+            server._handle_client(left)
+        except BaseException as exc:  # noqa: BLE001 - captured for assertion
+            errors.append(exc)
+
+    thread = threading.Thread(target=run_client, daemon=True)
+    thread.start()
+    try:
+        right.sendall(b'{"id":"a","method":"server.ping","params":{}}\n')
+        right.shutdown(socket.SHUT_WR)
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+    finally:
+        right.close()
+    assert len(errors) == 1
+    assert server._active_requests == 0
+
+
+def test_loop_wrapper_socket_and_parent_permissions_are_owner_only(tmp_path, monkeypatch):
+    monkeypatch.setenv("XVERIF_LOOP_LOG_DIR", str(tmp_path / "logs"))
+    socket_dir = tmp_path / "private" / "loop"
+    socket_path = socket_dir / "wrapper.sock"
+    service = LoopWrapperService(mode="direct", xdebug_bin="false", xcov_bin="false")
+    server = LoopWrapperServer(str(socket_path), service=service)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        server.wait_until_ready(timeout_sec=5.0)
+        assert stat.S_IMODE(socket_dir.stat().st_mode) == 0o700
+        assert stat.S_IMODE(socket_path.stat().st_mode) == 0o600
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+
+
+def test_loop_wrapper_prunes_finished_client_threads(tmp_path, monkeypatch):
+    monkeypatch.setenv("XVERIF_LOOP_LOG_DIR", str(tmp_path / "logs"))
+    service = LoopWrapperService(mode="direct", xdebug_bin="false", xcov_bin="false")
+    server, thread, sock = _start_server(tmp_path, service)
+    try:
+        for index in range(5):
+            response = send_requests(
+                sock,
+                [{"id": f"ping-{index}", "method": "server.ping", "params": {}}],
+            )[0]
+            assert response["ok"] is True
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and server._threads:
+            time.sleep(0.05)
+        assert server._threads == []
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+
+
 @pytest.mark.parametrize("kind", ("file", "symlink"))
 def test_loop_wrapper_rejects_unsafe_existing_socket_path(tmp_path, monkeypatch, kind):
     monkeypatch.setenv("XVERIF_LOOP_LOG_DIR", str(tmp_path / "logs"))
@@ -646,4 +714,3 @@ def test_loop_wrapper_native_session_open_without_name_is_transient():
     })
     if response["ok"] is False:
         assert response["error"]["code"] != "SESSION_OPEN_FAILED"
-

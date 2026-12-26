@@ -740,6 +740,7 @@ class LoopWrapperServer:
         self._idle_timeout_sec = idle_timeout_sec
         self._last_activity = time.monotonic()
         self._active_requests = 0
+        self._activity_lock = threading.Lock()
         self._previous_handlers: dict[int, Any] = {}
         self._watchdog_lock = threading.Lock()
         self._watchdog_started = False
@@ -819,7 +820,18 @@ class LoopWrapperServer:
     def serve_forever(self) -> None:
         self.install_signal_handlers()
         path = Path(self.socket_path)
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if not path.parent.is_symlink():
+            try:
+                parent_stat = path.parent.stat()
+            except OSError:
+                parent_stat = None
+            if (
+                parent_stat is not None
+                and stat.S_ISDIR(parent_stat.st_mode)
+                and parent_stat.st_uid == os.getuid()
+            ):
+                os.chmod(path.parent, 0o700)
         try:
             if path.exists() or path.is_symlink():
                 info = path.lstat()
@@ -845,9 +857,12 @@ class LoopWrapperServer:
             )
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as srv:
                 self._server_socket = srv
-                srv.bind(self.socket_path)
+                old_umask = os.umask(0o177)
+                try:
+                    srv.bind(self.socket_path)
+                finally:
+                    os.umask(old_umask)
                 self._created_socket = True
-                os.chmod(self.socket_path, 0o600)
                 srv.listen()
                 srv.settimeout(0.2)
                 self.logger.uds(
@@ -874,6 +889,7 @@ class LoopWrapperServer:
                         self._start_exit_watchdog(signum)
                         self._stop.set()
                         break
+                    self._prune_finished_threads()
                     try:
                         conn, _ = srv.accept()
                     except socket.timeout:
@@ -881,7 +897,7 @@ class LoopWrapperServer:
                             self._idle_timeout_sec is not None
                             and time.monotonic() - self._last_activity
                             >= self._idle_timeout_sec
-                            and self._active_requests == 0
+                            and self._active_request_count() == 0
                             and not self.service.has_live_or_unresolved_sessions()
                         ):
                             self._stop.set()
@@ -938,148 +954,165 @@ class LoopWrapperServer:
                 pass
             self._created_socket = False
 
+    def _request_begin(self) -> None:
+        with self._activity_lock:
+            self._active_requests += 1
+
+    def _request_end(self) -> None:
+        with self._activity_lock:
+            if self._active_requests > 0:
+                self._active_requests -= 1
+
+    def _active_request_count(self) -> int:
+        with self._activity_lock:
+            return self._active_requests
+
+    def _prune_finished_threads(self) -> None:
+        self._threads = [
+            thread for thread in self._threads if thread.is_alive()
+        ]
+
     def _handle_client(
         self,
         conn: socket.socket,
         inherited_observability_cursor: Optional[int] = None,
     ) -> None:
         with conn:
-            reader = conn.makefile("r", encoding="utf-8")
-            writer = conn.makefile("w", encoding="utf-8")
-            for raw in reader:
-                line = raw.strip()
-                if not line:
-                    continue
-                observability_cursor = (
-                    inherited_observability_cursor
-                    if inherited_observability_cursor is not None
-                    else self.logger.failure_cursor()
-                )
-                inherited_observability_cursor = None
-                t0 = time.monotonic()
-                try:
-                    request = strict_json_loads(line)
-                except Exception as exc:
-                    self.logger.try_uds(
-                        "uds.request.invalid_json",
-                        False,
-                        error_type=type(exc).__name__,
-                        input_length=len(line),
+            with (
+                conn.makefile("r", encoding="utf-8") as reader,
+                conn.makefile("w", encoding="utf-8") as writer,
+            ):
+                for raw in reader:
+                    line = raw.strip()
+                    if not line:
+                        continue
+                    observability_cursor = (
+                        inherited_observability_cursor
+                        if inherited_observability_cursor is not None
+                        else self.logger.failure_cursor()
                     )
-                    response = {
-                        "id": None,
-                        **_error(
-                            "INVALID_JSON",
-                            "request must be one strict JSON object",
-                        ),
-                    }
-                    if not self.logger.observability_status(
-                        observability_cursor
-                    )["ok"]:
-                        response = _observability_failure_response(
-                            None,
-                            logger=self.logger,
-                            cursor=observability_cursor,
-                            operation_started=False,
+                    inherited_observability_cursor = None
+                    t0 = time.monotonic()
+                    try:
+                        request = strict_json_loads(line)
+                    except Exception as exc:
+                        self.logger.try_uds(
+                            "uds.request.invalid_json",
+                            False,
+                            error_type=type(exc).__name__,
+                            input_length=len(line),
                         )
-                    self._write_response(
-                        writer,
-                        response,
-                    )
-                    continue
-                req_id = (
-                    request.get("id")
-                    if type(request) is dict
-                    and type(request.get("id")) is str
-                    and request.get("id")
-                    else None
-                )
-                self._last_activity = time.monotonic()
-                self._active_requests += 1
-                method = (
-                    request.get("method")
-                    if type(request) is dict
-                    and type(request.get("method")) is str
-                    else None
-                )
-                try:
-                    self.logger.uds(
-                        "uds.request.begin",
-                        True,
-                        request_id=req_id,
-                        method=method,
-                    )
-                except StructuredLoggingError:
-                    self._write_response(
-                        writer,
-                        _observability_failure_response(
-                            req_id,
-                            logger=self.logger,
-                            cursor=observability_cursor,
-                            operation_started=False,
-                        ),
+                        response = {
+                            "id": None,
+                            **_error(
+                                "INVALID_JSON",
+                                "request must be one strict JSON object",
+                            ),
+                        }
+                        if not self.logger.observability_status(
+                            observability_cursor
+                        )["ok"]:
+                            response = _observability_failure_response(
+                                None,
+                                logger=self.logger,
+                                cursor=observability_cursor,
+                                operation_started=False,
+                            )
+                        self._write_response(writer, response)
+                        continue
+                    req_id = (
+                        request.get("id")
+                        if type(request) is dict
+                        and type(request.get("id")) is str
+                        and request.get("id")
+                        else None
                     )
                     self._last_activity = time.monotonic()
-                    self._active_requests -= 1
-                    continue
-                rsp = self.service.dispatch(request)
-                if (
-                    method in {"server.shutdown", "server.shutdown_if_idle"}
-                    and rsp.get("ok") is True
-                ):
-                    self.logger.try_uds(
-                        "uds.shutdown.begin",
-                        True,
-                        request_id=req_id,
-                    )
-                    self.shutdown()
-                    self.logger.try_uds(
-                        "uds.shutdown.end",
-                        True,
-                        request_id=req_id,
-                    )
-                    self.logger.try_uds(
-                        "uds.request.end",
-                        True,
-                        request_id=req_id,
-                        method=method,
-                        elapsed_ms=int(
-                            (time.monotonic() - t0) * 1000
-                        ),
-                    )
-                    if not self.logger.observability_status(
-                        observability_cursor
-                    )["ok"]:
-                        rsp = _observability_failure_response(
-                            req_id,
-                            logger=self.logger,
-                            cursor=observability_cursor,
-                            operation_started=True,
-                            backend_result=rsp,
+                    self._request_begin()
+                    try:
+                        method = (
+                            request.get("method")
+                            if type(request) is dict
+                            and type(request.get("method")) is str
+                            else None
                         )
-                    self._write_response(writer, rsp)
-                    self._active_requests -= 1
-                    break
-                self.logger.try_uds(
-                    "uds.request.end",
-                    rsp.get("ok") is True,
-                    request_id=req_id,
-                    method=method,
-                    elapsed_ms=int((time.monotonic() - t0) * 1000),
-                )
-                if not self.logger.observability_status(
-                    observability_cursor
-                )["ok"]:
-                    rsp = _observability_failure_response(
-                        req_id,
-                        logger=self.logger,
-                        cursor=observability_cursor,
-                        operation_started=True,
-                        backend_result=rsp,
-                    )
-                self._write_response(writer, rsp)
-                self._last_activity = time.monotonic()
-                self._active_requests -= 1
+                        try:
+                            self.logger.uds(
+                                "uds.request.begin",
+                                True,
+                                request_id=req_id,
+                                method=method,
+                            )
+                        except StructuredLoggingError:
+                            self._write_response(
+                                writer,
+                                _observability_failure_response(
+                                    req_id,
+                                    logger=self.logger,
+                                    cursor=observability_cursor,
+                                    operation_started=False,
+                                ),
+                            )
+                            self._last_activity = time.monotonic()
+                            continue
+                        rsp = self.service.dispatch(request)
+                        if (
+                            method in {"server.shutdown", "server.shutdown_if_idle"}
+                            and rsp.get("ok") is True
+                        ):
+                            self.logger.try_uds(
+                                "uds.shutdown.begin",
+                                True,
+                                request_id=req_id,
+                            )
+                            self.shutdown()
+                            self.logger.try_uds(
+                                "uds.shutdown.end",
+                                True,
+                                request_id=req_id,
+                            )
+                            self.logger.try_uds(
+                                "uds.request.end",
+                                True,
+                                request_id=req_id,
+                                method=method,
+                                elapsed_ms=int(
+                                    (time.monotonic() - t0) * 1000
+                                ),
+                            )
+                            if not self.logger.observability_status(
+                                observability_cursor
+                            )["ok"]:
+                                rsp = _observability_failure_response(
+                                    req_id,
+                                    logger=self.logger,
+                                    cursor=observability_cursor,
+                                    operation_started=True,
+                                    backend_result=rsp,
+                                )
+                            self._write_response(writer, rsp)
+                            break
+                        self.logger.try_uds(
+                            "uds.request.end",
+                            rsp.get("ok") is True,
+                            request_id=req_id,
+                            method=method,
+                            elapsed_ms=int((time.monotonic() - t0) * 1000),
+                        )
+                        if not self.logger.observability_status(
+                            observability_cursor
+                        )["ok"]:
+                            rsp = _observability_failure_response(
+                                req_id,
+                                logger=self.logger,
+                                cursor=observability_cursor,
+                                operation_started=True,
+                                backend_result=rsp,
+                            )
+                        self._write_response(writer, rsp)
+                        self._last_activity = time.monotonic()
+                    finally:
+                        self._request_end()
 
     def _write_response(self, writer: Any, response: Json) -> None:
         try:
@@ -1127,27 +1160,29 @@ def send_requests(socket_path: str, requests: Iterable[Json], timeout_sec: float
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
         sock.settimeout(timeout_sec)
         sock.connect(socket_path)
-        reader = sock.makefile("r", encoding="utf-8")
-        writer = sock.makefile("w", encoding="utf-8")
-        for req in requests:
-            writer.write(
-                strict_json_dumps(
-                    req,
-                    ensure_ascii=False,
-                    separators=(",", ":"),
+        with (
+            sock.makefile("r", encoding="utf-8") as reader,
+            sock.makefile("w", encoding="utf-8") as writer,
+        ):
+            for req in requests:
+                writer.write(
+                    strict_json_dumps(
+                        req,
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    )
+                    + "\n"
                 )
-                + "\n"
-            )
-            writer.flush()
-            line = reader.readline()
-            if not line:
-                raise RuntimeError("loop wrapper server closed connection")
-            response = strict_json_loads(line)
-            if not isinstance(response, dict):
-                raise RuntimeError(
-                    "loop wrapper response must be one strict JSON object"
-                )
-            responses.append(response)
+                writer.flush()
+                line = reader.readline()
+                if not line:
+                    raise RuntimeError("loop wrapper server closed connection")
+                response = strict_json_loads(line)
+                if not isinstance(response, dict):
+                    raise RuntimeError(
+                        "loop wrapper response must be one strict JSON object"
+                    )
+                responses.append(response)
     return responses
 
 
