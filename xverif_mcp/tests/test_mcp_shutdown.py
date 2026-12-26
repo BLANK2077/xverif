@@ -172,3 +172,69 @@ def test_xverif_mcp_wrapper_execs_python_and_forwards_sigterm(tmp_path) -> None:
     assert proc.returncode == 128 + signal.SIGTERM, proc.stderr.read() if proc.stderr else ""
     phases = [event.get("phase") for event in _server_events(log_root)]
     assert "mcp.shutdown.cleanup_end" in phases
+
+
+def test_cleanup_stateful_sessions_waits_for_in_progress_cleanup(monkeypatch) -> None:
+    import threading
+    from xverif_mcp import server
+
+    started = threading.Event()
+    finished = threading.Event()
+    waiter_saw_finished = False
+
+    class _SlowAdapter:
+        mode = "xdebug"
+
+        def close_all(self) -> None:
+            started.set()
+            time.sleep(0.2)
+            finished.set()
+
+    class _NoopAdapter:
+        mode = "xcov"
+
+        def close_all(self) -> None:
+            return None
+
+    monkeypatch.setattr(server, "debug", _SlowAdapter())
+    monkeypatch.setattr(server, "cov", _NoopAdapter())
+    monkeypatch.setattr(server, "_CLEANUP_COMPLETED", False)
+    monkeypatch.setattr(server, "_CLEANUP_EVENT", None)
+
+    t1 = threading.Thread(target=server._cleanup_stateful_sessions)
+    t1.start()
+    assert started.wait(timeout=2.0)
+
+    def _reentrant() -> None:
+        nonlocal waiter_saw_finished
+        server._cleanup_stateful_sessions(wait_timeout_sec=2.0)
+        waiter_saw_finished = finished.is_set()
+
+    t2 = threading.Thread(target=_reentrant)
+    t2.start()
+    t1.join(timeout=3.0)
+    t2.join(timeout=3.0)
+    assert waiter_saw_finished is True
+
+
+def test_run_bkill_treats_already_finished_as_idempotent(tmp_path) -> None:
+    from xverif_loop.config import resolve_mcp_runtime_config
+    from xverif_loop.logging import resolve_logger
+    from xverif_loop.sessions.launchers import _run_bkill
+
+    fake_bkill = tmp_path / "fake_bkill.sh"
+    fake_bkill.write_text(
+        "#!/bin/sh\necho 'Job <999>: Job has already finished' >&2\nexit 255\n",
+        encoding="utf-8",
+    )
+    fake_bkill.chmod(0o755)
+    env = {
+        "XVERIF_MCP_BACKEND": "lsf",
+        "XVERIF_LSF_BKILL": str(fake_bkill),
+        "XVERIF_MCP_LOG_DIR": str(tmp_path / "logs"),
+    }
+    runtime = resolve_mcp_runtime_config(env)
+    logger = resolve_logger(runtime)
+    result = _run_bkill(job_id="999", alias="s0", runtime=runtime, logger=logger)
+    assert result["ok"] is True
+    assert result["status"] == "already_finished"

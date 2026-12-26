@@ -137,6 +137,7 @@ class McpSessionManager:
         self.tombstones: Dict[str, XdebugLoopSession] = {}
         self._manager_lock = threading.RLock()
         self._opening: set[str] = set()
+        self._opening_sessions: Dict[str, XdebugLoopSession] = {}
         self.logger.server("manager.init", True, backend=self.backend,
                            launcher=self.mode, xdebug_bin=self.xdebug_bin)
 
@@ -324,11 +325,14 @@ class McpSessionManager:
             with self._manager_lock:
                 self._opening.discard(name)
             raise
+        with self._manager_lock:
+            self._opening_sessions[name] = session
         try:
             result = session.open()
         except BaseException:
             with self._manager_lock:
                 self.tombstones[name] = session
+                self._opening_sessions.pop(name, None)
                 self._opening.discard(name)
             raise
         if not result.get("ok"):
@@ -342,6 +346,7 @@ class McpSessionManager:
                         "manager_record",
                         "retained_unresolved",
                     )
+                self._opening_sessions.pop(name, None)
                 self._opening.discard(name)
             self.logger.try_session(
                 name,
@@ -372,6 +377,7 @@ class McpSessionManager:
                         "manager_record",
                         "retained_unresolved",
                     )
+                self._opening_sessions.pop(name, None)
                 self._opening.discard(name)
             self.logger.try_session(
                 name,
@@ -387,6 +393,7 @@ class McpSessionManager:
             )
         with self._manager_lock:
             self.sessions[name] = session
+            self._opening_sessions.pop(name, None)
             self._opening.discard(name)
         self.logger.try_session(
             name,
@@ -857,6 +864,7 @@ class McpSessionManager:
                 for session in (
                     list(self.sessions.values())
                     + list(self.tombstones.values())
+                    + list(self._opening_sessions.values())
                 )
             }.values())
         for s in managed:
@@ -865,7 +873,13 @@ class McpSessionManager:
                     closed.append(s.public_json())
                     continue
                 if s.state == "alive":
-                    rsp = s.close()
+                    rsp = (
+                        s.close(confirm_discard_reasons=True)
+                        if self.backend == "xcov"
+                        else s.close()
+                    )
+                    if not rsp.get("ok"):
+                        rsp = s.kill()
                 else:
                     rsp = s.kill()
                 if rsp.get("ok"):

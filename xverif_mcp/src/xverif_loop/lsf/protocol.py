@@ -161,6 +161,7 @@ class JsonlProcess:
             stderr=subprocess.PIPE,
             text=True,
             encoding="utf-8",
+            errors="replace",
             bufsize=1,
             start_new_session=True,  # isolate process group for clean kill of children
         )
@@ -316,20 +317,27 @@ class JsonlProcess:
         self._log_stdio("ready.wait.begin", True, protocol=protocol, timeout_sec=timeout_sec)
         deadline = time.time() + timeout_sec
         while time.time() < deadline:
-            if self.proc.poll() is not None:
-                # The scheduler may flush its submission record immediately
-                # before exiting. Give the pipe readers a bounded opportunity
-                # to publish that identity before constructing the typed
-                # startup-rejection response and cleanup request.
-                self._join_reader_threads(timeout_sec=0.2)
-                self._log_stdio("ready.process_exited", False,
-                                protocol=protocol, returncode=self.proc.returncode,
-                                stderr_tail=list(self.stderr_tail))
-                raise ProtocolError(f"process exited before ready: rc={self.proc.returncode}")
             try:
                 line = self.stdout_queue.get(timeout=0.05)
             except queue.Empty:
-                continue
+                if self.proc.poll() is not None:
+                    # The scheduler may flush its submission record or ready
+                    # envelope immediately before exiting. Give the pipe readers
+                    # a bounded opportunity to drain before failing.
+                    self._join_reader_threads(timeout_sec=0.2)
+                    try:
+                        line = self.stdout_queue.get_nowait()
+                    except queue.Empty:
+                        self._log_stdio(
+                            "ready.process_exited", False,
+                            protocol=protocol, returncode=self.proc.returncode,
+                            stderr_tail=list(self.stderr_tail),
+                        )
+                        raise ProtocolError(
+                            f"process exited before ready: rc={self.proc.returncode}"
+                        )
+                else:
+                    continue
             try:
                 msg = strict_json_loads(line)
             except (ValueError, TypeError) as exc:
@@ -424,19 +432,26 @@ class JsonlProcess:
             if cached is not None:
                 return cached
             while time.time() < deadline:
-                if self.proc.poll() is not None:
-                    self._try_log_stdio(
-                        "response.process_exited",
-                        False,
-                        request_id=request_id,
-                        returncode=self.proc.returncode,
-                        stderr_tail=list(self.stderr_tail),
-                    )
-                    raise ProtocolError(f"process exited while waiting response: rc={self.proc.returncode}")
                 try:
                     line = self.stdout_queue.get(timeout=0.05)
                 except queue.Empty:
-                    continue
+                    if self.proc.poll() is not None:
+                        self._join_reader_threads(timeout_sec=0.2)
+                        try:
+                            line = self.stdout_queue.get_nowait()
+                        except queue.Empty:
+                            self._try_log_stdio(
+                                "response.process_exited",
+                                False,
+                                request_id=request_id,
+                                returncode=self.proc.returncode,
+                                stderr_tail=list(self.stderr_tail),
+                            )
+                            raise ProtocolError(
+                                f"process exited while waiting response: rc={self.proc.returncode}"
+                            )
+                    else:
+                        continue
                 try:
                     msg = strict_json_loads(line)
                 except (ValueError, TypeError) as exc:

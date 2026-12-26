@@ -84,8 +84,9 @@ class _Upstream:
     a different task than it was entered in".
     """
 
-    def __init__(self, cfg: BridgeConfig) -> None:
+    def __init__(self, cfg: BridgeConfig, *, init_timeout_sec: float = 30.0) -> None:
         self._cfg = cfg
+        self._init_timeout_sec = init_timeout_sec
         self._requests: ObjectSendStream[None] | None = None
         self._ready = anyio.Event()
         self._session: ClientSession | None = None
@@ -113,7 +114,8 @@ class _Upstream:
                 remote_err = tempfile.TemporaryFile()
                 async with stdio_client(params, errlog=remote_err) as (read_stream, write_stream):
                     async with ClientSession(read_stream, write_stream) as session:
-                        await session.initialize()
+                        with anyio.fail_after(self._init_timeout_sec):
+                            await session.initialize()
                         self._session = session
                         self._ready.set()
                         # Hold the connection open until the bridge connection ends.
@@ -135,7 +137,11 @@ class _Upstream:
             return self._session
         if self._requests is None:
             raise BridgeError("the upstream task was never started")
-        with contextlib.suppress(anyio.ClosedResourceError, anyio.WouldBlock):
+        with contextlib.suppress(
+            anyio.ClosedResourceError,
+            anyio.BrokenResourceError,
+            anyio.WouldBlock,
+        ):
             await self._requests.send(None)
         await self._ready.wait()
         if self._session is None:
@@ -148,11 +154,15 @@ class _Upstream:
     async def aclose(self) -> None:
         """Ask the owning task to finish and wait for the child to be reaped."""
         if self._requests is not None:
-            with contextlib.suppress(anyio.ClosedResourceError):
+            with contextlib.suppress(
+                anyio.ClosedResourceError,
+                anyio.BrokenResourceError,
+            ):
                 await self._requests.aclose()
         task_group, self._task_group = self._task_group, None
         self._session = None
         if task_group is not None:
+            task_group.cancel_scope.cancel()
             await task_group.__aexit__(None, None, None)
 
 

@@ -470,30 +470,31 @@ async def main():
 
         if args.schema_only or args.level == "L1":
             pass  # skip L2/L3
-        elif args.level in ("L2", "all"):
-            # --- L2: Basic invocation ---
+        else:
             base_session_name = cfg["session_name"]
-            l2_cfg = {**cfg, "session_name": f"{base_session_name}_l2"}
-            action_args = build_action_args(cfg["signal"], cfg["clock"], l2_cfg["session_name"])
-            p, f = await test_l2_basic(session, l2_cfg, action_args)
-            total_pass += p
-            total_fail += f
+            if args.level in ("L2", "all"):
+                # --- L2: Basic invocation ---
+                l2_cfg = {**cfg, "session_name": f"{base_session_name}_l2"}
+                action_args = build_action_args(cfg["signal"], cfg["clock"], l2_cfg["session_name"])
+                p, f = await test_l2_basic(session, l2_cfg, action_args)
+                total_pass += p
+                total_fail += f
 
-            # --- Signal discovery ---
-            print(f"\n{Colors.CYAN}Discovering signal...{Colors.RESET}", flush=True)
-            discover_cfg = {**cfg, "session_name": f"{base_session_name}_discover"}
-            signal = await discover_signal(session, discover_cfg)
-            if signal:
-                print(f"  {Colors.GREEN}Found: {signal}{Colors.RESET}", flush=True)
+            if args.level in ("L3", "all"):
+                # --- Signal discovery ---
+                print(f"\n{Colors.CYAN}Discovering signal...{Colors.RESET}", flush=True)
+                discover_cfg = {**cfg, "session_name": f"{base_session_name}_discover"}
+                signal = await discover_signal(session, discover_cfg)
+                if signal:
+                    print(f"  {Colors.GREEN}Found: {signal}{Colors.RESET}", flush=True)
 
-                # --- L3: Full verification ---
-                if args.level in ("L3", "all"):
+                    # --- L3: Full verification ---
                     l3_cfg = {**cfg, "session_name": f"{base_session_name}_l3"}
                     p, f = await test_with_signal(session, l3_cfg, signal)
                     total_pass += p
                     total_fail += f
-            else:
-                print(f"  {Colors.YELLOW}No signal found, skipping L3{Colors.RESET}", flush=True)
+                else:
+                    print(f"  {Colors.YELLOW}No signal found, skipping L3{Colors.RESET}", flush=True)
 
         return total_pass, total_fail
 

@@ -36,6 +36,17 @@ _EXACT_CAPTURE = frozenset({
 })
 _CAPTURE_PREFIXES = ("XVERIF_", "XDEBUG_", "XCOV_", "LSF_")
 _SENSITIVE_FRAGMENTS = ("TOKEN", "PASSWORD", "SECRET", "COOKIE")
+_SENSITIVE_NAME_TOKENS = frozenset({
+    "KEY",
+    "AUTH",
+    "CRED",
+    "CREDS",
+    "CREDENTIAL",
+    "CREDENTIALS",
+    "PAT",
+    "PASSWD",
+    "PASSPHRASE",
+})
 _VOLATILE_EXACT = frozenset({
     "PWD", "OLDPWD", "SHLVL", "_", "LS_JOBPID", "LSF_VERSION",
 })
@@ -196,10 +207,18 @@ def load_environment_config(
     return path, names, config_identity
 
 
+def _is_sensitive_name(name: str) -> bool:
+    upper = name.upper()
+    if any(fragment in upper for fragment in _SENSITIVE_FRAGMENTS):
+        return True
+    tokens = {part for part in upper.split("_") if part}
+    return bool(tokens & _SENSITIVE_NAME_TOKENS)
+
+
 def _is_default_capture_name(name: str) -> bool:
     if name in _VOLATILE_EXACT or any(name.startswith(prefix) for prefix in _VOLATILE_PREFIXES):
         return False
-    if any(fragment in name.upper() for fragment in _SENSITIVE_FRAGMENTS):
+    if _is_sensitive_name(name):
         return False
     if name in _RESERVED or name == CONFIG_PATH_ENV:
         return False

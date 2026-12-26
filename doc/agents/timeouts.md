@@ -106,7 +106,7 @@ xdebug helper 的 200ms grace、`xdebug log bundle` 的 30s、`mcp_ssh` 的 `Con
 | 路径 | 触发 | 清理 |
 | --- | --- | --- |
 | 正常 | stdin EOF、正常退出、显式 close | MCP lifespan + `atexit` → `close_all`；manager `_shutdown_cleanup` → `close_all` |
-| 信号 | SIGTERM | MCP：handler 仅写 self-pipe，watcher daemon 线程执行有界 `close_all`（预算 `close_timeout + bkill_timeout`，默认 60s，上限 300s）后 `os._exit(128+15)`；manager：handler 仅记录信号编号，accept 循环检测后置 `_stop` 并启动 watchdog → `finally` 清理 |
+| 信号 | SIGTERM | MCP：handler 仅写 self-pipe，watcher daemon 线程执行有界 `close_all`（预算 `close_timeout + max(bkill_timeout, scancel_timeout)`，默认 60s，上限 300s；并发重入清理等待 `_CLEANUP_EVENT` 完成）后 `os._exit(128+15)`；manager：handler 写 self-pipe 唤醒信号 watcher 立即启动有界退出 watchdog（覆盖 accept 与 `_shutdown_cleanup` 全阶段，超时日志经短时 daemon 线程落盘避免日志锁阻塞）并置 `_stop` → `finally` 清理 |
 | 硬杀 | SIGKILL、OOM、终端断连 | 本地清理**不会**执行。LSF：由 `-W` 兜底；Slurm：由 `-t` 兜底；direct：loop 读到 stdin EOF 自行退出；detached engine：`XDEBUG_SESSION_IDLE_TIMEOUT_SEC`（默认 24h）或后续 `session.gc` |
 
 ### 4.2 终止语义（必须 fail-closed）
@@ -159,7 +159,7 @@ kill/gc 车道发生，被退役记录对应的引擎（若仍活着）会自行
 | 远端/LSF 引擎超时收容不确认 | `session_manager.cpp` 对非本地进程直接 return，不写 tombstone | 显式 retire 车道（4.3）可退役记录；`-W`/bkill 回收 job |
 | 忙引擎被判定为不可达 | ping 失败不等于进程死亡 | retire 仅在显式 kill/gc 且 loop 已退出时触发；不回收时保持 unresolved |
 | `xdebug --stdio-loop` 无信号处理、EOF 退出不关 session | C++ 侧未改 | MCP 层 SIGTERM 清理已覆盖常见路径 |
-| `mcp_ssh` 无 keepalive / upstream ready 无超时 | 未改 | 连接断开由 MCP SDK killpg 处理 |
+| `mcp_ssh` 无 keepalive | `initialize()` 已有 30s 超时且 `aclose()` 显式取消 task_group；长连接期无 keepalive | 连接断开由 MCP SDK killpg 处理 |
 | `xverif_batch` 无整体时限 | 未改 | 每行受 request/one-shot 超时约束 |
 | 无 `bjobs` 台账与无主 job 回收器 | 未实现 | 依赖 `-W` 与人工 `bjobs -J` 排查 |
 

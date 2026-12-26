@@ -66,42 +66,58 @@ Other families: xcov=coverage; xbit=bit math; xentry=structured decode; xloc=loc
 
 _CLEANUP_LOCK = threading.Lock()
 _CLEANUP_COMPLETED = False
+_CLEANUP_EVENT: Optional[threading.Event] = None
 _SHUTDOWN_WAKEUP_FD: Optional[int] = None
 
 
-def _cleanup_stateful_sessions() -> None:
+def _cleanup_stateful_sessions(wait_timeout_sec: Optional[float] = None) -> None:
     """Release every stateful session exactly once, from any exit path."""
 
-    global _CLEANUP_COMPLETED
+    global _CLEANUP_COMPLETED, _CLEANUP_EVENT
+    event_owner = False
     with _CLEANUP_LOCK:
         if _CLEANUP_COMPLETED:
-            return
-        _CLEANUP_COMPLETED = True
-    for adapter in (debug, cov):
-        try:
-            adapter.close_all()
-        except Exception as exc:
-            MCP_LOGGER.try_server(
-                "mcp.shutdown.cleanup_failed",
-                False,
-                backend=getattr(adapter, "mode", adapter.__class__.__name__),
-                error_type=type(exc).__name__,
-            )
+            event = _CLEANUP_EVENT
+        else:
+            _CLEANUP_COMPLETED = True
+            event = threading.Event()
+            _CLEANUP_EVENT = event
+            event_owner = True
+    if not event_owner:
+        if event is not None and not event.is_set():
+            event.wait(timeout=wait_timeout_sec)
+        return
+    try:
+        for adapter in (debug, cov):
+            try:
+                adapter.close_all()
+            except Exception as exc:
+                MCP_LOGGER.try_server(
+                    "mcp.shutdown.cleanup_failed",
+                    False,
+                    backend=getattr(adapter, "mode", adapter.__class__.__name__),
+                    error_type=type(exc).__name__,
+                )
+    finally:
+        event.set()
 
 
 def _shutdown_budget_sec() -> float:
     """Bound how long a signal-driven cleanup may delay process exit."""
 
+    cancel_timeout_sec = max(
+        float(MCP_RUNTIME.bkill_timeout_sec),
+        float(getattr(MCP_RUNTIME, "scancel_timeout_sec", 0.0)),
+    )
     return min(
         300.0,
-        max(5.0, float(MCP_RUNTIME.close_timeout_sec)
-            + float(MCP_RUNTIME.bkill_timeout_sec)),
+        max(5.0, float(MCP_RUNTIME.close_timeout_sec) + cancel_timeout_sec),
     )
 
 
 def _bounded_cleanup_and_exit(signum: int) -> None:
     try:
-        _cleanup_stateful_sessions()
+        _cleanup_stateful_sessions(wait_timeout_sec=_shutdown_budget_sec())
         MCP_LOGGER.try_server(
             "mcp.shutdown.cleanup_end",
             True,
@@ -499,14 +515,15 @@ async def _execute_one(
             )
         try:
             payload = strict_json_loads(text)
+        except json.JSONDecodeError:
+            validate_xout_text(text)
+            ok = not _is_xout_error_text(text)
+        else:
             if type(payload) is not dict:
                 raise ValueError("JSON MCP result must be an object")
             ok = payload.get("ok")
             if type(ok) is not bool:
                 raise ValueError("JSON MCP result requires boolean ok")
-        except (json.JSONDecodeError, ValueError):
-            validate_xout_text(text)
-            ok = True
         return (
             ok,
             None if ok else _batch_error("TOOL_RESULT_ERROR", "MCP tool returned ok=false"),
@@ -524,6 +541,14 @@ async def _execute_one(
             int((time.monotonic() - t0) * 1000),
             None,
         )
+
+
+def _is_xout_error_text(text: str) -> bool:
+    lines = [line.rstrip("\r") for line in text.splitlines()]
+    first = next((line.strip() for line in lines if line.strip()), "")
+    if first.startswith("@") and ".error." in first:
+        return True
+    return any(line == "error:" for line in lines)
 
 
 class _BatchRequestError(ValueError):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import os
 import signal
 import socket
@@ -106,7 +107,9 @@ METHOD_PARAM_CONTRACTS: dict[str, dict[str, Any]] = {
         "any_of": (),
     },
     "cov.session.close": {
-        "required": {"session_id": str}, "optional": {}, "any_of": (),
+        "required": {"session_id": str},
+        "optional": {"confirm_discard_reasons": bool},
+        "any_of": (),
     },
     "cov.session.kill": {
         "required": {"session_id": str}, "optional": {}, "any_of": (),
@@ -444,7 +447,12 @@ class LoopWrapperService:
                 verbose=params.get("verbose", False),
             )
         if method == "cov.session.close":
-            return self.cov.close_session(_required_str(params, "session_id"))
+            return self.cov.close_session(
+                _required_str(params, "session_id"),
+                confirm_discard_reasons=params.get(
+                    "confirm_discard_reasons", False
+                ),
+            )
         if method == "cov.session.kill":
             session_id = _required_str(params, "session_id")
             if session_id == "all":
@@ -745,17 +753,21 @@ class LoopWrapperServer:
         self._watchdog_lock = threading.Lock()
         self._watchdog_started = False
         self._signal_number: Optional[int] = None
+        self._signal_wakeup_fd: Optional[int] = None
 
     def shutdown_budget_sec(self) -> float:
         """Bound how long a signal-driven cleanup may delay process exit."""
 
         runtime = self.service.runtime
+        cancel_timeout_sec = max(
+            float(runtime.bkill_timeout_sec),
+            float(getattr(runtime, "scancel_timeout_sec", 0.0)),
+        )
         return min(
             300.0,
             max(
                 5.0,
-                float(runtime.close_timeout_sec)
-                + float(runtime.bkill_timeout_sec),
+                float(runtime.close_timeout_sec) + cancel_timeout_sec,
             ),
         )
 
@@ -769,11 +781,55 @@ class LoopWrapperServer:
         if threading.current_thread() is not threading.main_thread():
             return
 
+        if self._signal_wakeup_fd is None:
+            read_fd, write_fd = os.pipe()
+            os.set_blocking(write_fd, False)
+            self._signal_wakeup_fd = write_fd
+
+            def _watch_signals() -> None:
+                try:
+                    while True:
+                        try:
+                            data = os.read(read_fd, 1)
+                        except InterruptedError:
+                            continue
+                        except OSError:
+                            return
+                        if not data:
+                            return
+                        signum = int(data[0])
+                        self._signal_number = None
+                        self.logger.try_uds(
+                            "uds.shutdown.signal",
+                            True,
+                            signal=signum,
+                        )
+                        self._start_exit_watchdog(signum)
+                        self._stop.set()
+                        return
+                finally:
+                    try:
+                        os.close(read_fd)
+                    except OSError:
+                        pass
+
+            threading.Thread(
+                target=_watch_signals,
+                name="xverif-loop-signal-watch",
+                daemon=True,
+            ).start()
+
+        wakeup_fd = self._signal_wakeup_fd
+
         def _on_signal(signum, frame):  # type: ignore[no-untyped-def]
             del frame
-            # 信号处理器只记录信号编号，不获取 logger/watchdog 锁；
-            # 日志、停止事件与退出 watchdog 在主循环中执行。
+            # 信号处理器只记录信号编号并写无锁 self-pipe；
+            # 日志与清理在主循环/watcher 线程执行，避免清理期信号盲区。
             self._signal_number = int(signum)
+            try:
+                os.write(wakeup_fd, bytes((int(signum) & 0xFF,)))
+            except OSError:
+                pass
 
         for signum in (signal.SIGTERM, signal.SIGINT):
             try:
@@ -793,12 +849,17 @@ class LoopWrapperServer:
         def _watchdog() -> None:
             budget = self.shutdown_budget_sec()
             time.sleep(budget)
-            self.logger.try_uds(
-                "uds.shutdown.timeout",
-                False,
-                signal=signum,
-                budget_sec=budget,
+            # Avoid acquiring logger locks directly on the watchdog thread so
+            # a blocked logger cannot prevent os._exit().
+            timeout_logger = threading.Thread(
+                target=self.logger.try_uds,
+                args=("uds.shutdown.timeout", False),
+                kwargs={"signal": signum, "budget_sec": budget},
+                name="xverif-loop-shutdown-timeout-log",
+                daemon=True,
             )
+            timeout_logger.start()
+            timeout_logger.join(1.0)
             os._exit(128 + int(signum))
 
         threading.Thread(
@@ -877,6 +938,7 @@ class LoopWrapperServer:
                     os.write(self._ready_fd, b"READY\n")
                     os.close(self._ready_fd)
                     self._ready_fd = None
+                consecutive_accept_errors = 0
                 while not self._stop.is_set():
                     if self._signal_number is not None:
                         signum = self._signal_number
@@ -893,6 +955,7 @@ class LoopWrapperServer:
                     try:
                         conn, _ = srv.accept()
                     except socket.timeout:
+                        consecutive_accept_errors = 0
                         if (
                             self._idle_timeout_sec is not None
                             and time.monotonic() - self._last_activity
@@ -905,14 +968,26 @@ class LoopWrapperServer:
                     except OSError as exc:
                         if self._stop.is_set():
                             break
-                        if self.logger.try_uds(
+                        self.logger.try_uds(
                             "uds.accept.failed",
                             False,
                             error_type=type(exc).__name__,
+                            errno=exc.errno,
+                        )
+                        if exc.errno in (
+                            errno.EBADF,
+                            errno.EINVAL,
+                            errno.ENOTSOCK,
                         ):
                             self._stop.set()
                             break
+                        consecutive_accept_errors += 1
+                        if consecutive_accept_errors >= 16:
+                            self._stop.set()
+                            break
+                        time.sleep(min(0.05 * consecutive_accept_errors, 0.5))
                         continue
+                    consecutive_accept_errors = 0
                     accept_cursor = self.logger.failure_cursor()
                     accept_failure = self.logger.try_uds(
                         "uds.accept",
@@ -1151,6 +1226,12 @@ class LoopWrapperServer:
                 try:
                     Path(self.socket_path).unlink()
                 except FileNotFoundError:
+                    pass
+            wakeup_fd, self._signal_wakeup_fd = self._signal_wakeup_fd, None
+            if wakeup_fd is not None:
+                try:
+                    os.close(wakeup_fd)
+                except OSError:
                     pass
         self.logger.try_uds("uds.shutdown.cleanup.end", True)
 

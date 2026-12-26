@@ -193,24 +193,8 @@ def _ensure_manager(socket_path: str, backend: str = "lsf") -> None:
         if status.get("config_fingerprint") == os.environ.get(CONFIG_FINGERPRINT_ENV):
             return
         _retire_mismatched_manager(socket_path, status)
-    read_fd, write_fd = os.pipe()
+    last_cleanup: Json = {}
     package_root = str(Path(__file__).resolve().parents[1])
-    command = [
-        sys.executable,
-        "-c",
-        (
-            "import sys; sys.path.insert(0, sys.argv.pop(1)); "
-            "from xverif_loop.native_cli import manager_main; "
-            "raise SystemExit(manager_main())"
-        ),
-        package_root,
-        "--socket",
-        socket_path,
-        "--ready-fd",
-        str(write_fd),
-        "--backend",
-        backend,
-    ]
     log_root = Path(
         os.environ.get(
             _TIMEOUT_ENVS[backend]["log_dir"],
@@ -218,42 +202,69 @@ def _ensure_manager(socket_path: str, backend: str = "lsf") -> None:
         )
     )
     log_root.mkdir(parents=True, exist_ok=True)
-    with (log_root / "manager.stderr.log").open("ab") as manager_stderr:
-        proc = subprocess.Popen(
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=manager_stderr,
-            start_new_session=True,
-            pass_fds=(write_fd,),
-            close_fds=True,
-            env=dict(os.environ),
-        )
-    os.close(write_fd)
-    deadline = time.monotonic() + startup_timeout
-    try:
-        while time.monotonic() < deadline:
-            ready, _, _ = select.select([read_fd], [], [], max(0.0, deadline - time.monotonic()))
-            if not ready:
-                break
-            message = os.read(read_fd, 64)
-            if message == b"READY\n" and _ping(socket_path, backend):
+    for attempt in range(2):
+        read_fd, write_fd = os.pipe()
+        command = [
+            sys.executable,
+            "-c",
+            (
+                "import sys; sys.path.insert(0, sys.argv.pop(1)); "
+                "from xverif_loop.native_cli import manager_main; "
+                "raise SystemExit(manager_main())"
+            ),
+            package_root,
+            "--socket",
+            socket_path,
+            "--ready-fd",
+            str(write_fd),
+            "--backend",
+            backend,
+        ]
+        with (log_root / "manager.stderr.log").open("ab") as manager_stderr:
+            proc = subprocess.Popen(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=manager_stderr,
+                start_new_session=True,
+                pass_fds=(write_fd,),
+                close_fds=True,
+                env=dict(os.environ),
+            )
+        os.close(write_fd)
+        deadline = time.monotonic() + startup_timeout
+        try:
+            while time.monotonic() < deadline:
+                ready, _, _ = select.select([read_fd], [], [], max(0.0, deadline - time.monotonic()))
+                if not ready:
+                    break
+                message = os.read(read_fd, 64)
+                if message == b"READY\n" and _ping(socket_path, backend):
+                    return
+                if not message:
+                    break
+        finally:
+            os.close(read_fd)
+        status = _manager_status(socket_path, backend)
+        if status is not None:
+            if backend != "lsf" or (
+                status.get("config_fingerprint") == os.environ.get(CONFIG_FINGERPRINT_ENV)
+            ):
+                try:
+                    proc.wait(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    _terminate_failed_manager(proc)
                 return
-            if not message:
-                break
-    finally:
-        os.close(read_fd)
-    status = _manager_status(socket_path, backend)
-    if status is not None:
-        if backend != "lsf":
-            return
-        if status.get("config_fingerprint") == os.environ.get(CONFIG_FINGERPRINT_ENV):
-            return
-        _retire_mismatched_manager(socket_path, status)
-    cleanup = _terminate_failed_manager(proc)
+            _retire_mismatched_manager(socket_path, status)
+            last_cleanup = _terminate_failed_manager(proc)
+            if attempt == 0:
+                continue
+        else:
+            last_cleanup = _terminate_failed_manager(proc)
+        break
     raise RuntimeError(
         f"{backend.upper()} CLI manager did not publish listen readiness; "
-        f"cleanup status={cleanup.get('status')}"
+        f"cleanup status={last_cleanup.get('status')}"
     )
 
 

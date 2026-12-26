@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Tuple
 
@@ -15,6 +16,49 @@ TARGETS = {
     "claude-local": Path(".claude/settings.local.json"),
     "codex": Path(".codex/config.toml"),
 }
+
+_SENSITIVE_FRAGMENTS = ("TOKEN", "PASSWORD", "SECRET", "COOKIE")
+_SENSITIVE_NAME_TOKENS = frozenset({
+    "KEY",
+    "AUTH",
+    "CRED",
+    "CREDS",
+    "CREDENTIAL",
+    "CREDENTIALS",
+    "PAT",
+    "PASSWD",
+    "PASSPHRASE",
+})
+_EXCLUDED_PREFIXES = ("BASH_FUNC_",)
+
+
+def is_sensitive_env_name(name: str) -> bool:
+    if any(name.startswith(prefix) for prefix in _EXCLUDED_PREFIXES):
+        return True
+    upper = name.upper()
+    if any(fragment in upper for fragment in _SENSITIVE_FRAGMENTS):
+        return True
+    tokens = {part for part in upper.split("_") if part}
+    return bool(tokens & _SENSITIVE_NAME_TOKENS)
+
+
+def atomic_write_private(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def parse_args(argv: List[str]) -> argparse.Namespace:
@@ -44,7 +88,11 @@ def parse_args(argv: List[str]) -> argparse.Namespace:
 
 
 def current_env() -> Dict[str, str]:
-    return dict(os.environ)
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if not is_sensitive_env_name(key)
+    }
 
 
 def read_json_object(path: Path) -> dict:
@@ -73,8 +121,10 @@ def sync_claude(path: Path, env: Mapping[str, str], dry_run: bool) -> Tuple[int,
     changed = sum(1 for key, value in env.items() if before.get(key) != value)
     added = sum(1 for key in env if key not in before)
     if not dry_run:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        atomic_write_private(
+            path,
+            json.dumps(data, indent=2, sort_keys=True) + "\n",
+        )
     return changed, added
 
 
@@ -165,6 +215,25 @@ def parse_toml_string(text: str, path: Path, line_number: int) -> str:
     return value
 
 
+def split_toml_key_value(statement: str, path: Path, line_number: int) -> Tuple[str, str]:
+    stripped = statement.lstrip()
+    if stripped.startswith('"'):
+        try:
+            key, end = json.JSONDecoder().raw_decode(stripped)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{path}:{line_number}: invalid quoted TOML key: {exc}") from exc
+        if not isinstance(key, str):
+            raise ValueError(f"{path}:{line_number}: quoted TOML key must decode to a string")
+        rest = stripped[end:].lstrip()
+        if not rest.startswith("="):
+            raise ValueError(f"{path}:{line_number}: expected KEY = \"VALUE\"")
+        return key, rest[1:]
+    if "=" not in stripped:
+        raise ValueError(f"{path}:{line_number}: expected KEY = \"VALUE\"")
+    key_text, value_text = stripped.split("=", 1)
+    return parse_toml_key(key_text, path, line_number), value_text
+
+
 def parse_toml_set_table(
     path: Path,
     lines: List[str],
@@ -187,11 +256,7 @@ def parse_toml_set_table(
         statement = strip_toml_comment_suffix(raw_line).strip()
         if not statement:
             continue
-        if "=" not in statement:
-            raise ValueError(f"{path}:{line_number}: expected KEY = \"VALUE\"")
-
-        key_text, value_text = statement.split("=", 1)
-        key = parse_toml_key(key_text, path, line_number)
+        key, value_text = split_toml_key_value(statement, path, line_number)
         if key in values:
             raise ValueError(f"{path}:{line_number}: duplicate key in shell_environment_policy.set: {key}")
         values[key] = parse_toml_string(value_text, path, line_number)
@@ -229,7 +294,7 @@ def sync_codex(path: Path, env: Mapping[str, str], dry_run: bool) -> Tuple[int, 
             if end < len(lines) and replacement[-1].strip():
                 replacement.append("\n")
             lines[start:end] = replacement
-        path.write_text("".join(lines), encoding="utf-8")
+        atomic_write_private(path, "".join(lines))
     return changed, added
 
 

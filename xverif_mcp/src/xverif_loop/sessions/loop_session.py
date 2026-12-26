@@ -934,13 +934,18 @@ class XdebugLoopSession:
         elif force:
             cleanup["backend_close"] = "force_skipped"
             cleanup["stdio_quit"] = "force_skipped"
-        if self.handle:
+        with self._lifecycle_lock:
+            handle = self.handle
+            self.handle = None
+            if handle is not None:
+                self._capture_scheduler_handle(handle)
+        if handle is not None:
             try:
-                termination = self.launcher.terminate(self.handle)
+                termination = self.launcher.terminate(handle)
                 cleanup["terminate"] = "ok"
                 cleanup["termination"] = termination
-                if getattr(self.handle, "job_id", None) or getattr(
-                    self.handle, "job_name", None
+                if getattr(handle, "job_id", None) or getattr(
+                    handle, "job_name", None
                 ):
                     cleanup["scheduler_job"] = "confirmed"
                     if self.launcher.mode == "lsf":
@@ -953,11 +958,17 @@ class XdebugLoopSession:
                     "result",
                     {"ok": False, "error_type": type(exc).__name__},
                 )
-        self.last_cleanup = cleanup
+        with self._lifecycle_lock:
+            self.last_cleanup = cleanup
+            if errors:
+                if self.launcher.scheduled:
+                    self.scheduler_status = "cleanup_partial"
+                cleanup["errors"] = errors
+            else:
+                self.state = "closed"
+                if self.launcher.scheduled:
+                    self.scheduler_status = "closed"
         if errors:
-            if self.launcher.scheduled:
-                self.scheduler_status = "cleanup_partial"
-            cleanup["errors"] = errors
             self.logger.try_session(
                 self.alias,
                 "session.close.end",
@@ -979,9 +990,6 @@ class XdebugLoopSession:
                 result,
                 observability_cursor,
             )
-        self.state = "closed"
-        if self.launcher.scheduled:
-            self.scheduler_status = "closed"
         self.logger.try_session(
             self.alias,
             "session.close.end",

@@ -267,7 +267,7 @@ def test_xdebug_error_examples_translate_for_cov_and_query() -> None:
     assert example["tool"] == "xverif_debug_query"
     assert example["args"]["session_id"] == "s1"
     assert example["args"]["limits"] == {"timeout_ms": 1000}
-    assert example["args"]["output"] == {"path": "out.json"}
+    assert "output" not in example["args"]
 
 
 def test_remote_env_verifies_fingerprint_before_exec(

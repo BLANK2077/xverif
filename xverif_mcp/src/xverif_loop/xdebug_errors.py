@@ -53,7 +53,7 @@ def translate_native_example_for_query(
     }
     if session_id is not None:
         args["session_id"] = session_id
-    for key in ("limits", "output"):
+    for key in ("limits",):
         if isinstance(example.get(key), dict):
             args[key] = example[key]
     error = dict(error)

@@ -20,7 +20,10 @@ _RUNNER_ERROR_FIELDS = {
         "code", "message", "tool", "stdout_present", "stderr_present",
         "stdout_length", "stderr_length",
     },
-    "XVERIF_TOOL_TIMEOUT": {"code", "message", "tool", "timeout_sec"},
+    "XVERIF_TOOL_TIMEOUT": {
+        "code", "message", "tool", "timeout_sec", "stdout_present",
+        "stderr_present", "stdout_length", "stderr_length",
+    },
 }
 
 

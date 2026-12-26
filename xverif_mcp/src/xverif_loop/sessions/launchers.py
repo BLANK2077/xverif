@@ -108,6 +108,7 @@ def _run_bkill(*, job_id: str | None = None,
             capture_output=True,
             text=True,
             encoding="utf-8",
+            errors="replace",
         )
     except Exception as exc:
         result = {
@@ -125,8 +126,19 @@ def _run_bkill(*, job_id: str | None = None,
             **{key: value for key, value in result.items() if key != "ok"},
         )
         raise LauncherTerminationError("LSF bkill invocation failed", result) from exc
+    combined_output = f"{completed.stdout or ''}\n{completed.stderr or ''}".lower()
+    already_gone = completed.returncode != 0 and any(
+        marker in combined_output
+        for marker in (
+            "already finished",
+            "has already finished",
+            "is not found",
+            "no matching job",
+            "already exited",
+        )
+    )
     result = {
-        "ok": completed.returncode == 0,
+        "ok": completed.returncode == 0 or already_gone,
         "stage": "bkill",
         "target_type": target_type,
         "target": target,
@@ -135,6 +147,8 @@ def _run_bkill(*, job_id: str | None = None,
         "stderr_present": bool(completed.stderr),
         "elapsed_ms": int((time.monotonic() - started) * 1000),
     }
+    if already_gone:
+        result["status"] = "already_finished"
     logger.try_lsf(
         alias,
         f"bkill.by_{target_type}",
@@ -176,6 +190,7 @@ def _run_scancel(*, job_id: str | None = None,
             capture_output=True,
             text=True,
             encoding="utf-8",
+            errors="replace",
         )
     except Exception as exc:
         result = {
@@ -193,8 +208,17 @@ def _run_scancel(*, job_id: str | None = None,
             **{key: value for key, value in result.items() if key != "ok"},
         )
         raise LauncherTerminationError("Slurm scancel invocation failed", result) from exc
+    combined_output = f"{completed.stdout or ''}\n{completed.stderr or ''}".lower()
+    already_gone = completed.returncode != 0 and any(
+        marker in combined_output
+        for marker in (
+            "invalid job id",
+            "already completed",
+            "no jobs",
+        )
+    )
     result = {
-        "ok": completed.returncode == 0,
+        "ok": completed.returncode == 0 or already_gone,
         "stage": "scancel",
         "target_type": target_type,
         "target": target,
@@ -203,6 +227,8 @@ def _run_scancel(*, job_id: str | None = None,
         "stderr_present": bool(completed.stderr),
         "elapsed_ms": int((time.monotonic() - started) * 1000),
     }
+    if already_gone:
+        result["status"] = "already_finished"
     logger.try_slurm(
         alias,
         f"scancel.by_{target_type}",
@@ -232,6 +258,7 @@ def _verify_slurm_gone(*, job_id: str,
             capture_output=True,
             text=True,
             encoding="utf-8",
+            errors="replace",
         )
     except Exception as exc:
         result = {
