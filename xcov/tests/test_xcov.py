@@ -1890,7 +1890,7 @@ def test_functional_identity_is_the_scoped_npi_full_name():
     assert "_functional_full_name" not in source
 
 
-class _FakeFunctionalCovergroupHandle:
+class _FunctionalCovergroupHandle:
     def type(self):
         return "npiCovCovergroup"
 
@@ -1928,7 +1928,7 @@ def test_functional_leaf_group_filter_without_direct_name_match():
     backend = object.__new__(NpiCoverageBackend)
     backend.api = _npi_binding()
     backend.coverage_ref_namespace = "functional-test"
-    handle = _FakeFunctionalCovergroupHandle()
+    handle = _FunctionalCovergroupHandle()
     test_handle = object()
 
     skipped: list = []

@@ -288,13 +288,13 @@ def test_launcher_quotes_positional_arguments_and_has_no_single_quote() -> None:
 
 
 def test_remote_python_path_with_spaces_survives_shell_reparsing() -> None:
-    cfg = _config(XVERIF_MCP_SSH_REMOTE_PYTHON="/opt/My Python/python3")
+    cfg = _config(XVERIF_MCP_SSH_REMOTE_PYTHON="<remote>/My Python/python3")
     _raw, b64 = build_env_frame({"PATH": "/usr/bin"}, frozenset(), cfg.remote_root)
     argv = build_ssh_argv(cfg, b64)
     remote = argv[argv.index(cfg.host) + 1 :]
     reparsed = shlex.split(" ".join(remote))
     assert reparsed[2] == BOOTSTRAP_LAUNCHER == 'exec "$1" -m "$2" "$3"'
-    assert reparsed[4] == "/opt/My Python/python3"
+    assert reparsed[4] == "<remote>/My Python/python3"
     assert reparsed[5] == BOOTSTRAP_MODULE
 
 
