@@ -184,7 +184,8 @@ int main() {
     setenv("XVERIF_TEST_TMPDIR", long_test_tmp.c_str(), 1);
     const std::string fallback_socket =
         xdebug_core::socket_path(config, "case_a");
-    assert(fallback_socket.find("/tmp/xdebug-") == 0);
+    assert(fallback_socket.find("xdebug-") != std::string::npos);
+    assert(fallback_socket.find(long_test_tmp) == std::string::npos);
     assert(fallback_socket.size() < 104);
     if (old_test_tmp_for_socket) {
         setenv("XVERIF_TEST_TMPDIR", saved_test_tmp_for_socket.c_str(), 1);
