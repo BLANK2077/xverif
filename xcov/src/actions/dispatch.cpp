@@ -18,6 +18,8 @@
 #include <unistd.h>
 #include <optional>
 #include <set>
+#include <unordered_map>
+#include <unordered_set>
 #include <fstream>
 #include <sstream>
 #include "core/limits.h"
@@ -208,20 +210,6 @@ nlohmann::json Dispatcher::dispatch(const nlohmann::json& req) {
 
 nlohmann::json Dispatcher::handle(const ActionContract& contract,
                                   const nlohmann::json& req) {
-    // Exclusion mutations mark aggregates dirty; recompute once before any
-    // action that reports scope metrics.
-    if (contract.handler == "_scope" || contract.handler == "_code_coverage" ||
-        contract.handler == "_metrics_list" || contract.handler == "_export" ||
-        contract.handler == "_functional" ||
-        contract.handler == "_assert_report") {
-        try {
-            Session& sess = session(req);
-            sess.backend->refresh_metrics();
-        } catch (const Error&) {
-            // Session may be absent (e.g. schema validation errors); the
-            // action handler will raise the authoritative error.
-        }
-    }
     if (contract.handler == "_actions") return action_actions(req);
     if (contract.handler == "_schema") return action_schema(req);
     if (contract.handler == "_session_open") return action_session_open(req);
@@ -716,46 +704,60 @@ struct OutputSlice {
     std::vector<nlohmann::json> rows;
 };
 
-OutputSlice apply_output(const std::string& action, const nlohmann::json& args,
-                         const std::vector<nlohmann::json>& rows) {
+struct LimitsSpec {
+    std::size_t max_items = 100;
+    std::string overflow = "truncate";
+};
+
+LimitsSpec parse_limits(const std::string& action, const nlohmann::json& args) {
     const nlohmann::json limits =
         args.contains("limits") && args.at("limits").is_object()
             ? args.at("limits")
             : nlohmann::json::object();
-    const std::size_t default_limit = action_default_limit(action);
-    std::size_t max_items = default_limit;
+    LimitsSpec spec;
+    spec.max_items = action_default_limit(action);
     if (limits.contains("max_items")) {
-        // Python treats an explicit null as MAX_RESPONSE_ROWS while an absent
-        // field uses the per-action default.
-        max_items = limits.at("max_items").is_null()
-                        ? kMaxResponseRows
-                        : limits.at("max_items").get<std::size_t>();
+        spec.max_items = limits.at("max_items").is_null()
+                             ? kMaxResponseRows
+                             : limits.at("max_items").get<std::size_t>();
     }
-    const std::string overflow =
-        limits.value("overflow", std::string("truncate"));
-    if (overflow != "truncate" && overflow != "error" &&
-        overflow != "summary_only") {
+    spec.overflow = limits.value("overflow", std::string("truncate"));
+    if (spec.overflow != "truncate" && spec.overflow != "error" &&
+        spec.overflow != "summary_only") {
         throw Error("INVALID_LIMIT", "unsupported limits.overflow",
-                    {{"overflow", overflow}});
+                    {{"overflow", spec.overflow}});
     }
-    const std::size_t total = rows.size();
-    if (overflow == "error" && total > max_items) {
+    return spec;
+}
+
+std::size_t resolve_returned_count(const LimitsSpec& spec, std::size_t total) {
+    if (spec.overflow == "error" && total > spec.max_items) {
         throw Error("INVALID_LIMIT", "result exceeds limits.max_items",
-                    {{"total_count", total}, {"max_items", max_items}});
+                    {{"total_count", total}, {"max_items", spec.max_items}});
     }
-    OutputSlice slice;
-    if (overflow == "summary_only") {
-        // summary_only deliberately returns no inline rows.
-    } else {
-        const std::size_t returned = std::min(total, max_items);
-        slice.rows.assign(rows.begin(), rows.begin() +
-                                            static_cast<std::ptrdiff_t>(returned));
-    }
-    const bool truncated = slice.rows.size() < total;
-    slice.summary = completeness_summary(
-        total, slice.rows.size(), truncated, true, true,
+    if (spec.overflow == "summary_only") return 0;
+    return std::min(total, spec.max_items);
+}
+
+nlohmann::json slice_summary_json(std::size_t total, std::size_t returned) {
+    const bool truncated = returned < total;
+    return completeness_summary(
+        total, returned, truncated, true, true,
         truncated ? std::vector<std::string>{"data.items"}
                   : std::vector<std::string>());
+}
+
+OutputSlice apply_output(const std::string& action, const nlohmann::json& args,
+                         const std::vector<nlohmann::json>& rows) {
+    const LimitsSpec spec = parse_limits(action, args);
+    const std::size_t total = rows.size();
+    const std::size_t returned = resolve_returned_count(spec, total);
+    OutputSlice slice;
+    if (returned > 0) {
+        slice.rows.assign(rows.begin(),
+                          rows.begin() + static_cast<std::ptrdiff_t>(returned));
+    }
+    slice.summary = slice_summary_json(total, slice.rows.size());
     return slice;
 }
 
@@ -847,6 +849,12 @@ nlohmann::json Dispatcher::action_scope(const nlohmann::json& req) {
         }
     }
 
+    sess.backend->ensure_code_and_assert_metrics();
+    if (selected_metrics.empty() ||
+        selected_metrics.find("functional") != selected_metrics.end()) {
+        sess.backend->ensure_functional_scope_metrics();
+    }
+
     std::vector<const ScopeInfo*> selected;
     if (action == "scope.summary") {
         if (!scope.empty()) {
@@ -867,17 +875,13 @@ nlohmann::json Dispatcher::action_scope(const nlohmann::json& req) {
             const ScopeInfo* found = sess.backend->find_scope(scope);
             if (found != nullptr) {
                 if (recursive) {
-                    for (const auto& row : sess.backend->scopes()) {
-                        if (row.full_name.size() > scope.size() &&
-                            row.full_name.compare(0, scope.size(), scope) == 0 &&
-                            row.full_name[scope.size()] == '.') {
-                            selected.push_back(&row);
-                        }
+                    auto sub = sess.backend->subtree_scopes(scope, true);
+                    selected.reserve(sub.size());
+                    for (const ScopeInfo* row : sub) {
+                        if (row != found) selected.push_back(row);
                     }
                 } else {
-                    for (const auto* child : sess.backend->children(scope)) {
-                        selected.push_back(child);
-                    }
+                    selected = sess.backend->children(scope);
                 }
             } else {
                 throw Error("SCOPE_NOT_FOUND", "coverage scope not found",
@@ -890,46 +894,80 @@ nlohmann::json Dispatcher::action_scope(const nlohmann::json& req) {
             }
         }
     } else {
-        for (const auto& row : sess.backend->scopes()) {
-            if (scope.empty()) {
-                selected.push_back(&row);
-            } else if (row.full_name == scope ||
-                       (row.full_name.size() > scope.size() &&
-                        row.full_name.compare(0, scope.size(), scope) == 0 &&
-                        row.full_name[scope.size()] == '.')) {
+        if (scope.empty()) {
+            selected.reserve(sess.backend->scopes().size());
+            for (const auto& row : sess.backend->scopes()) {
                 selected.push_back(&row);
             }
+        } else {
+            selected = sess.backend->subtree_scopes(scope, true);
         }
     }
 
     const QuerySpec query_spec = parse_query(args, "full_name");
-    std::vector<nlohmann::json> rows;
-    for (const ScopeInfo* row : selected) {
-        // Filter before materializing rows so a narrow query stays cheap on
-        // large scope trees.
-        const std::string field =
-            query_spec.match_field == "name" ? row->name : row->full_name;
-        if (!query_value_matches(query_spec, field)) continue;
-        rows.push_back(scope_row(*row, summary, selected_metrics));
-    }
-    auto depth_of = [](const nlohmann::json& row) {
-        const std::string name = row.value("full_name", std::string());
+    const bool has_sort = args.contains("sort") && args.at("sort").is_object();
+    const bool simple_field =
+        query_spec.match_field == "full_name" || query_spec.match_field == "name";
+
+    auto scope_depth = [](const std::string& name) {
         std::size_t depth = 0;
         for (char ch : name) {
             if (ch == '.') ++depth;
         }
         return depth;
     };
-    std::stable_sort(rows.begin(), rows.end(),
-                     [&](const nlohmann::json& a, const nlohmann::json& b) {
-                         const std::size_t ad = depth_of(a);
-                         const std::size_t bd = depth_of(b);
-                         if (ad != bd) return ad < bd;
-                         return a.value("full_name", std::string()) <
-                                b.value("full_name", std::string());
-                     });
-    rows = sort_rows(action, args, rows);
-    const OutputSlice slice = apply_output(action, args, rows);
+
+    OutputSlice slice;
+    if (!has_sort && simple_field) {
+        std::vector<const ScopeInfo*> filtered;
+        filtered.reserve(selected.size());
+        for (const ScopeInfo* row : selected) {
+            const std::string& field =
+                query_spec.match_field == "name" ? row->name : row->full_name;
+            if (query_value_matches(query_spec, field)) {
+                filtered.push_back(row);
+            }
+        }
+        std::stable_sort(filtered.begin(), filtered.end(),
+                         [&](const ScopeInfo* a, const ScopeInfo* b) {
+                             const std::size_t ad = scope_depth(a->full_name);
+                             const std::size_t bd = scope_depth(b->full_name);
+                             if (ad != bd) return ad < bd;
+                             return a->full_name < b->full_name;
+                         });
+        const LimitsSpec lim = parse_limits(action, args);
+        const std::size_t returned = resolve_returned_count(lim, filtered.size());
+        slice.rows.reserve(returned);
+        for (std::size_t i = 0; i < returned; ++i) {
+            slice.rows.push_back(scope_row(*filtered[i], summary, selected_metrics));
+        }
+        slice.summary = slice_summary_json(filtered.size(), slice.rows.size());
+    } else {
+        std::vector<nlohmann::json> rows;
+        rows.reserve(selected.size());
+        for (const ScopeInfo* row : selected) {
+            if (simple_field) {
+                const std::string& field =
+                    query_spec.match_field == "name" ? row->name : row->full_name;
+                if (!query_value_matches(query_spec, field)) continue;
+            }
+            rows.push_back(scope_row(*row, summary, selected_metrics));
+        }
+        if (!simple_field) rows = filter_rows(rows, query_spec);
+        std::stable_sort(rows.begin(), rows.end(),
+                         [&](const nlohmann::json& a, const nlohmann::json& b) {
+                             const std::size_t ad =
+                                 scope_depth(a.value("full_name", std::string()));
+                             const std::size_t bd =
+                                 scope_depth(b.value("full_name", std::string()));
+                             if (ad != bd) return ad < bd;
+                             return a.value("full_name", std::string()) <
+                                    b.value("full_name", std::string());
+                         });
+        rows = sort_rows(action, args, rows);
+        slice = apply_output(action, args, rows);
+    }
+
     nlohmann::json summary_json = slice.summary;
     summary_json["session_id"] = sess.session_id;
     summary_json["scope"] = scope.empty() ? nlohmann::json(nullptr) : nlohmann::json(scope);
@@ -984,8 +1022,18 @@ nlohmann::json Dispatcher::action_code_coverage(const nlohmann::json& req) {
         }
     }
 
-    std::vector<nlohmann::json> rows;
+    sess.backend->ensure_code_and_assert_metrics();
+    if (std::find(metrics.begin(), metrics.end(), MetricKind::Functional) !=
+        metrics.end()) {
+        sess.backend->ensure_functional_scope_metrics();
+    }
+
+    const QuerySpec query_spec = parse_query(args, group_by);
+    const bool has_sort = args.contains("sort") && args.at("sort").is_object();
+    OutputSlice slice;
+
     if (group_by == "metric") {
+        std::vector<nlohmann::json> rows;
         std::map<MetricKind, MetricAggregate> totals;
         std::map<MetricKind, bool> has_metric;
         for (MetricKind kind : metrics) {
@@ -995,8 +1043,6 @@ nlohmann::json Dispatcher::action_code_coverage(const nlohmann::json& req) {
         std::vector<const ScopeInfo*> roots;
         if (!scope_filter.empty()) {
             const ScopeInfo* root = sess.backend->find_scope(scope_filter);
-            // The Python reference simply sees no scope_metrics entries for an
-            // unknown name and returns an empty list; it does not raise.
             if (root != nullptr) roots.push_back(root);
         } else {
             for (const auto& root_name : sess.backend->top_scopes()) {
@@ -1021,11 +1067,11 @@ nlohmann::json Dispatcher::action_code_coverage(const nlohmann::json& req) {
             if (!has_metric[kind]) continue;
             rows.push_back(code_metric_row(kind, totals[kind]));
         }
+        rows = filter_rows(rows, query_spec);
+        rows = sort_rows(action, args, rows);
+        slice = apply_output(action, args, rows);
     } else {
-        for (const auto& scope : sess.backend->scopes()) {
-            if (!scope_filter.empty() && !is_descendant(scope.full_name, scope_filter)) {
-                continue;
-            }
+        auto build_scope_code_row = [&](const ScopeInfo& scope) {
             nlohmann::json row = nlohmann::json::object();
             row["scope"] = scope.full_name;
             row["metric"] = "summary";
@@ -1055,20 +1101,54 @@ nlohmann::json Dispatcher::action_code_coverage(const nlohmann::json& req) {
                 row["coverable"] = selected[0].coverable;
                 row["missing"] = selected[0].missing();
             }
-            rows.push_back(row);
+            return row;
+        };
+
+        std::vector<const ScopeInfo*> candidates;
+        if (!scope_filter.empty()) {
+            candidates = sess.backend->subtree_scopes(scope_filter, true);
+        } else {
+            candidates.reserve(sess.backend->scopes().size());
+            for (const auto& s : sess.backend->scopes()) candidates.push_back(&s);
         }
-        // Python iterates sorted(scope_metrics); keep the same default order.
-        std::stable_sort(rows.begin(), rows.end(),
-                         [](const nlohmann::json& a, const nlohmann::json& b) {
-                             return a.value("scope", std::string()) <
-                                    b.value("scope", std::string());
-                         });
+
+        if (!has_sort && query_spec.match_field == "scope") {
+            std::vector<const ScopeInfo*> filtered;
+            filtered.reserve(candidates.size());
+            for (const ScopeInfo* s : candidates) {
+                if (query_value_matches(query_spec, s->full_name)) {
+                    filtered.push_back(s);
+                }
+            }
+            std::stable_sort(filtered.begin(), filtered.end(),
+                             [](const ScopeInfo* a, const ScopeInfo* b) {
+                                 return a->full_name < b->full_name;
+                             });
+            const LimitsSpec lim = parse_limits(action, args);
+            const std::size_t returned =
+                resolve_returned_count(lim, filtered.size());
+            slice.rows.reserve(returned);
+            for (std::size_t i = 0; i < returned; ++i) {
+                slice.rows.push_back(build_scope_code_row(*filtered[i]));
+            }
+            slice.summary = slice_summary_json(filtered.size(), slice.rows.size());
+        } else {
+            std::vector<nlohmann::json> rows;
+            rows.reserve(candidates.size());
+            for (const ScopeInfo* s : candidates) {
+                rows.push_back(build_scope_code_row(*s));
+            }
+            std::stable_sort(rows.begin(), rows.end(),
+                             [](const nlohmann::json& a, const nlohmann::json& b) {
+                                 return a.value("scope", std::string()) <
+                                        b.value("scope", std::string());
+                             });
+            rows = filter_rows(rows, query_spec);
+            rows = sort_rows(action, args, rows);
+            slice = apply_output(action, args, rows);
+        }
     }
 
-    const QuerySpec query_spec = parse_query(args, group_by);
-    rows = filter_rows(rows, query_spec);
-    rows = sort_rows(action, args, rows);
-    const OutputSlice slice = apply_output(action, args, rows);
     nlohmann::json summary_json = slice.summary;
     summary_json["session_id"] = sess.session_id;
     summary_json["scope"] = scope_filter.empty() ? nlohmann::json(nullptr)
@@ -1087,78 +1167,156 @@ nlohmann::json Dispatcher::action_functional(const nlohmann::json& req) {
     const nlohmann::json args = req.value("args", nlohmann::json::object());
     const std::string group_by = args.value("group_by", std::string("covergroup"));
     const std::string scope_filter = args.value("scope", std::string());
+    const bool has_sort = args.contains("sort") && args.at("sort").is_object();
     if (group_by == "coverpoint" || group_by == "cross") {
-        const auto level_rows = sess.backend->functional_level_rows(group_by);
-        std::vector<nlohmann::json> rows;
-        rows.reserve(level_rows.size());
-        for (const auto& level : level_rows) {
-            if (!scope_filter.empty() &&
-                !is_descendant(level.scope, scope_filter)) {
-                continue;
-            }
-            nlohmann::json row = nlohmann::json::object();
-            const std::size_t marker = level.full_name.rfind("::");
-            const std::string label =
-                marker == std::string::npos
-                    ? level.full_name
-                    : level.full_name.substr(marker + 2);
-            row[group_by] = label;
-            row["name"] = level.full_name;
-            row["full_name"] = level.full_name;
-            row["covered"] = level.covered;
-            row["coverable"] = level.coverable;
-            row["missing"] = level.coverable > level.covered
-                                 ? level.coverable - level.covered
-                                 : 0;
-            if (level.coverable > 0) {
-                row["coverage_pct"] = py_round(
-                    100.0 * static_cast<double>(level.covered) /
-                        static_cast<double>(level.coverable), 4);
-            } else {
-                row["coverage_pct"] = nullptr;
-            }
-            rows.push_back(std::move(row));
-        }
+        const auto& level_rows = sess.backend->functional_level_rows(group_by);
         const QuerySpec query_spec = parse_query(args, group_by);
-        rows = filter_rows(rows, query_spec);
-        // URG emits coverpoint/cross summary rows by name, aggregating all
-        // matching scopes/instances; keep that projection after scope filters.
-        std::map<std::string, nlohmann::json> aggregated;
-        for (const auto& row : rows) {
-            const std::string key = row.value(group_by, std::string());
-            auto it = aggregated.find(key);
-            if (it == aggregated.end()) {
-                nlohmann::json copy = row;
-                aggregated.emplace(key, std::move(copy));
-            } else {
-                it->second["covered"] =
-                    it->second.value("covered", 0L) + row.value("covered", 0L);
-                it->second["coverable"] =
-                    it->second.value("coverable", 0L) +
-                    row.value("coverable", 0L);
+        const bool fast_field =
+            query_spec.match_field == group_by ||
+            query_spec.match_field == "name" ||
+            query_spec.match_field == "full_name";
+        OutputSlice slice;
+        if (fast_field) {
+            std::map<std::string, MetricAggregate> aggregated;
+            for (const auto& level : level_rows) {
+                if (!scope_filter.empty() &&
+                    !is_descendant(level.scope, scope_filter)) {
+                    continue;
+                }
+                const std::size_t marker = level.full_name.rfind("::");
+                const std::string label =
+                    marker == std::string::npos
+                        ? level.full_name
+                        : level.full_name.substr(marker + 2);
+                const std::string& field =
+                    query_spec.match_field == group_by ? label : level.full_name;
+                if (!query_value_matches(query_spec, field)) continue;
+                MetricAggregate& entry = aggregated[label];
+                entry.covered += level.covered;
+                entry.coverable += level.coverable;
             }
-        }
-        rows.clear();
-        for (auto& entry : aggregated) {
-            nlohmann::json row = std::move(entry.second);
-            const long covered = row.value("covered", 0L);
-            const long coverable = row.value("coverable", 0L);
-            row["missing"] = coverable > covered ? coverable - covered : 0;
-            if (coverable > 0) {
-                row["coverage_pct"] = py_round(
-                    100.0 * static_cast<double>(covered) /
-                        static_cast<double>(coverable), 4);
+            auto build_level_row = [&](const std::string& label,
+                                       const MetricAggregate& agg,
+                                       bool include_sort_aliases) {
+                nlohmann::json row = nlohmann::json::object();
+                row[group_by] = label;
+                if (include_sort_aliases) {
+                    row["name"] = label;
+                    row["full_name"] = label;
+                }
+                row["covered"] = agg.covered;
+                row["coverable"] = agg.coverable;
+                row["missing"] = agg.missing();
+                if (agg.coverable > 0) {
+                    row["coverage_pct"] = py_round(
+                        100.0 * static_cast<double>(agg.covered) /
+                            static_cast<double>(agg.coverable),
+                        4);
+                } else {
+                    row["coverage_pct"] = nullptr;
+                }
+                return row;
+            };
+            if (!has_sort) {
+                const LimitsSpec lim = parse_limits(action, args);
+                const std::size_t returned =
+                    resolve_returned_count(lim, aggregated.size());
+                slice.rows.reserve(returned);
+                std::size_t count = 0;
+                for (const auto& entry : aggregated) {
+                    if (count >= returned) break;
+                    slice.rows.push_back(
+                        build_level_row(entry.first, entry.second, false));
+                    ++count;
+                }
+                slice.summary =
+                    slice_summary_json(aggregated.size(), slice.rows.size());
             } else {
-                row["coverage_pct"] = nullptr;
+                std::vector<nlohmann::json> rows;
+                rows.reserve(aggregated.size());
+                for (const auto& entry : aggregated) {
+                    rows.push_back(
+                        build_level_row(entry.first, entry.second, true));
+                }
+                rows = sort_rows(action, args, rows);
+                for (auto& row : rows) {
+                    row.erase("name");
+                    row.erase("full_name");
+                }
+                slice = apply_output(action, args, rows);
             }
-            rows.push_back(std::move(row));
+        } else {
+            std::vector<nlohmann::json> rows;
+            rows.reserve(level_rows.size());
+            for (const auto& level : level_rows) {
+                if (!scope_filter.empty() &&
+                    !is_descendant(level.scope, scope_filter)) {
+                    continue;
+                }
+                nlohmann::json row = nlohmann::json::object();
+                const std::size_t marker = level.full_name.rfind("::");
+                const std::string label =
+                    marker == std::string::npos
+                        ? level.full_name
+                        : level.full_name.substr(marker + 2);
+                row[group_by] = label;
+                row["name"] = level.full_name;
+                row["full_name"] = level.full_name;
+                row["covered"] = level.covered;
+                row["coverable"] = level.coverable;
+                row["missing"] = level.coverable > level.covered
+                                     ? level.coverable - level.covered
+                                     : 0;
+                if (level.coverable > 0) {
+                    row["coverage_pct"] = py_round(
+                        100.0 * static_cast<double>(level.covered) /
+                            static_cast<double>(level.coverable),
+                        4);
+                } else {
+                    row["coverage_pct"] = nullptr;
+                }
+                rows.push_back(std::move(row));
+            }
+            rows = filter_rows(rows, query_spec);
+            std::map<std::string, nlohmann::json> aggregated;
+            for (const auto& row : rows) {
+                const std::string key = row.value(group_by, std::string());
+                auto it = aggregated.find(key);
+                if (it == aggregated.end()) {
+                    nlohmann::json copy = row;
+                    aggregated.emplace(key, std::move(copy));
+                } else {
+                    it->second["covered"] =
+                        it->second.value("covered", 0L) +
+                        row.value("covered", 0L);
+                    it->second["coverable"] =
+                        it->second.value("coverable", 0L) +
+                        row.value("coverable", 0L);
+                }
+            }
+            rows.clear();
+            for (auto& entry : aggregated) {
+                nlohmann::json row = std::move(entry.second);
+                const long covered = row.value("covered", 0L);
+                const long coverable = row.value("coverable", 0L);
+                row["missing"] = coverable > covered ? coverable - covered : 0;
+                if (coverable > 0) {
+                    row["coverage_pct"] = py_round(
+                        100.0 * static_cast<double>(covered) /
+                            static_cast<double>(coverable),
+                        4);
+                } else {
+                    row["coverage_pct"] = nullptr;
+                }
+                rows.push_back(std::move(row));
+            }
+            rows = sort_rows(action, args, rows);
+            for (auto& row : rows) {
+                row.erase("name");
+                row.erase("full_name");
+            }
+            slice = apply_output(action, args, rows);
         }
-        rows = sort_rows(action, args, rows);
-        for (auto& row : rows) {
-            row.erase("name");
-            row.erase("full_name");
-        }
-        const OutputSlice slice = apply_output(action, args, rows);
         nlohmann::json summary_json = slice.summary;
         summary_json["session_id"] = sess.session_id;
         summary_json["test"] = "merged";
@@ -1171,6 +1329,12 @@ nlohmann::json Dispatcher::action_functional(const nlohmann::json& req) {
                     {{"path", "$.args.group_by"}});
     }
     const auto& groups = sess.backend->functional_groups();
+    const QuerySpec query_spec = parse_query(args, group_by);
+    const bool simple_field =
+        query_spec.match_field == "covergroup" ||
+        query_spec.match_field == "name" ||
+        query_spec.match_field == "full_name";
+
     std::vector<const UcapiBackend::FunctionalGroup*> matched;
     matched.reserve(groups.size());
     for (const auto& group : groups) {
@@ -1181,6 +1345,9 @@ nlohmann::json Dispatcher::action_functional(const nlohmann::json& req) {
                                             : group.full_name.substr(0, marker);
             if (!is_descendant(scope_name, scope_filter)) continue;
         }
+        if (simple_field && !query_value_matches(query_spec, group.full_name)) {
+            continue;
+        }
         matched.push_back(&group);
     }
     std::stable_sort(
@@ -1189,15 +1356,15 @@ nlohmann::json Dispatcher::action_functional(const nlohmann::json& req) {
            const UcapiBackend::FunctionalGroup* b) {
             return a->full_name < b->full_name;
         });
-    std::vector<nlohmann::json> rows;
-    rows.reserve(matched.size());
-    for (const auto* group : matched) {
+
+    auto build_cg_row = [](const UcapiBackend::FunctionalGroup* group,
+                           bool include_aliases) {
         nlohmann::json row = nlohmann::json::object();
         row["covergroup"] = group->full_name;
-        // Query filtering happens before the Python projection; name and
-        // full_name exist there even though the response omits them.
-        row["name"] = group->full_name;
-        row["full_name"] = group->full_name;
+        if (include_aliases) {
+            row["name"] = group->full_name;
+            row["full_name"] = group->full_name;
+        }
         row["covered"] = group->covered;
         row["coverable"] = group->coverable;
         row["missing"] = group->coverable > group->covered
@@ -1208,16 +1375,32 @@ nlohmann::json Dispatcher::action_functional(const nlohmann::json& req) {
         } else {
             row["coverage_pct"] = nullptr;
         }
-        rows.push_back(row);
+        return row;
+    };
+
+    OutputSlice slice;
+    if (!has_sort && simple_field) {
+        const LimitsSpec lim = parse_limits(action, args);
+        const std::size_t returned = resolve_returned_count(lim, matched.size());
+        slice.rows.reserve(returned);
+        for (std::size_t i = 0; i < returned; ++i) {
+            slice.rows.push_back(build_cg_row(matched[i], false));
+        }
+        slice.summary = slice_summary_json(matched.size(), slice.rows.size());
+    } else {
+        std::vector<nlohmann::json> rows;
+        rows.reserve(matched.size());
+        for (const auto* group : matched) {
+            rows.push_back(build_cg_row(group, true));
+        }
+        if (!simple_field) rows = filter_rows(rows, query_spec);
+        rows = sort_rows(action, args, rows);
+        for (auto& row : rows) {
+            row.erase("name");
+            row.erase("full_name");
+        }
+        slice = apply_output(action, args, rows);
     }
-    const QuerySpec query_spec = parse_query(args, group_by);
-    rows = filter_rows(rows, query_spec);
-    rows = sort_rows(action, args, rows);
-    for (auto& row : rows) {
-        row.erase("name");
-        row.erase("full_name");
-    }
-    const OutputSlice slice = apply_output(action, args, rows);
     nlohmann::json summary_json = slice.summary;
     summary_json["session_id"] = sess.session_id;
     summary_json["test"] = "merged";
@@ -1236,14 +1419,25 @@ nlohmann::json Dispatcher::action_assert(const nlohmann::json& req) {
                     {{"scope", scope_filter}, {"path", "$.args.scope"}});
     }
     const auto& assertion_rows = sess.backend->assertions();
+    const QuerySpec query_spec = parse_query(args, "full_name");
+    const bool has_sort = args.contains("sort") && args.at("sort").is_object();
+    const bool simple_field =
+        query_spec.match_field == "full_name" || query_spec.match_field == "name";
+
     std::vector<const UcapiBackend::AssertionRow*> matched;
     matched.reserve(assertion_rows.size());
     for (const auto& item : assertion_rows) {
-        const std::size_t dot = item.full_name.rfind('.');
-        const std::string scope_name =
-            dot == std::string::npos ? std::string() : item.full_name.substr(0, dot);
-        if (!scope_filter.empty() && !is_descendant(scope_name, scope_filter)) {
-            continue;
+        if (!scope_filter.empty()) {
+            const std::size_t dot = item.full_name.rfind('.');
+            const std::string scope_name =
+                dot == std::string::npos ? std::string()
+                                         : item.full_name.substr(0, dot);
+            if (!is_descendant(scope_name, scope_filter)) continue;
+        }
+        if (simple_field) {
+            const std::string& field =
+                query_spec.match_field == "name" ? item.name : item.full_name;
+            if (!query_value_matches(query_spec, field)) continue;
         }
         matched.push_back(&item);
     }
@@ -1254,10 +1448,10 @@ nlohmann::json Dispatcher::action_assert(const nlohmann::json& req) {
             if (a->name != b->name) return a->name < b->name;
             return a->full_name < b->full_name;
         });
-    std::vector<nlohmann::json> rows;
-    rows.reserve(matched.size());
-    for (const auto* item : matched) {
-        const long success = item->type == 1 ? item->all_successes : item->real_successes;
+
+    auto build_assert_row = [](const UcapiBackend::AssertionRow* item) {
+        const long success =
+            item->type == 1 ? item->all_successes : item->real_successes;
         const long covered = success > 0 ? 1 : 0;
         const long coverable = item->excluded ? 0 : 1;
         nlohmann::json row = nlohmann::json::object();
@@ -1278,12 +1472,28 @@ nlohmann::json Dispatcher::action_assert(const nlohmann::json& req) {
         }
         row["attempts"] = item->attempts;
         row["real_successes"] = success;
-        rows.push_back(row);
+        return row;
+    };
+
+    OutputSlice slice;
+    if (!has_sort && simple_field) {
+        const LimitsSpec lim = parse_limits(action, args);
+        const std::size_t returned = resolve_returned_count(lim, matched.size());
+        slice.rows.reserve(returned);
+        for (std::size_t i = 0; i < returned; ++i) {
+            slice.rows.push_back(build_assert_row(matched[i]));
+        }
+        slice.summary = slice_summary_json(matched.size(), slice.rows.size());
+    } else {
+        std::vector<nlohmann::json> rows;
+        rows.reserve(matched.size());
+        for (const auto* item : matched) {
+            rows.push_back(build_assert_row(item));
+        }
+        if (!simple_field) rows = filter_rows(rows, query_spec);
+        rows = sort_rows(action, args, rows);
+        slice = apply_output(action, args, rows);
     }
-    const QuerySpec query_spec = parse_query(args, "full_name");
-    rows = filter_rows(rows, query_spec);
-    rows = sort_rows(action, args, rows);
-    const OutputSlice slice = apply_output(action, args, rows);
     nlohmann::json summary_json = slice.summary;
     summary_json["session_id"] = sess.session_id;
     summary_json["scope"] = scope_filter.empty() ? nlohmann::json(nullptr)
@@ -1434,6 +1644,7 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                 requested_metrics = {"line", "toggle", "branch", "condition",
                                      "fsm"};
             }
+            sess.backend->ensure_scope_code_self(*scope);
             const auto scan = sess.backend->scan_code(*scope, requested_metrics);
             const auto& gaps = scan.gaps;
             std::map<std::string, std::size_t> gap_counters;
@@ -1637,11 +1848,11 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                     nlohmann::json groups = nlohmann::json::array();
                     int covered_object_gaps = 0;
                     int group_index = 0;
-                    for (const auto& group :
-                         sess.backend->decision_groups(
-                             *scope, std::string(metric) == "condition"
-                                         ? "Condition"
-                                         : "Branch")) {
+                    const auto& dgroups =
+                        std::string(metric) == "condition"
+                            ? scan.condition_groups
+                            : scan.branch_groups;
+                    for (const auto& group : dgroups) {
                         nlohmann::json entry = nlohmann::json::object();
                         char group_id[16];
                         std::snprintf(group_id, sizeof group_id, "DG%04d",
@@ -1747,16 +1958,9 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
         return ok_response(req, summary_json, {{"items", items}});
     }
     if (action == "export.functional_coverage") {
-        std::vector<UcapiBackend::FunctionalGap> gaps;
         const std::string export_scope =
             args.value("scope", std::string());
-        for (const auto& item : sess.backend->functional_gaps()) {
-            if (!export_scope.empty() &&
-                !is_descendant(item.scope, export_scope)) {
-                continue;
-            }
-            gaps.push_back(item);
-        }
+        const auto gaps = sess.backend->functional_gaps_for_scope(export_scope);
         nlohmann::json rows = nlohmann::json::array();
         int index = 0;
         for (const auto& gap : gaps) {
@@ -1902,50 +2106,7 @@ bool ensure_family_baseline(Session& sess) {
     return true;
 }
 
-void merge_instance_delta(Session& sess, const std::string& root,
-                          const std::vector<ExclusionKey>& delta) {
-    if (delta.empty()) return;
-    auto& stored = sess.instance_deltas[root];
-    std::set<const void*> known;
-    for (const auto& key : stored) known.insert(key.object_handle);
-    std::vector<ExclusionKey> duplicates;
-    for (const auto& key : delta) {
-        if (known.insert(key.object_handle).second) {
-            stored.push_back(key);
-        } else if (key.object_handle != nullptr) {
-            duplicates.push_back(key);
-        }
-    }
-    if (!duplicates.empty()) {
-        sess.backend->release_exclusion_keys(duplicates);
-    }
-}
-
 bool parse_canonical_line(const std::string& text, int* out);
-
-void restore_instance_deltas(
-    Session& sess,
-    const std::map<std::string, std::vector<ExclusionKey>>& baseline) {
-    std::set<const void*> baseline_handles;
-    for (const auto& root : baseline) {
-        for (const auto& key : root.second) {
-            baseline_handles.insert(key.object_handle);
-        }
-    }
-    std::vector<ExclusionKey> discarded;
-    for (const auto& root : sess.instance_deltas) {
-        for (const auto& key : root.second) {
-            if (baseline_handles.find(key.object_handle) ==
-                baseline_handles.end()) {
-                discarded.push_back(key);
-            }
-        }
-    }
-    if (!discarded.empty()) {
-        sess.backend->release_exclusion_keys(discarded);
-    }
-    sess.instance_deltas = baseline;
-}
 
 void check_instance_owner_conflict(const Session& sess,
                                    const std::string& scope,
@@ -2197,10 +2358,7 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
         sess.exclusion_records.clear();
         sess.loaded_el_entries.clear();
         sess.loaded_el_paths.clear();
-        for (const auto& root : sess.instance_deltas) {
-            sess.backend->release_exclusion_keys(root.second);
-        }
-        sess.instance_deltas.clear();
+        sess.instance_target_counts.clear();
         sess.removed_refs.clear();
         sess.removed_ref_names.clear();
         if (!sess.family_baseline.empty()) {
@@ -2404,9 +2562,9 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
             const std::string reason =
                 entry.is_string() ? std::string()
                                   : entry.value("reason", std::string());
-            bool already = false;
-            const bool known = sess.backend->exclusion_state(ref, &already);
-            if (known && already == adding) {
+            const ExclusionResult res =
+                sess.backend->apply_exclusion(ref, adding, reason);
+            if (res == ExclusionResult::AlreadyInState) {
                 item["status"] = "already_in_state";
                 item["error"] = nullptr;
                 if (adding) {
@@ -2445,13 +2603,12 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
                             sess, record.full_name);
                     }
                     records_changed |= put_exclusion_record(sess, record);
-                    sess.backend->set_exclusion(ref, true, reason);
                 }
                 items.push_back(item);
                 continue;
             }
-            bool applied =
-                sess.backend->set_exclusion(ref, adding, reason);
+            const bool known = (res != ExclusionResult::NotFound);
+            bool applied = (res == ExclusionResult::Changed);
             if (!applied && !known) {
                 std::string locator_scope;
                 std::string locator_metric;
@@ -2608,14 +2765,21 @@ nlohmann::json Dispatcher::action_export_exclude(const nlohmann::json& req) {
         ensure_directory(path.substr(0, slash));
     }
     sess.backend->save_exclusions(path);
-    // UCAPI writes covergroup-level status natively; coverpoint/cross-only
-    // status changes produce an empty native EL. Preserve those records with
-    // the same covergroup/coveritem sections so the artifact is loadable.
+    // Native UCAPI writes covergroup/coverpoint/cross exclusions with
+    // checksums. Only synthesize a fallback coveritem block if a recorded
+    // coverpoint/cross item is absent from the native EL text.
+    std::string existing;
+    if (file_exists(path)) existing = read_file(path);
     std::string functional_el;
     for (const auto& record : sess.exclusion_records) {
         const ExclusionRecord& row = record.second;
         if ((row.target_kind != "coverpoint" && row.target_kind != "cross") ||
             row.covergroup.empty() || row.item.empty()) {
+            continue;
+        }
+        const std::string escaped_item = escape_el_text(row.item);
+        if (existing.find("coveritem \"" + escaped_item + "\"") !=
+            std::string::npos) {
             continue;
         }
         if (functional_el.empty()) {
@@ -2627,11 +2791,9 @@ nlohmann::json Dispatcher::action_export_exclude(const nlohmann::json& req) {
         }
         functional_el += "ANNOTATION: \"" + escape_el_text(row.reason) + "\"\n";
         functional_el += "covergroup " + row.covergroup + "\n";
-        functional_el += "\tcoveritem \"" + escape_el_text(row.item) + "\"\n";
+        functional_el += "\tcoveritem \"" + escaped_item + "\"\n";
     }
     if (!functional_el.empty()) {
-        std::string existing;
-        if (file_exists(path)) existing = read_file(path);
         write_file(path, existing + functional_el);
     }
     nlohmann::json summary_json = completeness_summary(0, 0);
@@ -2882,6 +3044,20 @@ nlohmann::json Dispatcher::action_csv_export(const nlohmann::json& req) {
         for (const auto& def : definitions) {
             if (def.scope == scope || def.scope.empty()) {
                 candidates.push_back(def.full_name);
+            }
+        }
+        if (candidates.empty()) {
+            for (const auto& group : sess.backend->functional_groups()) {
+                std::string g_scope;
+                std::string g_name;
+                covergroup_scope(group.full_name, &g_scope, &g_name);
+                if (!scope.empty() && g_scope != scope) continue;
+                if (!entry.item.empty() &&
+                    !sess.backend->functional_target_exists(
+                        scope, group.full_name, "coverpoint", entry.item)) {
+                    continue;
+                }
+                candidates.push_back(group.full_name);
             }
         }
         *scope_out = scope;
@@ -3359,8 +3535,8 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
     };
     const std::map<std::string, ExclusionRecord> baseline_records =
         sess.exclusion_records;
-    const std::map<std::string, std::vector<ExclusionKey>> baseline_deltas =
-        sess.instance_deltas;
+    const std::map<std::string, std::size_t> baseline_target_counts =
+        sess.instance_target_counts;
     const auto baseline_removed_refs = sess.removed_refs;
     const auto baseline_removed_names = sess.removed_ref_names;
     auto rollback = [&]() {
@@ -3375,7 +3551,7 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
                         {{"cause_message", exc.message()}});
         }
         sess.exclusion_records = baseline_records;
-        restore_instance_deltas(sess, baseline_deltas);
+        sess.instance_target_counts = baseline_target_counts;
         sess.removed_refs = baseline_removed_refs;
         sess.removed_ref_names = baseline_removed_names;
     };
@@ -3460,12 +3636,14 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
                                 {{"scope", scope}});
                 }
                 std::size_t changed = 0;
-                std::vector<ExclusionKey> delta;
                 if (target_kind == "instance") {
                     ensure_family_baseline(sess);
                     changed = sess.backend->exclude_scope(
-                        scope, false, reason, &delta);
-                    merge_instance_delta(sess, record.expansion_root, delta);
+                        scope, false, reason, nullptr);
+                    if (changed > 0) {
+                        sess.instance_target_counts[record.expansion_root] +=
+                            changed;
+                    }
                 } else {
                     changed = sess.backend->exclude_functional(
                         scope, covergroup, target_kind, item, reason);
@@ -3492,7 +3670,7 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
                             exclusion_record_key(record)) !=
                         sess.exclusion_records.end();
                     if (target_kind != "instance" || already_recorded ||
-                        !delta.empty()) {
+                        changed > 0) {
                         records_changed |= put_exclusion_record(sess, record);
                     }
                     if (target_kind != "instance") {
@@ -3604,16 +3782,14 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
     std::vector<std::pair<std::string, std::string>> staged;
     std::vector<std::pair<std::string, std::string>> backups;
     std::vector<std::string> published_destinations;
-    auto regular_artifact = [](const std::string& path) {
-        struct stat st {};
-        return ::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
-    };
     try {
         sess.backend->save_exclusions(code_tmp);
+        const std::string native_text = read_file(code_tmp);
         // Native UCAPI writes every kind into one EL. Keep code objects in
-        // code.el and leave container/functional records to their artifacts.
+        // code.el and reuse the single native snapshot for functional/assertion
+        // extraction without calling save_exclusions twice.
         {
-            std::ifstream input(code_tmp);
+            std::istringstream input(native_text);
             std::vector<std::string> output;
             std::vector<std::string> pending_annotations;
             std::vector<std::string> block;
@@ -3712,10 +3888,7 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
         }
         std::string functional_el = manual_functional;
         std::string assertion_el = manual_assertion;
-        const std::string native_tmp = output_directory + "/.native" + suffix;
-        try {
-            sess.backend->save_exclusions(native_tmp);
-            const std::string native_text = read_file(native_tmp);
+        {
             std::vector<std::string> chunks;
             std::string header;
             std::string current;
@@ -3749,10 +3922,7 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
             if (native_assertion.find("Assert ") != std::string::npos) {
                 assertion_el = native_assertion;
             }
-        } catch (...) {
-            // Native section extraction is optional; manual text remains.
         }
-        std::remove(native_tmp.c_str());
         for (const auto& [name, content] :
              std::vector<std::pair<std::string, std::string>>{
                  {"functional.el", functional_el},
@@ -3861,12 +4031,12 @@ nlohmann::json Dispatcher::action_exclude_container(const nlohmann::json& req) {
     }
     const std::map<std::string, ExclusionRecord> baseline_records =
         sess.exclusion_records;
-    const std::map<std::string, std::vector<ExclusionKey>> baseline_deltas =
-        sess.instance_deltas;
-    std::vector<ExclusionKey> retired_deltas;
+    const std::map<std::string, std::size_t> baseline_target_counts =
+        sess.instance_target_counts;
     nlohmann::json items = nlohmann::json::array();
     bool records_changed = false;
     std::size_t remove_matches = 0;
+    bool need_family_replay = false;
     try {
     for (const auto& item : args.at("items")) {
         const std::string scope = item.value("scope", std::string());
@@ -3882,15 +4052,9 @@ nlohmann::json Dispatcher::action_exclude_container(const nlohmann::json& req) {
             record.expansion_root = scope;
             const bool recursive = item.value("recursive", false);
             if (adding) {
-                std::vector<std::string> expanded;
-                for (const auto& candidate : sess.backend->scopes()) {
-                    if (candidate.handle == nullptr) continue;
-                    if (candidate.full_name == scope ||
-                        (recursive && is_descendant(candidate.full_name, scope))) {
-                        expanded.push_back(candidate.full_name);
-                    }
-                }
-                if (expanded.empty()) {
+                const auto expanded_ptrs = sess.backend->subtree_scopes(
+                    scope, recursive, /*real_only=*/true);
+                if (expanded_ptrs.empty()) {
                     throw Error("SCOPE_NOT_FOUND",
                                 "instance scope was not found",
                                 {{"scope", scope}});
@@ -3904,37 +4068,38 @@ nlohmann::json Dispatcher::action_exclude_container(const nlohmann::json& req) {
                                 {{"scope", scope}});
                 }
                 // Python rejects a second owner (different expansion root or
-                // reason) for the same exact instance target.
-                for (const auto& target_scope : expanded) {
-                    for (const auto& existing : sess.exclusion_records) {
-                        const ExclusionRecord& previous = existing.second;
-                        if (previous.target_kind == "instance" &&
-                            previous.scope == target_scope &&
-                            (previous.expansion_root != scope ||
-                             previous.reason != reason)) {
-                            throw Error("TARGET_OWNERSHIP_CONFLICT",
-                                        "instance target is already owned by a "
-                                        "different expansion root or reason",
-                                        {{"scope", target_scope},
-                                         {"existing_reason", previous.reason},
-                                         {"requested_reason", reason}});
-                        }
+                // reason) for the same exact instance target. Index existing
+                // instance owners once in O(R) instead of O(E * R).
+                std::unordered_map<std::string, const ExclusionRecord*>
+                    existing_owners;
+                existing_owners.reserve(sess.exclusion_records.size());
+                for (const auto& existing : sess.exclusion_records) {
+                    const ExclusionRecord& previous = existing.second;
+                    if (previous.target_kind == "instance") {
+                        existing_owners[previous.scope] = &previous;
+                    }
+                }
+                for (const ScopeInfo* target_ptr : expanded_ptrs) {
+                    auto it = existing_owners.find(target_ptr->full_name);
+                    if (it != existing_owners.end() &&
+                        (it->second->expansion_root != scope ||
+                         it->second->reason != reason)) {
+                        throw Error("TARGET_OWNERSHIP_CONFLICT",
+                                    "instance target is already owned by a "
+                                    "different expansion root or reason",
+                                    {{"scope", target_ptr->full_name},
+                                     {"existing_reason", it->second->reason},
+                                     {"requested_reason", reason}});
                     }
                 }
                 ensure_family_baseline(sess);
-                std::vector<ExclusionKey> delta;
+                std::vector<std::string> changed_scopes;
                 const std::size_t changed = sess.backend->exclude_scope(
-                    scope, recursive, reason, &delta);
-                merge_instance_delta(sess, scope, delta);
-                std::set<std::string> changed_scopes;
-                for (const auto& key : delta) {
-                    changed_scopes.insert(key.scope);
+                    scope, recursive, reason, &changed_scopes);
+                if (changed > 0) {
+                    sess.instance_target_counts[scope] += changed;
                 }
-                for (const auto& target_scope : expanded) {
-                    if (changed_scopes.find(target_scope) ==
-                        changed_scopes.end()) {
-                        continue;
-                    }
+                for (const auto& target_scope : changed_scopes) {
                     ExclusionRecord expanded_record = record;
                     expanded_record.scope = target_scope;
                     expanded_record.name = target_scope;
@@ -3943,9 +4108,8 @@ nlohmann::json Dispatcher::action_exclude_container(const nlohmann::json& req) {
                         put_exclusion_record(sess, expanded_record);
                 }
                 row["status"] =
-                    (changed > 0 || !delta.empty()) ? "changed"
-                                                    : "already_in_state";
-                row["target_count"] = delta.size();
+                    changed > 0 ? "changed" : "already_in_state";
+                row["target_count"] = changed;
             } else {
                 std::vector<std::string> owned_keys;
                 for (const auto& existing : sess.exclusion_records) {
@@ -3963,18 +4127,12 @@ nlohmann::json Dispatcher::action_exclude_container(const nlohmann::json& req) {
                 }
                 ++remove_matches;
                 std::size_t changed = 0;
-                auto delta_it = sess.instance_deltas.find(scope);
+                auto count_it = sess.instance_target_counts.find(scope);
                 if (!sess.family_baseline.empty()) {
-                    // Bulk restore to the session pre-family baseline, then
-                    // replay the families/leaves that must survive.
-                    changed = delta_it == sess.instance_deltas.end()
+                    changed = count_it == sess.instance_target_counts.end()
                                   ? 0
-                                  : delta_it->second.size();
-                    sess.backend->unload_exclusions();
-                    sess.backend->load_exclusions(sess.family_baseline);
-                } else if (delta_it != sess.instance_deltas.end()) {
-                    changed += sess.backend->clear_exclusion_keys(
-                        delta_it->second);
+                                  : count_it->second;
+                    need_family_replay = true;
                 } else {
                     for (const auto& key : owned_keys) {
                         const ExclusionRecord previous =
@@ -3982,40 +4140,13 @@ nlohmann::json Dispatcher::action_exclude_container(const nlohmann::json& req) {
                         changed += sess.backend->restore_scope(previous.scope,
                                                                false);
                     }
+                    need_family_replay = true;
                 }
                 for (const auto& key : owned_keys) {
                     sess.exclusion_records.erase(key);
                 }
-                if (delta_it != sess.instance_deltas.end()) {
-                    // Defer handle release until the entire transaction
-                    // succeeds so rollback via baseline_deltas never restores
-                    // dangling handles.
-                    retired_deltas.insert(retired_deltas.end(),
-                                          delta_it->second.begin(),
-                                          delta_it->second.end());
-                    sess.instance_deltas.erase(delta_it);
-                }
-                // Re-add external EL state (skipping files deleted after load),
-                // replay surviving families/leaves, and only then reapply
-                // explicit removals so a pending remove cannot be undone.
-                for (const auto& path : sess.loaded_el_paths) {
-                    try {
-                        sess.backend->load_exclusions(path);
-                    } catch (const Error&) {
-                        // The baseline may already contain this state.
-                    }
-                }
-                for (const auto& existing : sess.exclusion_records) {
-                    if (!reapply_exclusion_record(sess, existing.second)) {
-                        throw Error("EXCLUSION_REAPPLY_FAILED",
-                                    "could not reapply an independently-owned "
-                                    "exclusion after instance restore",
-                                    {{"scope", existing.second.scope},
-                                     {"metric", existing.second.metric}});
-                    }
-                }
-                for (const auto& ref : sess.removed_refs) {
-                    sess.backend->set_exclusion(ref, false, std::string());
+                if (count_it != sess.instance_target_counts.end()) {
+                    sess.instance_target_counts.erase(count_it);
                 }
                 records_changed = true;
                 row["status"] = changed > 0 ? "changed" : "already_in_state";
@@ -4070,10 +4201,35 @@ nlohmann::json Dispatcher::action_exclude_container(const nlohmann::json& req) {
                          "Call metrics.list or scope summary to verify existing scopes.",
                          "Only remove instance exclusions recorded by this session."})}});
     }
-    if (records_changed) sess.mark_reason_mutation();
-    if (!retired_deltas.empty()) {
-        sess.backend->release_exclusion_keys(retired_deltas);
+    if (need_family_replay) {
+        if (!sess.family_baseline.empty()) {
+            sess.backend->unload_exclusions();
+            sess.backend->load_exclusions(sess.family_baseline);
+        }
+        // Re-add external EL state (skipping files deleted after load),
+        // replay surviving families/leaves, and only then reapply explicit
+        // removals so a pending remove cannot be undone.
+        for (const auto& path : sess.loaded_el_paths) {
+            try {
+                sess.backend->load_exclusions(path);
+            } catch (const Error&) {
+                // The baseline may already contain this state.
+            }
+        }
+        for (const auto& existing : sess.exclusion_records) {
+            if (!reapply_exclusion_record(sess, existing.second)) {
+                throw Error("EXCLUSION_REAPPLY_FAILED",
+                            "could not reapply an independently-owned "
+                            "exclusion after instance restore",
+                            {{"scope", existing.second.scope},
+                             {"metric", existing.second.metric}});
+            }
+        }
+        for (const auto& ref : sess.removed_refs) {
+            sess.backend->set_exclusion(ref, false, std::string());
+        }
     }
+    if (records_changed) sess.mark_reason_mutation();
     } catch (...) {
         sess.backend->unload_exclusions();
         try {
@@ -4086,7 +4242,7 @@ nlohmann::json Dispatcher::action_exclude_container(const nlohmann::json& req) {
                         {{"cause_message", exc.message()}});
         }
         sess.exclusion_records = baseline_records;
-        restore_instance_deltas(sess, baseline_deltas);
+        sess.instance_target_counts = baseline_target_counts;
         throw;
     }
     return ok_response(req, completeness_summary(items.size(), items.size()),
@@ -4227,8 +4383,8 @@ nlohmann::json Dispatcher::action_csv_apply(const nlohmann::json& req) {
     }
     const std::map<std::string, ExclusionRecord> baseline_records =
         sess.exclusion_records;
-    const std::map<std::string, std::vector<ExclusionKey>> baseline_deltas =
-        sess.instance_deltas;
+    const std::map<std::string, std::size_t> baseline_target_counts =
+        sess.instance_target_counts;
     const auto baseline_removed_refs = sess.removed_refs;
     const auto baseline_removed_names = sess.removed_ref_names;
     auto rollback = [&]() {
@@ -4243,7 +4399,7 @@ nlohmann::json Dispatcher::action_csv_apply(const nlohmann::json& req) {
                         {{"cause_message", exc.message()}});
         }
         sess.exclusion_records = baseline_records;
-        restore_instance_deltas(sess, baseline_deltas);
+        sess.instance_target_counts = baseline_target_counts;
         sess.removed_refs = baseline_removed_refs;
         sess.removed_ref_names = baseline_removed_names;
     };
@@ -4261,7 +4417,7 @@ nlohmann::json Dispatcher::action_csv_apply(const nlohmann::json& req) {
             const std::string kind_name(kind.kind);
             const std::string line_text = row.value("line");
             bool row_ok = false;
-            std::vector<ExclusionKey> delta;
+            std::size_t instance_changed = 0;
             ExclusionRecord record;
             record.kind = kind_name;
             record.reason = reason;
@@ -4329,8 +4485,12 @@ nlohmann::json Dispatcher::action_csv_apply(const nlohmann::json& req) {
                 if (target_kind == "instance") {
                     ensure_family_baseline(sess);
                     changed = sess.backend->exclude_scope(
-                        scope, false, reason, &delta);
-                    merge_instance_delta(sess, record.expansion_root, delta);
+                        scope, false, reason, nullptr);
+                    instance_changed = changed;
+                    if (changed > 0) {
+                        sess.instance_target_counts[record.expansion_root] +=
+                            changed;
+                    }
                 } else {
                     changed = sess.backend->exclude_functional(
                         scope, covergroup, target_kind, item, reason);
@@ -4423,7 +4583,7 @@ nlohmann::json Dispatcher::action_csv_apply(const nlohmann::json& req) {
                         exclusion_record_key(record)) !=
                     sess.exclusion_records.end();
                 if (record.target_kind != "instance" || already_recorded ||
-                    !delta.empty()) {
+                    instance_changed > 0) {
                     records_changed |= put_exclusion_record(sess, record);
                 }
                 if (record.target_kind != "instance") {
@@ -4547,6 +4707,8 @@ nlohmann::json Dispatcher::action_metrics_list(const nlohmann::json& req) {
         throw Error("SCOPE_NOT_FOUND", "coverage scope not found",
                     {{"scope", scope_filter}, {"path", "$.args.scope"}});
     }
+    sess.backend->ensure_code_and_assert_metrics();
+    sess.backend->ensure_functional_scope_metrics();
     // backend the equivalent source is the deep (subtree) aggregate of a real
     // scope: synthetic generate levels have no metrics of their own, and an
     // unknown name simply contributes nothing.

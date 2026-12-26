@@ -44,9 +44,9 @@ struct Session {
     std::map<std::string, ExclusionRecord> exclusion_records;
     std::vector<ElEntry> loaded_el_entries;
     std::vector<std::string> loaded_el_paths;
-    // Per expansion-root list of objects actually changed by the family add;
-    // remove clears only this delta, preserving loaded/independent exclusions.
-    std::map<std::string, std::vector<ExclusionKey>> instance_deltas;
+    // Per expansion-root count of objects actually changed by the family add;
+    // remove restores family_baseline and reports the exact added count.
+    std::map<std::string, std::size_t> instance_target_counts;
     // One session-level EL baseline taken before the first instance family
     // add; family remove restores it and replays remaining records.
     std::string family_baseline;

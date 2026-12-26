@@ -22,10 +22,6 @@ bool is_writable_directory(const std::string& path) {
 } // namespace
 
 Session::~Session() {
-    if (!backend) return;
-    for (const auto& root : instance_deltas) {
-        backend->release_exclusion_keys(root.second);
-    }
     if (!family_baseline.empty()) {
         ::unlink(family_baseline.c_str());
         const std::size_t slash = family_baseline.find_last_of('/');

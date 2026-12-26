@@ -29,7 +29,7 @@ PY
 )
 
 for run in 1 2; do
-  for mode in alliter instance functional; do
+  for mode in alliter instance functional regions; do
     "$BUILD_DIR/probe_ucapi_abi" "$mode" "$VDB_COMPREHENSIVE" \
       "$RESULT_DIR/abi-${mode}-${run}" >"$RESULT_DIR/abi-${mode}-${run}.txt" 2>&1
   done

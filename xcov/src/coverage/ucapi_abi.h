@@ -80,18 +80,43 @@ constexpr int kScopeName = 45;
 constexpr int kChecksum = 51;
 
 // excludeObjectType
+constexpr int kCovDbElementObject = 0;
+constexpr int kBranchVectorObject = 2;
+constexpr int kBranchSpecObject = 3;
 constexpr int kCondCovContainerImplObject = 4;
 constexpr int kExprMonitoredObject = 5;
 constexpr int kCondSpecDefaultObject = 6;
 constexpr int kCondSpecObject = 7;
+constexpr int kFsmObject = 8;
+constexpr int kFsmStateObject = 9;
+constexpr int kFsmTransitionObject = 10;
+constexpr int kLineStatementObject = 11;
+constexpr int kLineBasicBlockObject = 12;
+constexpr int kTglNodeObject = 13;
+constexpr int kTglVectorObject = 14;
+constexpr int kTglArrayObject = 15;
+constexpr int kTglRangeObject = 16;
+constexpr int kTglRangeSequenceObject = 17;
+constexpr int kTglSequenceDynamicallyCreatedObject = 18;
+constexpr int kTglBitDynamicallyCreatedObject = 19;
+constexpr int kCoverGroupCovDefObject = 25;
+constexpr int kCoverGroupCovInstObject = 26;
 constexpr int kCoverPointCovDefObject = 27;
 constexpr int kCoverPointCovInstObject = 28;
 constexpr int kCrossPointCovDefObject = 29;
 constexpr int kCrossPointCovInstObject = 30;
 
-// covdbStatusT bits
+// covdbCovStatusE bits
+constexpr int kStatusUnreachable = 1;
+constexpr int kStatusIllegal = 2;
+constexpr int kStatusExcludedAtCompileTime = 4;
 constexpr int kStatusCovered = 8;
+constexpr int kStatusCompileTimePruned = 16;
+constexpr int kStatusProven = 32;
 constexpr int kStatusExcludedAtReportTime = 64;
+constexpr int kStatusAttempted = 128;
+constexpr int kStatusPartiallyExcluded = 256;
+constexpr int kStatusPartiallyAttempted = 512;
 
 // AssertionType
 constexpr int kConfigExcludeMode = 28;  // covdbExcludeMode
@@ -109,8 +134,10 @@ using FnRelease = void (*)(Handle obj);
 using FnMakePersistent = Handle (*)(Handle obj);
 using FnGet = int (*)(Handle obj, Handle region, Handle test, int property);
 using FnGetStr = char* (*)(Handle obj, int property);
+using FnGetHandle = Handle (*)(Handle obj, int relation);
 using FnGetQualifiedHandle = Handle (*)(Handle obj, Handle prop, int relation);
 using FnQualifiedIterate = Handle (*)(Handle obj, Handle prop, int relation);
+using FnGetError = int (*)(char** error_message);
 using FnGetAssertType = int (*)(Handle assert_hdl);
 using FnGetObjectType = int (*)(Handle obj);
 using FnSet = int (*)(Handle obj, Handle region, Handle test, int property, int value);

@@ -2,6 +2,7 @@
 
 #include "coverage/ucapi_abi.h"
 
+#include <cstdint>
 #include <string>
 
 namespace xcov {
@@ -24,8 +25,10 @@ public:
     ucapi::FnMakePersistent make_persistent = nullptr;
     ucapi::FnGet get = nullptr;
     ucapi::FnGetStr get_str = nullptr;
+    ucapi::FnGetHandle get_handle = nullptr;
     ucapi::FnGetQualifiedHandle get_qualified_handle = nullptr;
     ucapi::FnQualifiedIterate qualified_iterate = nullptr;
+    ucapi::FnGetError get_error = nullptr;
     ucapi::FnGetAssertType get_assert_type = nullptr;
     ucapi::FnGetObjectType get_object_type = nullptr;
     ucapi::FnSet set = nullptr;
@@ -44,13 +47,19 @@ public:
     ucapi::FnGetIntegerAnnotation get_integer_annotation = nullptr;
     ucapi::FnIsMetric is_line_metric = nullptr;
     ucapi::FnIsMetric is_tgl_metric = nullptr;
+    ucapi::FnIsMetric is_branch_metric = nullptr;
+    ucapi::FnIsMetric is_cond_metric = nullptr;
+    ucapi::FnIsMetric is_fsm_metric = nullptr;
     ucapi::FnIsMetric is_assert_metric = nullptr;
     ucapi::FnIsMetric is_testbench_metric = nullptr;
     ucapi::FnIsMetric is_path_metric = nullptr;
 
-    /// Message captured by the UCAPI error callback since the last clear.
+    /// Message/code captured by the UCAPI error callback since the last clear.
     std::string last_error() const;
+    int last_error_code() const;
+    std::uint64_t error_count() const;
     void clear_error() const;
+    void reset_error_count() const;
 
 private:
     UcapiLibrary();

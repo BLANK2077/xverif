@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import time
 
 import pytest
 
@@ -1021,3 +1022,94 @@ def test_stdio_loop_echoes_request_id_on_schema_rejection() -> None:
     finally:
         proc.stdin.close()
         proc.wait(timeout=10)
+
+
+def test_export_code_coverage_emits_zero_ucapi_errors(
+        xverif_fixture, tmp_path, monkeypatch):
+    """Exporting all 5 code metrics must emit zero UCAPI-CVG / UCAPI-CIR errors."""
+    vdb = xverif_fixture("xcov.modinfo_edge_layouts") / "edge_cases.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    monkeypatch.setenv("XVERIF_XCOV_TRACE_UCAPI_ERRORS", "1")
+    out_dir = tmp_path / "trace-export"
+    reqs = [
+        {
+            "api_version": "xcov.v1",
+            "request_id": "open",
+            "action": "session.open",
+            "target": {"vdb": str(vdb)},
+            "args": {"name": "cov0"},
+        },
+        {
+            "api_version": "xcov.v1",
+            "request_id": "exp",
+            "action": "export.code_coverage",
+            "target": {"session_id": "cov0"},
+            "args": {
+                "scopes": ["route_matrix.u_only.g_lane[0].u_leaf"],
+                "metrics": ["line", "toggle", "branch", "condition", "fsm"],
+                "output": {"path": str(out_dir), "allow_absolute_path": True},
+            },
+        },
+        {
+            "api_version": "xcov.v1",
+            "request_id": "close",
+            "action": "session.close",
+            "target": {"session_id": "cov0"},
+            "args": {},
+        },
+        {"api_version": "xcov.v1", "request_id": "quit", "action": "stdio.quit"},
+    ]
+    proc = subprocess.run(
+        [str(CPP_BINARY), "--stdio-loop"],
+        input="\n".join(json.dumps(r) for r in reqs) + "\n",
+        capture_output=True, text=True, env=_env(), check=True,
+    )
+    assert proc.stderr.strip() == "", f"unexpected UCAPI errors:\n{proc.stderr}"
+    for metric in ("line", "toggle", "branch", "condition", "fsm"):
+        assert (out_dir / "instance-0001" / f"{metric}.json").is_file()
+
+
+def test_toggle_single_edge_el_preserves_annotation(
+        xverif_fixture, tmp_path, monkeypatch):
+    """set_toggle_edge must persist ANNOTATION on the edge handle into native EL."""
+    vdb = xverif_fixture("xcov.modinfo_edge_layouts") / "edge_cases.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    csv_dir = tmp_path / "toggle-csv"
+    csv_dir.mkdir()
+    reason = "single_edge_persistent_reason_2026"
+    (csv_dir / "code_exclusions.csv").write_text(
+        "# schema_version=xcov-code-exclusions.v1\n"
+        "# coverage_kind=code\n"
+        "scope,metric,line,object,bin,reason\n"
+        f"route_matrix.u_only.g_lane[0].u_leaf,toggle,,rst_n[0],1->0,{reason}\n",
+        encoding="utf-8",
+    )
+    (csv_dir / "functional_exclusions.csv").write_text(
+        "# schema_version=xcov-functional-exclusions.v1\n"
+        "# coverage_kind=functional\n"
+        "scope,line,covergroup,coverpoint,cross,bin,reason\n",
+        encoding="utf-8",
+    )
+    (csv_dir / "assertion_exclusions.csv").write_text(
+        "# schema_version=xcov-assertion-exclusions.v1\n"
+        "# coverage_kind=assertion\n"
+        "scope,line,assertion,assertion_kind,reason\n",
+        encoding="utf-8",
+    )
+    loop = Loop(vdb)
+    try:
+        applied = loop.call("exclude.csv.apply", {"directory": str(csv_dir)})
+        assert applied["ok"], applied
+        el_path = tmp_path / "toggle-edge.el"
+        exported = loop.call("export.exclude", {
+            "output": {"path": str(el_path), "allow_absolute_path": True},
+        })
+        assert exported["ok"], exported
+        el_text = el_path.read_text(encoding="utf-8")
+        assert f'ANNOTATION: "{reason}"' in el_text, el_text
+    finally:
+        loop.close()

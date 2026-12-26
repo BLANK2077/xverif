@@ -356,3 +356,45 @@ backend probe 两次的语义归一化结果一致（action/ok/error/items 数/t
 - `exclude.add exports` 的真实 artifact 解析。
 
 在这些 probe 完成前，能力矩阵中对应行保持 `pending`/`gap`，不能进入实现验收。
+
+## 6. 2026-12-27 独立复测与性能/API 语义纠偏
+
+> 2026-12-27，独立重测全部 9 个缓存 fixture VDB（含 3,001 scope / 1,186 万 leaf 的
+> `xcov.large_summary`），固定 host：VCS/UCAPI `X-2025.06-SP1`，直接核对
+> `$VCS_HOME/include/covdb_user.h` 与 `libucapi.so` 符号。
+
+### 6.1 推翻 / 修正的历史假设
+
+1. **Instance 级 bulk 排除已 100% 覆盖全部 `coverable > 0` leaves 与所属 assertions（含 generate block 断言）**：
+   - 第 2 节历史输出 `parent_leaves=5, after parent_ex=4` 曾被误判为“部分 leaf 不继承 instance bit 64”。
+   - 复测 5 个真实 VDB（`comprehensive` 522 leaves、`complex` 3,664、`edge_cases` 5,422、`exclusion` 122、`large_summary/u_leaf_0000` 3,958）确认：**`missed(coverable > 0) == 0`**；未带 bit 64 的唯一对象是 `st=4`（`covdbStatusExcludedAtCompileTime`，`0/0`）。
+   - `complex.vdb` 实测确认：`covdb_set(inst, NULL, test, covdbCovStatus, st | 64)` 会同步排除该 instance 拥有（含子 generate block 如 `g_deep_check.*`）的全部 assertions；`strict_policy.vdb` 未覆盖 scope `top.u_dead` 亦支持 instance 级排除且 `attempted` 为空。
+   - 纯 instance 级 bulk 排除 `large_summary` 全部 3,000 个 leaf 仅需 **3.62 ms（+0.68 MB RSS）**，恢复需 17.57 ms；不再需要 leaf 遍历或持久化 `ExclusionKey` handle。
+   - 历史 `restore_scope` 仅清 leaf bit 未清 `inst` bit 64，实测清除后 `inst` 仍残留 `status=64`；已修正为优先清 `inst` bit 64。
+2. **Coverpoint / Cross / Bin 原生 EL 写出实际有效**：
+   - 第 3 节历史结论“coverpoint-only 原生 EL 为 0 bytes”已证伪。实测无论在 variant 还是 instance coverpoint/cross/bin 上置 bit 64，调用 `covdb_save_exclude_file` 均稳定写出 357–382 bytes 含 `CHECKSUM`、`coveritem` 与 `ANNOTATION` 的合法 EL，且 unload→reload 计数完整复现（如 `7/13 -> 5/11`）。
+   - `export.exclude` 改为先检查原生 EL 是否已含目标 `coveritem`，避免重复拼接。
+3. **`covdb_set_error_callback` 实际携带可提取的错误码与错误文本，且必须由调用方释放 `errHdl`**：
+   - 依据 `covdb_user.h:796` 与实测：`covdb_get(err, NULL, NULL, covdbValue)` 返回真实 `covdbStatusT` 错误码，`covdb_get_str(err, covdbName)` 返回完整错误文本；回调内必须调用 `covdb_release_handle(err)`，否则每次内部错误均泄漏 handle。
+4. **属性/关系非法调用矩阵（`UCAPI-CVG` / `UCAPI-CIR` 零报错验证）**：
+   - `covdbLineNo` 仅对以下 `(metric, excludeObjectType)` 合法：
+     - `Line`（全部 `ot=0,11,12`）、`Branch`（`ot=2,3`）；
+     - `Toggle`：仅 `ot=13..16`（`TglNode/Vector/Array/RangeObject`），对 `ot=0` bit 容器与 `ty=16` edge leaf 调用 100% 抛 `Error-[UCAPI-CVG]`；
+     - `Condition`：仅 `ot=4..7`，对 `ot=0` 顶层容器调用抛 `Error-[UCAPI-CVG]`；
+     - `Fsm`：仅 `ot=8..10`，对 `ot=0` 包装容器调用抛 `Error-[UCAPI-CVG]`。
+   - 第 4 节历史记录“`Condition` terms 来自 `covdbComponents`”已证伪：对 `ot=4`（`CondCovContainerImplObject`）调用 `covdb_iterate(kid, covdbComponents)` 100% 抛 `Error-[UCAPI-CIR]` 并返回 `NULL`，实际 `arm.expression` 一直来自 `covdb_get_str(kid, covdbFullName)`。
+   - 修正 `scan_code` 守卫并删除无效 `covdbComponents` 后，全 5 项 code metrics 导出均为 **0 条 UCAPI 内部错误**。
+5. **非持久化 `scan()` handle 上的 `set_annotation` + `set_durable` 会静默丢失 `ANNOTATION:`**：
+   - 实测 `set_annotation` + `set_durable` 对 `covdb_scan` 返回的非持久化 handle 虽然 `rc=0`，但 `covdb_save_exclude_file` 不会写出 `ANNOTATION:`；必须先 `covdb_make_persistent_handle` 再写 annotation/durable 并释放。
+
+### 6.2 Region 聚合与 UCAPI 配置项实测结论
+
+- **Direct Region `covdbCovered` / `covdbCoverable`**：
+  - `Line`、`Toggle`、`Branch`、`Condition`、`Assert`（含 generate block 断言）：在全部测试 VDB 的每个 scope 上与手动 leaf/assertion 遍历 **0 mismatch**。
+  - `Fsm`：region 级计数包含 `states + transitions`，与 URG/xcov “仅计 transitions”合同不同；需先读 region `coverable==0` 做 O(1) 剪枝，再仅遍历 `transitions` 子容器（无需 `make_persistent`）。
+- **`covdbDeepCovered` / `covdbDeepCoverable` 无内部缓存**：
+  - 连续查询 `top` 两次耗时几乎相等（~50 ms/次），对全树逐 scope 调 `deep` 需 ~129 ms；最优策略为一次全树 `self` 直读（~49 ms）+ C++ 预计算 `bottom_up_order_` O(S) 向上汇总，以及小规模变更（`<= 64` scope）O(depth) 增量更新（~0.4 ms）。
+- **UCAPI 配置项核查**：
+  - `covdbLazyLoading="1"`、`covdbFastAssertShapeCheck="true"`、`covdbLoadMetricData="false"` 均不降低 `large_summary.vdb` 打开耗时（~1.33s 集中在 `covdb_load(test)`），不启用。
+  - `covdb_configure(covdbExcludeMode, "strict")` 在 load 前无效，仍必须保留 load 后的 `covdb_qualified_configure(design, covdbExcludeMode, "strict")`。
+  - `covdbShowGroupsInDesign="1"` 会导致 covergroup 重复挂接，不启用。

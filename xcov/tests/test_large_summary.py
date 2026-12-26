@@ -121,3 +121,165 @@ def test_large_summary_generator_contract_is_not_checked_in_as_generated_rtl():
     assert "TARGET_RTL_LINES = 375_053" in generator
     recipe = (fixture / "Makefile").read_text(encoding="utf-8")
     assert recipe.count("-full64") == 1
+
+
+def test_large_summary_ucapi_bulk_recursive_exclude_and_incremental_refresh(
+    xverif_fixture, tmp_path,
+):
+    """C++ UCAPI must exclude/restore all 3,001 scopes via instance bulk and
+    incrementally refresh single-leaf exclusions in milliseconds."""
+    import os
+    import subprocess
+    import time
+
+    root = Path(__file__).resolve().parents[2]
+    cpp_binary = root / "xcov" / "bin" / "xcov"
+    resources = xverif_fixture("xcov.large_summary")
+    vdb = resources / "large_summary.vdb"
+    assert cpp_binary.is_file()
+    assert vdb.is_dir()
+
+    env = os.environ.copy()
+    env["XVERIF_HOME"] = str(root)
+    env["XVERIF_XCOV_BACKEND"] = "ucapi"
+    env["XVERIF_XCOV_LOG_DIR"] = str(tmp_path / "logs")
+    proc = subprocess.Popen(
+        [str(cpp_binary), "--stdio-loop"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+        bufsize=1,
+    )
+    try:
+        assert proc.stdout.readline().strip()
+
+        def send(req):
+            t0 = time.perf_counter()
+            proc.stdin.write(json.dumps(req) + "\n")
+            proc.stdin.flush()
+            line = proc.stdout.readline()
+            assert line.strip(), proc.stderr.read()
+            return time.perf_counter() - t0, json.loads(line)["json"]
+
+        _, opened = send({
+            "api_version": "xcov.v1",
+            "request_id": "open",
+            "action": "session.open",
+            "target": {"vdb": str(vdb)},
+            "args": {"name": "ls0"},
+        })
+        assert opened["ok"], opened
+
+        _, pristine = send({
+            "api_version": "xcov.v1",
+            "request_id": "m0",
+            "action": "metrics.list",
+            "target": {"session_id": "ls0"},
+            "args": {},
+        })
+        assert pristine["ok"], pristine
+
+        # Single-leaf bulk add + incremental metrics.list must be fast.
+        dt_one, add_one = send({
+            "api_version": "xcov.v1",
+            "request_id": "a1",
+            "action": "exclude.instance.add",
+            "target": {"session_id": "ls0"},
+            "args": {"items": [{"scope": "top.u_leaf_0000", "reason": "one"}]},
+        })
+        assert add_one["ok"], add_one
+        assert add_one["data"]["items"][0]["status"] == "changed"
+        assert dt_one < 5.0, f"1-leaf exclude took {dt_one:.3f}s"
+
+        dt_inc, after_one = send({
+            "api_version": "xcov.v1",
+            "request_id": "m1",
+            "action": "metrics.list",
+            "target": {"session_id": "ls0"},
+            "args": {},
+        })
+        assert after_one["ok"], after_one
+        assert dt_inc < 2.0, f"incremental metrics.list took {dt_inc:.3f}s"
+
+        _, rem_one = send({
+            "api_version": "xcov.v1",
+            "request_id": "r1",
+            "action": "exclude.instance.remove",
+            "target": {"session_id": "ls0"},
+            "args": {"items": [{"scope": "top.u_leaf_0000"}]},
+        })
+        assert rem_one["ok"], rem_one
+
+        # Full recursive bulk add over all 3,001 scopes (~11.86M leaves).
+        dt_all, add_all = send({
+            "api_version": "xcov.v1",
+            "request_id": "aall",
+            "action": "exclude.instance.add",
+            "target": {"session_id": "ls0"},
+            "args": {"items": [{
+                "scope": "top", "recursive": True, "reason": "bulk-all",
+            }]},
+        })
+        assert add_all["ok"], add_all
+        assert add_all["data"]["items"][0]["status"] == "changed"
+        assert add_all["data"]["items"][0]["target_count"] > 1_000_000
+        assert dt_all < 5.0, f"3001-scope bulk exclude took {dt_all:.3f}s"
+
+        _, after_all = send({
+            "api_version": "xcov.v1",
+            "request_id": "mall",
+            "action": "metrics.list",
+            "target": {"session_id": "ls0"},
+            "args": {},
+        })
+        assert after_all["ok"], after_all
+        # All 6 code+assert metrics are excluded; only functional remains.
+        remaining = {
+            row["metric"]: row["coverable"]
+            for row in after_all["data"]["items"]
+        }
+        assert set(remaining.keys()) == {"functional"}, remaining
+
+        _, rem_all = send({
+            "api_version": "xcov.v1",
+            "request_id": "rall",
+            "action": "exclude.instance.remove",
+            "target": {"session_id": "ls0"},
+            "args": {"items": [{"scope": "top", "recursive": True}]},
+        })
+        assert rem_all["ok"], rem_all
+        assert (
+            rem_all["data"]["items"][0]["target_count"]
+            == add_all["data"]["items"][0]["target_count"]
+        )
+
+        _, restored = send({
+            "api_version": "xcov.v1",
+            "request_id": "mrest",
+            "action": "metrics.list",
+            "target": {"session_id": "ls0"},
+            "args": {},
+        })
+        assert restored["ok"], restored
+        key = lambda row: (row["metric"], row["covered"], row["coverable"])
+        assert [key(r) for r in restored["data"]["items"]] == [
+            key(r) for r in pristine["data"]["items"]
+        ]
+
+        send({
+            "api_version": "xcov.v1",
+            "request_id": "close",
+            "action": "session.close",
+            "target": {"session_id": "ls0"},
+            "args": {"confirm_discard_reasons": True},
+        })
+        send({
+            "api_version": "xcov.v1",
+            "request_id": "quit",
+            "action": "stdio.quit",
+        })
+    finally:
+        proc.stdin.close()
+        proc.wait(timeout=15)

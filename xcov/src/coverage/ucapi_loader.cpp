@@ -5,6 +5,7 @@
 #include "core/errors.h"
 #include "core/fs.h"
 
+#include <cstdio>
 #include <cstdlib>
 #include <dlfcn.h>
 #include <mutex>
@@ -72,10 +73,12 @@ UcapiLibrary::UcapiLibrary() {
             reinterpret_cast<ucapi::FnMakePersistent>(bind("covdb_make_persistent_handle"));
         get = reinterpret_cast<ucapi::FnGet>(bind("covdb_get"));
         get_str = reinterpret_cast<ucapi::FnGetStr>(bind("covdb_get_str"));
+        get_handle = reinterpret_cast<ucapi::FnGetHandle>(bind("covdb_get_handle"));
         get_qualified_handle = reinterpret_cast<ucapi::FnGetQualifiedHandle>(
             bind("covdb_get_qualified_handle"));
         qualified_iterate = reinterpret_cast<ucapi::FnQualifiedIterate>(
             bind("covdb_qualified_iterate"));
+        get_error = reinterpret_cast<ucapi::FnGetError>(bind("covdb_get_error"));
         get_assert_type =
             reinterpret_cast<ucapi::FnGetAssertType>(bind("covdb_get_assert_type"));
         get_object_type =
@@ -97,9 +100,6 @@ UcapiLibrary::UcapiLibrary() {
             reinterpret_cast<ucapi::FnUnloadExclusion>(bind("covdb_unload_exclusion"));
         set_error_callback =
             reinterpret_cast<ucapi::FnSetErrorCallback>(bind("covdb_set_error_callback"));
-        if (set_error_callback != nullptr) {
-            set_error_callback(&UcapiLibrary::error_callback, nullptr);
-        }
         configure = reinterpret_cast<ucapi::FnConfigure>(bind("covdb_configure"));
         qualified_configure = reinterpret_cast<ucapi::FnQualifiedConfigure>(
             bind("covdb_qualified_configure"));
@@ -108,10 +108,16 @@ UcapiLibrary::UcapiLibrary() {
             bind("covdb_get_integer_annotation"));
         is_line_metric = reinterpret_cast<ucapi::FnIsMetric>(bind("isLineMetric"));
         is_tgl_metric = reinterpret_cast<ucapi::FnIsMetric>(bind("isTglMetric"));
+        is_branch_metric = reinterpret_cast<ucapi::FnIsMetric>(bind("isBranchMetric"));
+        is_cond_metric = reinterpret_cast<ucapi::FnIsMetric>(bind("isCondMetric"));
+        is_fsm_metric = reinterpret_cast<ucapi::FnIsMetric>(bind("isFsmMetric"));
         is_assert_metric = reinterpret_cast<ucapi::FnIsMetric>(bind("isAssertMetric"));
         is_testbench_metric =
             reinterpret_cast<ucapi::FnIsMetric>(bind("isTestbenchMetric"));
         is_path_metric = reinterpret_cast<ucapi::FnIsMetric>(bind("isPathMetric"));
+        if (set_error_callback != nullptr) {
+            set_error_callback(&UcapiLibrary::error_callback, this);
+        }
     } catch (...) {
         if (handle_ != nullptr) {
             ::dlclose(handle_);
@@ -134,16 +140,60 @@ std::string UcapiLibrary::version() const {
 
 namespace {
 thread_local std::string g_last_error;
+thread_local int g_last_error_code = 0;
+thread_local std::uint64_t g_error_count = 0;
+thread_local bool g_in_error_callback = false;
+
+bool trace_ucapi_errors() {
+    static const bool enabled =
+        std::getenv("XVERIF_XCOV_TRACE_UCAPI_ERRORS") != nullptr;
+    return enabled;
+}
 } // namespace
 
-void UcapiLibrary::error_callback(ucapi::Handle /*err*/, void* /*data*/) {
-    // UCAPI does not pass the message to the callback; record a marker so
-    // callers can distinguish "an error happened" from silent default values.
-    g_last_error = "ucapi_error";
+void UcapiLibrary::error_callback(ucapi::Handle err, void* data) {
+    if (g_in_error_callback) return;
+    g_in_error_callback = true;
+    ++g_error_count;
+    const auto* lib = static_cast<const UcapiLibrary*>(data);
+    if (err != nullptr && lib != nullptr) {
+        int code = 0;
+        if (lib->get != nullptr) {
+            code = lib->get(err, nullptr, nullptr, ucapi::kValue);
+        }
+        g_last_error_code = code;
+        const char* raw_msg =
+            lib->get_str != nullptr ? lib->get_str(err, ucapi::kName) : nullptr;
+        if (raw_msg != nullptr && *raw_msg != '\0') {
+            g_last_error = raw_msg;
+        } else {
+            g_last_error = "ucapi_error(" + std::to_string(code) + ")";
+        }
+        if (trace_ucapi_errors()) {
+            std::fprintf(stderr, "[xcov-ucapi-err] code=%d msg=%s\n",
+                         code, g_last_error.c_str());
+        }
+        if (lib->release != nullptr) {
+            lib->release(err);
+        }
+    } else {
+        g_last_error_code = -1;
+        g_last_error = "ucapi_error";
+    }
+    g_in_error_callback = false;
 }
 
 std::string UcapiLibrary::last_error() const { return g_last_error; }
 
-void UcapiLibrary::clear_error() const { g_last_error.clear(); }
+int UcapiLibrary::last_error_code() const { return g_last_error_code; }
+
+std::uint64_t UcapiLibrary::error_count() const { return g_error_count; }
+
+void UcapiLibrary::clear_error() const {
+    g_last_error.clear();
+    g_last_error_code = 0;
+}
+
+void UcapiLibrary::reset_error_count() const { g_error_count = 0; }
 
 } // namespace xcov

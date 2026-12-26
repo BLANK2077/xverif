@@ -4,7 +4,7 @@
 // conclusion must be reproduced from this source against the current VDB.
 //
 // Build: see README.md in this directory.
-// Usage: probe_ucapi_abi <alliter|instance|functional> <vdb> <output-prefix>
+// Usage: probe_ucapi_abi <alliter|instance|functional|regions> <vdb> <output-prefix>
 
 #include "coverage/ucapi_loader.h"
 
@@ -262,6 +262,21 @@ void probe_instance(const UcapiLibrary& api, const ScopeHandles& handles,
     std::printf("after parent_ex=%d child_ex=%d\n",
                 count_excluded(api, parent_leaves, parent_region, handles.test),
                 count_excluded(api, child_leaves, child_region, handles.test));
+    int missed_coverable = 0;
+    int compile_time_excluded = 0;
+    for (ucapi::Handle leaf : parent_leaves) {
+        const int st = api.get(leaf, parent_region, handles.test, ucapi::kCovStatus);
+        const int able = api.get(leaf, parent_region, handles.test, ucapi::kCoverable);
+        if ((st & kExcludedAtReportTime) == 0) {
+            if ((st & ucapi::kStatusExcludedAtCompileTime) != 0) {
+                ++compile_time_excluded;
+            } else if (able > 0) {
+                ++missed_coverable;
+            }
+        }
+    }
+    std::printf("parent_unexcluded compile_time=%d missed_coverable=%d\n",
+                compile_time_excluded, missed_coverable);
     std::printf("el=%d\n",
                 api.save_exclude_file(handles.test,
                                       (prefix + "-instance.el").c_str(), "w"));
@@ -329,6 +344,11 @@ void probe_functional(const UcapiLibrary& api, const ScopeHandles& handles,
                     const int rc = api.set(fobj, variant, handles.test,
                                            ucapi::kCovStatus,
                                            before | kExcludedAtReportTime);
+                    ucapi::Handle persistent_fobj = api.make_persistent(fobj);
+                    api.set_annotation(persistent_fobj, "cov_comment",
+                                       "probe_functional_reason");
+                    api.set_durable(variant, handles.test, persistent_fobj, 1);
+                    api.release(persistent_fobj);
                     const int after = api.get(fobj, variant, handles.test,
                                               ucapi::kCovStatus);
                     std::printf("  set functional %s rc=%d status %d->%d\n",
@@ -340,8 +360,10 @@ void probe_functional(const UcapiLibrary& api, const ScopeHandles& handles,
                             api.save_exclude_file(
                                 handles.test, functional_el.c_str(), "w"),
                             functional_el.c_str());
+                api.release(variant);
             }
             if (variants != nullptr) api.release(variants);
+            api.release(group);
             if (groups_seen >= 3) break;
         }
         if (groups != nullptr) api.release(groups);
@@ -349,7 +371,46 @@ void probe_functional(const UcapiLibrary& api, const ScopeHandles& handles,
     }
     if (metrics != nullptr) api.release(metrics);
     std::printf("groups_seen=%d\n", groups_seen);
-    (void)prefix;
+}
+
+void probe_regions(const UcapiLibrary& api, const ScopeHandles& handles) {
+    api.reset_error_count();
+    ucapi::Handle metrics = api.iterate(handles.test, ucapi::kMetrics);
+    std::vector<std::pair<std::string, ucapi::Handle>> metric_list;
+    ucapi::Handle m;
+    while (metrics != nullptr && (m = api.scan(metrics)) != nullptr) {
+        if (api.is_testbench_metric(m) || api.is_path_metric(m)) continue;
+        const char* name = api.get_str(m, ucapi::kName);
+        if (name != nullptr) {
+            metric_list.emplace_back(name, api.make_persistent(m));
+        }
+    }
+    if (metrics != nullptr) api.release(metrics);
+    for (const auto& entry : metric_list) {
+        long total_cov = 0;
+        long total_able = 0;
+        int non_empty_scopes = 0;
+        for (ucapi::Handle inst : handles.instances) {
+            ucapi::Handle reg =
+                api.get_qualified_handle(inst, entry.second, ucapi::kIdentity);
+            if (reg == nullptr) continue;
+            const long cov = api.get(reg, nullptr, handles.test, ucapi::kCovered);
+            const long able =
+                api.get(reg, nullptr, handles.test, ucapi::kCoverable);
+            api.release(reg);
+            if (cov > 0) total_cov += cov;
+            if (able > 0) {
+                total_able += able;
+                ++non_empty_scopes;
+            }
+        }
+        std::printf("region_metric=%s scopes=%d self_sum=%ld/%ld\n",
+                    entry.first.c_str(), non_empty_scopes, total_cov,
+                    total_able);
+        api.release(entry.second);
+    }
+    std::printf("ucapi_error_count=%llu\n",
+                static_cast<unsigned long long>(api.error_count()));
 }
 
 } // namespace
@@ -357,7 +418,7 @@ void probe_functional(const UcapiLibrary& api, const ScopeHandles& handles,
 int main(int argc, char** argv) {
     if (argc < 4) {
         std::fprintf(stderr,
-                     "usage: %s <alliter|instance|functional> <vdb> "
+                     "usage: %s <alliter|instance|functional|regions> <vdb> "
                      "<output-prefix>\n",
                      argv[0]);
         return 2;
@@ -376,6 +437,8 @@ int main(int argc, char** argv) {
             probe_instance(api, handles, argv[3]);
         } else if (std::strcmp(argv[1], "functional") == 0) {
             probe_functional(api, handles, argv[3]);
+        } else if (std::strcmp(argv[1], "regions") == 0) {
+            probe_regions(api, handles);
         } else {
             std::printf("FAIL unknown_mode\n");
             return 2;

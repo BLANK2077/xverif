@@ -1441,7 +1441,9 @@ class NpiCoverageBackend(CoverageBackend):
             row.pop("_exclude_targets", None)
 
     def gap_items(self, metric: str, scope: Optional[str] = None,
-                  test: str = "merged") -> List[Json]:
+                  test: str = "merged",
+                  covergroups: Optional[set[str]] = None,
+                  scopes: Optional[set[str]] = None) -> List[Json]:
         if metric not in {"assert", "functional"}:
             raise XcovError("INVALID_METRIC", "structured gap export only supports assert/functional",
                             metric=metric)
@@ -1454,8 +1456,49 @@ class NpiCoverageBackend(CoverageBackend):
                 self.locator_handles[key] = handle
                 self._pinned_handle_ids.add(id(handle))
 
+        def resolve_owning_instance(target_scope: str) -> Any:
+            node = target_scope
+            while node:
+                handle = self._lookup_instance_handle(node)
+                if handle:
+                    return handle
+                if "." not in node:
+                    break
+                node = node.rsplit(".", 1)[0]
+            return None
+
         if metric == "functional":
-            self._walk_functional_items(test_hdl, scope, rows, pin)
+            self._walk_functional_items(
+                test_hdl, scope, rows, pin, group_filter=covergroups,
+            )
+        elif scopes:
+            visited_scopes: set[str] = set()
+            api = self._api()
+            for target_scope in sorted(scopes):
+                inst = resolve_owning_instance(target_scope)
+                if not inst:
+                    continue
+                try:
+                    inst_full = _required_string(api, "instance.full_name", inst)
+                    if inst_full in visited_scopes:
+                        continue
+                    visited_scopes.add(inst_full)
+                    self._walk_items(
+                        inst, test_hdl, [metric], None, rows, pin,
+                        recurse_instances=False,
+                    )
+                finally:
+                    self.release_if_handle(inst)
+        elif scope:
+            inst = resolve_owning_instance(scope)
+            if inst:
+                try:
+                    self._walk_items(
+                        inst, test_hdl, [metric], scope, rows, pin,
+                        recurse_instances=True,
+                    )
+                finally:
+                    self.release_if_handle(inst)
         else:
             instances = list(self._api().call("database.instance_handles", self.db))
             released = 0
@@ -1738,8 +1781,22 @@ class NpiCoverageBackend(CoverageBackend):
                 if functional_rows is None:
                     # ``items`` strips the private locator targets used by
                     # set_exclusion_locator; gap_items retains them while
-                    # walking the same functional tree.
-                    functional_rows = self.gap_items("functional", test=test)
+                    # walking only the referenced covergroups.
+                    non_inst = [
+                        item for item in records
+                        if str(item["target_kind"]) != "instance"
+                    ]
+                    cg_filter: Optional[set[str]] = None
+                    if non_inst and all(item.get("covergroup") for item in non_inst):
+                        cg_filter = set()
+                        for item in non_inst:
+                            cg = str(item["covergroup"])
+                            cg_filter.add(cg)
+                            if "::" in cg:
+                                cg_filter.add(cg.split("::")[-1])
+                    functional_rows = self.gap_items(
+                        "functional", test=test, covergroups=cg_filter,
+                    )
                 expected_type = {
                     "covergroup": "npiCovCovergroup",
                     "coverpoint": "npiCovCoverpoint",
@@ -1787,7 +1844,41 @@ class NpiCoverageBackend(CoverageBackend):
                 "unsupported semantic gap metric",
                 metric=metric,
             )
-        rows = self.gap_items(metric, test=test)
+        gaps = list(payload.get("gaps") or [])
+        if not gaps:
+            rows: List[Json] = []
+        elif metric == "functional":
+            cg_filter: Optional[set[str]] = None
+            if all(gap.get("covergroup") for gap in gaps):
+                cg_filter = set()
+                for gap in gaps:
+                    cg = str(gap["covergroup"])
+                    cg_filter.add(cg)
+                    if "::" in cg:
+                        cg_filter.add(cg.split("::")[-1])
+            payload_scope = payload.get("scope")
+            gap_scopes = {str(gap.get("scope") or "") for gap in gaps}
+            target_scope: Optional[str] = None
+            if isinstance(payload_scope, str) and payload_scope:
+                target_scope = payload_scope
+            elif len(gap_scopes) == 1:
+                only_scope = next(iter(gap_scopes))
+                if only_scope:
+                    target_scope = only_scope
+            rows = self.gap_items(
+                "functional", scope=target_scope, test=test,
+                covergroups=cg_filter,
+            )
+        else:
+            raw_scopes = [str(gap.get("scope") or "") for gap in gaps]
+            target_scopes = set(raw_scopes) if all(raw_scopes) else None
+            payload_scope = payload.get("scope")
+            rows = self.gap_items(
+                "assert",
+                scope=payload_scope if isinstance(payload_scope, str) and payload_scope else None,
+                test=test,
+                scopes=target_scopes,
+            )
         available: Dict[tuple[Any, ...], List[Json]] = {}
         for row in rows:
             key = _semantic_gap_key(metric, row)
@@ -1826,51 +1917,124 @@ class NpiCoverageBackend(CoverageBackend):
                 "status": "failed",
                 "match_count": 0,
             }
-        readable_matches = [
-            row
-            for row in self._npi_items()
-            if (row.get("coverage_ref") or coverage_ref_for_row(row))
-            == coverage_ref
-            and coverage_identity_for_row(row) == expected_identity
-        ]
-        if len(readable_matches) != 1:
-            return {
-                "coverage_ref": coverage_ref,
-                "status": "failed",
-                "match_count": len(readable_matches),
-            }
-        readable = readable_matches[0]
-        csv_row = _portable_csv_row(readable)
-        before = "excluded_at_report_time" in readable["status"]
-        compile_immutable = (
-            not excluded
-            and "excluded_at_compile_time" in readable["status"]
-        )
-        if compile_immutable and not before:
-            return {
-                "coverage_ref": coverage_ref,
-                "status": "immutable_compile_time",
-                "before": before,
-                "after": before,
-                "_csv_row": csv_row,
-            }
-        if before == excluded:
-            return {
-                "coverage_ref": coverage_ref,
-                "status": "already_in_state",
-                "before": before,
-                "after": before,
-                "_csv_row": csv_row,
-            }
-        results: List[Json] = []
+        target_metric = expected_identity.get("metric")
+        target_scope = expected_identity.get("scope")
+        target_cg = expected_identity.get("covergroup")
 
-        def mutate(hdl: Any, row: Json) -> None:
+        rows: List[Json] = []
+        matched: List[tuple[Any, Json]] = []
+        temp_pinned: List[Any] = []
+
+        def collect_match(hdl: Any, row: Json) -> None:
             if (
                 (row.get("coverage_ref") or coverage_ref_for_row(row))
                 != coverage_ref
                 or coverage_identity_for_row(row) != expected_identity
             ):
                 return
+            if id(hdl) not in self._pinned_handle_ids:
+                self._pinned_handle_ids.add(id(hdl))
+                temp_pinned.append(hdl)
+            matched.append((hdl, row))
+
+        try:
+            if target_metric == "functional":
+                cg_filter: Optional[set[str]] = None
+                if isinstance(target_cg, str) and target_cg:
+                    cg_filter = {target_cg}
+                    if "::" in target_cg:
+                        cg_filter.add(target_cg.split("::")[-1])
+                self._walk_functional_items(
+                    test_hdl,
+                    target_scope if isinstance(target_scope, str) and target_scope else None,
+                    rows,
+                    collect_match,
+                    group_filter=cg_filter,
+                )
+            elif (
+                isinstance(target_metric, str)
+                and target_metric in METRIC_METHODS
+                and isinstance(target_scope, str)
+                and target_scope
+            ):
+                inst = self._lookup_instance_handle(target_scope)
+                if inst:
+                    try:
+                        self._walk_items(
+                            inst,
+                            test_hdl,
+                            [target_metric],
+                            target_scope,
+                            rows,
+                            collect_match,
+                            recurse_instances=False,
+                        )
+                    finally:
+                        self.release_if_handle(inst)
+            else:
+                self._scan_score_handles(test_hdl, collect_match)
+
+            if len(matched) != 1:
+                if not matched:
+                    readable_matches = [
+                        row for row in rows
+                        if (row.get("coverage_ref") or coverage_ref_for_row(row))
+                        == coverage_ref
+                        and coverage_identity_for_row(row) == expected_identity
+                    ]
+                    if len(readable_matches) == 1:
+                        readable = readable_matches[0]
+                        csv_row = _portable_csv_row(readable)
+                        before = "excluded_at_report_time" in readable["status"]
+                        compile_immutable = (
+                            not excluded
+                            and "excluded_at_compile_time" in readable["status"]
+                        )
+                        if compile_immutable and not before:
+                            return {
+                                "coverage_ref": coverage_ref,
+                                "status": "immutable_compile_time",
+                                "before": before,
+                                "after": before,
+                                "_csv_row": csv_row,
+                            }
+                        if before == excluded:
+                            return {
+                                "coverage_ref": coverage_ref,
+                                "status": "already_in_state",
+                                "before": before,
+                                "after": before,
+                                "_csv_row": csv_row,
+                            }
+                return {
+                    "coverage_ref": coverage_ref,
+                    "status": "failed",
+                    "match_count": len(matched),
+                }
+
+            hdl, readable = matched[0]
+            csv_row = _portable_csv_row(readable)
+            before = "excluded_at_report_time" in readable["status"]
+            compile_immutable = (
+                not excluded
+                and "excluded_at_compile_time" in readable["status"]
+            )
+            if compile_immutable and not before:
+                return {
+                    "coverage_ref": coverage_ref,
+                    "status": "immutable_compile_time",
+                    "before": before,
+                    "after": before,
+                    "_csv_row": csv_row,
+                }
+            if before == excluded:
+                return {
+                    "coverage_ref": coverage_ref,
+                    "status": "already_in_state",
+                    "before": before,
+                    "after": before,
+                    "_csv_row": csv_row,
+                }
             value = self._api().call(
                 "coverage.set_status_excluded_at_report_time",
                 hdl,
@@ -1883,7 +2047,7 @@ class NpiCoverageBackend(CoverageBackend):
                 test_hdl,
             )
             after = bool(after_value)
-            results.append({
+            return {
                 "coverage_ref": coverage_ref,
                 "status": (
                     "immutable_compile_time"
@@ -1895,16 +2059,11 @@ class NpiCoverageBackend(CoverageBackend):
                 "before": before,
                 "after": after,
                 "_csv_row": csv_row,
-            })
-
-        self._scan_score_handles(test_hdl, mutate)
-        if len(results) != 1:
-            return {
-                "coverage_ref": coverage_ref,
-                "status": "failed",
-                "match_count": len(results),
             }
-        return results[0]
+        finally:
+            for hdl in temp_pinned:
+                self._pinned_handle_ids.discard(id(hdl))
+                self.release_if_handle(hdl)
 
     def _walk_report_exclusions(self, *, replay: set[str] | None = None) -> set[str]:
         """Visit instances, metric roots and descendants in parent-first order."""
@@ -2594,8 +2753,13 @@ class UrgCoverageBackend(CoverageBackend):
         return self._exclude_backend().functional_items_filtered(covergroups, test=test)
 
     def gap_items(self, metric: str, scope: Optional[str] = None,
-                  test: str = "merged") -> List[Json]:
-        return self._exclude_backend().gap_items(metric, scope=scope, test=test)
+                  test: str = "merged",
+                  covergroups: Optional[set[str]] = None,
+                  scopes: Optional[set[str]] = None) -> List[Json]:
+        return self._exclude_backend().gap_items(
+            metric, scope=scope, test=test,
+            covergroups=covergroups, scopes=scopes,
+        )
 
     def load_exclusions(self, paths: List[str], test: str = "merged") -> List[Json]:
         return self._exclude_backend().load_exclusions(paths, test=test)

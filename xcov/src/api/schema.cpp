@@ -7,8 +7,10 @@
 #include <cctype>
 #include <algorithm>
 #include <memory>
+#include <mutex>
 #include <regex>
 #include <sstream>
+#include <unordered_map>
 
 namespace xcov {
 
@@ -103,22 +105,17 @@ nlohmann::json with_received(nlohmann::json detail, const nlohmann::json& value)
     return detail;
 }
 
-std::string type_list(const nlohmann::json& schema) {
-    const nlohmann::json& expected = schema.at("type");
-    std::ostringstream out;
-    out << "[";
-    if (expected.is_string()) {
-        out << '"' << expected.get<std::string>() << '"';
-    } else {
-        bool first = true;
-        for (const auto& item : expected) {
-            if (!first) out << ", ";
-            out << '"' << item.get<std::string>() << '"';
-            first = false;
-        }
-    }
-    out << "]";
-    return out.str();
+const std::regex& cached_regex(const std::string& pattern) {
+    static constexpr std::size_t kMaxRegexCache = 512;
+    static std::mutex mu;
+    static std::unordered_map<std::string, std::shared_ptr<std::regex>> cache;
+    std::lock_guard<std::mutex> lock(mu);
+    auto it = cache.find(pattern);
+    if (it != cache.end()) return *it->second;
+    auto compiled = std::make_shared<std::regex>(pattern);
+    if (cache.size() >= kMaxRegexCache) cache.clear();
+    auto inserted = cache.emplace(pattern, std::move(compiled));
+    return *inserted.first->second;
 }
 
 } // namespace
@@ -387,7 +384,7 @@ void validate_node_as(const nlohmann::json& value,
         if (schema.contains("pattern")) {
             const std::string pattern = schema.at("pattern").get<std::string>();
             try {
-                std::regex expression(pattern);
+                const std::regex& expression = cached_regex(pattern);
                 if (!std::regex_search(text, expression)) {
                     fail("must match pattern '" + pattern + "'");
                 }

@@ -3066,3 +3066,176 @@ def test_scope_actions_default_to_top_and_report_missing_scope():
     })
     assert missing["ok"] is False
     assert missing["error"]["code"] == "SCOPE_NOT_FOUND"
+
+
+def test_npi_set_exclusion_targets_single_scope_and_metric_without_global_scan():
+    """NpiCoverageBackend.set_exclusion must locate only expected_identity's scope/metric."""
+    from xcov.backend import NpiCoverageBackend, coverage_identity_for_row
+
+    class _FakeLeaf:
+        def __init__(self, name: str):
+            self._name = name
+            self.excluded = False
+
+    class _FakeMetric:
+        def __init__(self, leaves):
+            self._leaves = leaves
+
+    class _FakeInst:
+        def __init__(self, full_name: str, line_metric):
+            self._full_name = full_name
+            self._line_metric = line_metric
+
+        def full_name(self) -> str:
+            return self._full_name
+
+    leaf = _FakeLeaf("stmt_1")
+    target_inst = _FakeInst("top.u_target", _FakeMetric([leaf]))
+    calls: list[str] = []
+    released: list[object] = []
+
+    class _SpyApi:
+        def call(self, op: str, *args):
+            calls.append(op)
+            if op == "database.instance_handles":
+                raise AssertionError("set_exclusion must not scan all database.instance_handles")
+            if op == "instance.full_name":
+                return args[0]._full_name
+            if op == "instance.line_metric_handle":
+                return args[0]._line_metric
+            if op.startswith("instance.") and op.endswith("_metric_handle"):
+                raise AssertionError(f"unexpected unrelated metric access: {op}")
+            if op == "coverage.child_handles":
+                return args[0]._leaves if isinstance(args[0], _FakeMetric) else []
+            if op == "coverage.type":
+                return "npiCovStmtBin"
+            if op == "coverage.name":
+                return args[0]._name
+            if op == "coverage.full_name":
+                return f"top.u_target.{args[0]._name}"
+            if op == "coverage.covered":
+                return 0
+            if op == "coverage.coverable":
+                return 1
+            if op == "coverage.count":
+                return 0
+            if op == "coverage.file_name":
+                return "design.sv"
+            if op == "coverage.line_no":
+                return 42
+            if op == "coverage.has_status_excluded_at_report_time":
+                return 1 if args[0].excluded else 0
+            if op == "coverage.has_status_excluded_at_compile_time":
+                return 0
+            if op == "coverage.has_status_unreachable":
+                return 0
+            if op == "coverage.has_status_illegal":
+                return 0
+            if op == "coverage.set_status_excluded_at_report_time":
+                args[0].excluded = bool(args[2])
+                return 1
+            return None
+
+        def module_call(self, op: str, *args):
+            if op == "cov.release_handle":
+                released.append(args[0])
+                return None
+            raise AssertionError(f"unexpected module_call: {op}")
+
+        def expect(self, operation, obj, value, *, expected, predicate):
+            if not predicate(value):
+                raise AssertionError(f"{operation} expected {expected}, got {value!r}")
+            return value
+
+    backend = object.__new__(NpiCoverageBackend)
+    backend.vdb = "fake.vdb"
+    backend.api = _SpyApi()
+    backend.db = object()
+    backend.merged_test = object()
+    backend.test_map = {}
+    backend.coverage_ref_namespace = "ns-test"
+    backend.coverage_identities = {}
+    backend.locator_handles = {}
+    backend._pinned_handle_ids = set()
+    backend._merged_assert_counts_ready = True
+    lookup_scopes: list[str] = []
+
+    def fake_lookup(scope: str):
+        lookup_scopes.append(scope)
+        return target_inst if scope == "top.u_target" else None
+
+    backend._lookup_instance_handle = fake_lookup
+
+    # Populate expected identity via exact_scope_items (single scope, single metric).
+    rows = backend.exact_scope_items(["line"], "top.u_target", test="merged")
+    assert len(rows) == 1
+    ref = rows[0]["coverage_ref"]
+    assert backend.coverage_identities[ref] == coverage_identity_for_row(rows[0])
+
+    calls.clear()
+    lookup_scopes.clear()
+    released.clear()
+
+    result = backend.set_exclusion(ref, True, test="merged")
+    assert result["status"] == "changed", result
+    assert result["before"] is False
+    assert result["after"] is True
+    assert leaf.excluded is True
+    assert lookup_scopes == ["top.u_target"]
+    assert calls.count("instance.line_metric_handle") == 1
+    assert "database.instance_handles" not in calls
+    assert leaf in released
+    assert not backend._pinned_handle_ids
+
+
+def test_npi_resolve_gap_payload_prunes_covergroups_and_scopes():
+    """resolve_gap_payload must pass covergroups/scopes to gap_items and skip empty gaps."""
+    from xcov.backend import NpiCoverageBackend
+
+    recorded: list[tuple] = []
+    backend = object.__new__(NpiCoverageBackend)
+    backend.vdb = "/tmp/fake.vdb"
+
+    def fake_gap_items(metric, scope=None, test="merged", covergroups=None, scopes=None):
+        recorded.append((metric, scope, test, covergroups, scopes))
+        if metric == "functional":
+            return [{
+                "scope": "top.u0", "covergroup": "top.u0::cg_a",
+                "coverpoint": "cp0", "cross": None, "bin": "b0",
+                "evidence": {"file": "a.sv", "line": 10},
+                "_exclude_targets": [{"root": "functional", "path": [0], "type": "npiCovCoverBin", "name": "b0"}],
+            }]
+        return [{
+            "scope": "top.u1", "type": "npiCovAssert",
+            "full_name": "top.u1.a_req", "evidence": {},
+            "_exclude_targets": [{"root": "instance", "scope": "top.u1", "metric": "assert", "path": [0], "type": "npiCovAssert", "name": "a_req"}],
+        }]
+
+    backend.gap_items = fake_gap_items
+
+    # Empty gaps must not invoke gap_items at all.
+    backend.resolve_gap_payload({"metric": "functional", "gaps": []})
+    assert recorded == []
+
+    # Functional payload prunes by covergroup + shared scope.
+    func_payload = {
+        "metric": "functional",
+        "gaps": [{"scope": "top.u0", "covergroup": "top.u0::cg_a", "coverpoint": "cp0", "cross": None, "bin": "b0"}],
+    }
+    backend.resolve_gap_payload(func_payload)
+    assert len(recorded) == 1
+    assert recorded[0][0] == "functional"
+    assert recorded[0][1] == "top.u0"
+    assert recorded[0][3] == {"top.u0::cg_a", "cg_a"}
+    assert len(func_payload["gaps"][0]["_exclude_targets"]) == 1
+
+    # Assert payload prunes by target scopes.
+    assert_payload = {
+        "metric": "assert",
+        "gaps": [{"scope": "top.u1", "kind": "npiCovAssert", "full_name": "top.u1.a_req"}],
+    }
+    backend.resolve_gap_payload(assert_payload)
+    assert len(recorded) == 2
+    assert recorded[1][0] == "assert"
+    assert recorded[1][4] == {"top.u1"}
+    assert len(assert_payload["gaps"][0]["_exclude_targets"]) == 1

@@ -6,25 +6,28 @@
 
 #include <array>
 #include <cstdint>
-#include <map>
 #include <deque>
+#include <map>
 #include <set>
-#include <tuple>
 #include <string>
+#include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace xcov {
 
 enum class MetricKind {
-    Line,
-    Toggle,
-    Branch,
-    Condition,
-    Fsm,
-    Assert,
-    Functional,
+    Line = 0,
+    Toggle = 1,
+    Branch = 2,
+    Condition = 3,
+    Fsm = 4,
+    Assert = 5,
+    Functional = 6,
 };
+
+constexpr std::size_t kMetricKindCount = 7;
 
 struct MetricAggregate {
     long covered = 0;
@@ -54,32 +57,33 @@ struct RefHashKeyHasher {
     }
 };
 
-/// One leaf/assertion newly excluded by an instance-family operation.
-struct ExclusionKey {
-    std::string scope;
-    std::string metric;
-    std::string full_name;
-    bool assertion = false;
-    // Persistent UCAPI handles make the delta independent of non-unique
-    // full_name paths (some FSM/line objects share a textual path).
-    ucapi::Handle object_handle = nullptr;
-    ucapi::Handle region_handle = nullptr;
-};
-
 struct ScopeInfo {
+    static constexpr std::size_t kNoIndex = static_cast<std::size_t>(-1);
+
     std::string name;
     std::string full_name;
     std::string parent;         // navigation parent (may be synthetic)
     std::string metric_parent;  // nearest real ancestor for deep aggregation
     bool has_parent = false;
+    std::size_t index = 0;
+    std::size_t metric_parent_index = kNoIndex;
     ucapi::Handle handle = nullptr;
-    std::map<MetricKind, MetricAggregate> metrics;      // self (code metrics)
+    bool self_code_valid = false;
+    std::map<MetricKind, MetricAggregate> metrics;      // self metrics
     std::map<MetricKind, MetricAggregate> deep_metrics; // subtree aggregate
     // "Metric exists for this scope" flags. UCAPI returns a region for every
     // metric on every instance, so a zero-valued aggregate alone cannot tell
     // us whether URG would have emitted that metric key.
     std::set<MetricKind> present_metrics;
     std::set<MetricKind> deep_present;
+};
+
+/// Outcome of a single-pass coverage_ref exclusion mutation.
+enum class ExclusionResult {
+    NotFound,
+    AlreadyInState,
+    Changed,
+    Failed,
 };
 
 /// UCAPI-backed coverage backend, semantically aligned with URG.
@@ -103,14 +107,25 @@ public:
     /// Look up one instance by full name; nullptr when absent.
     const ScopeInfo* find_scope(const std::string& full_name) const;
 
+    /// Traverse the scope tree rooted at `full_name` in O(subtree).
+    std::vector<const ScopeInfo*> subtree_scopes(const std::string& full_name,
+                                                 bool recursive,
+                                                 bool real_only = false) const;
+
+    /// Children of one scope in hierarchy order.
+    std::vector<const ScopeInfo*> children(const std::string& full_name) const;
+
     nlohmann::json summary() const;
     std::vector<std::string> top_scopes() const;
 
-    /// All seven metric aggregates for one instance (URG subtree semantics).
-    std::map<MetricKind, MetricAggregate> scope_metrics(const ScopeInfo& scope) const;
+    /// Lazy / incremental cache population entry points.
+    /// Call only the minimum subset required by the current action.
+    void ensure_code_and_assert_metrics();
+    void ensure_scope_code_self(const ScopeInfo& scope);
+    void ensure_functional_scope_metrics();
+    void refresh_metrics();
 
-    /// Test-level assertion and functional totals (URG Assert/Group semantics).
-    MetricAggregate assert_totals() const;
+    /// Test-level functional total (URG Group semantics).
     MetricAggregate functional_totals() const;
 
     struct FunctionalGroup {
@@ -127,9 +142,10 @@ public:
         long covered = 0;
         long coverable = 0;
     };
-    /// Coverpoint/cross rows for functional_coverage.summary.
-    std::vector<FunctionalLevelRow> functional_level_rows(
+    /// Coverpoint/cross rows for functional_coverage.summary (cached).
+    const std::vector<FunctionalLevelRow>& functional_level_rows(
         const std::string& group_by) const;
+
     struct AssertionRow {
         std::string full_name;
         std::string name;
@@ -154,6 +170,10 @@ public:
         std::string full_name;
     };
     const std::vector<FunctionalGap>& functional_gaps() const;
+    /// Scope-pruned functional gap collection; avoids scanning unrelated
+    /// covergroups when `scope_filter` is non-empty and full cache is cold.
+    std::vector<FunctionalGap> functional_gaps_for_scope(
+        const std::string& scope_filter) const;
 
     /// Session-local exclusion operations (UCAPI report-time exclusion bits).
     void register_ref(const std::string& coverage_ref, const std::string& scope,
@@ -162,15 +182,14 @@ public:
                              const std::string& scope,
                              const std::string& object,
                              const std::vector<std::string>& edges);
-    /// Recompute aggregate metrics after exclusion mutations.
-    void refresh_metrics();
     bool locator_for_ref(const std::string& coverage_ref, std::string* scope,
                          std::string* metric, std::string* name) const;
-    /// found=false: ref unknown; excluded reflects the current report-time bit.
-    bool exclusion_state(const std::string& coverage_ref, bool* excluded) const;
+    /// Single-pass check + mutation for one coverage_ref.
+    ExclusionResult apply_exclusion(const std::string& coverage_ref,
+                                    bool excluded,
+                                    const std::string& reason = std::string());
     bool set_exclusion(const std::string& coverage_ref, bool excluded,
                        const std::string& reason = std::string());
-    /// Exclude every coverable object under one instance subtree.
     /// Assertions live on the test handle, not on instance regions.
     bool exclude_assertion(const std::string& full_name, bool excluded,
                            const std::string& reason);
@@ -191,24 +210,16 @@ public:
     std::vector<std::string> line_leaf_full_names(
         const std::string& scope_name, int line_no,
         const std::string& source_file = std::string());
+    /// Pure instance-level bulk exclusion (returns total newly excluded count
+    /// across all 6 instance metrics and optionally records changed scopes).
     std::size_t exclude_scope(
         const std::string& scope_name, bool recursive,
         const std::string& reason,
-        std::vector<ExclusionKey>* changed_keys = nullptr);
-    /// Clear exactly the objects recorded in an instance-family delta.
-    std::size_t clear_exclusion_keys(const std::vector<ExclusionKey>& keys);
-    /// Release persistent handles held by a delta without touching state.
-    void release_exclusion_keys(const std::vector<ExclusionKey>& keys);
-    /// True when any code leaf under the instance subtree is already covered
-    /// (used for strict container preflight).
+        std::vector<std::string>* changed_scopes = nullptr);
+    /// True when any code or assertion object under the instance subtree is
+    /// already covered (O(6) region check for strict container preflight).
     bool scope_has_covered_objects(const std::string& scope_name,
                                    bool recursive) const;
-    /// Exclude/restore assertions owned by one instance subtree (assertions
-    /// live on the test handle, so the instance walk cannot reach them).
-    std::size_t exclude_assertions(
-        const std::string& scope_name, bool recursive, bool excluded,
-        const std::string& reason,
-        std::vector<ExclusionKey>* changed_keys = nullptr);
     std::size_t restore_scope(const std::string& scope_name, bool recursive);
     bool functional_target_exists(const std::string& scope,
                                   const std::string& covergroup,
@@ -228,7 +239,6 @@ public:
     void save_exclusions(const std::string& path) const;
     void load_exclusions(const std::string& path);
     void unload_exclusions();
-    std::size_t excluded_count() const;
 
     struct DecisionArm {
         std::string pattern;      // branch: "0001"; condition term: "0"
@@ -248,11 +258,6 @@ public:
         std::vector<DecisionArm> arms;
     };
 
-    /// Decision/condition containers with their cross arms.
-    /// `metric` selects "Branch" or "Condition".
-    std::vector<DecisionGroup> decision_groups(const ScopeInfo& scope,
-                                               const std::string& metric) const;
-
     struct LineLeaf {
         std::string name;
         std::string file;
@@ -265,9 +270,6 @@ public:
         std::string block_kind;
     };
 
-    /// All line leaves of one instance with source location and parent kind.
-    std::vector<LineLeaf> line_leaves(const ScopeInfo& scope) const;
-
     struct CodeGap {
         std::string metric;
         std::string name;
@@ -277,7 +279,6 @@ public:
         long coverable = 0;
         std::vector<std::string> missing_edges;
     };
-    std::vector<CodeGap> code_gaps(const ScopeInfo& scope) const;
 
     struct CodeScan {
         std::vector<CodeGap> gaps;
@@ -286,64 +287,76 @@ public:
         std::vector<DecisionGroup> branch_groups;
     };
 
-    /// One pass over the requested code metrics of one instance.
-    /// `metrics` holds "line"/"toggle"/"branch"/"condition"/"fsm".
+    /// Single pass over the requested code metrics of one instance, populating
+    /// gaps, line_leaves, condition_groups, and branch_groups simultaneously.
     CodeScan scan_code(const ScopeInfo& scope,
                        const std::set<std::string>& metrics) const;
 
-
-    /// Children of one scope in hierarchy order.
-    std::vector<const ScopeInfo*> children(const std::string& full_name) const;
-
-    /// One row per coverable object, shaped like CanonicalCoverageBackend.items.
-    nlohmann::json items(const std::string& scope,
-                         bool functional_only) const;
-
 private:
+    static constexpr std::size_t kIncrementalScopeLimit = 64;
+
     void load_tests();
+    void load_metric_handles();
     void walk_instances();
-    void aggregate_scope(ScopeInfo& scope);
-    void finalize_scope_metrics();
-    std::map<std::string, MetricAggregate> functional_scope_totals() const;
-    void refresh_functional_scope_metrics();
     void fill_missing_scopes();
-    void collect_leaf_rows(const ScopeInfo& scope, nlohmann::json& rows) const;
+
+    ucapi::Handle metric_handle(MetricKind kind) const {
+        return metric_handles_[static_cast<std::size_t>(kind)];
+    }
+
+    std::size_t owning_instance_index(const std::string& scope_name) const;
+    std::vector<std::size_t> subtree_scope_indices(const std::string& scope_name,
+                                                   bool recursive,
+                                                   bool real_only) const;
+
+    void ensure_functional_summary() const;
+    std::vector<FunctionalGap> collect_functional_gaps(
+        const std::string& scope_filter) const;
+
+    void mark_scope_dirty(std::size_t scope_index);
+    void mark_scopes_dirty(const std::vector<std::size_t>& scope_indices);
+    void invalidate_code_and_assert_all();
+    void invalidate_functional_caches();
+    void invalidate_all_caches();
 
     std::string vdb_;
     std::string exclusion_policy_;
     std::string test_name_;
     ucapi::Handle design_ = nullptr;
     ucapi::Handle test_ = nullptr;
+    std::array<ucapi::Handle, kMetricKindCount> metric_handles_{};
     std::vector<std::string> test_names_;
     std::vector<ScopeInfo> scopes_;
     std::map<std::string, std::size_t> scope_positions_;
     std::vector<std::string> top_scopes_;
     std::map<std::string, std::vector<std::string>> children_;
-    std::vector<ucapi::Handle> persistent_handles_;
-    // Instance handles must outlive metric rebuilds; keep them separate so
-    // refresh_metrics() never releases a handle still referenced by scopes_.
+    std::vector<std::vector<std::size_t>> child_indices_;
+    std::vector<std::size_t> bottom_up_order_;
+    // Instance handles live for the lifetime of the backend.
     std::vector<ucapi::Handle> instance_handles_;
-    // Cached full-scan results; invalidated by every exclusion mutation.
+
+    // Fine-grained lazy/incremental cache state.
+    bool code_assert_metrics_valid_ = false;
+    std::unordered_set<std::size_t> dirty_scope_indices_;
+    bool functional_scope_applied_ = false;
+
+    mutable std::vector<FunctionalGroup> functional_cache_;
+    mutable std::vector<FunctionalLevelRow> functional_cp_rows_cache_;
+    mutable std::vector<FunctionalLevelRow> functional_cross_rows_cache_;
+    mutable std::map<std::string, MetricAggregate> functional_scope_totals_cache_;
+    mutable bool functional_summary_valid_ = false;
+
     mutable std::vector<FunctionalGap> functional_gap_cache_;
     mutable bool functional_gap_cache_valid_ = false;
-    mutable std::vector<FunctionalGroup> functional_cache_;
-    mutable bool functional_cache_valid_ = false;
+
     mutable std::vector<AssertionRow> assertion_cache_;
     mutable bool assertion_cache_valid_ = false;
-    mutable bool metrics_dirty_ = false;
-    void invalidate_caches() const {
-        metrics_dirty_ = true;
-        functional_cache_valid_ = false;
-        functional_gap_cache_valid_ = false;
-        assertion_cache_valid_ = false;
-    }
+
     std::map<std::string, std::tuple<std::string, std::string, std::string>>
         ref_locators_;
     // FIFO eviction order for the bounded coverage_ref locator cache.
     std::deque<std::string> ref_locator_order_;
     std::size_t ref_locator_limit_ = 200000;
-    // When the full locator cache evicts an entry, retain only its scope id so
-    // a later lookup scans one instance instead of the whole tree.
     struct ToggleRef {
         std::string scope;
         std::string object;
@@ -354,7 +367,6 @@ private:
         ref_scope_hints_;
     std::size_t ref_hint_limit_ = 2000000;
 };
-
 
 const char* metric_key(MetricKind kind);
 MetricKind metric_from_key(const std::string& key);
