@@ -44,6 +44,7 @@ call s:Write(s:log, [
       \ 'UVM_ERROR L_00000002(3)',
       \ 'UVM_ERROR L_00000003(2)',
       \ 'UVM_ERROR L_00000004(1)',
+      \ 'UVM_ERROR prefix_L_00000001(99) L_00000001(2) L_00000002(3)',
       \ ])
 call s:Write(s:map, [
       \ '{"loc_id":"L_00000001","file":"' . substitute(s:absolute_src, '\\', '\\\\', 'g') . '"}',
@@ -75,6 +76,13 @@ call cursor(3, 1)
 XlocGF
 call s:AssertEqual(fnamemodify(s:local_src, ':p'), expand('%:p'), 'map-dir source jump')
 call s:AssertEqual(2, line('.'), 'sidecar-relative source line')
+
+" Word-boundary line extraction must skip prefix_L_00000001(99) and pick L_00000001(2)
+execute 'edit' fnameescape(s:log)
+call cursor(5, 36)
+XlocGF
+call s:AssertEqual(fnamemodify(s:absolute_src, ':p'), expand('%:p'), 'word-boundary source jump')
+call s:AssertEqual(2, line('.'), 'word-boundary line number')
 
 execute 'edit' fnameescape(s:log)
 call cursor(4, 1)

@@ -75,7 +75,7 @@ def logic(token: str, encoding: str, width: int) -> tuple[int, int]:
             raise ValueError(f"expected a sized {width}-bit b/h/d literal")
         encoding = {"b": "bin", "h": "hex", "d": "dec"}[match[2].lower()]
         token = match[3]
-    digits = token.lower()
+    digits = token.lower().replace("_", "").replace("?", "z")
     if not DIGITS[encoding].fullmatch(digits):
         raise ValueError(f"invalid {encoding} digits")
     if encoding == "dec":

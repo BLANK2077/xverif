@@ -4,6 +4,7 @@ import os
 import tempfile
 import unittest
 
+from xloc.annotate import annotate_payload
 from xloc.resolver import context_payload, resolve_payload
 from xloc.stats import render_stats, stats_payload
 from xloc.xout import to_xout
@@ -44,6 +45,19 @@ class TestXout(unittest.TestCase):
         payload["unexpected"] = True
         with self.assertRaisesRegex(ValueError, "unknown fields"):
             to_xout(payload)
+
+    def test_annotate_xout_includes_real_summary_keys(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_path = os.path.join(tmpdir, "sim.log")
+            map_path = log_path + ".xloc.jsonl"
+            open(log_path, "w", encoding="utf-8").write("UVM_INFO L_00000001(5) hello\n")
+            open(map_path, "w", encoding="utf-8").write('{"loc_id":"L_00000001","file":"tb/top.sv"}\n')
+            payload = annotate_payload(log_path, map_path)
+            output = to_xout(payload)
+        self.assertIn("source_line_count: 1", output)
+        self.assertIn("unique_location_count: 1", output)
+        self.assertIn("annotation_count: 1", output)
+        self.assertIn("unresolved_location_count: 0", output)
 
 
 if __name__ == "__main__":

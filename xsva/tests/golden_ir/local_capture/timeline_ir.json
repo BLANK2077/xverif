@@ -37,7 +37,7 @@
         "rsp",
         "v"
       ],
-      "requirement": "",
+      "requirement": "ack & & rsp == v must become true at least once between cycle +1 and +4",
       "failure_condition": "ack & & rsp == v is never true from cycle +1 to +4"
     }
   ],

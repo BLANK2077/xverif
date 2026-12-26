@@ -14,22 +14,32 @@ end
 
 local function location_id_under_cursor()
   local line = vim.api.nvim_get_current_line()
+  local col = vim.api.nvim_win_get_cursor(0)[2] + 1
   local offset = 1
+  local first_id, first_line = nil, nil
   while offset <= #line do
     local first, last = line:find(loc_id_pattern, offset)
     if not first then
-      return nil, nil
+      break
     end
     local before = first > 1 and line:sub(first - 1, first - 1) or ""
     local after = last < #line and line:sub(last + 1, last + 1) or ""
     if not before:match("[A-Za-z0-9_]")
         and not after:match("[A-Za-z0-9_]") then
       local id = line:sub(first, last)
-      return id, tonumber(line:match(id .. "%((%d+)%)"))
+      local line_digits, line_end = line:match("^%((%d+)%)()", last + 1)
+      local line_num = tonumber(line_digits)
+      local span_end = line_end and (line_end - 1) or last
+      if col >= first and col <= span_end then
+        return id, line_num
+      end
+      if not first_id then
+        first_id, first_line = id, line_num
+      end
     end
     offset = last + 1
   end
-  return nil, nil
+  return first_id, first_line
 end
 
 local function map_file()
@@ -47,10 +57,15 @@ local function cache_entry(path)
   if not stat then
     return nil
   end
-  local mtime = stat.mtime.sec * 1000000000 + stat.mtime.nsec
   local entry = record_cache[path]
-  if not entry or entry.mtime ~= mtime then
-    entry = { mtime = mtime, records = {} }
+  if not entry
+      or entry.mtime_sec ~= stat.mtime.sec
+      or entry.mtime_nsec ~= stat.mtime.nsec then
+    entry = {
+      mtime_sec = stat.mtime.sec,
+      mtime_nsec = stat.mtime.nsec,
+      records = {},
+    }
     record_cache[path] = entry
   end
   return entry
@@ -212,7 +227,8 @@ function M.gf()
   end
 
   vim.cmd.edit(vim.fn.fnameescape(path))
-  vim.api.nvim_win_set_cursor(0, { line, 0 })
+  local max_line = math.max(1, vim.api.nvim_buf_line_count(0))
+  vim.api.nvim_win_set_cursor(0, { math.min(line, max_line), 0 })
   vim.cmd("normal! zz")
 end
 

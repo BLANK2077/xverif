@@ -23,7 +23,7 @@
       "signals_to_query": [
         "ack"
       ],
-      "requirement": "",
+      "requirement": "ack must be true at cycle +1",
       "failure_condition": "ack is false at cycle +1"
     },
     {
@@ -39,7 +39,7 @@
         "done_id",
         "v"
       ],
-      "requirement": "",
+      "requirement": "done_id == v must be true at cycle +2",
       "failure_condition": "done_id == v is false at cycle +2"
     },
     {
@@ -52,7 +52,7 @@
       "signals_to_query": [
         "ack"
       ],
-      "requirement": "",
+      "requirement": "ack must be true at cycle +2",
       "failure_condition": "ack is false at cycle +2"
     },
     {
@@ -68,7 +68,7 @@
         "done_id",
         "v"
       ],
-      "requirement": "",
+      "requirement": "done_id == v must be true at cycle +3",
       "failure_condition": "done_id == v is false at cycle +3"
     },
     {
@@ -81,7 +81,7 @@
       "signals_to_query": [
         "ack"
       ],
-      "requirement": "",
+      "requirement": "ack must be true at cycle +3",
       "failure_condition": "ack is false at cycle +3"
     },
     {
@@ -97,7 +97,7 @@
         "done_id",
         "v"
       ],
-      "requirement": "",
+      "requirement": "done_id == v must be true at cycle +4",
       "failure_condition": "done_id == v is false at cycle +4"
     }
   ],

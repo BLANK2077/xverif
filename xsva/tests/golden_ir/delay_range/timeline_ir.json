@@ -27,7 +27,7 @@
       "signals_to_query": [
         "ack"
       ],
-      "requirement": "",
+      "requirement": "ack must become true at least once between cycle +1 and +4",
       "failure_condition": "ack is never true from cycle +1 to +4"
     }
   ],

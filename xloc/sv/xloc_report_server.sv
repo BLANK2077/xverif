@@ -11,10 +11,10 @@ class xloc_report_server extends uvm_default_report_server;
 
   protected function string json_escape(string value);
     string escaped = "";
-    int ch;
+    int unsigned ch;
 
     for (int i = 0; i < value.len(); i++) begin
-      ch = value.getc(i);
+      ch = value.getc(i) & 8'hff;
       case (ch)
         8'h22: escaped = {escaped, "\\\""};
         8'h5c: escaped = {escaped, "\\\\"};
@@ -61,6 +61,8 @@ class xloc_report_server extends uvm_default_report_server;
       $fclose(map_fd);
       map_fd = 0;
     end
+    loc_cache.delete();
+    next_id = 1;
     map_path = path;
   endfunction
 

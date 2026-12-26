@@ -47,11 +47,20 @@ def load_signal(manifest: dict[str, Any], signal_or_index: str | int) -> SignalD
     path = base / entry["file"]
     row_count = int(entry.get("row_count", 0))
     word_count = int(entry.get("word_count", 1))
+    if row_count < 0 or word_count < 0:
+        raise ValueError("row_count and word_count must be non-negative")
     columns = 1 + word_count * 2
-    raw = np.memmap(path, dtype="<u8", mode="r", shape=(row_count, columns))
-    time_tick = raw[:, 0]
-    value_words = raw[:, 1:1 + word_count]
-    known_words = raw[:, 1 + word_count:1 + word_count * 2]
+    if row_count == 0:
+        if not path.is_file():
+            raise FileNotFoundError(f"signal data file not found: {path}")
+        time_tick = np.empty((0,), dtype="<u8")
+        value_words = np.empty((0, word_count), dtype="<u8")
+        known_words = np.empty((0, word_count), dtype="<u8")
+    else:
+        raw = np.memmap(path, dtype="<u8", mode="r", shape=(row_count, columns))
+        time_tick = raw[:, 0]
+        value_words = raw[:, 1:1 + word_count]
+        known_words = raw[:, 1 + word_count:1 + word_count * 2]
     return SignalData(
         signal=str(entry.get("signal", "")),
         time_tick=time_tick,

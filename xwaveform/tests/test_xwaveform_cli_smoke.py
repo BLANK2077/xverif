@@ -120,3 +120,29 @@ def test_public_render_creates_jpeg_and_stats(tmp_path):
         assert (image.format, image.width) == ("JPEG", 512)
     sig = json.loads((tmp_path / report["stats_file"]).read_text(encoding="utf-8"))["signals"][0]
     assert (sig["signal"], sig["min_hex"], sig["max_hex"]) == ("dut.pin", "0x1", "0x2")
+
+
+def test_render_json_returns_structured_error_on_missing_manifest(tmp_path):
+    cli = Path(__file__).resolve().parents[2] / "tools/xwaveform"
+    proc = subprocess.run(
+        [
+            cli,
+            "render",
+            "--manifest",
+            str(tmp_path / "does_not_exist.json"),
+            "--output",
+            str(tmp_path / "out.jpg"),
+            "--json",
+        ],
+        check=False,
+        text=True,
+        capture_output=True,
+        cwd=tmp_path,
+        timeout=30,
+        env={**os.environ, "PYTHON": sys.executable},
+    )
+    assert proc.returncode == 1
+    payload = json.loads(proc.stdout)
+    assert payload["ok"] is False
+    assert payload["error"]["code"] == "RENDER_ERROR"
+    assert payload["error"]["message"]

@@ -274,6 +274,8 @@ def test_window_and_missing_side(tmp_path, spec, mode, count, nleft, nright, cod
         ),
         (8, "hex", "", "", "8'h00", 0, "match", "complete", None),
         (8, "hex", "", "8'h00", None, 3, "insufficient", "missing", None),
+        (8, "bin", "1010_0101", "8'b1010_0101", None, 0, "match", "complete", None),
+        (8, "hex", "a_?", "8'ha_z", "8'hf0", 0, "match", "complete", None),
     ],
 )
 def test_logic_bits_and_masks(tmp_path, spec, width, left_fmt, left, right, mask, code, status, reason, bits):

@@ -39,7 +39,10 @@ def to_xout(payload: dict, *, action: str | None = None) -> str:
             out.emit_row(row.get("loc_id"), row.get("count"), row.get("resolution_status"), row.get("file"))
     elif resolved_action == "annotate":
         out.emit_section("summary")
-        for key in ("log", "map", "status", "annotation_count", "resolved_location_count", "unresolved_location_count"):
+        for key in (
+            "log", "map", "status", "source_line_count",
+            "unique_location_count", "annotation_count", "unresolved_location_count",
+        ):
             out.emit_kv(key, payload.get(key))
         out.emit_section("data")
         for line in payload.get("lines", []):

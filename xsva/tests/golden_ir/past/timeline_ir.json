@@ -24,7 +24,7 @@
         "rsp",
         "data"
       ],
-      "requirement": "",
+      "requirement": "rsp == $past ( data , 2 ) compares with the value sampled 2 clk earlier",
       "failure_condition": null
     }
   ],

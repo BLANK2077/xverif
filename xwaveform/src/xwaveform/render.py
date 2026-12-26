@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -27,16 +27,22 @@ def _known(data: SignalData) -> np.ndarray:
     return full
 
 
-def _hex_words(words: np.ndarray) -> str:
+def _hex_words(words: np.ndarray, width: int | None = None) -> str:
+    if width is not None:
+        return hex(_words_to_int(words, width=width))
     parts = [f"{int(v):016x}" for v in reversed(words.tolist())]
     text = "".join(parts).lstrip("0") or "0"
     return "0x" + text
 
 
-def _words_to_int(words: np.ndarray) -> int:
+def _words_to_int(words: np.ndarray, width: int | None = None) -> int:
     value = 0
     for word in reversed(words.tolist()):
         value = (value << 64) | int(word)
+    if width is not None:
+        if width <= 0:
+            return 0
+        value &= (1 << width) - 1
     return value
 
 
@@ -55,7 +61,10 @@ def _value_y_positions(data: SignalData, high: int, low: int, mid: int) -> tuple
     if data.row_count == 0:
         return ys, known
 
-    values = [_words_to_int(np.asarray(data.value_words[idx], dtype=np.uint64)) for idx in range(data.row_count)]
+    values = [
+        _words_to_int(np.asarray(data.value_words[idx], dtype=np.uint64), width=data.width)
+        for idx in range(data.row_count)
+    ]
     known_values = [values[idx] for idx, is_known in enumerate(known.tolist()) if is_known]
     if not known_values:
         return ys, known
@@ -84,11 +93,17 @@ def _stats_for(data: SignalData) -> dict[str, Any]:
     }
     if known_indices.size:
         min_idx = max_idx = int(known_indices[0])
-        min_value = max_value = _words_to_int(np.asarray(data.value_words[min_idx], dtype=np.uint64))
+        min_value = max_value = _words_to_int(
+            np.asarray(data.value_words[min_idx], dtype=np.uint64),
+            width=data.width,
+        )
         total = 0
         for raw_idx in known_indices.tolist():
             idx = int(raw_idx)
-            value = _words_to_int(np.asarray(data.value_words[idx], dtype=np.uint64))
+            value = _words_to_int(
+                np.asarray(data.value_words[idx], dtype=np.uint64),
+                width=data.width,
+            )
             total += value
             if value < min_value:
                 min_value = value
@@ -96,12 +111,22 @@ def _stats_for(data: SignalData) -> dict[str, Any]:
             if value > max_value:
                 max_value = value
                 max_idx = idx
-        mean_value = total / float(known_indices.size)
+        count = int(known_indices.size)
+        with localcontext() as ctx:
+            ctx.prec = max(28, total.bit_length() // 3 + 20)
+            mean_dec = Decimal(total) / Decimal(count)
+            mean_decimal_str = f"{mean_dec:.6f}"
+        try:
+            mean_value: float | None = total / float(count)
+            if not np.isfinite(mean_value):
+                mean_value = None
+        except OverflowError:
+            mean_value = None
         item.update({
-            "min_hex": _hex_words(np.asarray(data.value_words[min_idx], dtype=np.uint64)),
-            "max_hex": _hex_words(np.asarray(data.value_words[max_idx], dtype=np.uint64)),
+            "min_hex": _hex_words(np.asarray(data.value_words[min_idx], dtype=np.uint64), width=data.width),
+            "max_hex": _hex_words(np.asarray(data.value_words[max_idx], dtype=np.uint64), width=data.width),
             "mean": mean_value,
-            "mean_decimal": f"{mean_value:.6f}",
+            "mean_decimal": mean_decimal_str,
         })
     else:
         item.update({"min_hex": None, "max_hex": None, "mean": None, "mean_decimal": None})
@@ -228,16 +253,22 @@ def _draw_signal(draw: ImageDraw.ImageDraw, data: SignalData, begin: int, end: i
     draw.line((left, mid, left + plot_width - 1, mid), fill=(220, 224, 230), width=1)
     if data.row_count == 0:
         return
-    xs = _time_to_x(np.asarray(data.time_tick), begin, end, left, plot_width)
+    ticks = np.asarray(data.time_tick)
+    xs = _time_to_x(ticks, begin, end, left, plot_width)
     ys, known = _value_y_positions(data, high, low, mid)
     for i in range(data.row_count):
+        if int(ticks[i]) > end:
+            break
+        if i + 1 < data.row_count and int(ticks[i + 1]) <= begin:
+            continue
         x0 = int(xs[i])
-        x1 = int(xs[i + 1]) if i + 1 < data.row_count else left + plot_width - 1
+        has_next_in_window = i + 1 < data.row_count and int(ticks[i + 1]) <= end
+        x1 = int(xs[i + 1]) if has_next_in_window else left + plot_width - 1
         if x1 < x0:
             x1 = x0
         color = (32, 98, 180) if bool(known[i]) else (170, 70, 170)
         draw.line((x0, int(ys[i]), x1, int(ys[i])), fill=color, width=2)
-        if i + 1 < data.row_count and xs[i + 1] != xs[i]:
+        if has_next_in_window and xs[i + 1] != xs[i]:
             draw.line((int(xs[i + 1]), int(ys[i]), int(xs[i + 1]), int(ys[i + 1])), fill=color, width=1)
 
 

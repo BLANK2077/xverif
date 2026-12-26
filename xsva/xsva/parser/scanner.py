@@ -18,6 +18,7 @@ class TokenKind(enum.Enum):
     EOF = "eof"
     IDENT = "ident"
     NUMBER = "number"
+    STRING = "string"
 
     # SVA keywords
     KW_PROPERTY = "property"
@@ -87,6 +88,7 @@ class TokenKind(enum.Enum):
     REPEAT_CONSEC = "[*"  # consecutive repeat
     REPEAT_NONCONSEC = "[="  # non-consecutive repeat
     REPEAT_GOTO = "[->"  # goto repeat
+    REPEAT_PLUS = "[+]"  # one-or-more consecutive repeat shortcut
 
 
 @dataclass(frozen=True)
@@ -211,41 +213,49 @@ class Scanner:
         while _is_ident_part(self._current()):
             text += self._advance()
 
-        # check system function
-        raw = "$" + text
-        if raw in _SYS_FUNCS:
-            return self._make_token(_SYS_FUNCS[raw], raw, start_line, start_col)
-
         # check keyword
         if text in _KEYWORDS:
             return self._make_token(_KEYWORDS[text], text, start_line, start_col)
 
         return self._make_token(TokenKind.IDENT, text, start_line, start_col)
 
+    def _scan_string(self) -> Token:
+        start_line, start_col = self._line, self._col
+        text = self._advance()  # opening "
+        while self._current() != "\0":
+            ch = self._advance()
+            text += ch
+            if ch == "\\" and self._current() != "\0":
+                text += self._advance()
+            elif ch == '"':
+                break
+        return self._make_token(TokenKind.STRING, text, start_line, start_col)
+
     def _scan_number(self) -> Token:
         start_line, start_col = self._line, self._col
         text = ""
-        # hex prefix
+        if self._current() != "'":
+            while self._current().isdigit() or self._current() == "_":
+                text += self._advance()
         if self._current() == "'":
+            has_size = bool(text)
             text += self._advance()
-            if self._current() in ("h", "H"):
+            if self._current() in ("s", "S"):
                 text += self._advance()
-                while self._current().isdigit() or self._current().lower() in "abcdef":
+            base = self._current().lower()
+            if base in ("h", "d", "b", "o"):
+                text += self._advance()
+                if base == "h":
+                    allowed = "0123456789abcdefxz?_"
+                elif base == "d":
+                    allowed = "0123456789xz?_"
+                elif base == "o":
+                    allowed = "01234567xz?_"
+                else:
+                    allowed = "01xz?_"
+                while self._current().lower() in allowed:
                     text += self._advance()
-            elif self._current() in ("d", "D", "b", "B", "o", "O"):
-                text += self._advance()
-                while self._current().isdigit():
-                    text += self._advance()
-            return self._make_token(TokenKind.NUMBER, text, start_line, start_col)
-
-        while self._current().isdigit():
-            text += self._advance()
-        # 可选 'h 等
-        if self._current() == "'":
-            text += self._advance()
-            if self._current() in ("h", "H", "d", "D", "b", "B", "o", "O"):
-                text += self._advance()
-            while self._current().isdigit() or self._current().lower() in "abcdef":
+            elif not has_size and base in ("0", "1", "x", "z", "?"):
                 text += self._advance()
         return self._make_token(TokenKind.NUMBER, text, start_line, start_col)
 
@@ -256,6 +266,10 @@ class Scanner:
 
         if ch == "\0":
             return self._make_token(TokenKind.EOF, "", start_line, start_col)
+
+        # 字符串字面量（避免其中的 /* 或关键字破坏后续词法扫描）
+        if ch == '"':
+            return self._scan_string()
 
         # $ 开头的系统函数或标识符
         if ch == "$":
@@ -272,25 +286,23 @@ class Scanner:
         if _is_ident_start(ch):
             return self._scan_ident_or_keyword()
 
-        # 数字
-        if ch.isdigit():
+        # 数字（含 SV unsized tick literal: '0, '1, 'x, 'z, 'hFF 等）
+        if ch.isdigit() or (ch == "'" and self._peek_next().lower() in "01xz?sbdho"):
             return self._scan_number()
 
         # 多字符 token
         if ch == "|":
+            if self._text[self._pos:self._pos + 3] == "|->":
+                self._advance()
+                self._advance()
+                self._advance()
+                return self._make_token(TokenKind.IMPL_OVERLAPPED, "|->", start_line, start_col)
+            if self._text[self._pos:self._pos + 3] == "|=>":
+                self._advance()
+                self._advance()
+                self._advance()
+                return self._make_token(TokenKind.IMPL_NONOVERLAPPED, "|=>", start_line, start_col)
             self._advance()
-            if self._current() == "-":
-                self._advance()
-                if self._current() == ">":
-                    self._advance()
-                    return self._make_token(TokenKind.IMPL_OVERLAPPED, "|->", start_line, start_col)
-                return self._make_token(TokenKind.PIPE, "|", start_line, start_col)
-            if self._current() == "=":
-                self._advance()
-                if self._current() == ">":
-                    self._advance()
-                    return self._make_token(TokenKind.IMPL_NONOVERLAPPED, "|=>", start_line, start_col)
-                return self._make_token(TokenKind.PIPE, "|", start_line, start_col)
             return self._make_token(TokenKind.PIPE, "|", start_line, start_col)
 
         if ch == "#":
@@ -312,6 +324,10 @@ class Scanner:
                 self._advance()
                 self._advance()
                 return self._make_token(TokenKind.REPEAT_GOTO, "[->", start_line, start_col)
+            if self._current() == "+" and self._peek_next() == "]":
+                self._advance()
+                self._advance()
+                return self._make_token(TokenKind.REPEAT_PLUS, "[+]", start_line, start_col)
             return self._make_token(TokenKind.LBRACKET, "[", start_line, start_col)
 
         if ch == "=":

@@ -37,6 +37,7 @@ write(log, {
   "UVM_ERROR L_00000002(3)",
   "UVM_ERROR L_00000003(2)",
   "UVM_ERROR L_00000004(1)",
+  "UVM_ERROR L_00000001(2) see L_00000002(3) and prefix_L_00000003(99) L_00000003(999)",
 })
 write(map, {
   string.format('{"loc_id":"L_00000001","file":%q}', absolute_src),
@@ -64,6 +65,20 @@ end
 jump(1, absolute_src, 2, "absolute")
 jump(2, relative_src, 3, "repo relative")
 jump(3, local_src, 2, "map directory")
+
+-- Cursor column selects the second ID on line 5
+vim.cmd.edit(vim.fn.fnameescape(log))
+vim.api.nvim_win_set_cursor(0, { 5, 30 })
+vim.cmd("XlocGF")
+assert_equal(vim.fn.fnamemodify(relative_src, ":p"), vim.api.nvim_buf_get_name(0), "cursor column second id source")
+assert_equal(3, vim.api.nvim_win_get_cursor(0)[1], "cursor column second id line")
+
+-- Out-of-range line number clamps to buffer line count and skips prefix_L_00000003(99)
+vim.cmd.edit(vim.fn.fnameescape(log))
+vim.api.nvim_win_set_cursor(0, { 5, 72 })
+vim.cmd("XlocGF")
+assert_equal(vim.fn.fnamemodify(local_src, ":p"), vim.api.nvim_buf_get_name(0), "clamped line source")
+assert_equal(2, vim.api.nvim_win_get_cursor(0)[1], "clamped line number")
 
 vim.cmd.edit(vim.fn.fnameescape(log))
 vim.api.nvim_win_set_cursor(0, { 4, 0 })

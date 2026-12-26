@@ -23,7 +23,7 @@
       "signals_to_query": [
         "ack"
       ],
-      "requirement": "",
+      "requirement": "ack must be true at cycle +2",
       "failure_condition": "ack is false at cycle +2"
     }
   ],

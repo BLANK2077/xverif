@@ -9,7 +9,15 @@ from PIL import Image, ImageDraw, ImageFont
 
 from xwaveform.loader import load_manifest, load_signal
 from xwaveform.loader import SignalData
-from xwaveform.render import _format_time_ns, _plot_left, _text_width, _time_axis, _value_y_positions, render_waveform
+from xwaveform.render import (
+    _format_time_ns,
+    _plot_left,
+    _stats_for,
+    _text_width,
+    _time_axis,
+    _value_y_positions,
+    render_waveform,
+)
 
 
 class XwaveformTest(unittest.TestCase):
@@ -333,6 +341,79 @@ class XwaveformTest(unittest.TestCase):
             manifest_path.write_text(json.dumps(manifest))
             with self.assertRaisesRegex(ValueError, "could not convert string to float"):
                 render_waveform(manifest_path, root / "max.jpg", width=1000)
+
+    def test_empty_signal_row_count_zero_loads_and_renders(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "empty.u64bin").write_bytes(b"")
+            manifest_path = self._write_manifest(root, [{
+                "index": 0, "signal": "top.empty", "file": "empty.u64bin",
+                "row_count": 0, "width": 8, "word_count": 1, "columns": 3,
+            }])
+            loaded = load_manifest(manifest_path)
+            sig = load_signal(loaded, "top.empty")
+            self.assertEqual(sig.row_count, 0)
+            self.assertEqual(sig.time_tick.shape, (0,))
+            out = root / "empty.jpg"
+            result = render_waveform(manifest_path, out, width=512)
+            self.assertTrue(out.exists())
+            self.assertEqual(result["row_count"], 0)
+            stats = json.loads((root / "empty.jpg.stats.json").read_text())
+            self.assertIsNone(stats["signals"][0]["mean"])
+
+    def test_wide_1088_bit_stats_and_high_bit_masking(self):
+        # 1088-bit all-ones must not raise OverflowError when computing mean_decimal
+        word_count = 17
+        all_ones = np.full((1, word_count), 0xffffffffffffffff, dtype=np.uint64)
+        wide = SignalData(
+            signal="top.wide1088",
+            time_tick=np.array([0], dtype=np.uint64),
+            value_words=all_ones,
+            known_words=all_ones,
+            width=1088,
+            word_count=word_count,
+            row_count=1,
+        )
+        stats = _stats_for(wide)
+        self.assertIsNone(stats["mean"])
+        self.assertEqual(stats["mean_decimal"], f"{(1 << 1088) - 1}.000000")
+        self.assertEqual(stats["max_hex"], hex((1 << 1088) - 1))
+
+        # Unused high padding bits above width=8 must be masked out
+        padded = SignalData(
+            signal="top.padded",
+            time_tick=np.array([0], dtype=np.uint64),
+            value_words=np.array([[0xdeadbeef000000a5]], dtype=np.uint64),
+            known_words=np.array([[0x00000000000000ff]], dtype=np.uint64),
+            width=8,
+            word_count=1,
+            row_count=1,
+        )
+        pstats = _stats_for(padded)
+        self.assertEqual(pstats["min_hex"], "0xa5")
+        self.assertEqual(pstats["max_hex"], "0xa5")
+        self.assertAlmostEqual(pstats["mean"], 0xa5)
+
+    def test_out_of_window_sample_does_not_draw_false_right_edge(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # Sample 0 at 0ns is 0; sample 1 at 512ns (beyond end=256ns) is 1
+            self._write_u64bin(root / "sig.u64bin", [
+                (0, [0], [1]),
+                (512000, [1], [1]),
+            ])
+            manifest_path = self._write_manifest(root, [{
+                "index": 0, "signal": "top.sig", "file": "sig.u64bin",
+                "row_count": 2, "width": 1, "word_count": 1, "columns": 3,
+            }])
+            out = root / "clip.jpg"
+            render_waveform(manifest_path, out, width=512, quality=100, cursor_count=2)
+            with Image.open(out) as image:
+                pixels = np.asarray(image.convert("RGB")).astype(int)
+            guides = np.flatnonzero(pixels[40, :, 0] - pixels[40, :, 2] > 50)
+            right = guides[-1]
+            # High row (y=53) at right edge should NOT have blue waveform pixel
+            self.assertLessEqual(int(pixels[53, right, 2] - pixels[53, right, 0]), 50)
 
 
 if __name__ == "__main__":

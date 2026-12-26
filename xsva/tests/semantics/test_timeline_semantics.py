@@ -302,4 +302,37 @@ endproperty
 """, "p")
         assert ob.kind.value == expected_kind, call
         assert ob.description
+        assert ob.requirement == ob.description
+
+
+def test_non_implication_property_emits_obligations_and_word_boundary_capture_deps():
+    timeline = _timeline("""
+property p_no_impl;
+  @(posedge clk) a ##1 b;
+endproperty
+""", "p_no_impl")
+    assert timeline.trigger.expr == ""
+    assert [(ob.expr, ob.cycle) for ob in timeline.obligations] == [("a", 0), ("b", 1)]
+    assert all(ob.requirement for ob in timeline.obligations)
+
+    timeline_cap = _timeline("""
+property p_cap_boundary;
+  logic [7:0] v;
+  (req, v = data) |-> valid;
+endproperty
+""", "p_cap_boundary")
+    assert timeline_cap.obligations[0].depends_on_captures == []
+
+
+def test_local_var_lint_detects_consequent_path_update():
+    from xsva.lint import local_var
+
+    timeline = _timeline("""
+property p_upd;
+  int cnt;
+  (req, cnt = 0) |-> ##1 (ack, cnt = cnt + 1) ##1 done;
+endproperty
+""", "p_upd")
+    diags = local_var.check(timeline)
+    assert any(d.code == "XSVA-W007" for d in diags)
 

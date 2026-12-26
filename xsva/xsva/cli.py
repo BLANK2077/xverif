@@ -71,7 +71,7 @@ class XsvaCliError(Exception):
         self.details = {
             key: value
             for key, value in {"file": file, "property": property_name, "emit": emit}.items()
-            if value is not None
+            if value is not None and value != ""
         }
 
 
@@ -80,7 +80,7 @@ def _read_file(filepath: str) -> str:
         return Path(filepath).read_text(encoding="utf-8")
     except FileNotFoundError as exc:
         raise XsvaCliError("FILE_NOT_FOUND", f"file not found: {filepath}", EXIT_FILE_ERROR, file=filepath) from exc
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise XsvaCliError("FILE_ERROR", f"cannot read file: {filepath}: {exc}", EXIT_FILE_ERROR, file=filepath) from exc
 
 
@@ -271,7 +271,18 @@ def cmd_lint(args: argparse.Namespace) -> dict:
     scanner = Scanner(text, file=args.file)
     diag = DiagnosticBag()
     parser = PropertyParser(scanner, diag)
-    results = parser.parse_file()
+    try:
+        results = parser.parse_file()
+    except XsvaCliError:
+        raise
+    except Exception as exc:
+        raise XsvaCliError(
+            "PARSE_ERROR",
+            f"parse failed: {exc}",
+            EXIT_PARSE_ERROR,
+            file=args.file,
+            property_name=args.property,
+        ) from exc
     statuses: list[LoweringStatus] = []
     timelines: list[TimelineIR] = []
 
@@ -291,16 +302,38 @@ def cmd_lint(args: argparse.Namespace) -> dict:
         if unresolved:
             statuses.append(LoweringStatus.UNSUPPORTED)
         for ir in lint_targets:
-            seq = lower_surface_to_sequence(ir, diag)
-            timeline = lower_sequence_to_timeline(seq, surface_ir=ir, diag=diag)
+            try:
+                seq = lower_surface_to_sequence(ir, diag)
+                timeline = lower_sequence_to_timeline(seq, surface_ir=ir, diag=diag)
+            except XsvaCliError:
+                raise
+            except Exception as exc:
+                raise XsvaCliError(
+                    "PARSE_ERROR",
+                    f"parse failed: {exc}",
+                    EXIT_PARSE_ERROR,
+                    file=args.file,
+                    property_name=ir.name,
+                ) from exc
             timelines.append(timeline)
             statuses.append(timeline.lowering_status)
             all_diags.extend(lint_timeline(timeline, surface_ir=ir))
         diags = list(diag.diagnostics) + all_diags
     else:
         surface = _find_property(results, args.property, diag.diagnostics)
-        seq = lower_surface_to_sequence(surface, diag)
-        timeline = lower_sequence_to_timeline(seq, surface_ir=surface, diag=diag)
+        try:
+            seq = lower_surface_to_sequence(surface, diag)
+            timeline = lower_sequence_to_timeline(seq, surface_ir=surface, diag=diag)
+        except XsvaCliError:
+            raise
+        except Exception as exc:
+            raise XsvaCliError(
+                "PARSE_ERROR",
+                f"parse failed: {exc}",
+                EXIT_PARSE_ERROR,
+                file=args.file,
+                property_name=args.property,
+            ) from exc
         timelines.append(timeline)
         statuses.append(timeline.lowering_status)
         diags = list(diag.diagnostics) + lint_timeline(timeline, surface_ir=surface)
@@ -421,7 +454,7 @@ def _serialize_timeline_ir(timeline: TimelineIR) -> dict[str, Any]:
                  )
                  for signal in ob.signals_to_query
              ],
-             "requirement": ob.requirement,
+             "requirement": ob.requirement or ob.description,
              "failure_condition": ob.failure_condition}
             for ob in timeline.obligations
         ],

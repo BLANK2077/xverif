@@ -120,3 +120,35 @@ endproperty
     assert TokenKind.IMPL_OVERLAPPED in kinds
     assert TokenKind.HASH_HASH in kinds
     assert TokenKind.KW_ENDPROPERTY in kinds
+
+
+def test_plain_identifiers_not_confused_with_system_functions():
+    scanner = Scanner("property p; @(posedge clk) stable |-> rose && fell && past; endproperty")
+    tokens = list(scanner)
+    by_text = {t.text: t.kind for t in tokens}
+    for name in ("stable", "rose", "fell", "past"):
+        assert by_text[name] == TokenKind.IDENT
+
+
+def test_string_literal_does_not_open_block_comment():
+    sva = """
+initial $display("/* fake comment with property keyword */");
+property p_real;
+  @(posedge clk) a |-> b;
+endproperty
+"""
+    tokens = list(Scanner(sva))
+    assert any(t.kind == TokenKind.STRING and "/* fake" in t.text for t in tokens)
+    assert any(t.kind == TokenKind.IDENT and t.text == "p_real" for t in tokens)
+
+
+def test_pipe_equals_and_sv_numbers_and_plus_repeat():
+    tokens = list(Scanner("a |= 32'hdead_beef; b == '0; c == 4'b1x0z; d[+]"))
+    summary = [(t.kind, t.text) for t in tokens]
+    assert (TokenKind.PIPE, "|") in summary
+    assert (TokenKind.EQ, "=") in summary
+    assert (TokenKind.NUMBER, "32'hdead_beef") in summary
+    assert (TokenKind.NUMBER, "'0") in summary
+    assert (TokenKind.NUMBER, "4'b1x0z") in summary
+    assert (TokenKind.REPEAT_PLUS, "[+]") in summary
+    assert not any(k == TokenKind.IDENT and txt == "_beef" for k, txt in summary)

@@ -44,15 +44,28 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result))
         return EXIT_CODES[result["status"]]
     if args.command == "render":
-        result = render_waveform(
-            manifest_path=args.manifest,
-            output=args.output,
-            width=args.width,
-            height_per_signal=args.height_per_signal,
-            cursor_count=args.cursor_count,
-            stats_file=args.stats_file,
-            quality=args.quality,
-        )
+        try:
+            result = render_waveform(
+                manifest_path=args.manifest,
+                output=args.output,
+                width=args.width,
+                height_per_signal=args.height_per_signal,
+                cursor_count=args.cursor_count,
+                stats_file=args.stats_file,
+                quality=args.quality,
+            )
+        except Exception as exc:
+            if args.json:
+                print(json.dumps({
+                    "ok": False,
+                    "error": {
+                        "code": "RENDER_ERROR",
+                        "message": str(exc),
+                    },
+                }, sort_keys=True))
+            else:
+                print(f"error: {exc}", file=sys.stderr)
+            return 1
         if args.json:
             print(json.dumps(result, sort_keys=True))
         else:

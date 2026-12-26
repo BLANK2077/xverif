@@ -54,8 +54,14 @@ def lower_sequence_to_timeline(
     if diag is None:
         diag = DiagnosticBag()
 
-    trigger_nodes = _flatten_concat(seq_ir.antecedent)
-    obligation_nodes = _flatten_concat(seq_ir.consequent)
+    raw_antecedent = _flatten_concat(seq_ir.antecedent)
+    raw_consequent = _flatten_concat(seq_ir.consequent)
+    if seq_ir.implication:
+        trigger_nodes = raw_antecedent
+        obligation_nodes = raw_consequent
+    else:
+        trigger_nodes = []
+        obligation_nodes = raw_antecedent
     nodes = trigger_nodes + obligation_nodes
     if not nodes:
         return TimelineIR(
@@ -70,7 +76,7 @@ def lower_sequence_to_timeline(
     offset = 1 if seq_ir.implication == "|=>" else 0
 
     # 3. 用户语义摘要 + 路径展开
-    summary_nodes = obligation_nodes if seq_ir.implication else trigger_nodes
+    summary_nodes = list(obligation_nodes)
     if offset:
         summary_nodes = [SeqNode.delay_cycles(offset)] + summary_nodes
     semantic_notes = _collect_semantic_notes(summary_nodes)
@@ -131,6 +137,8 @@ def lower_sequence_to_timeline(
                 "unbounded delay produces an open-ended obligation; later sequence "
                 "timing cannot be enumerated exactly",
             )
+        if node.kind == SeqNodeKind.REPEAT and node.repeat_unbounded:
+            overall_status = _worst_status(overall_status, "partial")
     if expansion.truncated:
         overall_status = _worst_status(overall_status, "partial")
         diag.warning(
@@ -153,47 +161,62 @@ def lower_sequence_to_timeline(
         while i < len(path):
             node = path[i]
 
-            # Range delay + single expr → windowed eventually
+            # Range delay + single expr/match_item → windowed eventually
             if (node.kind in (SeqNodeKind.DELAY,)
                     and (node.is_finite_range_delay() or node.unbounded)
                     and i + 1 < len(path)
-                    and path[i + 1].kind == SeqNodeKind.EXPR
-                    and path[i + 1].expr
+                    and (
+                        (path[i + 1].kind == SeqNodeKind.EXPR and path[i + 1].expr)
+                        or (path[i + 1].kind == SeqNodeKind.MATCH_ITEM and path[i + 1].guard_expr)
+                    )
                     and (i + 2 >= len(path) or path[i + 2].kind == SeqNodeKind.DELAY)):
                 # Merge into single eventually obligation
                 next_node = path[i + 1]
+                target_expr = next_node.expr if next_node.kind == SeqNodeKind.EXPR else next_node.guard_expr
                 win = WindowIR(
                     start=cycle + node.min_delay,
                     end=cycle + node.max_delay,
                     unbounded=node.unbounded,
                 )
-                if win.unbounded:
-                    req = (
-                        f"{next_node.expr.raw} must become true at least once from "
-                        f"cycle +{win.start} onward"
+                if target_expr is not None and (next_node.kind == SeqNodeKind.EXPR or target_expr.raw != "1"):
+                    if win.unbounded:
+                        req = (
+                            f"{target_expr.raw} must become true at least once from "
+                            f"cycle +{win.start} onward"
+                        )
+                        fcond = (
+                            f"{target_expr.raw} is never true from cycle +{win.start} onward"
+                        )
+                    else:
+                        req = (
+                            f"{target_expr.raw} must become true at least once between "
+                            f"cycle +{win.start} and +{win.end}"
+                        )
+                        fcond = (
+                            f"{target_expr.raw} is never true from cycle +{win.start} "
+                            f"to +{win.end}"
+                        )
+                    obl = ObligationIR(
+                        id=f"ob_{pi}_{i}", kind=ObligationKind.EVENTUALLY,
+                        expr=target_expr.raw, expr_ir=target_expr,
+                        has_cycle=False, has_window=True, window=win,
+                        signals_to_query=_signal_refs(target_expr),
+                        requirement=req, description=req, failure_condition=fcond,
+                        depends_on_captures=_find_capture_deps(target_expr, path_captures),
                     )
-                    fcond = (
-                        f"{next_node.expr.raw} is never true from cycle +{win.start} onward"
-                    )
-                else:
-                    req = (
-                        f"{next_node.expr.raw} must become true at least once between "
-                        f"cycle +{win.start} and +{win.end}"
-                    )
-                    fcond = (
-                        f"{next_node.expr.raw} is never true from cycle +{win.start} "
-                        f"to +{win.end}"
-                    )
-                obl = ObligationIR(
-                    id=f"ob_{pi}_{i}", kind=ObligationKind.EVENTUALLY,
-                    expr=next_node.expr.raw, expr_ir=next_node.expr,
-                    has_cycle=False, has_window=True, window=win,
-                    signals_to_query=_signal_refs(next_node.expr),
-                    description=req, failure_condition=fcond,
-                    depends_on_captures=_find_capture_deps(next_node.expr, path_captures),
-                )
-                path_obligations.append(obl)
+                    path_obligations.append(obl)
+                if next_node.kind == SeqNodeKind.MATCH_ITEM:
+                    for action in next_node.actions:
+                        path_captures.append(CaptureIR(
+                            var=action.lhs,
+                            value_expr=action.rhs,
+                            relative_cycle=win.start,
+                            meaning=f"{action.action_kind} {action.lhs} at cycle +{win.start}",
+                        ))
                 i += 2
+                if node.unbounded:
+                    # Later sequence elements cannot have an exact fixed cycle offset after an unbounded delay.
+                    break
                 cycle += node.max_delay
                 continue
 
@@ -203,7 +226,11 @@ def lower_sequence_to_timeline(
                     cycle += node.min_delay
                     i += 1
                     continue
-                # Otherwise: range delay already handled above
+                if node.unbounded:
+                    overall_status = _worst_status(overall_status, "partial")
+                    break
+                # Otherwise: unexpanded finite range delay
+                overall_status = _worst_status(overall_status, "partial")
                 cycle += node.min_delay
                 i += 1
                 continue
@@ -300,12 +327,14 @@ def lower_sequence_to_timeline(
 
     disable_obligation = None
     if disable_expr:
+        disable_desc = (
+            f"disable iff ({disable_expr}): if true, the current attempt is "
+            "immediately terminated"
+        )
         disable_obligation = ObligationIR(
             id="disable", kind=ObligationKind.POINT,
-            description=(
-                f"disable iff ({disable_expr}): if true, the current attempt is "
-                "immediately terminated"
-            ),
+            requirement=disable_desc,
+            description=disable_desc,
             failure_condition=f"{disable_expr} becomes true during the attempt",
         )
 
@@ -339,6 +368,9 @@ def _expr_to_obligation(
     if not expr:
         return None
 
+    # Capture reference in obligation
+    deps = _find_capture_deps(expr, captures)
+
     # Sampled functions
     if expr.sampled_funcs:
         func = expr.sampled_funcs[0]
@@ -348,80 +380,94 @@ def _expr_to_obligation(
                 None,
             )
             depth = dependency.depth if dependency and dependency.depth else 1
+            desc = f"{expr.raw} compares with the value sampled {depth} clk earlier"
             return ObligationIR(
                 id=f"ob_{pi}_{i}", kind=ObligationKind.COMPARE_PAST,
                 expr=expr.raw, expr_ir=expr, has_cycle=True, cycle=cycle,
-                description=f"{expr.raw} compares with the value sampled {depth} clk earlier",
-                depends_on_captures=_find_capture_deps(expr, captures),
+                requirement=desc, description=desc,
+                depends_on_captures=deps,
                 signals_to_query=_signal_refs(expr),
             )
         elif func == "$rose":
+            desc = f"{expr.raw} detects a rising edge at cycle +{cycle}"
             return ObligationIR(
                 id=f"ob_{pi}_{i}", kind=ObligationKind.ROSE,
                 expr=expr.raw, expr_ir=expr, has_cycle=True, cycle=cycle,
-                description=f"{expr.raw} detects a rising edge at cycle +{cycle}",
+                requirement=desc, description=desc,
+                depends_on_captures=deps,
                 signals_to_query=_signal_refs(expr),
             )
         elif func == "$fell":
+            desc = f"{expr.raw} detects a falling edge at cycle +{cycle}"
             return ObligationIR(
                 id=f"ob_{pi}_{i}", kind=ObligationKind.FELL,
                 expr=expr.raw, expr_ir=expr, has_cycle=True, cycle=cycle,
-                description=f"{expr.raw} detects a falling edge at cycle +{cycle}",
+                requirement=desc, description=desc,
+                depends_on_captures=deps,
                 signals_to_query=_signal_refs(expr),
             )
         elif func == "$stable":
+            desc = f"{expr.raw} stays the same as the previous clk sample"
             return ObligationIR(
                 id=f"ob_{pi}_{i}", kind=ObligationKind.STABLE,
                 expr=expr.raw, expr_ir=expr, has_cycle=True, cycle=cycle,
-                description=f"{expr.raw} stays the same as the previous clk sample",
-                depends_on_captures=_find_capture_deps(expr, captures),
+                requirement=desc, description=desc,
+                depends_on_captures=deps,
                 signals_to_query=_signal_refs(expr),
             )
         elif func == "$changed":
+            desc = f"{expr.raw} changes from the previous clk sample"
             return ObligationIR(
                 id=f"ob_{pi}_{i}", kind=ObligationKind.POINT,
                 expr=expr.raw, expr_ir=expr, has_cycle=True, cycle=cycle,
-                description=f"{expr.raw} changes from the previous clk sample",
+                requirement=desc, description=desc,
+                depends_on_captures=deps,
                 signals_to_query=_signal_refs(expr),
             )
         elif func == "$isunknown":
+            desc = f"{expr.raw} checks whether the expression contains X/Z unknown bits"
             return ObligationIR(
                 id=f"ob_{pi}_{i}", kind=ObligationKind.POINT,
                 expr=expr.raw, expr_ir=expr, has_cycle=True, cycle=cycle,
-                description=f"{expr.raw} checks whether the expression contains X/Z unknown bits",
+                requirement=desc, description=desc,
+                depends_on_captures=deps,
                 signals_to_query=_signal_refs(expr),
             )
         elif func == "$onehot":
+            desc = f"{expr.raw} checks that exactly one bit is set"
             return ObligationIR(
                 id=f"ob_{pi}_{i}", kind=ObligationKind.POINT,
                 expr=expr.raw, expr_ir=expr, has_cycle=True, cycle=cycle,
-                description=f"{expr.raw} checks that exactly one bit is set",
+                requirement=desc, description=desc,
+                depends_on_captures=deps,
                 signals_to_query=_signal_refs(expr),
             )
         elif func == "$onehot0":
+            desc = f"{expr.raw} checks that zero or one bit is set"
             return ObligationIR(
                 id=f"ob_{pi}_{i}", kind=ObligationKind.POINT,
                 expr=expr.raw, expr_ir=expr, has_cycle=True, cycle=cycle,
-                description=f"{expr.raw} checks that zero or one bit is set",
+                requirement=desc, description=desc,
+                depends_on_captures=deps,
                 signals_to_query=_signal_refs(expr),
             )
         elif func == "$countones":
+            desc = f"{expr.raw} counts the number of set bits"
             return ObligationIR(
                 id=f"ob_{pi}_{i}", kind=ObligationKind.POINT,
                 expr=expr.raw, expr_ir=expr, has_cycle=True, cycle=cycle,
-                description=f"{expr.raw} counts the number of set bits",
+                requirement=desc, description=desc,
+                depends_on_captures=deps,
                 signals_to_query=_signal_refs(expr),
             )
 
-    # Capture reference in obligation
-    deps = _find_capture_deps(expr, captures)
-
     # Hold: B[*3] pattern — handled by lowering caller or separate logic
     # Point: default
+    desc = f"{expr.raw} must be true at cycle +{cycle}"
     return ObligationIR(
         id=f"ob_{pi}_{i}", kind=ObligationKind.POINT,
         expr=expr.raw, expr_ir=expr, has_cycle=True, cycle=cycle,
-        description=f"{expr.raw} must be true at cycle +{cycle}",
+        requirement=desc, description=desc,
         failure_condition=f"{expr.raw} is false at cycle +{cycle}" if cycle >= 0 else None,
         depends_on_captures=deps,
         signals_to_query=_signal_refs(expr),
@@ -455,7 +501,8 @@ def _collect_semantic_notes(nodes: list[SeqNode]) -> list[SemanticNoteIR]:
             _append_unique_note(notes, SemanticNoteIR(
                 kind=f"repeat_{node.repeat_kind}", expr=_node_raw(node),
                 text=_repeat_text(_node_raw(node.children[0]) if node.children else node.raw,
-                                  node.repeat_kind, node.repeat_min, node.repeat_max)))
+                                  node.repeat_kind, node.repeat_min, node.repeat_max,
+                                  unbounded=node.repeat_unbounded)))
         elif node.kind == SeqNodeKind.EXPR and node.expr:
             note = _semantic_note_from_raw(node.expr.raw)
             if note:
@@ -495,20 +542,27 @@ def _repeat_note_from_raw(raw: str) -> SemanticNoteIR | None:
     min_c = int(match.group(3))
     max_s = match.group(4)
     max_c = 0 if max_s is None or max_s == "$" else int(max_s)
+    unbounded = max_s == "$"
     repeat_kind = {"*": "consecutive", "->": "goto", "=": "nonconsecutive"}[op]
     return SemanticNoteIR(kind=f"repeat_{repeat_kind}", expr=raw,
-                          text=_repeat_text(expr, repeat_kind, min_c, max_c))
+                          text=_repeat_text(expr, repeat_kind, min_c, max_c, unbounded=unbounded))
 
 
-def _repeat_text(expr: str, repeat_kind: str, min_c: int, max_c: int = 0) -> str:
+def _repeat_text(expr: str, repeat_kind: str, min_c: int, max_c: int = 0, *, unbounded: bool = False) -> str:
     clean_expr = _clean_raw(expr)
     if repeat_kind == "consecutive":
+        if unbounded:
+            return f"{clean_expr} needs to hold continuously for {min_c} or more clk cycles."
         if max_c and max_c != min_c:
             return f"{clean_expr} needs to hold continuously for {min_c} to {max_c} clk cycles."
         return f"{clean_expr} needs to hold continuously for {min_c} clk cycles."
     if repeat_kind == "goto":
+        if unbounded:
+            return f"Wait for {min_c} or more occurrences of {clean_expr}; the match ends on the matching clk."
         return f"Wait for the {_ordinal(min_c)} occurrence of {clean_expr}; the match ends on that clk."
     if repeat_kind == "nonconsecutive":
+        if unbounded:
+            return f"{clean_expr} needs to match {min_c} or more times in total, with non-matching clk cycles allowed in between."
         return f"{clean_expr} needs to match {min_c} times in total, with non-matching clk cycles allowed in between."
     return f"{clean_expr} uses {repeat_kind} repetition."
 
@@ -631,7 +685,8 @@ def _summarize_sequence(node_or_nodes, absolute: bool = False) -> str:
             return _summarize_sequence(node.children, absolute=absolute)
         if node.kind == SeqNodeKind.REPEAT:
             return _repeat_text(_node_raw(node.children[0]) if node.children else node.raw,
-                                node.repeat_kind, node.repeat_min, node.repeat_max)
+                                node.repeat_kind, node.repeat_min, node.repeat_max,
+                                unbounded=node.repeat_unbounded)
         if node.kind == SeqNodeKind.FIRST_MATCH:
             return _first_match_text(node)
         if node.kind in (SeqNodeKind.EXPR, SeqNodeKind.MATCH_ITEM):
@@ -788,7 +843,11 @@ def _find_capture_deps(expr: ExprIR | None, captures: list[CaptureIR]) -> list[s
     if not expr or not captures:
         return []
     deps: list[str] = []
+    seen: set[str] = set()
     for c in captures:
-        if c.var in expr.raw:
+        if not c.var or c.var in seen:
+            continue
+        if re.search(rf"\b{re.escape(c.var)}\b", expr.raw):
+            seen.add(c.var)
             deps.append(c.var)
     return deps

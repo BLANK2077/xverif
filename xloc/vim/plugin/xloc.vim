@@ -107,7 +107,13 @@ function! s:XlocLookupRecord(mapfile, id) abort
 endfunction
 
 function! s:XlocLineUnderCursor(id) abort
-  return str2nr(matchstr(getline('.'), a:id . '(\zs\d\+\ze)'))
+  let l:pattern = '\C\<' . a:id . '\>(\zs\d\+\ze)'
+  let l:word = expand('<cWORD>')
+  let l:from_word = matchstr(l:word, l:pattern)
+  if l:from_word !=# ''
+    return str2nr(l:from_word)
+  endif
+  return str2nr(matchstr(getline('.'), l:pattern))
 endfunction
 
 function! s:XlocResolvePath(file, mapfile) abort

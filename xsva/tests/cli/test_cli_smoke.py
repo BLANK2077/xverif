@@ -335,3 +335,32 @@ inline_assert: assert property (p_req_ack);
     assert "cover" in result.stdout
     assert "inline_assert" in result.stdout
 
+
+def test_empty_property_and_invalid_utf8_and_requirement_in_json(tmp_path):
+    # Empty --property must emit a valid error contract, not ResponseContractError
+    empty_prop = _run(tmp_path, SOURCE, "explain", "--property", "", "--json")
+    assert empty_prop.returncode == 3
+    err_payload = json.loads(empty_prop.stdout)
+    validate_response(err_payload, expected_action="explain")
+    assert err_payload["error"]["code"] == "PROPERTY_NOT_FOUND"
+    assert "details" not in err_payload["error"]
+
+    # Non-UTF-8 file must return FILE_ERROR (exit 4)
+    bad_file = tmp_path / "bad.sva"
+    bad_file.write_bytes(b"\xff\xfeinvalid")
+    bad_res = subprocess.run(
+        [sys.executable, "-m", "xsva", "lint", "--file", str(bad_file), "--json"],
+        cwd=PROJECT_ROOT, text=True, encoding="utf-8", capture_output=True, check=False,
+    )
+    assert bad_res.returncode == 4
+    bad_payload = json.loads(bad_res.stdout)
+    validate_response(bad_payload, expected_action="lint")
+    assert bad_payload["error"]["code"] == "FILE_ERROR"
+
+    # explain --json populates non-empty requirement
+    explained = _run(tmp_path, SOURCE, "explain", "--property", "p_req_ack", "--json")
+    assert explained.returncode == 0
+    exp_payload = json.loads(explained.stdout)
+    validate_response(exp_payload, expected_action="explain")
+    assert exp_payload["result"]["obligations"][0]["requirement"] != ""
+

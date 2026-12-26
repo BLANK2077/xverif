@@ -24,7 +24,7 @@
         "valid",
         "data"
       ],
-      "requirement": "",
+      "requirement": "valid & & $stable ( data ) stays the same as the previous clk sample",
       "failure_condition": null
     }
   ],

@@ -101,7 +101,8 @@ class SequenceParser:
                     nodes[-1].lowering_status = LoweringStatus.PARTIAL
                 continue
 
-            if tk.kind in (TokenKind.REPEAT_CONSEC, TokenKind.REPEAT_NONCONSEC, TokenKind.REPEAT_GOTO):
+            if tk.kind in (TokenKind.REPEAT_CONSEC, TokenKind.REPEAT_NONCONSEC,
+                           TokenKind.REPEAT_GOTO, TokenKind.REPEAT_PLUS):
                 if nodes:
                     child = nodes.pop()
                     nodes.append(self._parse_repeat(child))
@@ -227,6 +228,7 @@ class SequenceParser:
             TokenKind.REPEAT_CONSEC,
             TokenKind.REPEAT_NONCONSEC,
             TokenKind.REPEAT_GOTO,
+            TokenKind.REPEAT_PLUS,
         }
         return any(t.kind in sequence_tokens for t in tokens)
 
@@ -278,7 +280,11 @@ class SequenceParser:
             except ValueError:
                 self._diag.error("SVA-E003", f"invalid delay value: {tk.text}")
                 return None
-            return SeqNode.delay_cycles(n, None)
+            try:
+                return SeqNode.delay_cycles(n, None)
+            except ValueError as exc:
+                self._diag.error("SVA-E003", str(exc))
+                return None
 
         if tk.kind == TokenKind.LBRACKET:
             self._scanner.advance()  # [
@@ -297,8 +303,14 @@ class SequenceParser:
                 tk = self._scanner.peek()
                 if tk.kind == TokenKind.DOLLAR or tk.text == "$":
                     self._scanner.advance()
-                    self._scanner.expect(TokenKind.RBRACKET)
-                    return SeqNode.delay_cycles(min_c, None, infinite=True)
+                    if self._scanner.try_advance(TokenKind.RBRACKET) is None:
+                        self._diag.error("SVA-E003", "expected ']' to close delay range")
+                        return None
+                    try:
+                        return SeqNode.delay_cycles(min_c, None, infinite=True)
+                    except ValueError as exc:
+                        self._diag.error("SVA-E003", str(exc))
+                        return None
                 elif tk.kind == TokenKind.NUMBER:
                     self._scanner.advance()
                     try:
@@ -306,14 +318,24 @@ class SequenceParser:
                     except ValueError:
                         self._diag.error("SVA-E003", f"invalid delay max: {tk.text}")
                         return None
-                    self._scanner.expect(TokenKind.RBRACKET)
-                    return SeqNode.delay_cycles(min_c, max_c)
+                    if self._scanner.try_advance(TokenKind.RBRACKET) is None:
+                        self._diag.error("SVA-E003", "expected ']' to close delay range")
+                        return None
+                    try:
+                        return SeqNode.delay_cycles(min_c, max_c)
+                    except ValueError as exc:
+                        self._diag.error("SVA-E003", str(exc))
+                        return None
                 else:
                     self._diag.error("SVA-E003", f"expected number or $ after delay colon, got {tk.kind.value}")
                     return None
             elif tk.kind == TokenKind.RBRACKET:
                 self._scanner.advance()
-                return SeqNode.delay_cycles(min_c, min_c)  # #[N] same as ##N
+                try:
+                    return SeqNode.delay_cycles(min_c, min_c)  # #[N] same as ##N
+                except ValueError as exc:
+                    self._diag.error("SVA-E003", str(exc))
+                    return None
             else:
                 self._diag.error("SVA-E003", f"unexpected token in delay range: {tk.kind.value}")
                 return None
@@ -333,8 +355,10 @@ class SequenceParser:
         return None
 
     def _parse_repeat(self, child: SeqNode) -> SeqNode:
-        """解析跟在表达式后的 [*N] / [*m:n] / [->N] / [=N]。"""
+        """解析跟在表达式后的 [*N] / [*m:n] / [*] / [+] / [->N] / [=N]。"""
         op_tk = self._scanner.advance()
+        if op_tk.kind == TokenKind.REPEAT_PLUS:
+            return SeqNode.repeat(child, "consecutive", 1, 0, True, raw=f"{_node_raw(child)}[+]")
         repeat_kind = {
             TokenKind.REPEAT_CONSEC: "consecutive",
             TokenKind.REPEAT_GOTO: "goto",
@@ -347,21 +371,46 @@ class SequenceParser:
         num_tk = self._scanner.peek()
         if num_tk.kind == TokenKind.NUMBER:
             self._scanner.advance()
-            min_c = int(num_tk.text)
+            try:
+                min_c = int(num_tk.text)
+            except ValueError:
+                self._diag.error("SVA-E004", f"invalid repeat min: {num_tk.text}")
+                min_c = 0
             max_c = min_c
+        elif op_tk.kind == TokenKind.REPEAT_CONSEC and num_tk.kind == TokenKind.RBRACKET:
+            # SVA shorthand: expr[*] == expr[*0:$]
+            min_c = 0
+            max_c = 0
+            unbounded = True
+        else:
+            self._diag.error("SVA-E004", f"expected repeat count after {op_tk.text}, got {num_tk.kind.value}")
 
         if self._scanner.peek().kind == TokenKind.COLON:
             self._scanner.advance()
             max_tk = self._scanner.peek()
             if max_tk.kind == TokenKind.NUMBER:
                 self._scanner.advance()
-                max_c = int(max_tk.text)
+                try:
+                    max_c = int(max_tk.text)
+                except ValueError:
+                    self._diag.error("SVA-E004", f"invalid repeat max: {max_tk.text}")
+                    max_c = min_c
             elif max_tk.kind == TokenKind.DOLLAR or max_tk.text == "$":
                 self._scanner.advance()
                 unbounded = True
+            else:
+                self._diag.error("SVA-E004", f"expected number or $ after repeat colon, got {max_tk.kind.value}")
 
-        self._scanner.expect(TokenKind.RBRACKET)
-        raw = f"{_node_raw(child)}{op_tk.text}{min_c}{':' + ('$' if unbounded else str(max_c)) if max_c != min_c or unbounded else ''}]"
+        if not unbounded and max_c < min_c:
+            self._diag.error("SVA-E004", f"repeat maximum ({max_c}) must be >= minimum ({min_c})")
+            max_c = min_c
+
+        if self._scanner.try_advance(TokenKind.RBRACKET) is None:
+            self._diag.error("SVA-E004", "expected ']' to close repeat operator")
+        if op_tk.kind == TokenKind.REPEAT_CONSEC and min_c == 0 and unbounded:
+            raw = f"{_node_raw(child)}[*]"
+        else:
+            raw = f"{_node_raw(child)}{op_tk.text}{min_c}{':' + ('$' if unbounded else str(max_c)) if max_c != min_c or unbounded else ''}]"
         return SeqNode.repeat(child, repeat_kind, min_c, max_c, unbounded, raw=raw)
 
     def _parse_expr_node(self) -> SeqNode | None:

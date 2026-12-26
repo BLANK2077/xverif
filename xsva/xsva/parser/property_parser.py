@@ -133,7 +133,7 @@ class PropertyParser:
         )
 
     def parse_assertion_statement(self, optional_label: str = "") -> SurfaceIR | None:
-        """解析 assert/assume/cover property (...) 语句。"""
+        """解析 assert/assume/cover property (...) 语句；跳过 immediate assertion。"""
         kw_tk = self._scanner.advance()
         if kw_tk.kind == TokenKind.KW_ASSERT:
             kind = AssertionKind.ASSERT
@@ -146,16 +146,20 @@ class PropertyParser:
         label = optional_label
         tk = self._scanner.peek()
         if not label and tk.kind == TokenKind.IDENT:
-            # look ahead for :
-            saved = self._scanner.peek()
-            self._scanner.advance()
-            next_tk = self._scanner.peek()
-            if next_tk.kind == TokenKind.COLON:
-                label = saved.text
+            saved = (self._scanner._pos, self._scanner._line, self._scanner._col)
+            cand = self._scanner.advance()
+            if self._scanner.peek().kind == TokenKind.COLON:
+                label = cand.text
                 self._scanner.advance()  # :
-            # else it's not a label — we already consumed it, just proceed
+            else:
+                self._scanner._pos, self._scanner._line, self._scanner._col = saved
 
-        self._scanner.expect(TokenKind.KW_PROPERTY)
+        if self._scanner.peek().kind != TokenKind.KW_PROPERTY:
+            # Immediate / deferred assertion (e.g. assert (cond); or assert final (cond);)
+            self._skip_statement()
+            return None
+
+        self._scanner.advance()  # property
 
         # ( ... ) — inline property or named reference
         self._scanner.expect(TokenKind.LPAREN)
@@ -165,16 +169,17 @@ class PropertyParser:
         consequent_tokens: list = []
         saw_impl = False
         impl_kind = ""
+        clock_info = ClockIR()
+        disable_expr = ""
 
         tk = self._scanner.peek()
         if tk.kind == TokenKind.IDENT:
             # Could be a named property reference or inline
-            # Look ahead
+            saved = (self._scanner._pos, self._scanner._line, self._scanner._col)
             name_tk = self._scanner.advance()
-            name = name_tk.text
-            next_tk = self._scanner.peek()
-            if next_tk.kind == TokenKind.RPAREN:
+            if self._scanner.peek().kind == TokenKind.RPAREN:
                 # Named reference: assert property (p_name);
+                name = name_tk.text
                 self._scanner.advance()  # )
                 self._scanner.try_advance(TokenKind.SEMICOLON)
                 return SurfaceIR(
@@ -186,12 +191,12 @@ class PropertyParser:
                     is_inline_property=True,
                     raw_text=f"{kind.value} property ({name})",
                 )
-            # else inline property — fall through
-            antecedent_tokens.append(name_tk)
-            name = ""
+            # else inline property — restore so clock/disable or expr parsing handles it cleanly
+            self._scanner._pos, self._scanner._line, self._scanner._col = saved
 
-        # Parse inline property: look for implication
-        # Collect tokens before )
+        clock_info, disable_expr = self._parse_optional_clock_disable()
+
+        # Parse inline property: look for top-level implication before matching )
         paren_depth = 1
         while paren_depth > 0:
             tk = self._scanner.peek()
@@ -204,12 +209,12 @@ class PropertyParser:
                 if paren_depth == 0:
                     self._scanner.advance()
                     break
-            if tk.kind == TokenKind.IMPL_OVERLAPPED:
+            if paren_depth == 1 and tk.kind == TokenKind.IMPL_OVERLAPPED and not saw_impl:
                 saw_impl = True
                 impl_kind = "|->"
                 self._scanner.advance()  # consume but don't add to either side
                 continue
-            elif tk.kind == TokenKind.IMPL_NONOVERLAPPED:
+            elif paren_depth == 1 and tk.kind == TokenKind.IMPL_NONOVERLAPPED and not saw_impl:
                 saw_impl = True
                 impl_kind = "|=>"
                 self._scanner.advance()  # consume but don't add to either side
@@ -229,13 +234,76 @@ class PropertyParser:
             name=name if name else f"__inline_{label}" if label else "__inline__",
             label=label,
             kind=kind.value,
-            raw_text=f"{antecedent_raw} {impl_kind} {consequent_raw}".strip(),
+            raw_text=antecedent_raw if not saw_impl else f"{antecedent_raw} {impl_kind} {consequent_raw}",
+            clock=clock_info,
+            disable_expr=disable_expr,
             antecedent_raw=antecedent_raw,
             implication=impl_kind,
             consequent_raw=consequent_raw,
             is_named_property=False,
             is_inline_property=True,
         )
+
+    def _skip_balanced_parens(self) -> None:
+        if self._scanner.peek().kind != TokenKind.LPAREN:
+            return
+        self._scanner.advance()
+        depth = 1
+        while depth > 0:
+            tk = self._scanner.peek()
+            if tk.kind == TokenKind.EOF:
+                break
+            self._scanner.advance()
+            if tk.kind == TokenKind.LPAREN:
+                depth += 1
+            elif tk.kind == TokenKind.RPAREN:
+                depth -= 1
+
+    def _skip_statement(self) -> None:
+        paren_depth = 0
+        while True:
+            tk = self._scanner.peek()
+            if tk.kind == TokenKind.EOF:
+                break
+            self._scanner.advance()
+            if tk.kind == TokenKind.LPAREN:
+                paren_depth += 1
+            elif tk.kind == TokenKind.RPAREN and paren_depth > 0:
+                paren_depth -= 1
+            elif tk.kind == TokenKind.SEMICOLON and paren_depth == 0:
+                break
+
+    def _list_assertion(self, kind: str, label: str, results: list[dict]) -> None:
+        if self._scanner.peek().kind != TokenKind.KW_PROPERTY:
+            self._skip_statement()
+            return
+        self._scanner.advance()  # property
+        if self._scanner.peek().kind != TokenKind.LPAREN:
+            self._skip_statement()
+            return
+        self._scanner.advance()  # (
+        skt = self._scanner.peek()
+        if skt.kind == TokenKind.IDENT:
+            self._scanner.advance()
+            if self._scanner.peek().kind == TokenKind.RPAREN:
+                self._scanner.advance()
+                results.append({"type": kind, "name": skt.text, "label": label})
+                self._scanner.try_advance(TokenKind.SEMICOLON)
+                return
+        # Inline concurrent assertion
+        depth = 1
+        while depth > 0:
+            tk = self._scanner.peek()
+            if tk.kind == TokenKind.EOF:
+                break
+            self._scanner.advance()
+            if tk.kind == TokenKind.LPAREN:
+                depth += 1
+            elif tk.kind == TokenKind.RPAREN:
+                depth -= 1
+        self._scanner.try_advance(TokenKind.SEMICOLON)
+        inline_name = f"__inline_{label}" if label else "__inline__"
+        results.append({"type": kind, "name": inline_name, "label": label})
 
     def list_properties(self) -> list[dict]:
         """列出文件中所有 property/assertion（用于 xsva list 命令）。"""
@@ -252,32 +320,22 @@ class PropertyParser:
                 if name_tk.kind == TokenKind.IDENT:
                     self._scanner.advance()
                     results.append({"type": "property", "name": name_tk.text})
+                    if self._scanner.peek().kind == TokenKind.LPAREN:
+                        self._skip_balanced_parens()
             elif tk.kind in (TokenKind.KW_ASSERT, TokenKind.KW_ASSUME, TokenKind.KW_COVER):
                 kind = tk.kind.value
                 self._scanner.advance()
-                # check for label
                 label = ""
                 next_tk = self._scanner.peek()
                 if next_tk.kind == TokenKind.IDENT:
+                    saved = (self._scanner._pos, self._scanner._line, self._scanner._col)
                     self._scanner.advance()
-                    colon_tk = self._scanner.peek()
-                    if colon_tk.kind == TokenKind.COLON:
+                    if self._scanner.peek().kind == TokenKind.COLON:
                         label = next_tk.text
                         self._scanner.advance()
-                # skip to )
-                self._scanner.advance()  # property
-                self._scanner.advance()  # (
-                skt = self._scanner.peek()
-                if skt.kind == TokenKind.IDENT:
-                    self._scanner.advance()
-                    name = skt.text
-                    rt = self._scanner.peek()
-                    if rt.kind == TokenKind.RPAREN:
-                        results.append({"type": kind, "name": name, "label": label})
-                # skip rest
-                while self._scanner.peek().kind not in (TokenKind.SEMICOLON, TokenKind.EOF):
-                    self._scanner.advance()
-                self._scanner.try_advance(TokenKind.SEMICOLON)
+                    else:
+                        self._scanner._pos, self._scanner._line, self._scanner._col = saved
+                self._list_assertion(kind, label, results)
             elif tk.kind == TokenKind.IDENT:
                 saved = (self._scanner._pos, self._scanner._line, self._scanner._col)
                 label_tk = self._scanner.advance()
@@ -285,21 +343,8 @@ class PropertyParser:
                     self._scanner.advance()
                     if self._scanner.peek().kind in (TokenKind.KW_ASSERT, TokenKind.KW_ASSUME, TokenKind.KW_COVER):
                         kind_tk = self._scanner.advance()
-                        kind = kind_tk.kind.value
-                        label = label_tk.text
-                        if self._scanner.peek().kind == TokenKind.KW_PROPERTY:
-                            self._scanner.advance()
-                            self._scanner.try_advance(TokenKind.LPAREN)
-                            skt = self._scanner.peek()
-                            if skt.kind == TokenKind.IDENT:
-                                self._scanner.advance()
-                                name = skt.text
-                                if self._scanner.peek().kind == TokenKind.RPAREN:
-                                    results.append({"type": kind, "name": name, "label": label})
-                            while self._scanner.peek().kind not in (TokenKind.SEMICOLON, TokenKind.EOF):
-                                self._scanner.advance()
-                            self._scanner.try_advance(TokenKind.SEMICOLON)
-                            continue
+                        self._list_assertion(kind_tk.kind.value, label_tk.text, results)
+                        continue
                 self._scanner._pos, self._scanner._line, self._scanner._col = saved
                 self._scanner.advance()
             else:
@@ -327,14 +372,25 @@ class PropertyParser:
             if tk.kind == TokenKind.KW_PROPERTY:
                 if prev_kind not in (TokenKind.KW_ASSERT, TokenKind.KW_ASSUME, TokenKind.KW_COVER):
                     stats["property_blocks"] = stats.get("property_blocks", 0) + 1
+                    prev_kind = self._scanner.advance().kind
+                    if self._scanner.peek().kind == TokenKind.IDENT:
+                        prev_kind = self._scanner.advance().kind
+                    if self._scanner.peek().kind == TokenKind.LPAREN:
+                        self._skip_balanced_parens()
+                        prev_kind = TokenKind.RPAREN
+                    continue
             elif tk.kind in (TokenKind.KW_ASSERT, TokenKind.KW_ASSUME, TokenKind.KW_COVER):
-                stats["inline_assertions"] = stats.get("inline_assertions", 0) + 1
+                prev_kind = self._scanner.advance().kind
+                if self._scanner.peek().kind == TokenKind.KW_PROPERTY:
+                    stats["inline_assertions"] = stats.get("inline_assertions", 0) + 1
+                continue
 
             # Count operators
             op_name = tk.kind.value
             if tk.kind in (TokenKind.IMPL_OVERLAPPED, TokenKind.IMPL_NONOVERLAPPED,
                            TokenKind.HASH_HASH, TokenKind.REPEAT_CONSEC,
                            TokenKind.REPEAT_NONCONSEC, TokenKind.REPEAT_GOTO,
+                           TokenKind.REPEAT_PLUS,
                            TokenKind.KW_FIRST_MATCH, TokenKind.KW_THROUGHOUT,
                            TokenKind.KW_INTERSECT, TokenKind.KW_WITHIN,
                            TokenKind.SYS_PAST, TokenKind.SYS_ROSE, TokenKind.SYS_FELL,
@@ -418,15 +474,49 @@ class PropertyParser:
                     break
                 decl_tokens.append(tk)
 
-            ident_tokens = [tk for tk in decl_tokens if tk.kind == TokenKind.IDENT]
-            if len(ident_tokens) < 2:
+            # Split comma-separated declarators (e.g. `logic [7:0] a = 0, b = 1;`)
+            chunks: list[list] = [[]]
+            p_depth = b_depth = c_depth = 0
+            for tk in decl_tokens:
+                if tk.kind == TokenKind.LPAREN:
+                    p_depth += 1
+                elif tk.kind == TokenKind.RPAREN and p_depth > 0:
+                    p_depth -= 1
+                elif tk.kind == TokenKind.LBRACKET:
+                    b_depth += 1
+                elif tk.kind == TokenKind.RBRACKET and b_depth > 0:
+                    b_depth -= 1
+                elif tk.kind == TokenKind.LBRACE:
+                    c_depth += 1
+                elif tk.kind == TokenKind.RBRACE and c_depth > 0:
+                    c_depth -= 1
+                if tk.kind == TokenKind.COMMA and p_depth == 0 and b_depth == 0 and c_depth == 0:
+                    chunks.append([])
+                else:
+                    chunks[-1].append(tk)
+
+            def _before_eq(tokens: list) -> list:
+                out = []
+                for item in tokens:
+                    if item.kind == TokenKind.EQ:
+                        break
+                    out.append(item)
+                return out
+
+            first_head = _before_eq(chunks[0])
+            ident_positions = [i for i, tk in enumerate(first_head) if tk.kind == TokenKind.IDENT]
+            if len(ident_positions) < 2:
                 continue
 
-            name = ident_tokens[-1].text
-            name_idx = max(i for i, tk in enumerate(decl_tokens)
-                           if tk.kind == TokenKind.IDENT and tk.text == name)
-            var_type = self._reconstruct_raw(decl_tokens[:name_idx]).strip()
-            local_vars.append(LocalVarIR(name=name, var_type=var_type))
+            name_idx = ident_positions[-1]
+            var_type = self._reconstruct_raw(first_head[:name_idx]).strip()
+            local_vars.append(LocalVarIR(name=first_head[name_idx].text, var_type=var_type))
+
+            for extra_chunk in chunks[1:]:
+                extra_head = _before_eq(extra_chunk)
+                extra_idents = [tk for tk in extra_head if tk.kind == TokenKind.IDENT]
+                if extra_idents:
+                    local_vars.append(LocalVarIR(name=extra_idents[0].text, var_type=var_type))
 
         return local_vars
 
