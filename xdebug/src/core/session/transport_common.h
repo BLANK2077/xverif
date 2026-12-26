@@ -19,6 +19,9 @@
 namespace xdebug_core {
 
 constexpr std::size_t kMaxSessionJsonBytes = 64U * 1024U * 1024U;
+// TCP 认证令牌仅通过子进程私有环境传递，禁止出现在命令行 argv 中。
+constexpr const char* kTransportAuthTokenEnv =
+    "XDEBUG_ENGINE_TRANSPORT_AUTH_TOKEN";
 
 enum class TransportIoStatus {
     Ok,

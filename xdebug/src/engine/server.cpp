@@ -742,6 +742,14 @@ int server_main(int argc, char** argv) {
 
     int arg_idx = 1;
 
+    // TCP 认证令牌由 session_manager 通过子进程环境传入；读取后立即覆写并移除，
+    // 避免泄露到日志、子进程或 /proc 环境快照。
+    if (char* env_auth_token = std::getenv(xdebug_core::kTransportAuthTokenEnv)) {
+        g_auth_token = env_auth_token;
+        std::memset(env_auth_token, 0, g_auth_token.size());
+        (void)unsetenv(xdebug_core::kTransportAuthTokenEnv);
+    }
+
     // Parse session ID
     g_session_id = argv[arg_idx];
     if (g_session_id.empty()) {
@@ -810,7 +818,6 @@ int server_main(int argc, char** argv) {
         else if (opt == "--bind" && arg_idx < argc) g_bind_host = argv[arg_idx++];
         else if (opt == "--host" && arg_idx < argc) g_host = argv[arg_idx++];
         else if (opt == "--port" && arg_idx < argc) g_port = atoi(argv[arg_idx++]);
-        else if (opt == "--auth" && arg_idx < argc) g_auth_token = argv[arg_idx++];
         else if ((opt == "-fsdb" || opt == "-ssf") && arg_idx < argc) fsdb_arg = argv[arg_idx++];
         else design_args.push_back(opt);
     }
@@ -822,6 +829,12 @@ int server_main(int argc, char** argv) {
     }
 
     if (g_transport == "tcp") {
+        if (g_auth_token.empty()) {
+            fprintf(stderr, "TCP transport requires an inherited authentication token\n");
+            xdebug_core::log_lifecycle_event("engine", g_session_id, "server.invalid_config", false,
+                                             {{"message", "missing tcp authentication token"}});
+            return 1;
+        }
         if (g_bind_host.empty()) g_bind_host = "127.0.0.1";
         if (g_host.empty())
             g_host = (g_bind_host == "0.0.0.0" || g_bind_host == "::") ? current_host_name() : g_bind_host;

@@ -10,6 +10,7 @@
 #include "session/session_timeout.h"
 #include "session/session_types.h"
 #include "transport/file_exchange.h"
+#include "session/transport_common.h"
 
 #include <cstdio>
 #include <cstring>
@@ -203,12 +204,32 @@ pid_t SessionManager::spawn_server(const std::string& session_id, const std::vec
     arg_storage.push_back(endpoint.host);
     arg_storage.push_back("--port");
     arg_storage.push_back(std::to_string(endpoint.port));
-    arg_storage.push_back("--auth");
-    arg_storage.push_back(endpoint.auth_token);
     for (const auto& arg : arg_storage) {
         argv.push_back(const_cast<char*>(arg.c_str()));
     }
     argv.push_back(nullptr);
+
+    // TCP 认证令牌不能进入 argv（/proc/<pid>/cmdline 对同节点其他用户可读）。
+    // 仅将其放入本次 execve 的子进程环境，server 启动时立即擦除并 unsetenv。
+    std::vector<std::string> env_storage;
+    const std::string auth_env_prefix =
+        std::string(xdebug_core::kTransportAuthTokenEnv) + "=";
+    for (char** entry = ::environ; entry != nullptr && *entry != nullptr; ++entry) {
+        if (std::strncmp(*entry, auth_env_prefix.c_str(),
+                         auth_env_prefix.size()) == 0) {
+            continue;
+        }
+        env_storage.emplace_back(*entry);
+    }
+    if (!endpoint.auth_token.empty()) {
+        env_storage.emplace_back(auth_env_prefix + endpoint.auth_token);
+    }
+    std::vector<char*> envp;
+    envp.reserve(env_storage.size() + 1);
+    for (auto& entry : env_storage) {
+        envp.push_back(const_cast<char*>(entry.c_str()));
+    }
+    envp.push_back(nullptr);
 
     pid_t pid = fork();
     if (pid < 0) {
@@ -231,8 +252,8 @@ pid_t SessionManager::spawn_server(const std::string& session_id, const std::vec
         for (int i = 3; i < max_fd; ++i) close(i);
 
         // Child process - exec server
-        execv(self_path, argv.data());
-        perror("execv");
+        execve(self_path, argv.data(), envp.data());
+        perror("execve");
         _exit(1);
     }
 

@@ -2603,6 +2603,22 @@ def test_internal_helper_fast_path_preserves_server_full_validation() -> None:
     assert "validate_internal_request_for_helper" not in server
 
 
+def test_tcp_transport_auth_token_uses_private_child_environment() -> None:
+    manager = (
+        XDEBUG / "src" / "engine" / "session" / "session_manager.cpp"
+    ).read_text(encoding="utf-8")
+    server = (
+        XDEBUG / "src" / "engine" / "server.cpp"
+    ).read_text(encoding="utf-8")
+    assert "arg_storage.push_back(\"--auth\")" not in manager
+    assert "kTransportAuthTokenEnv" in manager
+    assert "execve(self_path, argv.data(), envp.data())" in manager
+    assert "kTransportAuthTokenEnv" in server
+    assert '"--auth"' not in server
+    assert "std::memset(env_auth_token, 0, g_auth_token.size())" in server
+    assert "unsetenv(xdebug_core::kTransportAuthTokenEnv)" in server
+
+
 def test_internal_request_schema_closes_payload_routing_and_observability() -> None:
     schema = json.loads(
         (
