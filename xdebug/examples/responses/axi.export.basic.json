@@ -12,8 +12,6 @@
     "read_count": 12,
     "total_count": 24,
     "returned_count": 24,
-    "row_count": 24,
-    "format": "tsv",
     "status": "written",
     "sample_count": 200,
     "full_scan_count": 1,

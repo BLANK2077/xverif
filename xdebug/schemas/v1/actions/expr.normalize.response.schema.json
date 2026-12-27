@@ -1266,9 +1266,6 @@
             "lhs": {
               "$ref": "#/$defs/nonSamplingNpiExprAst"
             },
-            "rhs": {
-              "$ref": "#/$defs/nonSamplingNpiExprAst"
-            },
             "source": {
               "type": "string"
             },
@@ -1292,13 +1289,6 @@
             "npi_type": {
               "type": "integer",
               "minimum": 0
-            },
-            "rhs_signals": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              }
             }
           },
           "additionalProperties": false,
@@ -1307,7 +1297,6 @@
             "lhs",
             "location",
             "npi_type",
-            "rhs",
             "source"
           ]
         },

@@ -83,13 +83,15 @@ struct XPoint {
     bool at_fsdb_start = false;
 };
 
-Json point_json(const XPoint& point, const char* time_field) {
-    return {
+Json point_json(const XPoint& point, const char* time_field,
+                bool include_x_mask = true) {
+    Json out = {
         {"signal", point.signal},
         {time_field, point.time},
-        {"value", xdebug_core::logic_value_json(point.value)},
-        {"x_mask", x_mask_from_bits(point.value.bits)}
+        {"value", xdebug_core::logic_value_json(point.value)}
     };
+    if (include_x_mask) out["x_mask"] = x_mask_from_bits(point.value.bits);
+    return out;
 }
 
 bool has_dynamic_bracket_index(const std::string& text) {
@@ -441,7 +443,7 @@ Json chain_json(const ChainState& chain) {
         {"status", chain.status},
         {"termination_detail", chain.termination_detail},
         {"complete", chain.complete},
-        {"current", point_json(chain.current, "x_onset_time")},
+        {"current", point_json(chain.current, "x_onset_time", false)},
         {"hops", chain.hops}
     };
     if (!chain.origin.is_null()) out["origin"] = chain.origin;
@@ -656,21 +658,16 @@ public:
                 {"active_time", dependency_result.active_time},
                 {"value", xdebug_core::logic_value_json(
                     chain.current.value)},
-                {"x_mask", x_mask_from_bits(chain.current.value.bits)},
                 {"relation", chain.relation},
                 {"file", dependency_result.file},
-                {"line", dependency_result.line},
-                {"signal_path", Json::array({chain.current.signal})}
+                {"line", dependency_result.line}
             };
             chain.hops.push_back(hop);
             processed_nodes++;
 
             if (dependency_result.force) {
-                chain.origin = {{"signal", chain.current.signal},
-                                {"x_onset_time", chain.current.time},
-                                {"kind", "force"}, {"reason", "force_x"},
-                                {"evidence_status", "proven"},
-                                {"file", dependency_result.file}, {"line", dependency_result.line}};
+                chain.origin = {{"kind", "force"}, {"reason", "force_x"},
+                                {"evidence_status", "proven"}};
                 stop_chain(chain, "origin_found", "force_x", true);
                 chains[index] = chain;
                 continue;
@@ -765,11 +762,8 @@ public:
                     kind = dependency_result.driver_kind.empty()
                         ? "unknown" : dependency_result.driver_kind;
                 }
-                chain.origin = {{"signal", chain.current.signal},
-                                {"x_onset_time", chain.current.time},
-                                {"kind", kind}, {"reason", detail},
-                                {"evidence_status", evidence},
-                                {"file", dependency_result.file}, {"line", dependency_result.line}};
+                chain.origin = {{"kind", kind}, {"reason", detail},
+                                {"evidence_status", evidence}};
                 stop_chain(chain,
                            detail == "x_not_observable_upstream" ? detail : "origin_found",
                            detail, true);

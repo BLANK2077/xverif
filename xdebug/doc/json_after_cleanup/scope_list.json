@@ -27,8 +27,6 @@
       "path": "top",
       "level": 1,
       "kind": "all",
-      "include_patterns": [],
-      "exclude_patterns": [],
       "visited_count": 5,
       "scanned_row_count": 5,
       "returned_module_count": 1,
@@ -54,12 +52,6 @@
           "module_name": "worker"
         }
       ],
-      "interfaces": [],
-      "interface_arrays": [],
-      "gen_scopes": [],
-      "internal_scopes": [],
-      "modports": [],
-      "mpports": [],
       "ports": [
         {
           "name": "u0.bus",

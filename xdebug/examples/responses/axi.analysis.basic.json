@@ -63,10 +63,6 @@
         "p95": "40ns",
         "p99": "40ns"
       },
-      "definitions": {
-        "read": "AR handshake to RLAST handshake",
-        "write": "AW handshake to B handshake"
-      },
       "write_phase_order_counts": {
         "aw_before_w": 1,
         "same_cycle": 0,
@@ -78,9 +74,7 @@
       "direction": "write",
       "latency": "40ns",
       "phase_order": "w_before_aw",
-      "response_dependency_violation": false,
       "address": {
-        "channel": "aw",
         "handshake_time": "100ns",
         "addr": "32'h000000f0",
         "id": "4'h1",
@@ -89,14 +83,11 @@
         "burst": "2'h1"
       },
       "data": {
-        "channel": "w",
         "first_handshake_time": "90ns",
         "last_handshake_time": "110ns",
-        "beat_count": 1,
-        "expected_beat_count": 1
+        "beat_count": 1
       },
       "response": {
-        "channel": "b",
         "handshake_time": "140ns",
         "resp": "2'h0"
       },

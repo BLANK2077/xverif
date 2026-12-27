@@ -28,10 +28,16 @@ nlohmann::ordered_json ahb_transaction_json(npiFsdbFileHandle fsdb,
     if (transaction.has_size) {
         out["size"] = rendered_value(transaction.size, transaction.size_width);
     }
-    out["beat_index"] = transaction.beat_index;
-    out["burst_length"] = transaction.burst_length;
-    out["wait_cycles"] = transaction.wait_cycles;
-    out["has_error"] = transaction.has_error;
+    if (transaction.burst_length > 1 || transaction.beat_index > 0) {
+        out["beat_index"] = transaction.beat_index;
+        out["burst_length"] = transaction.burst_length;
+    }
+    if (transaction.wait_cycles > 0) {
+        out["wait_cycles"] = transaction.wait_cycles;
+    }
+    if (transaction.has_error) {
+        out["has_error"] = true;
+    }
     if (transaction.has_prot) {
         out["prot"] = rendered_value(transaction.prot, transaction.prot_width);
     }
@@ -39,8 +45,10 @@ nlohmann::ordered_json ahb_transaction_json(npiFsdbFileHandle fsdb,
         out["nonsec"] =
             rendered_value(transaction.nonsec, transaction.nonsec_width);
     }
-    out["security"] = security_state_text(security_from_lsb(
-        transaction.nonsec, transaction.has_nonsec));
+    const auto sec = security_from_lsb(transaction.nonsec, transaction.has_nonsec);
+    if (sec != SecurityState::Unknown) {
+        out["security"] = security_state_text(sec);
+    }
     return out;
 }
 

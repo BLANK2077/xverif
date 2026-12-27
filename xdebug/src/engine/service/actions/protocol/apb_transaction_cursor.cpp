@@ -109,8 +109,8 @@ public:
             tj["data"] = xdebug_core::render_logic_value(
                 xdebug_core::logic_value_from_fsdb_raw(
                     txn->data, 'h', txn->data_width));
-            tj["is_write"] = txn->is_write;
-            tj["has_error"] = txn->has_error;
+            tj["direction"] = txn->is_write ? "write" : "read";
+            if (txn->has_error) tj["has_error"] = true;
             xdebug_waveform::append_apb_attribute_json(
                 tj, xdebug_waveform::g_fsdb_file, *txn);
             out["transaction"] = tj;

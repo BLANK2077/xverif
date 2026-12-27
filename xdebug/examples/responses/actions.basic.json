@@ -12,15 +12,6 @@
     "actions": [
       "schema"
     ],
-    "modes": {
-      "design": [],
-      "waveform": [],
-      "combined": [],
-      "builtin": [
-        "schema"
-      ],
-      "session": []
-    },
     "filters": {
       "keyword": "schema"
     }

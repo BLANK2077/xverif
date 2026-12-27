@@ -79,7 +79,6 @@ bool parse_config(
             return false;
         }
         std::set<std::string> signals;
-        Json signal_validation = Json::array();
         for (size_t signal_index = 0;
              signal_index < item["signals"].size();
              ++signal_index) {
@@ -126,14 +125,11 @@ bool parse_config(
                 }
             }
             list.signals.push_back(signal);
-            signal_validation.push_back(
-                {{"signal", signal}, {"status", "ok"}});
         }
         lists.push_back(list);
         validation.push_back(
             {{"name", list.name},
-             {"status", "ok"},
-             {"signals", signal_validation}});
+             {"signals", list.signals}});
     }
     return true;
 }
@@ -185,14 +181,11 @@ public:
                 lists,
                 mode);
         if (!stored.ok()) return make_config_store_error(stored);
-        Json names = Json::array();
-        for (const auto& list : lists) names.push_back(list.name);
         Json out;
         out["summary"] = {
             {"loaded", static_cast<int>(lists.size())},
             {"mode", mode}
         };
-        out["lists"] = names;
         out["validation"] = validation;
         return out;
     }

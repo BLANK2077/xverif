@@ -151,7 +151,9 @@ def test_scope_list_design_preserves_generate_interface_array_and_modport_relati
     assert "response_truncated" not in summary
     assert "truncation_scopes" not in summary
     for group in GROUPS:
-        assert isinstance(response["data"][group], list)
+        if group in response["data"]:
+            assert isinstance(response["data"][group], list)
+            assert response["data"][group]
 
     interfaces = _by_path(response, "interfaces")
     assert set(interfaces) == {
@@ -251,7 +253,7 @@ def test_scope_list_design_kind_filters_are_effective(
     assert set(_by_path(response, group)) == expected_paths
     assert response["summary"]["returned_count"] == len(expected_paths)
     assert all(
-        not response["data"][other]
+        other not in response["data"]
         for other in GROUPS
         if other != group
     )

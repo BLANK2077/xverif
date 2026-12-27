@@ -3014,7 +3014,8 @@ def test_gap_payload_keeps_only_uncovered_leaf_bins(tmp_path):
     ]
     payload = build_gap_payload("functional", str(tmp_path / "x.vdb"), rows)
     assert payload["gap_count"] == 1
-    assert payload["gaps"][0]["name"] == "b1"
+    assert payload["gaps"][0]["bin"] == "b1"
+    assert "name" not in payload["gaps"][0]
     assert payload["source_files"] == ["a.sv"]
 
     report = tmp_path / "urg.txt"

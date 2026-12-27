@@ -51,12 +51,12 @@ Json apb_txn_to_json(const xdebug_waveform::ApbTransaction* txn, bool include_ty
     Json j;
     if (!txn) return j;
     j["time"] = format_time(txn->time);
-    if (include_type) j["type"] = txn->is_write ? "WR" : "RD";
+    if (include_type) j["direction"] = txn->is_write ? "write" : "read";
     j["addr"] = xdebug_core::render_logic_value(
         xdebug_core::logic_value_from_fsdb_raw(txn->addr, 'h', txn->addr_width));
     j["data"] = xdebug_core::render_logic_value(
         xdebug_core::logic_value_from_fsdb_raw(txn->data, 'h', txn->data_width));
-    j["has_error"] = txn->has_error;
+    if (txn->has_error) j["has_error"] = true;
     xdebug_waveform::append_apb_attribute_json(j, g_fsdb_file, *txn);
     return j;
 }
@@ -66,7 +66,7 @@ Json ahb_txn_to_json(const xdebug_waveform::AhbTransfer* txn, bool include_type)
     if (!txn) return j;
     j["time"] = format_time(txn->time);
     j["addr_time"] = format_time(txn->addr_time);
-    if (include_type) j["type"] = txn->is_write ? "WR" : "RD";
+    if (include_type) j["direction"] = txn->is_write ? "write" : "read";
     j["addr"] = xdebug_core::render_logic_value(
         xdebug_core::logic_value_from_fsdb_raw(txn->addr, 'h', txn->addr_width));
     j["data"] = xdebug_core::render_logic_value(
@@ -79,10 +79,12 @@ Json ahb_txn_to_json(const xdebug_waveform::AhbTransfer* txn, bool include_type)
         j["size"] = xdebug_core::render_logic_value(
             xdebug_core::logic_value_from_fsdb_raw(txn->size, 'h', txn->size_width));
     }
-    j["beat_index"] = txn->beat_index;
-    j["burst_length"] = txn->burst_length;
-    j["wait_cycles"] = txn->wait_cycles;
-    j["has_error"] = txn->has_error;
+    if (txn->burst_length > 1 || txn->beat_index > 0) {
+        j["beat_index"] = txn->beat_index;
+        j["burst_length"] = txn->burst_length;
+    }
+    if (txn->wait_cycles > 0) j["wait_cycles"] = txn->wait_cycles;
+    if (txn->has_error) j["has_error"] = true;
     if (txn->has_prot)
         j["prot"] = xdebug_core::render_logic_value(
             xdebug_core::logic_value_from_fsdb_raw(txn->prot, 'h',
@@ -91,8 +93,10 @@ Json ahb_txn_to_json(const xdebug_waveform::AhbTransfer* txn, bool include_type)
         j["nonsec"] = xdebug_core::render_logic_value(
             xdebug_core::logic_value_from_fsdb_raw(txn->nonsec, 'h',
                                                    txn->nonsec_width));
-    j["security"] = xdebug_waveform::security_state_text(
-        xdebug_waveform::security_from_lsb(txn->nonsec, txn->has_nonsec));
+    const auto sec = xdebug_waveform::security_from_lsb(txn->nonsec, txn->has_nonsec);
+    if (sec != xdebug_waveform::SecurityState::Unknown) {
+        j["security"] = xdebug_waveform::security_state_text(sec);
+    }
     return j;
 }
 

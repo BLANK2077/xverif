@@ -35,9 +35,7 @@
         "direction": "write",
         "latency": "40ns",
         "phase_order": "aw_before_w",
-        "response_dependency_violation": false,
         "address": {
-          "channel": "aw",
           "handshake_time": "100ns",
           "addr": "32'h000000f0",
           "id": "4'h1",
@@ -46,7 +44,6 @@
           "burst": "2'h1"
         },
         "response": {
-          "channel": "b",
           "handshake_time": "140ns",
           "resp": "2'h0"
         },

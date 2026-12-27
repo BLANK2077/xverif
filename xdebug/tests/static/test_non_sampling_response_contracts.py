@@ -719,10 +719,12 @@ def test_apb_export_preview_and_written_shapes_are_strictly_correlated() -> None
             "direction": "write",
             "addr": "0x1000",
             "data": "0x12",
-            "has_error": False,
         }
     ]
     _assert_pair_valid("apb.export", preview_summary, preview_data)
+    preview_data["preview"][0]["has_error"] = False
+    _assert_pair_invalid("apb.export", preview_summary, preview_data)
+    preview_data["preview"][0].pop("has_error")
     preview_summary["artifact_bytes"] = 1
     _assert_pair_invalid("apb.export", preview_summary, preview_data)
 

@@ -147,7 +147,6 @@ public:
             {"matched_write_count", result.write_count},
             {"matched_read_count", result.read_count},
             {"unresolved_filter_count", result.unresolved_filter_count},
-            {"preview_row_count", preview_count},
             {"sample_count", result.sample_count},
             {"full_scan_count", result.full_scan_count},
             {"requested_range",
@@ -156,6 +155,7 @@ public:
             {"scanned_range",
              {{"begin", xdebug_core::format_time(g_fsdb_file, result.scan_begin)},
               {"end", xdebug_core::format_time(g_fsdb_file, result.scan_end)}}}};
+        if (output_path.empty()) summary["preview_row_count"] = preview_count;
         if (!result.value_width_complete || !result.width_diagnostics.empty()) {
             summary["value_width_complete"] = false;
             summary["width_diagnostics"] = result.width_diagnostics;

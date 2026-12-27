@@ -531,10 +531,9 @@ int main() {
     apb_list_response["data"]["transactions"] = Json::array({
         {
             {"time", "105ns"},
+            {"direction", "read"},
             {"addr", "32'h00001020"},
             {"data", "32'h00000012"},
-            {"is_write", false},
-            {"has_error", false},
         },
     });
 

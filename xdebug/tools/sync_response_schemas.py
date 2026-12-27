@@ -606,11 +606,9 @@ def scope_roots_data_schema() -> dict[str, Any]:
     return closed(
         {
             "roots": array(scope_merged_root_schema()),
-            "wave_roots": array(scope_wave_root_schema()),
-            "design_roots": array(scope_design_root_schema()),
             "limitations": array({"type": "string"}),
         },
-        ("roots", "wave_roots", "design_roots"),
+        ("roots",),
     )
 
 
@@ -2640,13 +2638,6 @@ def actions_summary_schema() -> dict[str, Any]:
 
 
 def actions_data_schema() -> dict[str, Any]:
-    modes = closed(
-        {
-            category: array({"type": "string"})
-            for category in ("design", "waveform", "combined", "builtin", "session")
-        },
-        ("design", "waveform", "combined", "builtin", "session"),
-    )
     schema = closed(
         {
             "actions": array({
@@ -2655,7 +2646,6 @@ def actions_data_schema() -> dict[str, Any]:
                     action_descriptor_schema(),
                 ]
             }),
-            "modes": modes,
             "guide": {
                 "type": "string",
                 "minLength": 1,
@@ -2663,21 +2653,15 @@ def actions_data_schema() -> dict[str, Any]:
             },
             "filters": actions_filter_schema(),
         },
-        ("filters",),
     )
     schema["oneOf"] = [
         {
-            "required": ["actions", "modes"],
+            "required": ["actions"],
             "not": {"required": ["guide"]},
         },
         {
             "required": ["guide"],
-            "not": {
-                "anyOf": [
-                    {"required": ["actions"]},
-                    {"required": ["modes"]},
-                ]
-            },
+            "not": {"required": ["actions"]},
         },
     ]
     return schema
@@ -2701,8 +2685,6 @@ def empty_array_item_schema(action: str, pointer: str) -> dict[str, Any]:
     field = pointer.rsplit("/", 1)[-1]
     if action == "session.list" and pointer == DATA_POINTER + "/sessions":
         return {"$ref": "#/$defs/sessionListRecord"}
-    if action == "actions" and pointer.startswith(DATA_POINTER + "/modes/"):
-        return {"type": "string"}
     if field in {"failed_indexes"}:
         return {"type": "integer", "minimum": 0}
     if field in {
@@ -2927,7 +2909,7 @@ def success_response_conditions(action: str) -> list[dict[str, Any]]:
             },
             "else": {
                 "properties": {
-                    "data": {"required": ["actions", "modes"]},
+                    "data": {"required": ["actions"]},
                 },
                 "required": ["data"],
             },
@@ -3288,11 +3270,14 @@ def success_response_conditions(action: str) -> list[dict[str, Any]]:
             }
         ]
     if action == "signal.statistics":
-        known_fields = (
+        always_known_fields = (
             "first",
             "final",
             "min",
             "max",
+        )
+        known_fields = (
+            *always_known_fields,
             "low_cycles",
             "high_cycles",
             "high_ratio",
@@ -3382,7 +3367,7 @@ def success_response_conditions(action: str) -> list[dict[str, Any]]:
                 },
                 "then": {
                     "properties": {
-                        "data": {"required": list(known_fields)}
+                        "data": {"required": list(always_known_fields)}
                     }
                 },
             },

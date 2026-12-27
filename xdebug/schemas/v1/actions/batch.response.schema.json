@@ -1820,49 +1820,6 @@
             ]
           }
         },
-        "modes": {
-          "type": "object",
-          "properties": {
-            "design": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "waveform": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "combined": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "builtin": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "session": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "builtin",
-            "combined",
-            "design",
-            "session",
-            "waveform"
-          ]
-        },
         "guide": {
           "type": "string",
           "minLength": 1,
@@ -1932,14 +1889,10 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "filters"
-      ],
       "oneOf": [
         {
           "required": [
-            "actions",
-            "modes"
+            "actions"
           ],
           "not": {
             "required": [
@@ -1952,17 +1905,8 @@
             "guide"
           ],
           "not": {
-            "anyOf": [
-              {
-                "required": [
-                  "actions"
-                ]
-              },
-              {
-                "required": [
-                  "modes"
-                ]
-              }
+            "required": [
+              "actions"
             ]
           }
         }
@@ -2654,7 +2598,7 @@
       "title": "actions response",
       "description": "List the public xdebug action catalog.",
       "x-description-zh": "列出当前运行时公开 action catalog。",
-      "x-output_notes": "actions 成功响应的 summary 字段为 summary.action_count, summary.filtered, summary.guide_bytes, summary.guide_limit_bytes, summary.total_action_count, summary.verbose, summary.view；data 字段为 data.actions, data.filters, data.guide, data.modes。未知字段会被拒绝。",
+      "x-output_notes": "actions 成功响应的 summary 字段为 summary.action_count, summary.filtered, summary.guide_bytes, summary.guide_limit_bytes, summary.total_action_count, summary.verbose, summary.view；data 字段为 data.actions, data.filters, data.guide。未知字段会被拒绝。",
       "type": "object",
       "properties": {
         "api_version": {
@@ -2760,8 +2704,7 @@
                 "properties": {
                   "data": {
                     "required": [
-                      "actions",
-                      "modes"
+                      "actions"
                     ]
                   }
                 },
@@ -3402,6 +3345,12 @@
           "type": "string",
           "minLength": 1
         },
+        "direction": {
+          "enum": [
+            "read",
+            "write"
+          ]
+        },
         "addr": {
           "type": "string",
           "minLength": 1
@@ -3428,10 +3377,10 @@
         },
         "wait_cycles": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 1
         },
         "has_error": {
-          "type": "boolean"
+          "const": true
         },
         "prot": {
           "type": "string",
@@ -3444,14 +3393,7 @@
         "security": {
           "enum": [
             "secure",
-            "non_secure",
-            "unknown"
-          ]
-        },
-        "direction": {
-          "enum": [
-            "read",
-            "write"
+            "non_secure"
           ]
         }
       },
@@ -3459,13 +3401,9 @@
       "required": [
         "addr",
         "addr_time",
-        "beat_index",
-        "burst_length",
         "data",
         "direction",
-        "has_error",
-        "time",
-        "wait_cycles"
+        "time"
       ]
     },
     "batchChild_ahb_export_c752cb2544__nonSamplingTimeRange": {
@@ -3524,10 +3462,6 @@
           "type": "integer",
           "minimum": 0
         },
-        "preview_row_count": {
-          "type": "integer",
-          "minimum": 0
-        },
         "sample_count": {
           "type": "integer",
           "minimum": 0
@@ -3551,6 +3485,10 @@
             "$ref": "#/$defs/batchChild_ahb_export_c752cb2544__valueWidthDiagnostic"
           },
           "minItems": 1
+        },
+        "preview_row_count": {
+          "type": "integer",
+          "minimum": 0
         },
         "status": {
           "const": "preview"
@@ -3655,10 +3593,6 @@
           "type": "integer",
           "minimum": 0
         },
-        "preview_row_count": {
-          "type": "integer",
-          "minimum": 0
-        },
         "sample_count": {
           "type": "integer",
           "minimum": 0
@@ -3757,7 +3691,6 @@
         "matched_write_count",
         "name",
         "output",
-        "preview_row_count",
         "requested_range",
         "returned_count",
         "sample_count",
@@ -4984,8 +4917,7 @@
       },
       "additionalProperties": false,
       "required": [
-        "filter",
-        "notes"
+        "filter"
       ]
     },
     "batchChild_ahb_statistics_b943f9b287__response": {
@@ -5529,90 +5461,13 @@
         "transactions": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/batchChild_ahb_transfer_window_d7ac1fb3c6__nonSamplingAhbWindowTransaction"
+            "$ref": "#/$defs/batchChild_ahb_export_c752cb2544__nonSamplingAhbTransaction"
           }
         }
       },
       "additionalProperties": false,
       "required": [
         "transactions"
-      ]
-    },
-    "batchChild_ahb_transfer_window_d7ac1fb3c6__nonSamplingAhbWindowTransaction": {
-      "type": "object",
-      "properties": {
-        "time": {
-          "type": "string",
-          "minLength": 1
-        },
-        "addr_time": {
-          "type": "string",
-          "minLength": 1
-        },
-        "addr": {
-          "type": "string",
-          "minLength": 1
-        },
-        "data": {
-          "type": "string",
-          "minLength": 1
-        },
-        "burst": {
-          "type": "string",
-          "minLength": 1
-        },
-        "size": {
-          "type": "string",
-          "minLength": 1
-        },
-        "beat_index": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "burst_length": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "wait_cycles": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "has_error": {
-          "type": "boolean"
-        },
-        "prot": {
-          "type": "string",
-          "minLength": 1
-        },
-        "nonsec": {
-          "type": "string",
-          "minLength": 1
-        },
-        "security": {
-          "enum": [
-            "secure",
-            "non_secure",
-            "unknown"
-          ]
-        },
-        "type": {
-          "enum": [
-            "WR",
-            "RD"
-          ]
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "addr",
-        "addr_time",
-        "beat_index",
-        "burst_length",
-        "data",
-        "has_error",
-        "time",
-        "type",
-        "wait_cycles"
       ]
     },
     "batchChild_ahb_transfer_window_d7ac1fb3c6__response": {
@@ -6193,6 +6048,53 @@
         }
       ]
     },
+    "batchChild_apb_export_0170ab1750__nonSamplingApbTransaction": {
+      "type": "object",
+      "properties": {
+        "time": {
+          "type": "string",
+          "minLength": 1
+        },
+        "direction": {
+          "enum": [
+            "read",
+            "write"
+          ]
+        },
+        "addr": {
+          "type": "string",
+          "minLength": 1
+        },
+        "data": {
+          "type": "string",
+          "minLength": 1
+        },
+        "has_error": {
+          "const": true
+        },
+        "pstrb": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pprot": {
+          "type": "string",
+          "minLength": 1
+        },
+        "security": {
+          "enum": [
+            "secure",
+            "non_secure"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "addr",
+        "data",
+        "direction",
+        "time"
+      ]
+    },
     "batchChild_apb_export_0170ab1750__successSummary0": {
       "type": "object",
       "properties": {
@@ -6228,10 +6130,6 @@
           "minimum": 0
         },
         "unresolved_filter_count": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "preview_row_count": {
           "type": "integer",
           "minimum": 0
         },
@@ -6282,6 +6180,10 @@
             ]
           },
           "minItems": 1
+        },
+        "preview_row_count": {
+          "type": "integer",
+          "minimum": 0
         },
         "status": {
           "const": "preview"
@@ -6338,53 +6240,7 @@
         "preview": {
           "type": "array",
           "items": {
-            "type": "object",
-            "properties": {
-              "time": {
-                "type": "string",
-                "minLength": 1
-              },
-              "direction": {
-                "enum": [
-                  "read",
-                  "write"
-                ]
-              },
-              "addr": {
-                "type": "string",
-                "minLength": 1
-              },
-              "data": {
-                "type": "string",
-                "minLength": 1
-              },
-              "has_error": {
-                "type": "boolean"
-              },
-              "pstrb": {
-                "type": "string",
-                "minLength": 1
-              },
-              "pprot": {
-                "type": "string",
-                "minLength": 1
-              },
-              "security": {
-                "enum": [
-                  "secure",
-                  "non_secure",
-                  "unknown"
-                ]
-              }
-            },
-            "additionalProperties": false,
-            "required": [
-              "addr",
-              "data",
-              "direction",
-              "has_error",
-              "time"
-            ]
+            "$ref": "#/$defs/batchChild_apb_export_0170ab1750__nonSamplingApbTransaction"
           },
           "maxItems": 8
         }
@@ -6429,10 +6285,6 @@
           "minimum": 0
         },
         "unresolved_filter_count": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "preview_row_count": {
           "type": "integer",
           "minimum": 0
         },
@@ -6558,7 +6410,6 @@
         "matched_write_count",
         "name",
         "output",
-        "preview_row_count",
         "requested_range",
         "returned_count",
         "sample_count",
@@ -6745,52 +6596,6 @@
         {
           "$ref": "#/$defs/batchChild_ahb_query_e455709365__successData0"
         }
-      ]
-    },
-    "batchChild_apb_query_61feb3a19a__nonSamplingApbTransaction": {
-      "type": "object",
-      "properties": {
-        "time": {
-          "type": "string",
-          "minLength": 1
-        },
-        "addr": {
-          "type": "string",
-          "minLength": 1
-        },
-        "data": {
-          "type": "string",
-          "minLength": 1
-        },
-        "has_error": {
-          "type": "boolean"
-        },
-        "pstrb": {
-          "type": "string",
-          "minLength": 1
-        },
-        "pprot": {
-          "type": "string",
-          "minLength": 1
-        },
-        "security": {
-          "enum": [
-            "secure",
-            "non_secure",
-            "unknown"
-          ]
-        },
-        "is_write": {
-          "type": "boolean"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "addr",
-        "data",
-        "has_error",
-        "is_write",
-        "time"
       ]
     },
     "batchChild_apb_query_61feb3a19a__successSummary0": {
@@ -7056,7 +6861,7 @@
         "transactions": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/batchChild_apb_query_61feb3a19a__nonSamplingApbTransaction"
+            "$ref": "#/$defs/batchChild_apb_export_0170ab1750__nonSamplingApbTransaction"
           }
         }
       },
@@ -7248,7 +7053,7 @@
           ]
         },
         "transaction": {
-          "$ref": "#/$defs/batchChild_apb_query_61feb3a19a__nonSamplingApbTransaction"
+          "$ref": "#/$defs/batchChild_apb_export_0170ab1750__nonSamplingApbTransaction"
         }
       },
       "additionalProperties": false,
@@ -7912,7 +7717,7 @@
       "type": "object",
       "properties": {
         "transaction": {
-          "$ref": "#/$defs/batchChild_apb_query_61feb3a19a__nonSamplingApbTransaction"
+          "$ref": "#/$defs/batchChild_apb_export_0170ab1750__nonSamplingApbTransaction"
         }
       },
       "additionalProperties": false,
@@ -8267,62 +8072,13 @@
         "transactions": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/batchChild_apb_transfer_window_053dec9a09__nonSamplingApbWindowTransaction"
+            "$ref": "#/$defs/batchChild_apb_export_0170ab1750__nonSamplingApbTransaction"
           }
         }
       },
       "additionalProperties": false,
       "required": [
         "transactions"
-      ]
-    },
-    "batchChild_apb_transfer_window_053dec9a09__nonSamplingApbWindowTransaction": {
-      "type": "object",
-      "properties": {
-        "time": {
-          "type": "string",
-          "minLength": 1
-        },
-        "addr": {
-          "type": "string",
-          "minLength": 1
-        },
-        "data": {
-          "type": "string",
-          "minLength": 1
-        },
-        "has_error": {
-          "type": "boolean"
-        },
-        "pstrb": {
-          "type": "string",
-          "minLength": 1
-        },
-        "pprot": {
-          "type": "string",
-          "minLength": 1
-        },
-        "security": {
-          "enum": [
-            "secure",
-            "non_secure",
-            "unknown"
-          ]
-        },
-        "type": {
-          "enum": [
-            "WR",
-            "RD"
-          ]
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "addr",
-        "data",
-        "has_error",
-        "time",
-        "type"
       ]
     },
     "batchChild_apb_transfer_window_053dec9a09__response": {
@@ -8607,14 +8363,11 @@
               "minLength": 1
             },
             "response_dependency_violation": {
-              "type": "boolean"
+              "const": true
             },
             "address": {
               "type": "object",
               "properties": {
-                "channel": {
-                  "const": "aw"
-                },
                 "valid_begin_time": {
                   "type": "string",
                   "minLength": 1
@@ -8672,7 +8425,6 @@
               "required": [
                 "addr",
                 "burst",
-                "channel",
                 "handshake_time",
                 "id",
                 "len",
@@ -8682,9 +8434,6 @@
             "data": {
               "type": "object",
               "properties": {
-                "channel": {
-                  "const": "w"
-                },
                 "valid_begin_time": {
                   "type": "string",
                   "minLength": 1
@@ -8738,8 +8487,7 @@
                     "required": [
                       "data",
                       "handshake_time",
-                      "index",
-                      "last"
+                      "index"
                     ]
                   }
                 },
@@ -8774,16 +8522,13 @@
                   "required": [
                     "data",
                     "handshake_time",
-                    "index",
-                    "last"
+                    "index"
                   ]
                 }
               },
               "additionalProperties": false,
               "required": [
                 "beat_count",
-                "channel",
-                "expected_beat_count",
                 "first_handshake_time",
                 "last_handshake_time"
               ]
@@ -8791,9 +8536,6 @@
             "response": {
               "type": "object",
               "properties": {
-                "channel": {
-                  "const": "b"
-                },
                 "handshake_time": {
                   "type": "string",
                   "minLength": 1
@@ -8809,7 +8551,6 @@
               },
               "additionalProperties": false,
               "required": [
-                "channel",
                 "handshake_time",
                 "resp"
               ]
@@ -8817,22 +8558,19 @@
             "security": {
               "enum": [
                 "secure",
-                "non_secure",
-                "unknown"
+                "non_secure"
               ]
             },
             "privileged": {
               "enum": [
                 "privileged",
-                "unprivileged",
-                "unknown"
+                "unprivileged"
               ]
             },
             "instruction": {
               "enum": [
                 "data",
-                "instruction",
-                "unknown"
+                "instruction"
               ]
             },
             "bufferable": {
@@ -8851,13 +8589,13 @@
               "type": "boolean"
             },
             "crosses_4kb": {
-              "type": "boolean"
+              "const": true
             },
             "is_narrow": {
-              "type": "boolean"
+              "const": true
             },
             "is_unaligned": {
-              "type": "boolean"
+              "const": true
             },
             "phase_order": {
               "enum": [
@@ -8872,13 +8610,9 @@
           "required": [
             "address",
             "direction",
-            "instruction",
             "latency",
             "phase_order",
-            "privileged",
-            "response",
-            "response_dependency_violation",
-            "security"
+            "response"
           ]
         },
         {
@@ -8892,14 +8626,11 @@
               "minLength": 1
             },
             "response_dependency_violation": {
-              "type": "boolean"
+              "const": true
             },
             "address": {
               "type": "object",
               "properties": {
-                "channel": {
-                  "const": "ar"
-                },
                 "valid_begin_time": {
                   "type": "string",
                   "minLength": 1
@@ -8957,7 +8688,6 @@
               "required": [
                 "addr",
                 "burst",
-                "channel",
                 "handshake_time",
                 "id",
                 "len",
@@ -8967,9 +8697,6 @@
             "data": {
               "type": "object",
               "properties": {
-                "channel": {
-                  "const": "r"
-                },
                 "valid_begin_time": {
                   "type": "string",
                   "minLength": 1
@@ -9023,8 +8750,7 @@
                     "required": [
                       "data",
                       "handshake_time",
-                      "index",
-                      "last"
+                      "index"
                     ]
                   }
                 },
@@ -9059,16 +8785,13 @@
                   "required": [
                     "data",
                     "handshake_time",
-                    "index",
-                    "last"
+                    "index"
                   ]
                 }
               },
               "additionalProperties": false,
               "required": [
                 "beat_count",
-                "channel",
-                "expected_beat_count",
                 "first_handshake_time",
                 "last_handshake_time"
               ]
@@ -9076,9 +8799,6 @@
             "response": {
               "type": "object",
               "properties": {
-                "channel": {
-                  "const": "r"
-                },
                 "handshake_time": {
                   "type": "string",
                   "minLength": 1
@@ -9094,7 +8814,6 @@
               },
               "additionalProperties": false,
               "required": [
-                "channel",
                 "handshake_time",
                 "resp"
               ]
@@ -9102,22 +8821,19 @@
             "security": {
               "enum": [
                 "secure",
-                "non_secure",
-                "unknown"
+                "non_secure"
               ]
             },
             "privileged": {
               "enum": [
                 "privileged",
-                "unprivileged",
-                "unknown"
+                "unprivileged"
               ]
             },
             "instruction": {
               "enum": [
                 "data",
-                "instruction",
-                "unknown"
+                "instruction"
               ]
             },
             "bufferable": {
@@ -9136,25 +8852,21 @@
               "type": "boolean"
             },
             "crosses_4kb": {
-              "type": "boolean"
+              "const": true
             },
             "is_narrow": {
-              "type": "boolean"
+              "const": true
             },
             "is_unaligned": {
-              "type": "boolean"
+              "const": true
             }
           },
           "additionalProperties": false,
           "required": [
             "address",
             "direction",
-            "instruction",
             "latency",
-            "privileged",
-            "response",
-            "response_dependency_violation",
-            "security"
+            "response"
           ]
         }
       ]
@@ -9558,24 +9270,6 @@
                 }
               ]
             },
-            "definitions": {
-              "type": "object",
-              "properties": {
-                "read": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "write": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "additionalProperties": false,
-              "required": [
-                "read",
-                "write"
-              ]
-            },
             "write_phase_order_counts": {
               "type": "object",
               "properties": {
@@ -9606,12 +9300,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "definitions",
-            "read",
-            "write",
-            "write_phase_order_counts"
-          ]
+          "minProperties": 1
         },
         "slowest": {
           "$ref": "#/$defs/batchChild_axi_analysis_48d2c9c0ea__nonSamplingAxiTransaction"
@@ -9619,7 +9308,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "latency",
         "slowest"
       ]
     },
@@ -10019,24 +9707,6 @@
                 }
               ]
             },
-            "definitions": {
-              "type": "object",
-              "properties": {
-                "read": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "write": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "additionalProperties": false,
-              "required": [
-                "read",
-                "write"
-              ]
-            },
             "write_phase_order_counts": {
               "type": "object",
               "properties": {
@@ -10067,18 +9737,10 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "definitions",
-            "read",
-            "write",
-            "write_phase_order_counts"
-          ]
+          "minProperties": 1
         }
       },
-      "additionalProperties": false,
-      "required": [
-        "latency"
-      ]
+      "additionalProperties": false
     },
     "batchChild_axi_analysis_48d2c9c0ea__successSummary2": {
       "type": "object",
@@ -10414,33 +10076,12 @@
             "final_write": {
               "type": "integer",
               "minimum": 0
-            },
-            "definitions": {
-              "type": "object",
-              "properties": {
-                "read": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "write": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "additionalProperties": false,
-              "required": [
-                "read",
-                "write"
-              ]
             }
           },
           "additionalProperties": false,
           "required": [
-            "definitions",
             "final_read",
-            "final_write",
-            "read",
-            "write"
+            "final_write"
           ]
         }
       },
@@ -11686,15 +11327,9 @@
     "batchChild_axi_config_load_0aa6203083__nonSamplingAxiValidation": {
       "type": "object",
       "properties": {
-        "status": {
-          "const": "ok"
-        },
         "clock": {
           "type": "object",
           "properties": {
-            "status": {
-              "const": "ok"
-            },
             "edge": {
               "enum": [
                 "posedge",
@@ -11703,15 +11338,14 @@
               ]
             },
             "first_edge": {
-              "type": "integer",
-              "minimum": 0
+              "type": "string",
+              "minLength": 1
             }
           },
           "additionalProperties": false,
           "required": [
             "edge",
-            "first_edge",
-            "status"
+            "first_edge"
           ]
         },
         "signals": {
@@ -11754,10 +11388,6 @@
                   "rlast"
                 ]
               },
-              "requested_path": {
-                "type": "string",
-                "minLength": 1
-              },
               "resolved_path": {
                 "type": "string",
                 "minLength": 1
@@ -11765,17 +11395,11 @@
               "width": {
                 "type": "integer",
                 "minimum": 0
-              },
-              "status": {
-                "const": "ok"
               }
             },
             "additionalProperties": false,
             "required": [
               "field",
-              "requested_path",
-              "resolved_path",
-              "status",
               "width"
             ]
           },
@@ -12160,8 +11784,7 @@
       "additionalProperties": false,
       "required": [
         "clock",
-        "signals",
-        "status"
+        "signals"
       ]
     },
     "batchChild_axi_config_load_0aa6203083__response": {
@@ -12300,16 +11923,6 @@
         "read_count": {
           "type": "integer",
           "minimum": 0
-        },
-        "row_count": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "format": {
-          "enum": [
-            "tsv",
-            "csv"
-          ]
         },
         "status": {
           "const": "written"
@@ -12459,7 +12072,6 @@
       "required": [
         "buffered_w_beat_count",
         "buffered_w_burst_count",
-        "format",
         "full_scan_count",
         "incomplete_read_count",
         "incomplete_write_count",
@@ -12472,7 +12084,6 @@
         "requested_range",
         "response_dependency_violation_count",
         "returned_count",
-        "row_count",
         "sample_count",
         "scanned_range",
         "status",
@@ -12484,7 +12095,7 @@
       "title": "axi.export response",
       "description": "Export AXI transactions for external analysis.",
       "x-description-zh": "导出 AXI 数据。",
-      "x-output_notes": "axi.export 成功响应的 summary 字段为 summary.analysis_complete, summary.buffered_w_beat_count, summary.buffered_w_burst_count, summary.format, summary.full_scan_count, summary.incomplete_read_count, summary.incomplete_write_count, summary.name, summary.orphan_b_count, summary.orphan_r_beat_count, summary.orphan_w_beat_count, summary.output, summary.read_count, summary.requested_range, summary.response_dependency_violation_count, summary.response_truncated, summary.returned_count, summary.row_count, summary.sample_count, summary.scan_complete, summary.scanned_range, summary.status, summary.total_count, summary.truncation_scopes, summary.value_width_complete, summary.width_diagnostics, summary.write_count；data 字段为 （空对象）。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+      "x-output_notes": "axi.export 成功响应的 summary 字段为 summary.analysis_complete, summary.buffered_w_beat_count, summary.buffered_w_burst_count, summary.full_scan_count, summary.incomplete_read_count, summary.incomplete_write_count, summary.name, summary.orphan_b_count, summary.orphan_r_beat_count, summary.orphan_w_beat_count, summary.output, summary.read_count, summary.requested_range, summary.response_dependency_violation_count, summary.response_truncated, summary.returned_count, summary.sample_count, summary.scan_complete, summary.scanned_range, summary.status, summary.total_count, summary.truncation_scopes, summary.value_width_complete, summary.width_diagnostics, summary.write_count；data 字段为 （空对象）。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
       "type": "object",
       "properties": {
         "api_version": {
@@ -12635,14 +12246,11 @@
               "minLength": 1
             },
             "response_dependency_violation": {
-              "type": "boolean"
+              "const": true
             },
             "address": {
               "type": "object",
               "properties": {
-                "channel": {
-                  "const": "aw"
-                },
                 "valid_begin_time": {
                   "type": "string",
                   "minLength": 1
@@ -12700,7 +12308,6 @@
               "required": [
                 "addr",
                 "burst",
-                "channel",
                 "handshake_time",
                 "id",
                 "len",
@@ -12710,9 +12317,6 @@
             "data": {
               "type": "object",
               "properties": {
-                "channel": {
-                  "const": "w"
-                },
                 "valid_begin_time": {
                   "type": "string",
                   "minLength": 1
@@ -12766,8 +12370,7 @@
                     "required": [
                       "data",
                       "handshake_time",
-                      "index",
-                      "last"
+                      "index"
                     ]
                   }
                 },
@@ -12802,16 +12405,13 @@
                   "required": [
                     "data",
                     "handshake_time",
-                    "index",
-                    "last"
+                    "index"
                   ]
                 }
               },
               "additionalProperties": false,
               "required": [
                 "beat_count",
-                "channel",
-                "expected_beat_count",
                 "first_handshake_time",
                 "last_handshake_time"
               ]
@@ -12819,9 +12419,6 @@
             "response": {
               "type": "object",
               "properties": {
-                "channel": {
-                  "const": "b"
-                },
                 "handshake_time": {
                   "type": "string",
                   "minLength": 1
@@ -12837,7 +12434,6 @@
               },
               "additionalProperties": false,
               "required": [
-                "channel",
                 "handshake_time",
                 "resp"
               ]
@@ -12845,22 +12441,19 @@
             "security": {
               "enum": [
                 "secure",
-                "non_secure",
-                "unknown"
+                "non_secure"
               ]
             },
             "privileged": {
               "enum": [
                 "privileged",
-                "unprivileged",
-                "unknown"
+                "unprivileged"
               ]
             },
             "instruction": {
               "enum": [
                 "data",
-                "instruction",
-                "unknown"
+                "instruction"
               ]
             },
             "bufferable": {
@@ -12879,13 +12472,13 @@
               "type": "boolean"
             },
             "crosses_4kb": {
-              "type": "boolean"
+              "const": true
             },
             "is_narrow": {
-              "type": "boolean"
+              "const": true
             },
             "is_unaligned": {
-              "type": "boolean"
+              "const": true
             },
             "phase_order": {
               "enum": [
@@ -12904,14 +12497,10 @@
           "required": [
             "address",
             "direction",
-            "instruction",
             "latency",
             "match_time",
             "phase_order",
-            "privileged",
-            "response",
-            "response_dependency_violation",
-            "security"
+            "response"
           ]
         },
         {
@@ -12925,14 +12514,11 @@
               "minLength": 1
             },
             "response_dependency_violation": {
-              "type": "boolean"
+              "const": true
             },
             "address": {
               "type": "object",
               "properties": {
-                "channel": {
-                  "const": "ar"
-                },
                 "valid_begin_time": {
                   "type": "string",
                   "minLength": 1
@@ -12990,7 +12576,6 @@
               "required": [
                 "addr",
                 "burst",
-                "channel",
                 "handshake_time",
                 "id",
                 "len",
@@ -13000,9 +12585,6 @@
             "data": {
               "type": "object",
               "properties": {
-                "channel": {
-                  "const": "r"
-                },
                 "valid_begin_time": {
                   "type": "string",
                   "minLength": 1
@@ -13056,8 +12638,7 @@
                     "required": [
                       "data",
                       "handshake_time",
-                      "index",
-                      "last"
+                      "index"
                     ]
                   }
                 },
@@ -13092,16 +12673,13 @@
                   "required": [
                     "data",
                     "handshake_time",
-                    "index",
-                    "last"
+                    "index"
                   ]
                 }
               },
               "additionalProperties": false,
               "required": [
                 "beat_count",
-                "channel",
-                "expected_beat_count",
                 "first_handshake_time",
                 "last_handshake_time"
               ]
@@ -13109,9 +12687,6 @@
             "response": {
               "type": "object",
               "properties": {
-                "channel": {
-                  "const": "r"
-                },
                 "handshake_time": {
                   "type": "string",
                   "minLength": 1
@@ -13127,7 +12702,6 @@
               },
               "additionalProperties": false,
               "required": [
-                "channel",
                 "handshake_time",
                 "resp"
               ]
@@ -13135,22 +12709,19 @@
             "security": {
               "enum": [
                 "secure",
-                "non_secure",
-                "unknown"
+                "non_secure"
               ]
             },
             "privileged": {
               "enum": [
                 "privileged",
-                "unprivileged",
-                "unknown"
+                "unprivileged"
               ]
             },
             "instruction": {
               "enum": [
                 "data",
-                "instruction",
-                "unknown"
+                "instruction"
               ]
             },
             "bufferable": {
@@ -13169,13 +12740,13 @@
               "type": "boolean"
             },
             "crosses_4kb": {
-              "type": "boolean"
+              "const": true
             },
             "is_narrow": {
-              "type": "boolean"
+              "const": true
             },
             "is_unaligned": {
-              "type": "boolean"
+              "const": true
             },
             "match_time": {
               "type": "string",
@@ -13186,13 +12757,9 @@
           "required": [
             "address",
             "direction",
-            "instruction",
             "latency",
             "match_time",
-            "privileged",
-            "response",
-            "response_dependency_violation",
-            "security"
+            "response"
           ]
         }
       ]
@@ -13698,31 +13265,15 @@
                   },
                   "write_delta": {
                     "type": "integer"
-                  },
-                  "read_event": {
-                    "enum": [
-                      "ar_handshake",
-                      "rlast_handshake",
-                      "none"
-                    ]
-                  },
-                  "write_event": {
-                    "enum": [
-                      "aw_handshake",
-                      "b_handshake",
-                      "none"
-                    ]
                   }
                 },
                 "additionalProperties": false,
                 "required": [
                   "read",
                   "read_delta",
-                  "read_event",
                   "time",
                   "write",
-                  "write_delta",
-                  "write_event"
+                  "write_delta"
                 ]
               },
               "maxItems": 0
@@ -13749,31 +13300,15 @@
                   },
                   "write_delta": {
                     "type": "integer"
-                  },
-                  "read_event": {
-                    "enum": [
-                      "ar_handshake",
-                      "rlast_handshake",
-                      "none"
-                    ]
-                  },
-                  "write_event": {
-                    "enum": [
-                      "aw_handshake",
-                      "b_handshake",
-                      "none"
-                    ]
                   }
                 },
                 "additionalProperties": false,
                 "required": [
                   "read",
                   "read_delta",
-                  "read_event",
                   "time",
                   "write",
-                  "write_delta",
-                  "write_event"
+                  "write_delta"
                 ]
               },
               "minItems": 1
@@ -13793,20 +13328,12 @@
                   },
                   "read_delta": {
                     "type": "integer"
-                  },
-                  "read_event": {
-                    "enum": [
-                      "ar_handshake",
-                      "rlast_handshake",
-                      "none"
-                    ]
                   }
                 },
                 "additionalProperties": false,
                 "required": [
                   "read",
                   "read_delta",
-                  "read_event",
                   "time"
                 ]
               },
@@ -13827,21 +13354,13 @@
                   },
                   "write_delta": {
                     "type": "integer"
-                  },
-                  "write_event": {
-                    "enum": [
-                      "aw_handshake",
-                      "b_handshake",
-                      "none"
-                    ]
                   }
                 },
                 "additionalProperties": false,
                 "required": [
                   "time",
                   "write",
-                  "write_delta",
-                  "write_event"
+                  "write_delta"
                 ]
               },
               "minItems": 1
@@ -15342,29 +14861,6 @@
     "batchChild_axi_request_response_pair_b299d4a86a__successData": {
       "type": "object",
       "properties": {
-        "pairing_rule": {
-          "type": "object",
-          "properties": {
-            "write_data": {
-              "type": "string",
-              "minLength": 1
-            },
-            "write_response": {
-              "type": "string",
-              "minLength": 1
-            },
-            "read_response": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "read_response",
-            "write_data",
-            "write_response"
-          ]
-        },
         "diagnostics": {
           "type": "object",
           "properties": {
@@ -15428,7 +14924,6 @@
       "additionalProperties": false,
       "required": [
         "diagnostics",
-        "pairing_rule",
         "transactions"
       ]
     },
@@ -15436,7 +14931,7 @@
       "title": "axi.request_response_pair response",
       "description": "Pair AXI requests with their responses.",
       "x-description-zh": "实验性 AXI 请求响应配对。",
-      "x-output_notes": "axi.request_response_pair 成功响应的 summary 字段为 summary.analysis_complete, summary.begin, summary.end, summary.name, summary.response_truncated, summary.returned_count, summary.scan_complete, summary.total_count, summary.truncation_scopes, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.diagnostics, data.pairing_rule, data.transactions。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+      "x-output_notes": "axi.request_response_pair 成功响应的 summary 字段为 summary.analysis_complete, summary.begin, summary.end, summary.name, summary.response_truncated, summary.returned_count, summary.scan_complete, summary.total_count, summary.truncation_scopes, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.diagnostics, data.transactions。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
       "type": "object",
       "properties": {
         "api_version": {
@@ -15965,8 +15460,7 @@
       },
       "additionalProperties": false,
       "required": [
-        "filter",
-        "notes"
+        "filter"
       ]
     },
     "batchChild_axi_statistics_2dd6a1642f__response": {
@@ -19899,9 +19393,6 @@
             "lhs": {
               "$ref": "#/$defs/batchChild_expr_normalize_4ef3c25963__nonSamplingNpiExprAst"
             },
-            "rhs": {
-              "$ref": "#/$defs/batchChild_expr_normalize_4ef3c25963__nonSamplingNpiExprAst"
-            },
             "source": {
               "type": "string"
             },
@@ -19925,13 +19416,6 @@
             "npi_type": {
               "type": "integer",
               "minimum": 0
-            },
-            "rhs_signals": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              }
             }
           },
           "additionalProperties": false,
@@ -19940,7 +19424,6 @@
             "lhs",
             "location",
             "npi_type",
-            "rhs",
             "source"
           ]
         },
@@ -21351,13 +20834,6 @@
     "batchChild_list_load_1866530662__successData": {
       "type": "object",
       "properties": {
-        "lists": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
         "validation": {
           "type": "array",
           "items": {
@@ -21367,42 +20843,24 @@
                 "type": "string",
                 "minLength": 1
               },
-              "status": {
-                "const": "ok"
-              },
               "signals": {
                 "type": "array",
                 "items": {
-                  "type": "object",
-                  "properties": {
-                    "signal": {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "status": {
-                      "const": "ok"
-                    }
-                  },
-                  "additionalProperties": false,
-                  "required": [
-                    "signal",
-                    "status"
-                  ]
+                  "type": "string",
+                  "minLength": 1
                 }
               }
             },
             "additionalProperties": false,
             "required": [
               "name",
-              "signals",
-              "status"
+              "signals"
             ]
           }
         }
       },
       "additionalProperties": false,
       "required": [
-        "lists",
         "validation"
       ]
     },
@@ -21410,7 +20868,7 @@
       "title": "list.load response",
       "description": "Load and validate one or more named waveform signal lists from JSON configuration.",
       "x-description-zh": "从 JSON 配置加载并验证一个或多个命名波形信号列表。",
-      "x-output_notes": "list.load 成功响应的 summary 字段为 summary.loaded, summary.mode；data 字段为 data.lists, data.validation。未知字段会被拒绝。",
+      "x-output_notes": "list.load 成功响应的 summary 字段为 summary.loaded, summary.mode；data 字段为 data.validation。未知字段会被拒绝。",
       "type": "object",
       "properties": {
         "api_version": {
@@ -22978,14 +22436,16 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "exclude_patterns": {
           "type": "array",
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "visited_count": {
           "type": "integer",
@@ -23047,8 +22507,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "exclude_patterns",
-        "include_patterns",
         "kind",
         "level",
         "path",
@@ -23145,7 +22603,8 @@
               "sources",
               "traceable"
             ]
-          }
+          },
+          "minItems": 1
         },
         "interfaces": {
           "type": "array",
@@ -23224,7 +22683,8 @@
               "sources",
               "traceable"
             ]
-          }
+          },
+          "minItems": 1
         },
         "interface_arrays": {
           "type": "array",
@@ -23303,7 +22763,8 @@
               "sources",
               "traceable"
             ]
-          }
+          },
+          "minItems": 1
         },
         "gen_scopes": {
           "type": "array",
@@ -23382,7 +22843,8 @@
               "sources",
               "traceable"
             ]
-          }
+          },
+          "minItems": 1
         },
         "internal_scopes": {
           "type": "array",
@@ -23461,7 +22923,8 @@
               "sources",
               "traceable"
             ]
-          }
+          },
+          "minItems": 1
         },
         "modports": {
           "type": "array",
@@ -23540,7 +23003,8 @@
               "sources",
               "traceable"
             ]
-          }
+          },
+          "minItems": 1
         },
         "mpports": {
           "type": "array",
@@ -23619,7 +23083,8 @@
               "sources",
               "traceable"
             ]
-          }
+          },
+          "minItems": 1
         },
         "ports": {
           "type": "array",
@@ -23698,7 +23163,8 @@
               "sources",
               "traceable"
             ]
-          }
+          },
+          "minItems": 1
         },
         "signals": {
           "type": "array",
@@ -23777,21 +23243,11 @@
               "sources",
               "traceable"
             ]
-          }
+          },
+          "minItems": 1
         }
       },
-      "additionalProperties": false,
-      "required": [
-        "gen_scopes",
-        "interface_arrays",
-        "interfaces",
-        "internal_scopes",
-        "modports",
-        "modules",
-        "mpports",
-        "ports",
-        "signals"
-      ]
+      "additionalProperties": false
     },
     "batchChild_scope_list_28e2561af1__response": {
       "title": "scope.list response",
@@ -24246,88 +23702,6 @@
             ]
           }
         },
-        "wave_roots": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "path": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "full_name": {
-                "type": "string"
-              },
-              "def_name": {
-                "type": "string"
-              },
-              "type": {
-                "type": "integer"
-              },
-              "queryable": {
-                "const": true
-              }
-            },
-            "additionalProperties": false,
-            "required": [
-              "def_name",
-              "full_name",
-              "name",
-              "path",
-              "queryable",
-              "type"
-            ]
-          }
-        },
-        "design_roots": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "path": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "full_name": {
-                "type": "string"
-              },
-              "def_name": {
-                "type": "string"
-              },
-              "kind": {
-                "enum": [
-                  "module",
-                  "interface",
-                  "program",
-                  "scope"
-                ]
-              },
-              "discovery": {
-                "enum": [
-                  "npi_top",
-                  "verified_wave_root"
-                ]
-              },
-              "traceable": {
-                "const": true
-              }
-            },
-            "additionalProperties": false,
-            "required": [
-              "def_name",
-              "discovery",
-              "full_name",
-              "kind",
-              "name",
-              "path",
-              "traceable"
-            ]
-          }
-        },
         "limitations": {
           "type": "array",
           "items": {
@@ -24337,16 +23711,14 @@
       },
       "additionalProperties": false,
       "required": [
-        "design_roots",
-        "roots",
-        "wave_roots"
+        "roots"
       ]
     },
     "batchChild_scope_roots_43fba0a1df__response": {
       "title": "scope.roots response",
       "description": "Discover waveform and design hierarchy roots.",
       "x-description-zh": "发现 waveform/design 根。",
-      "x-output_notes": "scope.roots 成功响应的 summary 字段为 summary.analysis_complete, summary.design_available, summary.design_count, summary.matched_count, summary.recommended_reason, summary.recommended_root, summary.resource_available, summary.returned_count, summary.root_count, summary.scan_complete, summary.source, summary.total_count, summary.truncation_scopes, summary.wave_available, summary.wave_count；data 字段为 data.design_roots, data.limitations, data.roots, data.wave_roots。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+      "x-output_notes": "scope.roots 成功响应的 summary 字段为 summary.analysis_complete, summary.design_available, summary.design_count, summary.matched_count, summary.recommended_reason, summary.recommended_root, summary.resource_available, summary.returned_count, summary.root_count, summary.scan_complete, summary.source, summary.total_count, summary.truncation_scopes, summary.wave_available, summary.wave_count；data 字段为 data.limitations, data.roots。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.total_count, summary.returned_count, summary.truncation_scopes。",
       "type": "object",
       "properties": {
         "api_version": {
@@ -31053,11 +30425,7 @@
                       "first",
                       "final",
                       "min",
-                      "max",
-                      "low_cycles",
-                      "high_cycles",
-                      "high_ratio",
-                      "activity"
+                      "max"
                     ]
                   }
                 }
@@ -33117,7 +32485,8 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/batchChild_stream_export_87f0cd0fb7__nonSamplingStreamBeat"
-          }
+          },
+          "minItems": 1
         },
         "scan_complete": {
           "const": false
@@ -33149,7 +32518,6 @@
       "required": [
         "head",
         "returned_count",
-        "tail",
         "total_count"
       ]
     },
@@ -33189,10 +32557,10 @@
           "minimum": 0
         },
         "partial_begin": {
-          "type": "boolean"
+          "const": true
         },
         "partial_end": {
-          "type": "boolean"
+          "const": true
         },
         "packet_stable_fields": {
           "$ref": "#/$defs/batchChild_stream_export_87f0cd0fb7__nonSamplingStreamFieldMap"
@@ -33229,16 +32597,11 @@
               "field",
               "time"
             ]
-          }
+          },
+          "minItems": 1
         },
         "beat_fields_preview": {
           "$ref": "#/$defs/batchChild_stream_export_87f0cd0fb7__nonSamplingStreamBeatPreview"
-        },
-        "first_fields": {
-          "$ref": "#/$defs/batchChild_stream_export_87f0cd0fb7__nonSamplingStreamFieldMap"
-        },
-        "last_fields": {
-          "$ref": "#/$defs/batchChild_stream_export_87f0cd0fb7__nonSamplingStreamFieldMap"
         },
         "channel_id": {
           "$ref": "#/$defs/batchChild_counter_statistics_ce37a45918__logicValue"
@@ -33250,13 +32613,7 @@
         "beat_fields_preview",
         "end_cycle",
         "end_time",
-        "first_fields",
-        "last_fields",
         "packet_index",
-        "packet_stable_fields",
-        "packet_stable_mismatches",
-        "partial_begin",
-        "partial_end",
         "start_cycle",
         "start_time"
       ]
@@ -33272,26 +32629,17 @@
           "type": "string",
           "minLength": 1
         },
-        "vld": {
-          "type": "boolean"
-        },
-        "rdy": {
-          "type": "boolean"
-        },
-        "bp": {
-          "type": "boolean"
-        },
         "sop": {
-          "type": "boolean"
+          "const": true
         },
         "eop": {
-          "type": "boolean"
+          "const": true
         },
         "transfer": {
-          "type": "boolean"
+          "const": false
         },
         "stall": {
-          "type": "boolean"
+          "const": true
         },
         "stall_reason": {
           "type": "string",
@@ -33317,17 +32665,9 @@
       },
       "additionalProperties": false,
       "required": [
-        "beat_index",
-        "bp",
         "cycle",
-        "eop",
         "fields",
-        "rdy",
-        "sop",
-        "stall",
-        "time",
-        "transfer",
-        "vld"
+        "time"
       ]
     },
     "batchChild_stream_export_87f0cd0fb7__successSummary0": {
@@ -33774,9 +33114,6 @@
           "type": "integer",
           "minimum": 0
         },
-        "line_limit": {
-          "type": "integer"
-        },
         "kind": {
           "const": "transfer"
         },
@@ -33817,7 +33154,6 @@
         "edge",
         "handshake",
         "kind",
-        "line_limit",
         "output",
         "packet_count_status",
         "packet_enabled",
@@ -34311,9 +33647,6 @@
           "type": "integer",
           "minimum": 0
         },
-        "line_limit": {
-          "type": "integer"
-        },
         "kind": {
           "const": "packet_beats"
         },
@@ -34354,7 +33687,6 @@
         "edge",
         "handshake",
         "kind",
-        "line_limit",
         "output",
         "packet_count_status",
         "packet_enabled",
@@ -34863,9 +34195,6 @@
           "type": "integer",
           "minimum": 0
         },
-        "line_limit": {
-          "type": "integer"
-        },
         "kind": {
           "const": "packet"
         },
@@ -34906,7 +34235,6 @@
         "edge",
         "handshake",
         "kind",
-        "line_limit",
         "output",
         "packet_count_status",
         "packet_enabled",
@@ -48318,14 +47646,6 @@
         "origin": {
           "type": "object",
           "properties": {
-            "signal": {
-              "type": "string",
-              "minLength": 1
-            },
-            "x_onset_time": {
-              "type": "string",
-              "minLength": 1
-            },
             "kind": {
               "type": "string"
             },
@@ -48338,24 +47658,13 @@
                 "proven",
                 "best_effort"
               ]
-            },
-            "file": {
-              "type": "string"
-            },
-            "line": {
-              "type": "integer",
-              "minimum": 0
             }
           },
           "additionalProperties": false,
           "required": [
             "evidence_status",
-            "file",
             "kind",
-            "line",
-            "reason",
-            "signal",
-            "x_onset_time"
+            "reason"
           ]
         },
         "pending_x_dependencies": {
@@ -48433,17 +47742,12 @@
         },
         "value": {
           "$ref": "#/$defs/batchChild_counter_statistics_ce37a45918__logicValue"
-        },
-        "x_mask": {
-          "type": "string",
-          "minLength": 1
         }
       },
       "additionalProperties": false,
       "required": [
         "signal",
         "value",
-        "x_mask",
         "x_onset_time"
       ]
     },
@@ -48509,10 +47813,6 @@
         "value": {
           "$ref": "#/$defs/batchChild_counter_statistics_ce37a45918__logicValue"
         },
-        "x_mask": {
-          "type": "string",
-          "minLength": 1
-        },
         "relation": {
           "type": "string",
           "minLength": 1
@@ -48523,14 +47823,6 @@
         "line": {
           "type": "integer",
           "minimum": 0
-        },
-        "signal_path": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "minItems": 1
         }
       },
       "additionalProperties": false,
@@ -48542,9 +47834,7 @@
         "line",
         "relation",
         "signal",
-        "signal_path",
         "value",
-        "x_mask",
         "x_onset_time"
       ]
     },

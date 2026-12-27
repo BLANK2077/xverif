@@ -113,6 +113,14 @@ def _fixture_vdb(xverif_fixture, name: str, filename: str) -> Path:
 # ---------------------------------------------------------------------------
 
 
+def _payload_gaps(payload: dict) -> list[dict]:
+    gaps = list(payload.get("gaps", []))
+    for key in ("line_groups", "condition_groups", "decision_groups", "fsm_groups"):
+        for group in payload.get(key, []):
+            gaps.extend(group.get("uncovered", group.get("gaps", [])))
+    return gaps
+
+
 def _first_gap(cpp_env, vdb: Path, tmp_path: Path, scopes, metric="line"):
     proc, send, name = _session([str(CPP_BINARY), "--stdio-loop"], cpp_env, vdb)
     try:
@@ -125,13 +133,13 @@ def _first_gap(cpp_env, vdb: Path, tmp_path: Path, scopes, metric="line"):
         })
         assert response["ok"], response
         for item in response["data"]["items"]:
-            for artifact in item["metrics"]:
-                path = Path(tmp_path / "gap" / item["directory"], artifact["json"])
+            for m in item["metrics"]:
+                path = Path(tmp_path / "gap" / item["directory"], f"{m}.json")
                 if not path.is_file():
                     continue
                 payload = json.loads(path.read_text())
-                for gap in payload.get("gaps", []):
-                    return item["scope"], artifact["metric"], gap
+                for gap in _payload_gaps(payload):
+                    return item["scope"], m, gap
         pytest.skip(f"fixture {vdb.name} has no uncovered {metric} gap")
     finally:
         _close(proc, send, name)
@@ -256,12 +264,12 @@ def test_exclusion_lifecycle_add_remove_export_unload(cpp_env, xverif_fixture,
         assert generated["ok"], generated
         reference = None
         for item in generated["data"]["items"]:
-            for artifact in item["metrics"]:
+            for m in item["metrics"]:
                 path = Path(tmp_path / "life-gap" / item["directory"],
-                            artifact["json"])
+                            f"{m}.json")
                 if not path.is_file():
                     continue
-                for gap in json.loads(path.read_text()).get("gaps", []):
+                for gap in _payload_gaps(json.loads(path.read_text())):
                     reference = gap.get("coverage_ref")
                     if reference:
                         break
@@ -378,12 +386,12 @@ def test_coverage_ref_is_deterministic_across_sessions(cpp_env, xverif_fixture,
         assert generated["ok"], generated
         local_ref = None
         for item in generated["data"]["items"]:
-            for artifact in item["metrics"]:
+            for m in item["metrics"]:
                 path = Path(tmp_path / "ref-gap" / item["directory"],
-                            artifact["json"])
+                            f"{m}.json")
                 if not path.is_file():
                     continue
-                for gap in json.loads(path.read_text()).get("gaps", []):
+                for gap in _payload_gaps(json.loads(path.read_text())):
                     local_ref = gap.get("coverage_ref")
                     if local_ref:
                         break
@@ -512,8 +520,8 @@ def _first_gap_or_empty(cpp_env, vdb: Path, tmp_path: Path, scopes, metric):
         })
         assert response["ok"], response
         for item in response["data"]["items"]:
-            for artifact in item["metrics"]:
-                path = Path(tmp_path / "px" / item["directory"], artifact["json"])
+            for m in item["metrics"]:
+                path = Path(tmp_path / "px" / item["directory"], f"{m}.json")
                 if path.is_file():
                     return json.loads(path.read_text())
         pytest.skip("export produced no artifact")
@@ -546,8 +554,8 @@ def test_export_code_writes_per_instance_directories(cpp_env, xverif_fixture,
         for item in items:
             directory = Path(item["directory"])
             assert directory.is_dir()
-            for artifact in item["metrics"]:
-                assert (directory / artifact["json"]).is_file()
+            for m in item["metrics"]:
+                assert (directory / f"{m}.json").is_file()
     finally:
         _close(proc, send, name)
 

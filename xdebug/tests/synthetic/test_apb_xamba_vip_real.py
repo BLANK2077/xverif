@@ -172,8 +172,8 @@ def test_apb_xamba_vip_waveform_actions(
         transactions = listed["data"]["transactions"]
         times = [float(item["time"].removesuffix("ns")) for item in transactions]
         assert times == sorted(times)
-        assert {item["is_write"] for item in transactions} == {False, True}
-        assert any(item["has_error"] for item in transactions)
+        assert {item["direction"] for item in transactions} == {"read", "write"}
+        assert any(item.get("has_error") for item in transactions)
 
         window = _query(
             cli_runner,

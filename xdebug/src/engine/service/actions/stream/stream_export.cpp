@@ -271,11 +271,12 @@ public:
         Json summary = xdebug_waveform::stream_summary_json(config, analysis);
         summary["status"] = output.empty() ? "preview" : "written";
         summary["row_count"] = row_count;
-        summary["line_limit"] = args.value("line_limit", 16);
         summary["kind"] = kind;
         if (output.empty()) {
+            const int preview_limit = args.value("line_limit", 16);
+            summary["line_limit"] = preview_limit;
             Json preview =
-                preview_for_kind(analysis, kind, summary["line_limit"].get<int>());
+                preview_for_kind(analysis, kind, preview_limit);
             const bool response_truncated = preview.size() < row_count;
             std::vector<std::string> truncation_scopes;
             if (!analysis.analysis_complete)

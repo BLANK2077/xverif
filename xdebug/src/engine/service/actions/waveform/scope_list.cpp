@@ -580,8 +580,6 @@ public:
             {"source", source},
             {"level", level},
             {"kind", kind},
-            {"include_patterns", include_patterns},
-            {"exclude_patterns", exclude_patterns},
             {"visited_count", static_cast<int>(
                 wave_visited_count + design_result.visited_count)},
             {"scanned_row_count", static_cast<int>(scanned_row_count)},
@@ -592,6 +590,8 @@ public:
             {"total_port_count", static_cast<int>(total_port_count)},
             {"total_signal_count", static_cast<int>(total_signal_count)}
         };
+        if (!include_patterns.empty()) out["summary"]["include_patterns"] = include_patterns;
+        if (!exclude_patterns.empty()) out["summary"]["exclude_patterns"] = exclude_patterns;
         xdebug_core::set_completeness(
             out["summary"],
             !design_result.budget_exhausted,
@@ -604,15 +604,15 @@ public:
                 : truncated
                     ? std::vector<std::string>{"response_rows"}
                     : std::vector<std::string>{});
-        out["modules"] = modules;
-        out["ports"] = ports;
-        out["signals"] = signals;
-        out["interfaces"] = interfaces;
-        out["interface_arrays"] = interface_arrays;
-        out["gen_scopes"] = gen_scopes;
-        out["internal_scopes"] = internal_scopes;
-        out["modports"] = modports;
-        out["mpports"] = mpports;
+        if (!modules.empty()) out["modules"] = modules;
+        if (!ports.empty()) out["ports"] = ports;
+        if (!signals.empty()) out["signals"] = signals;
+        if (!interfaces.empty()) out["interfaces"] = interfaces;
+        if (!interface_arrays.empty()) out["interface_arrays"] = interface_arrays;
+        if (!gen_scopes.empty()) out["gen_scopes"] = gen_scopes;
+        if (!internal_scopes.empty()) out["internal_scopes"] = internal_scopes;
+        if (!modports.empty()) out["modports"] = modports;
+        if (!mpports.empty()) out["mpports"] = mpports;
         return out;
     }
 

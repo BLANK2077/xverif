@@ -120,7 +120,7 @@ std::vector<std::string> render_table(const nlohmann::json& items,
 }
 
 const std::vector<std::string> kScopeColumns = {
-    "name", "full_name", "covered", "coverable", "missing", "coverage_pct"};
+    "full_name", "covered", "coverable", "missing", "coverage_pct"};
 const std::vector<std::pair<std::string, std::string>> kScopeMetrics = {
     {"line", "line_pct"},
     {"toggle", "toggle_pct"},
@@ -254,23 +254,20 @@ std::string render_human_xout(const nlohmann::json& rsp,
                     for (const auto& row : items) {
                         lines.push_back("- scope: " + scalar(row.value("scope", nlohmann::json())));
                         lines.push_back("  directory: " + scalar(row.value("directory", nlohmann::json())));
-                        if (row.contains("navigation") && row.at("navigation").is_object()) {
-                            const auto& nav = row.at("navigation");
-                            lines.push_back("  navigation: json=" +
-                                            scalar(nav.value("json", nlohmann::json())) +
-                                            " xout=" +
-                                            scalar(nav.value("xout", nlohmann::json())));
-                        }
                         if (row.contains("metrics") && row.at("metrics").is_array()) {
-                            lines.push_back("  artifacts:");
-                            for (const auto& artifact : row.at("metrics")) {
-                                if (!artifact.is_object()) continue;
-                                lines.push_back("    " +
-                                                scalar(artifact.value("metric", nlohmann::json())) +
-                                                ": json=" + scalar(artifact.value("json", nlohmann::json())) +
-                                                " xout=" + scalar(artifact.value("xout", nlohmann::json())) +
-                                                " raw=" + scalar(artifact.value("raw", nlohmann::json())));
+                            std::string mtext = "[";
+                            bool first_m = true;
+                            for (const auto& m : row.at("metrics")) {
+                                if (!first_m) mtext += ",";
+                                first_m = false;
+                                if (m.is_object()) {
+                                    mtext += scalar(m.value("metric", nlohmann::json()));
+                                } else {
+                                    mtext += scalar(m);
+                                }
                             }
+                            mtext += "]";
+                            lines.push_back("  metrics: " + mtext);
                         }
                     }
                 } else if (action == "scope.summary") {

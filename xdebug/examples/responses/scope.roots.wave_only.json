@@ -45,17 +45,6 @@
         "design": null
       }
     ],
-    "wave_roots": [
-      {
-        "path": "wave_top",
-        "name": "wave_top",
-        "full_name": "wave_top",
-        "def_name": "wave_top",
-        "type": 0,
-        "queryable": true
-      }
-    ],
-    "design_roots": [],
     "limitations": [
       "design roots unavailable: design not loaded"
     ]

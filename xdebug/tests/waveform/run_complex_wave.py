@@ -513,7 +513,8 @@ def require_axi_handshake_queries(r, oracle):
             beat = data["beats"][rec["beat_index"] - 1]
             same_time(beat["handshake_time"], rec["time_ps"],
                       "{} beat handshake".format(channel))
-            require(bool(beat["last"]) == bool(int(rec["last"])),
+            expected_last = (rec["beat_index"] == len(data["beats"]))
+            require(bool(beat.get("last", expected_last)) == bool(int(rec["last"])),
                     "AXI {} beat last mismatch".format(channel))
             if rec["beat_index"] == 1:
                 same_time(data["valid_begin_time"], rec["valid_begin_time_ps"],
@@ -940,7 +941,8 @@ def run_nonaxi(xdebug, fsdb):
             "mode": "replace",
         })
         require(loaded["summary"]["loaded"] == 1 and
-                loaded["data"]["lists"] == ["key_context"],
+                "lists" not in loaded["data"] and
+                [item["name"] for item in loaded["data"]["validation"]] == ["key_context"],
                 "list.load inline config did not load one list")
         raw_values = r.query("value.at", args={
             "list": "key_context",
@@ -995,7 +997,8 @@ def run_nonaxi(xdebug, fsdb):
                 "config_path": list_config_path,
                 "mode": "append",
             })
-            require(file_loaded["data"]["lists"] == ["file_context"],
+            require("lists" not in file_loaded["data"] and
+                    [item["name"] for item in file_loaded["data"]["validation"]] == ["file_context"],
                     "list.load config_path did not load expected list")
         finally:
             os.unlink(list_config_path)
@@ -1591,9 +1594,9 @@ def run_axi(xdebug, fsdb, sim_log=AXI_SIM_LOG, handshake_oracle_path=AXI_HANDSHA
             require("\n{}\n".format(section) in axi_xout,
                     "AXI XOUT missing {}".format(section))
         for field in (
-            "direction", "phase_order", "latency", "response_dependency_violation",
+            "direction", "phase_order", "latency",
             "valid_begin_time", "handshake_time", "addr", "id", "len", "size",
-            "burst", "beat_count", "expected_beat_count", "data", "wstrb", "last",
+            "burst", "beat_count", "data", "wstrb",
             "resp",
         ):
             require(field in axi_xout, "AXI XOUT lost {}".format(field))

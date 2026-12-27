@@ -45,40 +45,13 @@
             "additionalProperties": false,
             "properties": {
               "assert_pct": {
-                "anyOf": [
-                  {
-                    "maximum": 100.0,
-                    "minimum": 0.0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": "number"
               },
               "branch_pct": {
-                "anyOf": [
-                  {
-                    "maximum": 100.0,
-                    "minimum": 0.0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": "number"
               },
               "condition_pct": {
-                "anyOf": [
-                  {
-                    "maximum": 100.0,
-                    "minimum": 0.0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": "number"
               },
               "coverable": {
                 "anyOf": [
@@ -115,44 +88,17 @@
                 ]
               },
               "fsm_pct": {
-                "anyOf": [
-                  {
-                    "maximum": 100.0,
-                    "minimum": 0.0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": "number"
               },
               "full_name": {
                 "minLength": 1,
                 "type": "string"
               },
               "functional_pct": {
-                "anyOf": [
-                  {
-                    "maximum": 100.0,
-                    "minimum": 0.0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": "number"
               },
               "line_pct": {
-                "anyOf": [
-                  {
-                    "maximum": 100.0,
-                    "minimum": 0.0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": "number"
               },
               "missing": {
                 "anyOf": [
@@ -165,34 +111,13 @@
                   }
                 ]
               },
-              "name": {
-                "minLength": 1,
-                "type": "string"
-              },
               "toggle_pct": {
-                "anyOf": [
-                  {
-                    "maximum": 100.0,
-                    "minimum": 0.0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": "number"
               }
             },
             "required": [
-              "name",
               "full_name",
-              "coverage_pct",
-              "line_pct",
-              "toggle_pct",
-              "branch_pct",
-              "condition_pct",
-              "fsm_pct",
-              "assert_pct",
-              "functional_pct"
+              "coverage_pct"
             ],
             "type": "object"
           },

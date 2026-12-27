@@ -799,14 +799,11 @@
               "minLength": 1
             },
             "response_dependency_violation": {
-              "type": "boolean"
+              "const": true
             },
             "address": {
               "type": "object",
               "properties": {
-                "channel": {
-                  "const": "aw"
-                },
                 "valid_begin_time": {
                   "type": "string",
                   "minLength": 1
@@ -864,7 +861,6 @@
               "required": [
                 "addr",
                 "burst",
-                "channel",
                 "handshake_time",
                 "id",
                 "len",
@@ -874,9 +870,6 @@
             "data": {
               "type": "object",
               "properties": {
-                "channel": {
-                  "const": "w"
-                },
                 "valid_begin_time": {
                   "type": "string",
                   "minLength": 1
@@ -930,8 +923,7 @@
                     "required": [
                       "data",
                       "handshake_time",
-                      "index",
-                      "last"
+                      "index"
                     ]
                   }
                 },
@@ -966,16 +958,13 @@
                   "required": [
                     "data",
                     "handshake_time",
-                    "index",
-                    "last"
+                    "index"
                   ]
                 }
               },
               "additionalProperties": false,
               "required": [
                 "beat_count",
-                "channel",
-                "expected_beat_count",
                 "first_handshake_time",
                 "last_handshake_time"
               ]
@@ -983,9 +972,6 @@
             "response": {
               "type": "object",
               "properties": {
-                "channel": {
-                  "const": "b"
-                },
                 "handshake_time": {
                   "type": "string",
                   "minLength": 1
@@ -1001,7 +987,6 @@
               },
               "additionalProperties": false,
               "required": [
-                "channel",
                 "handshake_time",
                 "resp"
               ]
@@ -1009,22 +994,19 @@
             "security": {
               "enum": [
                 "secure",
-                "non_secure",
-                "unknown"
+                "non_secure"
               ]
             },
             "privileged": {
               "enum": [
                 "privileged",
-                "unprivileged",
-                "unknown"
+                "unprivileged"
               ]
             },
             "instruction": {
               "enum": [
                 "data",
-                "instruction",
-                "unknown"
+                "instruction"
               ]
             },
             "bufferable": {
@@ -1043,13 +1025,13 @@
               "type": "boolean"
             },
             "crosses_4kb": {
-              "type": "boolean"
+              "const": true
             },
             "is_narrow": {
-              "type": "boolean"
+              "const": true
             },
             "is_unaligned": {
-              "type": "boolean"
+              "const": true
             },
             "phase_order": {
               "enum": [
@@ -1064,13 +1046,9 @@
           "required": [
             "address",
             "direction",
-            "instruction",
             "latency",
             "phase_order",
-            "privileged",
-            "response",
-            "response_dependency_violation",
-            "security"
+            "response"
           ]
         },
         {
@@ -1084,14 +1062,11 @@
               "minLength": 1
             },
             "response_dependency_violation": {
-              "type": "boolean"
+              "const": true
             },
             "address": {
               "type": "object",
               "properties": {
-                "channel": {
-                  "const": "ar"
-                },
                 "valid_begin_time": {
                   "type": "string",
                   "minLength": 1
@@ -1149,7 +1124,6 @@
               "required": [
                 "addr",
                 "burst",
-                "channel",
                 "handshake_time",
                 "id",
                 "len",
@@ -1159,9 +1133,6 @@
             "data": {
               "type": "object",
               "properties": {
-                "channel": {
-                  "const": "r"
-                },
                 "valid_begin_time": {
                   "type": "string",
                   "minLength": 1
@@ -1215,8 +1186,7 @@
                     "required": [
                       "data",
                       "handshake_time",
-                      "index",
-                      "last"
+                      "index"
                     ]
                   }
                 },
@@ -1251,16 +1221,13 @@
                   "required": [
                     "data",
                     "handshake_time",
-                    "index",
-                    "last"
+                    "index"
                   ]
                 }
               },
               "additionalProperties": false,
               "required": [
                 "beat_count",
-                "channel",
-                "expected_beat_count",
                 "first_handshake_time",
                 "last_handshake_time"
               ]
@@ -1268,9 +1235,6 @@
             "response": {
               "type": "object",
               "properties": {
-                "channel": {
-                  "const": "r"
-                },
                 "handshake_time": {
                   "type": "string",
                   "minLength": 1
@@ -1286,7 +1250,6 @@
               },
               "additionalProperties": false,
               "required": [
-                "channel",
                 "handshake_time",
                 "resp"
               ]
@@ -1294,22 +1257,19 @@
             "security": {
               "enum": [
                 "secure",
-                "non_secure",
-                "unknown"
+                "non_secure"
               ]
             },
             "privileged": {
               "enum": [
                 "privileged",
-                "unprivileged",
-                "unknown"
+                "unprivileged"
               ]
             },
             "instruction": {
               "enum": [
                 "data",
-                "instruction",
-                "unknown"
+                "instruction"
               ]
             },
             "bufferable": {
@@ -1328,25 +1288,21 @@
               "type": "boolean"
             },
             "crosses_4kb": {
-              "type": "boolean"
+              "const": true
             },
             "is_narrow": {
-              "type": "boolean"
+              "const": true
             },
             "is_unaligned": {
-              "type": "boolean"
+              "const": true
             }
           },
           "additionalProperties": false,
           "required": [
             "address",
             "direction",
-            "instruction",
             "latency",
-            "privileged",
-            "response",
-            "response_dependency_violation",
-            "security"
+            "response"
           ]
         }
       ]

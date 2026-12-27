@@ -60,27 +60,6 @@
             "traceable": true
           }
         }
-      ],
-      "wave_roots": [
-        {
-          "path": "top",
-          "name": "top",
-          "full_name": "top",
-          "def_name": "top",
-          "type": 0,
-          "queryable": true
-        }
-      ],
-      "design_roots": [
-        {
-          "path": "top",
-          "name": "top",
-          "full_name": "top",
-          "def_name": "top",
-          "kind": "module",
-          "discovery": "npi_top",
-          "traceable": true
-        }
       ]
     }
   },

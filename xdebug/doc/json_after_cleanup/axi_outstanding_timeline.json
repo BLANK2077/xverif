@@ -45,27 +45,21 @@
           "read": 0,
           "write": 1,
           "read_delta": 0,
-          "write_delta": 1,
-          "read_event": "none",
-          "write_event": "aw_handshake"
+          "write_delta": 1
         },
         {
           "time": "120ns",
           "read": 2,
           "write": 1,
           "read_delta": 2,
-          "write_delta": 0,
-          "read_event": "ar_handshake",
-          "write_event": "none"
+          "write_delta": 0
         },
         {
           "time": "160ns",
           "read": 0,
           "write": 0,
           "read_delta": -2,
-          "write_delta": -1,
-          "read_event": "rlast_handshake",
-          "write_event": "b_handshake"
+          "write_delta": -1
         }
       ]
     }

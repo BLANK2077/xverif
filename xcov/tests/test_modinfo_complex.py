@@ -111,10 +111,8 @@ def test_complex_modinfo_export_has_diverse_incomplete_branch_groups(
             assert coverage["missing"] > 0
             assert 0.0 <= coverage["pct"] < 100.0
             assert payload["analysis_complete"] is True
-            metric_entry = next(
-                entry for entry in item["metrics"] if entry["metric"] == metric
-            )
-            assert (instance_dir / metric_entry["raw"]).resolve().is_file()
+            assert metric in item["metrics"]
+            assert (instance_dir.parent / "raw" / "modinfo.urg.txt").is_file()
             scores[scope][metric] = coverage["pct"]
 
         line = json.loads((instance_dir / "line.json").read_text(encoding="utf-8"))
@@ -383,7 +381,12 @@ def test_assert_and_functional_exports_are_structured_and_fully_excludable(
             assert (output / raw_name).is_file()
             payload = json.loads((output / f"{metric}.json").read_text(encoding="utf-8"))
             xout = (output / f"{metric}.xout").read_text(encoding="utf-8")
-            assert xout.startswith("gap_id\tscope\tkind\tname")
+            expected_header = (
+                "gap_id\tscope\tkind\tfull_name"
+                if metric == "assert"
+                else "gap_id\tscope\tcovergroup\tcoverpoint\tcross\tbin"
+            )
+            assert xout.startswith(expected_header)
             assert payload["gap_count"] == len(payload["gaps"])
             assert payload["gap_count"] > 10
             assert [gap["gap_id"] for gap in payload["gaps"]] == [

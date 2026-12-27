@@ -4,7 +4,7 @@
   "title": "scope.roots response",
   "description": "Discover waveform and design hierarchy roots.",
   "x-description-zh": "发现 waveform/design 根。",
-  "x-output_notes": "scope.roots 成功响应的 summary 字段为 summary.analysis_complete, summary.design_available, summary.design_count, summary.matched_count, summary.recommended_reason, summary.recommended_root, summary.resource_available, summary.returned_count, summary.root_count, summary.scan_complete, summary.source, summary.total_count, summary.truncation_scopes, summary.wave_available, summary.wave_count；data 字段为 data.design_roots, data.limitations, data.roots, data.wave_roots。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+  "x-output_notes": "scope.roots 成功响应的 summary 字段为 summary.analysis_complete, summary.design_available, summary.design_count, summary.matched_count, summary.recommended_reason, summary.recommended_root, summary.resource_available, summary.returned_count, summary.root_count, summary.scan_complete, summary.source, summary.total_count, summary.truncation_scopes, summary.wave_available, summary.wave_count；data 字段为 data.limitations, data.roots。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.total_count, summary.returned_count, summary.truncation_scopes。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -370,88 +370,6 @@
             ]
           }
         },
-        "wave_roots": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "path": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "full_name": {
-                "type": "string"
-              },
-              "def_name": {
-                "type": "string"
-              },
-              "type": {
-                "type": "integer"
-              },
-              "queryable": {
-                "const": true
-              }
-            },
-            "additionalProperties": false,
-            "required": [
-              "def_name",
-              "full_name",
-              "name",
-              "path",
-              "queryable",
-              "type"
-            ]
-          }
-        },
-        "design_roots": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "path": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "full_name": {
-                "type": "string"
-              },
-              "def_name": {
-                "type": "string"
-              },
-              "kind": {
-                "enum": [
-                  "module",
-                  "interface",
-                  "program",
-                  "scope"
-                ]
-              },
-              "discovery": {
-                "enum": [
-                  "npi_top",
-                  "verified_wave_root"
-                ]
-              },
-              "traceable": {
-                "const": true
-              }
-            },
-            "additionalProperties": false,
-            "required": [
-              "def_name",
-              "discovery",
-              "full_name",
-              "kind",
-              "name",
-              "path",
-              "traceable"
-            ]
-          }
-        },
         "limitations": {
           "type": "array",
           "items": {
@@ -461,9 +379,7 @@
       },
       "additionalProperties": false,
       "required": [
-        "design_roots",
-        "roots",
-        "wave_roots"
+        "roots"
       ]
     },
     "validationIssue": {

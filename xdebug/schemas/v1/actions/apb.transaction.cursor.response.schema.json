@@ -769,6 +769,12 @@
           "type": "string",
           "minLength": 1
         },
+        "direction": {
+          "enum": [
+            "read",
+            "write"
+          ]
+        },
         "addr": {
           "type": "string",
           "minLength": 1
@@ -778,7 +784,7 @@
           "minLength": 1
         },
         "has_error": {
-          "type": "boolean"
+          "const": true
         },
         "pstrb": {
           "type": "string",
@@ -791,20 +797,15 @@
         "security": {
           "enum": [
             "secure",
-            "non_secure",
-            "unknown"
+            "non_secure"
           ]
-        },
-        "is_write": {
-          "type": "boolean"
         }
       },
       "additionalProperties": false,
       "required": [
         "addr",
         "data",
-        "has_error",
-        "is_write",
+        "direction",
         "time"
       ]
     },

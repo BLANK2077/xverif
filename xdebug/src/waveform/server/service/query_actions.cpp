@@ -209,9 +209,6 @@ Json ai_axi_transactions_window(const Json& args, std::string& error) {
     }
     Json data = {
         {"summary", {{"name", name}, {"begin", range.first}, {"end", range.second}}},
-        {"pairing_rule", {{"write_data", "AXI4 W bursts bind in AW acceptance order"},
-                          {"write_response", "BID binds to the oldest data-complete AW with the same ID"},
-                          {"read_response", "RID binds to the oldest AR with the same ID"}}},
         {"diagnostics", diagnostics},
         {"transactions", arr}
     };
@@ -342,13 +339,9 @@ Json ai_axi_outstanding_timeline(const Json& args, std::string& error) {
         const int write_delta = have_previous ? s.write - previous_write : s.write;
         if (filter == 0 || filter == 2) {
             item["read_delta"] = read_delta;
-            item["read_event"] = read_delta > 0 ? "ar_handshake"
-                : read_delta < 0 ? "rlast_handshake" : "none";
         }
         if (filter == 0 || filter == 1) {
             item["write_delta"] = write_delta;
-            item["write_event"] = write_delta > 0 ? "aw_handshake"
-                : write_delta < 0 ? "b_handshake" : "none";
         }
         previous_read = s.read;
         previous_write = s.write;

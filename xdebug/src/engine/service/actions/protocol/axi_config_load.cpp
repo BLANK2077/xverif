@@ -12,6 +12,7 @@
 #include "waveform/common/clock_sampling.h"
 #include "waveform/common/xdebug_waveform_paths.h"
 #include "waveform/service/action_support.h"
+#include "core/npi/time_contract.h"
 #include "core/value/logic_value.h"
 
 #include <fstream>
@@ -63,11 +64,11 @@ bool validate_axi_signals(npiFsdbFileHandle fsdb,
         const NPI_BYTE8* full_name = npi_fsdb_sig_property_str(npiFsdbSigFullName, handle);
         item.resolved_path = full_name ? reinterpret_cast<const char*>(full_name)
                                        : item.requested_path;
-        validation["signals"].push_back({{"field", item.field},
-                                            {"requested_path", item.requested_path},
-                                            {"resolved_path", item.resolved_path},
-                                            {"width", item.width},
-                                            {"status", "ok"}});
+        Json sig_entry = {{"field", item.field}, {"width", item.width}};
+        if (item.resolved_path != item.requested_path) {
+            sig_entry["resolved_path"] = item.resolved_path;
+        }
+        validation["signals"].push_back(std::move(sig_entry));
         signals.push_back(item);
     }
 
@@ -117,10 +118,8 @@ bool validate_axi_signals(npiFsdbFileHandle fsdb,
         if (!clock_error.empty()) error += ": " + clock_error;
         return false;
     }
-    validation["clock"] = {{"status", "ok"},
-                            {"edge", xdebug_waveform::clock_edge_kind_text(clock_sample.edge)},
-                            {"first_edge", first_edge.sample_time}};
-    validation["status"] = "ok";
+    validation["clock"] = {{"edge", xdebug_waveform::clock_edge_kind_text(clock_sample.edge)},
+                            {"first_edge", xdebug_core::format_time(fsdb, first_edge.sample_time)}};
     return true;
 }
 

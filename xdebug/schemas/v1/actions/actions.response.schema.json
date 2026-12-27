@@ -4,7 +4,7 @@
   "title": "actions response",
   "description": "List the public xdebug action catalog.",
   "x-description-zh": "列出当前运行时公开 action catalog。",
-  "x-output_notes": "actions 成功响应的 summary 字段为 summary.action_count, summary.filtered, summary.guide_bytes, summary.guide_limit_bytes, summary.total_action_count, summary.verbose, summary.view；data 字段为 data.actions, data.filters, data.guide, data.modes。未知字段会被拒绝。",
+  "x-output_notes": "actions 成功响应的 summary 字段为 summary.action_count, summary.filtered, summary.guide_bytes, summary.guide_limit_bytes, summary.total_action_count, summary.verbose, summary.view；data 字段为 data.actions, data.filters, data.guide。未知字段会被拒绝。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -289,49 +289,6 @@
             ]
           }
         },
-        "modes": {
-          "type": "object",
-          "properties": {
-            "design": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "waveform": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "combined": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "builtin": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "session": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "builtin",
-            "combined",
-            "design",
-            "session",
-            "waveform"
-          ]
-        },
         "guide": {
           "type": "string",
           "minLength": 1,
@@ -401,14 +358,10 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "filters"
-      ],
       "oneOf": [
         {
           "required": [
-            "actions",
-            "modes"
+            "actions"
           ],
           "not": {
             "required": [
@@ -421,17 +374,8 @@
             "guide"
           ],
           "not": {
-            "anyOf": [
-              {
-                "required": [
-                  "actions"
-                ]
-              },
-              {
-                "required": [
-                  "modes"
-                ]
-              }
+            "required": [
+              "actions"
             ]
           }
         }
@@ -1225,8 +1169,7 @@
             "properties": {
               "data": {
                 "required": [
-                  "actions",
-                  "modes"
+                  "actions"
                 ]
               }
             },

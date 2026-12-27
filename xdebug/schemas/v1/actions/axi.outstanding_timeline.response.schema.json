@@ -249,31 +249,15 @@
                   },
                   "write_delta": {
                     "type": "integer"
-                  },
-                  "read_event": {
-                    "enum": [
-                      "ar_handshake",
-                      "rlast_handshake",
-                      "none"
-                    ]
-                  },
-                  "write_event": {
-                    "enum": [
-                      "aw_handshake",
-                      "b_handshake",
-                      "none"
-                    ]
                   }
                 },
                 "additionalProperties": false,
                 "required": [
                   "read",
                   "read_delta",
-                  "read_event",
                   "time",
                   "write",
-                  "write_delta",
-                  "write_event"
+                  "write_delta"
                 ]
               },
               "maxItems": 0
@@ -300,31 +284,15 @@
                   },
                   "write_delta": {
                     "type": "integer"
-                  },
-                  "read_event": {
-                    "enum": [
-                      "ar_handshake",
-                      "rlast_handshake",
-                      "none"
-                    ]
-                  },
-                  "write_event": {
-                    "enum": [
-                      "aw_handshake",
-                      "b_handshake",
-                      "none"
-                    ]
                   }
                 },
                 "additionalProperties": false,
                 "required": [
                   "read",
                   "read_delta",
-                  "read_event",
                   "time",
                   "write",
-                  "write_delta",
-                  "write_event"
+                  "write_delta"
                 ]
               },
               "minItems": 1
@@ -344,20 +312,12 @@
                   },
                   "read_delta": {
                     "type": "integer"
-                  },
-                  "read_event": {
-                    "enum": [
-                      "ar_handshake",
-                      "rlast_handshake",
-                      "none"
-                    ]
                   }
                 },
                 "additionalProperties": false,
                 "required": [
                   "read",
                   "read_delta",
-                  "read_event",
                   "time"
                 ]
               },
@@ -378,21 +338,13 @@
                   },
                   "write_delta": {
                     "type": "integer"
-                  },
-                  "write_event": {
-                    "enum": [
-                      "aw_handshake",
-                      "b_handshake",
-                      "none"
-                    ]
                   }
                 },
                 "additionalProperties": false,
                 "required": [
                   "time",
                   "write",
-                  "write_delta",
-                  "write_event"
+                  "write_delta"
                 ]
               },
               "minItems": 1

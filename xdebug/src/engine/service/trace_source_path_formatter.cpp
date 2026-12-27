@@ -357,11 +357,16 @@ Json source_lines_from_file_range(const std::string& file,
 std::string signal_path_text(const Json& item) {
     const Json signal_path = item.value("signal_path", Json::array());
     std::ostringstream path;
-    if (!signal_path.is_array()) return std::string();
-    for (size_t i = 0; i < signal_path.size(); ++i) {
-        if (!signal_path[i].is_string()) continue;
-        if (path.tellp() > 0) path << " -> ";
-        path << signal_path[i].get<std::string>();
+    if (signal_path.is_array()) {
+        for (size_t i = 0; i < signal_path.size(); ++i) {
+            if (!signal_path[i].is_string()) continue;
+            if (path.tellp() > 0) path << " -> ";
+            path << signal_path[i].get<std::string>();
+        }
+    }
+    if (path.tellp() == 0 && item.is_object() && item.contains("signal") &&
+        item["signal"].is_string()) {
+        return item["signal"].get<std::string>();
     }
     return path.str();
 }

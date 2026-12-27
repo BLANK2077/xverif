@@ -23,37 +23,13 @@ namespace {
 
 enum class AxiDataProjection { None, Default, All };
 
-std::string compact_sv_hex_string(const std::string& text) {
-    const size_t tick = text.find('\'');
-    if (tick == std::string::npos || tick + 2 >= text.size()) return text;
-    for (size_t i = 0; i < tick; ++i) {
-        if (!std::isdigit(static_cast<unsigned char>(text[i]))) return text;
-    }
-    const char radix = static_cast<char>(std::tolower(
-        static_cast<unsigned char>(text[tick + 1])));
-    if (radix != 'h') return text;
-    std::string body = text.substr(tick + 2);
-    body.erase(std::remove(body.begin(), body.end(), '_'), body.end());
-    if (body.empty()) return text;
-    bool all_x = true, all_z = true;
-    for (char ch : body) {
-        const char lo = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-        if (lo != 'x') all_x = false;
-        if (lo != 'z') all_z = false;
-    }
-    if (all_x) return text.substr(0, tick) + "'hx";
-    if (all_z) return text.substr(0, tick) + "'hz";
-    const size_t first = body.find_first_not_of('0');
-    const std::string trimmed = (first == std::string::npos) ? "0" : body.substr(first);
-    return text.substr(0, tick) + "'h" + trimmed;
-}
-
 std::string xout_scalar(const Json& object, const char* key) {
-    if (!object.is_object() || !object.contains(key) ||
-        !xdebug::is_xout_scalar_json(object[key])) {
+    if (!object.is_object()) return std::string();
+    const auto it = object.find(key);
+    if (it == object.end() || !xdebug::is_xout_scalar_json(*it)) {
         return std::string();
     }
-    return compact_sv_hex_string(xdebug::json_to_xout_value(object[key]));
+    return xdebug::json_to_xout_value(*it);
 }
 
 void emit_axi_scalar_section(
@@ -105,17 +81,18 @@ void emit_axi_transaction_domains(
     }
     if (beats_ptr != nullptr && !beats_ptr->empty()) {
         const Json& beats = *beats_ptr;
-        bool has_wstrb = false, has_resp = false, has_user = false;
+        bool has_wstrb = false, has_resp = false, has_last = false, has_user = false;
         for (const auto& beat : beats) {
             if (!beat.is_object()) continue;
             if (beat.contains("wstrb")) has_wstrb = true;
             if (beat.contains("resp")) has_resp = true;
+            if (beat.contains("last")) has_last = true;
             if (beat.contains("user")) has_user = true;
         }
         std::vector<std::string> cols = {"index", "handshake_time", "data"};
         if (has_wstrb) cols.push_back("wstrb");
         if (has_resp) cols.push_back("resp");
-        cols.push_back("last");
+        if (has_last) cols.push_back("last");
         if (has_user) cols.push_back("user");
         std::vector<std::vector<std::string>> rows;
         rows.reserve(beats.size());
@@ -125,7 +102,7 @@ void emit_axi_transaction_domains(
                 xout_scalar(beat, "data")};
             if (has_wstrb) row.push_back(xout_scalar(beat, "wstrb"));
             if (has_resp) row.push_back(xout_scalar(beat, "resp"));
-            row.push_back(xout_scalar(beat, "last"));
+            if (has_last) row.push_back(xout_scalar(beat, "last"));
             if (has_user) row.push_back(xout_scalar(beat, "user"));
             rows.push_back(std::move(row));
         }
@@ -173,12 +150,13 @@ std::string render_axi_query_xout(const Json& response) {
     const auto txns_it = data.find("transactions");
     if (txns_it != data.end() && txns_it->is_array() && !txns_it->empty()) {
         const Json& transactions = *txns_it;
-        bool has_phase = false, has_match = false, has_sec = false,
-             has_priv = false, has_excl = false, has_4kb = false;
+        bool has_phase = false, has_match = false, has_dep_viol = false,
+             has_sec = false, has_priv = false, has_excl = false, has_4kb = false;
         for (const auto& item : transactions) {
             if (!item.is_object()) continue;
             if (item.contains("phase_order")) has_phase = true;
             if (item.contains("match_time")) has_match = true;
+            if (item.contains("response_dependency_violation")) has_dep_viol = true;
             if (item.contains("security")) has_sec = true;
             if (item.contains("privileged")) has_priv = true;
             if (item.contains("exclusive")) has_excl = true;
@@ -188,7 +166,7 @@ std::string render_axi_query_xout(const Json& response) {
             "index", "direction", "id", "addr", "handshake_time", "beats", "resp", "latency"};
         if (has_phase) cols.push_back("phase_order");
         if (has_match) cols.push_back("match_time");
-        cols.push_back("response_dependency_violation");
+        if (has_dep_viol) cols.push_back("response_dependency_violation");
         if (has_sec) cols.push_back("security");
         if (has_priv) cols.push_back("privileged");
         if (has_excl) cols.push_back("exclusive");
@@ -214,7 +192,7 @@ std::string render_axi_query_xout(const Json& response) {
                 xout_scalar(item, "latency")};
             if (has_phase) row.push_back(xout_scalar(item, "phase_order"));
             if (has_match) row.push_back(xout_scalar(item, "match_time"));
-            row.push_back(xout_scalar(item, "response_dependency_violation"));
+            if (has_dep_viol) row.push_back(xout_scalar(item, "response_dependency_violation"));
             if (has_sec) row.push_back(xout_scalar(item, "security"));
             if (has_priv) row.push_back(xout_scalar(item, "privileged"));
             if (has_excl) row.push_back(xout_scalar(item, "exclusive"));

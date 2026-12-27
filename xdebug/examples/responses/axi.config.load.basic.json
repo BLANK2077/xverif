@@ -63,229 +63,134 @@
       }
     },
     "validation": {
-      "status": "ok",
       "clock": {
-        "status": "ok",
         "edge": "posedge",
-        "first_edge": 5000
+        "first_edge": "5000ns"
       },
       "signals": [
         {
           "field": "clock",
-          "requested_path": "axi_vip_fixture_top.clk",
-          "resolved_path": "axi_vip_fixture_top.clk",
-          "width": 1,
-          "status": "ok"
+          "width": 1
         },
         {
           "field": "reset",
-          "requested_path": "axi_vip_fixture_top.rst_n",
-          "resolved_path": "axi_vip_fixture_top.rst_n",
-          "width": 1,
-          "status": "ok"
+          "width": 1
         },
         {
           "field": "awvalid",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].awvalid",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].awvalid",
-          "width": 1,
-          "status": "ok"
+          "width": 1
         },
         {
           "field": "awready",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].awready",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].awready",
-          "width": 1,
-          "status": "ok"
+          "width": 1
         },
         {
           "field": "awaddr",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].awaddr",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].awaddr",
-          "width": 32,
-          "status": "ok"
+          "width": 32
         },
         {
           "field": "awid",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].awid",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].awid",
-          "width": 4,
-          "status": "ok"
+          "width": 4
         },
         {
           "field": "awlen",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].awlen",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].awlen",
-          "width": 8,
-          "status": "ok"
+          "width": 8
         },
         {
           "field": "awsize",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].awsize",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].awsize",
-          "width": 3,
-          "status": "ok"
+          "width": 3
         },
         {
           "field": "awburst",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].awburst",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].awburst",
-          "width": 2,
-          "status": "ok"
+          "width": 2
         },
         {
           "field": "wvalid",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].wvalid",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].wvalid",
-          "width": 1,
-          "status": "ok"
+          "width": 1
         },
         {
           "field": "wready",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].wready",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].wready",
-          "width": 1,
-          "status": "ok"
+          "width": 1
         },
         {
           "field": "wdata",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].wdata",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].wdata",
-          "width": 32,
-          "status": "ok"
+          "width": 32
         },
         {
           "field": "wstrb",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].wstrb",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].wstrb",
-          "width": 4,
-          "status": "ok"
+          "width": 4
         },
         {
           "field": "wlast",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].wlast",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].wlast",
-          "width": 1,
-          "status": "ok"
+          "width": 1
         },
         {
           "field": "bvalid",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].bvalid",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].bvalid",
-          "width": 1,
-          "status": "ok"
+          "width": 1
         },
         {
           "field": "bready",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].bready",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].bready",
-          "width": 1,
-          "status": "ok"
+          "width": 1
         },
         {
           "field": "bid",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].bid",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].bid",
-          "width": 4,
-          "status": "ok"
+          "width": 4
         },
         {
           "field": "bresp",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].bresp",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].bresp",
-          "width": 2,
-          "status": "ok"
+          "width": 2
         },
         {
           "field": "arvalid",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].arvalid",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].arvalid",
-          "width": 1,
-          "status": "ok"
+          "width": 1
         },
         {
           "field": "arready",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].arready",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].arready",
-          "width": 1,
-          "status": "ok"
+          "width": 1
         },
         {
           "field": "araddr",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].araddr",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].araddr",
-          "width": 32,
-          "status": "ok"
+          "width": 32
         },
         {
           "field": "arid",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].arid",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].arid",
-          "width": 4,
-          "status": "ok"
+          "width": 4
         },
         {
           "field": "arlen",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].arlen",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].arlen",
-          "width": 8,
-          "status": "ok"
+          "width": 8
         },
         {
           "field": "arsize",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].arsize",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].arsize",
-          "width": 3,
-          "status": "ok"
+          "width": 3
         },
         {
           "field": "arburst",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].arburst",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].arburst",
-          "width": 2,
-          "status": "ok"
+          "width": 2
         },
         {
           "field": "rvalid",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].rvalid",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].rvalid",
-          "width": 1,
-          "status": "ok"
+          "width": 1
         },
         {
           "field": "rready",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].rready",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].rready",
-          "width": 1,
-          "status": "ok"
+          "width": 1
         },
         {
           "field": "rdata",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].rdata",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].rdata",
-          "width": 32,
-          "status": "ok"
+          "width": 32
         },
         {
           "field": "rid",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].rid",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].rid",
-          "width": 4,
-          "status": "ok"
+          "width": 4
         },
         {
           "field": "rresp",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].rresp",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].rresp",
-          "width": 2,
-          "status": "ok"
+          "width": 2
         },
         {
           "field": "rlast",
-          "requested_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].rlast",
-          "resolved_path": "axi_vip_fixture_top.axi_vip_if.master_if[0].rlast",
-          "width": 1,
-          "status": "ok"
+          "width": 1
         }
       ]
     }

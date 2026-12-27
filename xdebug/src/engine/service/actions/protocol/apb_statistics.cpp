@@ -131,8 +131,10 @@ public:
         out["filter"] = statistics_filter_json(
             filter, false,
             address_width.reliable ? address_width.width : 0);
-        out["notes"] = {{"unresolved_transaction_count",
-                         statistics_unresolved_note()}};
+        if (unresolved > 0) {
+            out["notes"] = {{"unresolved_transaction_count",
+                             statistics_unresolved_note()}};
+        }
         return out;
     }
 

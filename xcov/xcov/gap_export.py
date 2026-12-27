@@ -19,21 +19,24 @@ def build_gap_payload(metric: str, vdb: str, rows: Iterable[Json]) -> Json:
             continue
         if int(row.get("coverable") or 0) <= int(row.get("covered") or 0):
             continue
-        gaps.append({
+        entry: Json = {
             "gap_id": f"{prefix}{len(gaps) + 1:04d}",
             "scope": row.get("scope"),
             "kind": row.get("type"),
-            "name": row.get("name"),
             "full_name": row.get("full_name"),
-            "covergroup": row.get("covergroup"),
-            "coverpoint": row.get("coverpoint"),
-            "cross": row.get("cross"),
-            "bin": row.get("bin"),
-            "covered": row.get("covered"),
-            "coverable": row.get("coverable"),
-            "count": row.get("count"),
-            "evidence": row.get("evidence") or {},
-        })
+        }
+        if metric == "functional":
+            entry["covergroup"] = row.get("covergroup")
+            if row.get("coverpoint") is not None:
+                entry["coverpoint"] = row.get("coverpoint")
+            if row.get("cross") is not None:
+                entry["cross"] = row.get("cross")
+            entry["bin"] = row.get("bin") or row.get("name")
+        entry["count"] = row.get("count")
+        evidence = row.get("evidence")
+        if isinstance(evidence, dict) and evidence:
+            entry["evidence"] = evidence
+        gaps.append(entry)
     source_files = sorted({
         str((gap.get("evidence") or {}).get("file"))
         for gap in gaps if (gap.get("evidence") or {}).get("file")
@@ -194,8 +197,11 @@ def write_gap_artifacts(output_dir: str, metric: str, payload: Json) -> Json:
     root = Path(output_dir)
     json_path = root / f"{metric}.json"
     xout_path = root / f"{metric}.xout"
-    json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    columns = ["gap_id", "scope", "kind", "name", "covergroup", "coverpoint", "cross", "bin", "covered", "coverable"]
+    json_path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    if metric == "assert":
+        columns = ["gap_id", "scope", "kind", "full_name"]
+    else:
+        columns = ["gap_id", "scope", "covergroup", "coverpoint", "cross", "bin"]
     lines = ["\t".join(columns)]
     for gap in payload["gaps"]:
         lines.append("\t".join("" if gap.get(key) is None else str(gap[key]) for key in columns))

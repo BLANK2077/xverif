@@ -1996,11 +1996,7 @@
                   "first",
                   "final",
                   "min",
-                  "max",
-                  "low_cycles",
-                  "high_cycles",
-                  "high_ratio",
-                  "activity"
+                  "max"
                 ]
               }
             }

@@ -4,7 +4,7 @@
   "title": "axi.export response",
   "description": "Export AXI transactions for external analysis.",
   "x-description-zh": "导出 AXI 数据。",
-  "x-output_notes": "axi.export 成功响应的 summary 字段为 summary.analysis_complete, summary.buffered_w_beat_count, summary.buffered_w_burst_count, summary.format, summary.full_scan_count, summary.incomplete_read_count, summary.incomplete_write_count, summary.name, summary.orphan_b_count, summary.orphan_r_beat_count, summary.orphan_w_beat_count, summary.output, summary.read_count, summary.requested_range, summary.response_dependency_violation_count, summary.response_truncated, summary.returned_count, summary.row_count, summary.sample_count, summary.scan_complete, summary.scanned_range, summary.status, summary.total_count, summary.truncation_scopes, summary.value_width_complete, summary.width_diagnostics, summary.write_count；data 字段为 （空对象）。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+  "x-output_notes": "axi.export 成功响应的 summary 字段为 summary.analysis_complete, summary.buffered_w_beat_count, summary.buffered_w_burst_count, summary.full_scan_count, summary.incomplete_read_count, summary.incomplete_write_count, summary.name, summary.orphan_b_count, summary.orphan_r_beat_count, summary.orphan_w_beat_count, summary.output, summary.read_count, summary.requested_range, summary.response_dependency_violation_count, summary.response_truncated, summary.returned_count, summary.sample_count, summary.scan_complete, summary.scanned_range, summary.status, summary.total_count, summary.truncation_scopes, summary.value_width_complete, summary.width_diagnostics, summary.write_count；data 字段为 （空对象）。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -53,16 +53,6 @@
         "read_count": {
           "type": "integer",
           "minimum": 0
-        },
-        "row_count": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "format": {
-          "enum": [
-            "tsv",
-            "csv"
-          ]
         },
         "status": {
           "const": "written"
@@ -212,7 +202,6 @@
       "required": [
         "buffered_w_beat_count",
         "buffered_w_burst_count",
-        "format",
         "full_scan_count",
         "incomplete_read_count",
         "incomplete_write_count",
@@ -225,7 +214,6 @@
         "requested_range",
         "response_dependency_violation_count",
         "returned_count",
-        "row_count",
         "sample_count",
         "scanned_range",
         "status",

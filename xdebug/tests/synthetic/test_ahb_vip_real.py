@@ -232,10 +232,6 @@ def test_ahb_vip_real_query_statistics_and_cache_reuse(
             "data",
             "burst",
             "size",
-            "beat_index",
-            "burst_length",
-            "wait_cycles",
-            "has_error",
         }
         assert first_row["direction"] == "write"
 

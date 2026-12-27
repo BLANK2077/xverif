@@ -830,16 +830,10 @@ class Dispatcher:
                     (instance_dir / xout_name).write_text(
                         render_metric_xout(payload, raw_reference), encoding="utf-8"
                     )
-                    metric_artifacts.append({
-                        "metric": metric,
-                        "json": json_name,
-                        "xout": xout_name,
-                        "raw": raw_reference,
-                    })
+                    metric_artifacts.append(metric)
                 items.append({
                     "scope": scope,
                     "directory": f"instance-{scope_index:04d}",
-                    "navigation": {"json": "navigation.json", "xout": "navigation.xout"},
                     "metrics": metric_artifacts,
                 })
             _fsync_tree(stage_dir)
@@ -2342,7 +2336,6 @@ def _code_coverage_from_urg(
         percentages = [value for value in percentages if value is not None]
         row: Json = {
             "scope": sname,
-            "metric": "summary",
             "coverage_pct": (
                 round(sum(percentages) / len(percentages), 4)
                 if percentages else None
@@ -2426,20 +2419,28 @@ def _project_columns(row: Json, columns: List[str]) -> Json:
 
 
 def _project_scope_brief_rows(rows: List[Json]) -> List[Json]:
-    return [_project_columns(row, ["name", "full_name", "coverage_pct"]) for row in rows]
+    return [_project_columns(row, ["full_name", "coverage_pct"]) for row in rows]
 
 
 def _project_scope_summary_rows(rows: List[Json]) -> List[Json]:
-    columns = [
-        "name", "full_name", "coverage_pct",
+    pct_columns = (
         "line_pct", "toggle_pct", "branch_pct", "condition_pct",
         "fsm_pct", "assert_pct", "functional_pct",
-    ]
-    projected = [_project_columns(row, columns) for row in rows]
-    for source, target in zip(rows, projected):
+    )
+    projected: List[Json] = []
+    for source in rows:
+        target: Json = {
+            "full_name": source.get("full_name"),
+            "coverage_pct": source.get("coverage_pct"),
+        }
+        for key in pct_columns:
+            value = source.get(key)
+            if value is not None:
+                target[key] = value
         for key in ("covered", "coverable", "missing"):
             if key in source:
                 target[key] = source[key]
+        projected.append(target)
     return projected
 
 
@@ -2458,12 +2459,20 @@ def _project_functional_coverage_summary_rows(rows: List[Json], group_by: str) -
 
 
 def _project_assert_summary_rows(rows: List[Json]) -> List[Json]:
-    columns = [
-        "name", "full_name", "covered", "coverable", "missing",
-        "coverage_pct", "status", "attempts", "real_successes",
-        "without_attempts",
-    ]
-    return [_project_columns(row, columns) for row in rows]
+    projected: List[Json] = []
+    for row in rows:
+        raw_status = row.get("status")
+        if isinstance(raw_status, list):
+            status = raw_status[0] if raw_status else "not_covered"
+        else:
+            status = str(raw_status or "not_covered")
+        projected.append({
+            "full_name": row.get("full_name"),
+            "status": status,
+            "attempts": row.get("attempts"),
+            "real_successes": row.get("real_successes"),
+        })
+    return projected
 
 
 def _code_metrics() -> List[str]:

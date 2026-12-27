@@ -169,8 +169,6 @@ public:
 
         Json out;
         out["roots"] = roots;
-        out["wave_roots"] = wave_roots;
-        out["design_roots"] = design_roots;
         const bool analysis_complete =
             (!want_wave || wave_available) &&
             (!want_design || design_available);

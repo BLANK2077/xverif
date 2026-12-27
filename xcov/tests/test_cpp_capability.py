@@ -474,7 +474,7 @@ def test_zero_weight_summary_matches_urg(xverif_fixture, tmp_path, monkeypatch):
         assert coverpoints["data"]["items"] == []
         scope = loop.call("scope.summary", {"scope": "route_matrix"})
         assert scope["ok"], scope
-        assert scope["data"]["items"][0]["functional_pct"] is None
+        assert "functional_pct" not in scope["data"]["items"][0]
     finally:
         loop.close()
 
@@ -494,7 +494,7 @@ def test_functional_scope_attribution_edge(xverif_fixture, tmp_path,
         }
         scope = loop.call("scope.summary", {"scope": "route_matrix"})
         assert scope["ok"], scope
-        assert scope["data"]["items"][0]["functional_pct"] is None
+        assert "functional_pct" not in scope["data"]["items"][0]
     finally:
         loop.close()
 
@@ -884,7 +884,10 @@ def test_condition_gap_refs_are_unique(xverif_fixture, tmp_path, monkeypatch):
         })
         assert response["ok"], response
         payload = json.loads(next(out.rglob("condition.json")).read_text())
-        refs = [gap["coverage_ref"] for gap in payload["gaps"]]
+        gaps = payload.get("gaps") or [
+            u for g in payload.get("condition_groups", []) for u in g.get("uncovered", [])
+        ]
+        refs = [gap["coverage_ref"] for gap in gaps if gap.get("coverage_ref")]
         assert len(refs) == len(set(refs))
     finally:
         loop.close()

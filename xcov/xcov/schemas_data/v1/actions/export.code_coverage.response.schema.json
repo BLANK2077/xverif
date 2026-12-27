@@ -20,58 +20,17 @@
               },
               "metrics": {
                 "items": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "json": {
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "metric": {
-                      "enum": [
-                        "line",
-                        "condition",
-                        "branch",
-                        "toggle",
-                        "fsm"
-                      ],
-                      "type": "string"
-                    },
-                    "raw": {
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "xout": {
-                      "minLength": 1,
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "metric",
-                    "json",
-                    "xout",
-                    "raw"
+                  "enum": [
+                    "line",
+                    "condition",
+                    "branch",
+                    "toggle",
+                    "fsm"
                   ],
-                  "type": "object"
+                  "type": "string"
                 },
+                "minItems": 1,
                 "type": "array"
-              },
-              "navigation": {
-                "additionalProperties": false,
-                "properties": {
-                  "json": {
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "xout": {
-                    "minLength": 1,
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "json",
-                  "xout"
-                ],
-                "type": "object"
               },
               "scope": {
                 "minLength": 1,
@@ -81,7 +40,6 @@
             "required": [
               "scope",
               "directory",
-              "navigation",
               "metrics"
             ],
             "type": "object"

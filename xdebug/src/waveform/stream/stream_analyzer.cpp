@@ -182,7 +182,8 @@ Json beat_preview_json(const std::vector<StreamBeat>& beats) {
         size_t tail_start = n > 10 ? n - 5 : 5;
         for (size_t i = tail_start; i < n; ++i) tail.push_back(beat_json(beats[i]));
     }
-    Json preview = {{"head", head}, {"tail", tail}};
+    Json preview = {{"head", head}};
+    if (!tail.empty()) preview["tail"] = tail;
     xdebug_core::set_completeness(
         preview,
         true,
@@ -1896,16 +1897,15 @@ Json stream_row_json(const StreamRow& row) {
     Json j;
     j["cycle"] = row.cycle;
     j["time"] = format_time(row.time);
-    j["vld"] = row.vld;
-    j["rdy"] = row.rdy;
-    j["bp"] = row.bp;
-    j["sop"] = row.sop;
-    j["eop"] = row.eop;
-    j["transfer"] = row.transfer;
-    j["stall"] = row.stall;
+    if (!row.transfer) j["transfer"] = false;
+    if (row.sop) j["sop"] = true;
+    if (row.eop) j["eop"] = true;
+    if (row.stall) j["stall"] = true;
     if (!row.stall_reason.empty()) j["stall_reason"] = row.stall_reason;
-    if (row.packet_index >= 0) j["packet_index"] = row.packet_index;
-    j["beat_index"] = row.beat_index;
+    if (row.packet_index >= 0) {
+        j["packet_index"] = row.packet_index;
+        j["beat_index"] = row.beat_index;
+    }
     j["fields"] = fields_json(row.fields);
     if (!row.packet_stable_fields.empty()) j["packet_stable_fields"] = fields_json(row.packet_stable_fields);
     if (!row.channel.bits.empty()) j["channel_id"] = stream_value_json(row.channel);
@@ -1922,13 +1922,16 @@ Json stream_packet_json(const StreamPacket& packet) {
     Json j{{"packet_index", packet.packet_index},
            {"start_cycle", packet.start_cycle}, {"end_cycle", packet.end_cycle},
            {"start_time", format_time(packet.start_time)}, {"end_time", format_time(packet.end_time)},
-           {"beat_count", packet.beat_count},
-           {"partial_begin", packet.partial_begin}, {"partial_end", packet.partial_end},
-           {"packet_stable_fields", fields_json(packet.packet_stable_fields)},
-           {"packet_stable_mismatches", packet_stable_mismatches_json(packet.packet_stable_mismatches)},
-           {"beat_fields_preview", beat_preview_json(packet.beats)},
-           {"first_fields", fields_json(packet.first_fields)},
-           {"last_fields", fields_json(packet.last_fields)}};
+           {"beat_count", packet.beat_count}};
+    if (packet.partial_begin) j["partial_begin"] = true;
+    if (packet.partial_end) j["partial_end"] = true;
+    if (!packet.packet_stable_fields.empty()) {
+        j["packet_stable_fields"] = fields_json(packet.packet_stable_fields);
+    }
+    if (!packet.packet_stable_mismatches.empty()) {
+        j["packet_stable_mismatches"] = packet_stable_mismatches_json(packet.packet_stable_mismatches);
+    }
+    j["beat_fields_preview"] = beat_preview_json(packet.beats);
     if (!packet.channel.bits.empty()) j["channel_id"] = stream_value_json(packet.channel);
     return j;
 }

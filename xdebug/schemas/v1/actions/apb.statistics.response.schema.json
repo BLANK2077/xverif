@@ -352,8 +352,7 @@
       },
       "additionalProperties": false,
       "required": [
-        "filter",
-        "notes"
+        "filter"
       ]
     },
     "validationIssue": {

@@ -90,16 +90,18 @@ def _apb_probe_rows(path: Path) -> list[dict[str, Any]]:
 
 
 def _apb_export_preview_row(transaction: dict[str, Any]) -> dict[str, Any]:
-    return {
+    row: dict[str, Any] = {
         "time": transaction["time"],
-        "direction": "write" if transaction["is_write"] else "read",
+        "direction": transaction["direction"],
         "addr": transaction["addr"],
         "data": transaction["data"],
-        "has_error": transaction["has_error"],
-        "pstrb": transaction["pstrb"],
-        "pprot": transaction["pprot"],
-        "security": transaction["security"],
     }
+    if transaction.get("has_error"):
+        row["has_error"] = True
+    for key in ("pstrb", "pprot", "security"):
+        if key in transaction:
+            row[key] = transaction[key]
+    return row
 
 
 def _apb_export_artifact_row(transaction: dict[str, Any]) -> dict[str, str]:
@@ -107,10 +109,10 @@ def _apb_export_artifact_row(transaction: dict[str, Any]) -> dict[str, str]:
     # attribute projection is published by the JSON preview only.
     return {
         "time": transaction["time"],
-        "direction": "write" if transaction["is_write"] else "read",
+        "direction": transaction["direction"],
         "addr": transaction["addr"],
         "data": transaction["data"],
-        "has_error": "true" if transaction["has_error"] else "false",
+        "has_error": "true" if transaction.get("has_error") else "false",
     }
 
 
@@ -631,7 +633,7 @@ def test_apb_vip_real_wait_state_and_error_actions(
             assert summary["matched_write_count"] == expected_writes
             assert summary["matched_read_count"] == expected_reads
             assert summary["unresolved_filter_count"] == 0
-            assert summary["preview_row_count"] == 0
+            assert "preview_row_count" not in summary
             output = summary["output"]
             assert output["path"] == str(prefix)
             assert output["file_format"] == file_format
@@ -797,7 +799,7 @@ def test_apb_vip_real_wait_state_and_error_actions(
         assert sum(
             1
             for transaction in window["data"]["transactions"]
-            if transaction["has_error"]
+            if transaction.get("has_error")
         ) == 1
 
         for op in ("begin", "next", "last"):

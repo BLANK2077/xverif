@@ -74,11 +74,16 @@ public:
                 return design_signal_not_found_error(action_name(), signal);
             }
             nlohmann::json assignment = trace.value("assignment", nlohmann::json::object());
+            Json clean_assignment = Json::parse(assignment.dump());
+            if (clean_assignment.is_object()) {
+                clean_assignment.erase("rhs");
+                clean_assignment.erase("rhs_signals");
+            }
             out["summary"] = {{"signal",signal},{"source","npi_trace_assignment"},
                 {"confidence",trace.value("confidence","unknown")}};
             out["expr"] = Json::parse(
                 assignment.value("rhs", nlohmann::json::object()).dump());
-            out["assignment"] = Json::parse(assignment.dump());
+            out["assignment"] = std::move(clean_assignment);
             out["rhs_signals"] = Json::parse(
                 assignment.value("rhs_signals", nlohmann::json::array()).dump());
             return out;

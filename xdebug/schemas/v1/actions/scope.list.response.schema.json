@@ -75,14 +75,16 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "exclude_patterns": {
           "type": "array",
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "visited_count": {
           "type": "integer",
@@ -144,8 +146,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "exclude_patterns",
-        "include_patterns",
         "kind",
         "level",
         "path",
@@ -242,7 +242,8 @@
               "sources",
               "traceable"
             ]
-          }
+          },
+          "minItems": 1
         },
         "interfaces": {
           "type": "array",
@@ -321,7 +322,8 @@
               "sources",
               "traceable"
             ]
-          }
+          },
+          "minItems": 1
         },
         "interface_arrays": {
           "type": "array",
@@ -400,7 +402,8 @@
               "sources",
               "traceable"
             ]
-          }
+          },
+          "minItems": 1
         },
         "gen_scopes": {
           "type": "array",
@@ -479,7 +482,8 @@
               "sources",
               "traceable"
             ]
-          }
+          },
+          "minItems": 1
         },
         "internal_scopes": {
           "type": "array",
@@ -558,7 +562,8 @@
               "sources",
               "traceable"
             ]
-          }
+          },
+          "minItems": 1
         },
         "modports": {
           "type": "array",
@@ -637,7 +642,8 @@
               "sources",
               "traceable"
             ]
-          }
+          },
+          "minItems": 1
         },
         "mpports": {
           "type": "array",
@@ -716,7 +722,8 @@
               "sources",
               "traceable"
             ]
-          }
+          },
+          "minItems": 1
         },
         "ports": {
           "type": "array",
@@ -795,7 +802,8 @@
               "sources",
               "traceable"
             ]
-          }
+          },
+          "minItems": 1
         },
         "signals": {
           "type": "array",
@@ -874,21 +882,11 @@
               "sources",
               "traceable"
             ]
-          }
+          },
+          "minItems": 1
         }
       },
-      "additionalProperties": false,
-      "required": [
-        "gen_scopes",
-        "interface_arrays",
-        "interfaces",
-        "internal_scopes",
-        "modports",
-        "modules",
-        "mpports",
-        "ports",
-        "signals"
-      ]
+      "additionalProperties": false
     },
     "validationIssue": {
       "type": "object",

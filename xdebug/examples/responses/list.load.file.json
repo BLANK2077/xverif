@@ -11,18 +11,11 @@
     "mode": "append"
   },
   "data": {
-    "lists": [
-      "data_context"
-    ],
     "validation": [
       {
         "name": "data_context",
-        "status": "ok",
         "signals": [
-          {
-            "signal": "top.u.data",
-            "status": "ok"
-          }
+          "top.u.data"
         ]
       }
     ]

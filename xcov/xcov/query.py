@@ -63,10 +63,19 @@ def filters_summary(query: Json) -> Json:
     }
 
 
+def _derived_leaf_name(item: Json) -> str | None:
+    full_name = item.get("full_name")
+    if isinstance(full_name, str) and full_name:
+        return full_name.rsplit(".", 1)[-1]
+    return None
+
+
 def _field_value(item: Json, field: str) -> str | None:
     evidence = item.get("evidence") if isinstance(item.get("evidence"), dict) else {}
     if field == "file":
         value = evidence.get("file") or item.get("file")
+    elif field == "name" and "name" not in item:
+        value = _derived_leaf_name(item)
     else:
         value = item.get(field)
     return str(value) if value is not None else None
@@ -122,10 +131,14 @@ def sort_items(action: str, items: List[Json], sort: Json | None) -> List[Json]:
             "sort.order must be asc or desc",
         )
     reverse = order == "desc"
+    sparse_scope_pct = action == "scope.summary" and key.endswith("_pct") and key != "coverage_pct"
+    derived_name = key == "name"
     missing = [
         index
         for index, item in enumerate(items)
         if key not in item
+        and not sparse_scope_pct
+        and not (derived_name and isinstance(item.get("full_name"), str) and item.get("full_name"))
     ]
     if missing:
         raise XcovError(
@@ -136,7 +149,12 @@ def sort_items(action: str, items: List[Json], sort: Json | None) -> List[Json]:
         )
 
     def item_key(item: Json):
-        value = item.get(key)
+        if key in item:
+            value = item.get(key)
+        elif derived_name:
+            value = _derived_leaf_name(item)
+        else:
+            value = None
         if value is None and key in ("file", "line"):
             evidence = item.get("evidence") if isinstance(item.get("evidence"), dict) else {}
             value = evidence.get(key)

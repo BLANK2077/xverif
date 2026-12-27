@@ -292,10 +292,8 @@ def test_export_code_to_dir(xverif_fixture, tmp_path, monkeypatch):
             assert (instance_dir / "navigation.xout").is_file()
             assert (instance_dir / "line.json").is_file()
             assert (instance_dir / "line.xout").is_file()
-            line_entry = next(
-                entry for entry in item["metrics"] if entry["metric"] == "line"
-            )
-            assert (instance_dir / line_entry["raw"]).resolve().is_file()
+            assert "line" in item["metrics"]
+            assert (instance_dir.parent / "raw" / "modinfo.urg.txt").is_file()
             assert not (instance_dir / "toggle.json").exists()
             payload = json.loads((instance_dir / "line.json").read_text(encoding="utf-8"))
             assert payload["scope"] == item["scope"]

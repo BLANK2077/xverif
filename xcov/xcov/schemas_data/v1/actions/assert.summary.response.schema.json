@@ -51,62 +51,7 @@
                 "minimum": 0,
                 "type": "integer"
               },
-              "coverable": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "coverage_pct": {
-                "anyOf": [
-                  {
-                    "maximum": 100.0,
-                    "minimum": 0.0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "covered": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
               "full_name": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "missing": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "name": {
                 "anyOf": [
                   {
                     "type": "string"
@@ -121,41 +66,19 @@
                 "type": "integer"
               },
               "status": {
-                "items": {
-                  "enum": [
-                    "attempted",
-                    "covered",
-                    "excluded",
-                    "excluded_at_compile_time",
-                    "excluded_at_report_time",
-                    "illegal",
-                    "not_covered",
-                    "partially_attempted",
-                    "partially_excluded",
-                    "proven",
-                    "unreachable"
-                  ],
-                  "type": "string"
-                },
-                "minItems": 1,
-                "type": "array"
-              },
-              "without_attempts": {
-                "minimum": 0,
-                "type": "integer"
+                "enum": [
+                  "covered",
+                  "not_covered",
+                  "excluded"
+                ],
+                "type": "string"
               }
             },
             "required": [
-              "name",
               "full_name",
-              "covered",
-              "coverable",
-              "missing",
-              "coverage_pct",
               "status",
               "attempts",
-              "real_successes",
-              "without_attempts"
+              "real_successes"
             ],
             "type": "object"
           },

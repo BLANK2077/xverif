@@ -109,6 +109,14 @@ def _scopes(loop: Loop) -> list[str]:
     return [item["full_name"] for item in response["data"]["items"]]
 
 
+def _payload_gaps(payload: dict) -> list[dict]:
+    gaps = list(payload.get("gaps", []))
+    for key in ("line_groups", "condition_groups", "decision_groups", "fsm_groups"):
+        for group in payload.get(key, []):
+            gaps.extend(group.get("uncovered", group.get("gaps", [])))
+    return gaps
+
+
 def _first_gap_ref_for(loop: Loop, tmp_path: Path, scope: str) -> str:
     response = loop.call("export.code_coverage", {
         "scopes": [scope],
@@ -117,11 +125,11 @@ def _first_gap_ref_for(loop: Loop, tmp_path: Path, scope: str) -> str:
     assert response["ok"], json.dumps(response.get("error"))[:300]
     for item in response["data"]["items"]:
         for metric in item["metrics"]:
-            path = Path(tmp_path / "code" / item["directory"], metric["json"])
+            path = Path(tmp_path / "code" / item["directory"], f"{metric}.json")
             if not path.is_file():
                 continue
             payload = json.loads(path.read_text())
-            for gap in payload.get("gaps", []):
+            for gap in _payload_gaps(payload):
                 if gap.get("coverage_ref"):
                     return gap["coverage_ref"]
     pytest.skip("fixture has no uncovered code gap")
@@ -296,13 +304,14 @@ def test_csv_compiles_to_el_with_annotation(loop, vdb, tmp_path):
     metric = "line"
     for item in gaps["data"]["items"]:
         for artifact in item["metrics"]:
-            path = Path(tmp_path / "gap-src" / item["directory"], artifact["json"])
+            path = Path(tmp_path / "gap-src" / item["directory"], f"{artifact}.json")
             if not path.is_file():
                 continue
             payload = json.loads(path.read_text())
-            if payload.get("gaps"):
-                object_name = payload["gaps"][0]["full_name"]
-                metric = artifact["metric"]
+            gap_rows = _payload_gaps(payload)
+            if gap_rows:
+                object_name = gap_rows[0]["full_name"]
+                metric = artifact
                 break
         if object_name:
             break
@@ -367,7 +376,7 @@ def test_condition_and_decision_groups(loop, tmp_path):
         for item in response["data"]["items"]:
             for artifact in item["metrics"]:
                 path = Path(response["data"]["items"][0]["directory"],
-                            artifact["json"])
+                            f"{artifact}.json")
                 if not path.is_file():
                     continue
                 payload = json.loads(path.read_text())
@@ -708,12 +717,13 @@ def test_ref_locator_cache_is_bounded(vdb, tmp_path):
             assert response["ok"], response
             for item in response["data"]["items"]:
                 for metric in item["metrics"]:
-                    path = Path(item["directory"], metric["json"])
+                    path = Path(item["directory"], f"{metric}.json")
                     if not path.is_file():
                         continue
                     payload = json.loads(path.read_text())
-                    if payload.get("gaps"):
-                        refs.append(payload["gaps"][0]["coverage_ref"])
+                    gap_rows = _payload_gaps(payload)
+                    if gap_rows:
+                        refs.append(gap_rows[0]["coverage_ref"])
         assert len(refs) >= 2, refs
         for ref in refs:
             added = session.call("exclude.add", {
@@ -1092,14 +1102,14 @@ def test_generate_block_assertions_are_mounted(xverif_fixture, tmp_path):
         rows = summary["data"]["items"]
         assert assert_row["coverable"] == len(rows), (assert_row, len(rows))
         assert assert_row["covered"] == sum(
-            1 for row in rows if row["covered"]), (assert_row, rows)
+            1 for row in rows if row["status"] == "covered"), (assert_row, rows)
         by_name = session.call("assert.summary", {
             "query": {"match_field": "name",
                       "include_patterns": ["a_result_known"]},
         })
         assert by_name["ok"], by_name
         assert by_name["data"]["items"], by_name
-        assert all(row["name"] == "a_result_known"
+        assert all(row["full_name"].rsplit(".", 1)[-1] == "a_result_known"
                    for row in by_name["data"]["items"])
     finally:
         session.close()
@@ -1305,7 +1315,7 @@ def test_recursive_instance_excludes_assertions(loop, tmp_path):
         "scope": "top", "metrics": ["assert"],
     })
     assert summary["ok"], summary
-    assert summary["data"]["items"][0]["assert_pct"] is None
+    assert "assert_pct" not in summary["data"]["items"][0]
 
 
 def test_multiline_reason_csv_round_trip(loop, vdb, tmp_path):
@@ -2017,8 +2027,8 @@ def test_repeated_duplicate_refs_restore_pristine(xverif_fixture, tmp_path):
             "output": {"path": str(out_dir), "allow_absolute_path": True},
         })
         assert exported["ok"], exported
-        gaps = json.loads(
-            (out_dir / "instance-0001" / "line.json").read_text())["gaps"]
+        gaps = _payload_gaps(json.loads(
+            (out_dir / "instance-0001" / "line.json").read_text()))
         refs = [gap["coverage_ref"] for gap in gaps if gap.get("coverage_ref")]
         if len(refs) == len(set(refs)):
             pytest.skip("fixture line gaps have no duplicate refs")
@@ -2505,7 +2515,7 @@ def test_line_selector_readd_survives_family_remove(xverif_fixture, tmp_path):
         payload = json.loads(
             (out_dir / "instance-0001" / "line.json").read_text())
         line = payload["line_groups"][0]["uncovered"][0]["at"].rsplit(":", 1)[1]
-        reference = payload["gaps"][0]["coverage_ref"]
+        reference = payload["line_groups"][0]["uncovered"][0]["coverage_ref"]
         assert session.call("exclude.add", {
             "coverage_refs": [{"coverage_ref": reference, "reason": "first"}],
         })["ok"]

@@ -63,8 +63,8 @@ Json apb_export_transaction_json(npiFsdbFileHandle fsdb,
     Json out{{"time", xdebug_core::format_time(fsdb, transaction.time)},
              {"direction", transaction.is_write ? "write" : "read"},
              {"addr", rendered_value(transaction.addr, transaction.addr_width)},
-             {"data", rendered_value(transaction.data, transaction.data_width)},
-             {"has_error", transaction.has_error}};
+             {"data", rendered_value(transaction.data, transaction.data_width)}};
+    if (transaction.has_error) out["has_error"] = true;
     append_apb_attribute_json(out, fsdb, transaction);
     return out;
 }

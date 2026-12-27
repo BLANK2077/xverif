@@ -1146,15 +1146,9 @@
     "nonSamplingAxiValidation": {
       "type": "object",
       "properties": {
-        "status": {
-          "const": "ok"
-        },
         "clock": {
           "type": "object",
           "properties": {
-            "status": {
-              "const": "ok"
-            },
             "edge": {
               "enum": [
                 "posedge",
@@ -1163,15 +1157,14 @@
               ]
             },
             "first_edge": {
-              "type": "integer",
-              "minimum": 0
+              "type": "string",
+              "minLength": 1
             }
           },
           "additionalProperties": false,
           "required": [
             "edge",
-            "first_edge",
-            "status"
+            "first_edge"
           ]
         },
         "signals": {
@@ -1214,10 +1207,6 @@
                   "rlast"
                 ]
               },
-              "requested_path": {
-                "type": "string",
-                "minLength": 1
-              },
               "resolved_path": {
                 "type": "string",
                 "minLength": 1
@@ -1225,17 +1214,11 @@
               "width": {
                 "type": "integer",
                 "minimum": 0
-              },
-              "status": {
-                "const": "ok"
               }
             },
             "additionalProperties": false,
             "required": [
               "field",
-              "requested_path",
-              "resolved_path",
-              "status",
               "width"
             ]
           },
@@ -1620,8 +1603,7 @@
       "additionalProperties": false,
       "required": [
         "clock",
-        "signals",
-        "status"
+        "signals"
       ]
     }
   },

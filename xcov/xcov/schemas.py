@@ -134,14 +134,9 @@ SORT_FIELD_CONTRACTS: Dict[str, tuple[str, ...]] = {
     "assert.summary": (
         "name",
         "full_name",
-        "covered",
-        "coverable",
-        "missing",
-        "coverage_pct",
         "status",
         "attempts",
         "real_successes",
-        "without_attempts",
     ),
 }
 
@@ -709,27 +704,21 @@ METRIC_ITEM = _object({
 }, required=["metric", *COVERAGE_SCORE_PROPS])
 
 SCOPE_BRIEF_ITEM = _object({
-    "name": _string(min_length=1),
     "full_name": _string(min_length=1),
     "coverage_pct": NULLABLE_NUMBER,
-}, required=["name", "full_name", "coverage_pct"])
+}, required=["full_name", "coverage_pct"])
 
 SCOPE_SUMMARY_ITEM = _object({
-    "name": _string(min_length=1),
     "full_name": _string(min_length=1),
     **COVERAGE_SCORE_PROPS,
-    "line_pct": NULLABLE_NUMBER,
-    "toggle_pct": NULLABLE_NUMBER,
-    "branch_pct": NULLABLE_NUMBER,
-    "condition_pct": NULLABLE_NUMBER,
-    "fsm_pct": NULLABLE_NUMBER,
-    "assert_pct": NULLABLE_NUMBER,
-    "functional_pct": NULLABLE_NUMBER,
-}, required=[
-    "name", "full_name", "coverage_pct",
-    "line_pct", "toggle_pct", "branch_pct", "condition_pct", "fsm_pct",
-    "assert_pct", "functional_pct",
-])
+    "line_pct": {"type": "number"},
+    "toggle_pct": {"type": "number"},
+    "branch_pct": {"type": "number"},
+    "condition_pct": {"type": "number"},
+    "fsm_pct": {"type": "number"},
+    "assert_pct": {"type": "number"},
+    "functional_pct": {"type": "number"},
+}, required=["full_name", "coverage_pct"])
 
 def _code_summary_item_variant(group_by: str) -> Json:
     if group_by == "metric":
@@ -738,11 +727,8 @@ def _code_summary_item_variant(group_by: str) -> Json:
         score_props = COVERAGE_SCORE_PROPS
         score_required = list(COVERAGE_SCORE_PROPS)
     else:
-        identity = {
-            "metric": {"const": "summary"},
-            group_by: _string(min_length=1),
-        }
-        required = ["metric", group_by]
+        identity = {group_by: _string(min_length=1)}
+        required = [group_by]
         score_props = COVERAGE_SCORE_PROPS
         score_required = ["coverage_pct"]
     return _object(
@@ -971,16 +957,12 @@ ANNOTATION = _object({
 ])
 
 ASSERT_SUMMARY_ITEM = _object({
-    "name": NULLABLE_STRING,
     "full_name": NULLABLE_STRING,
-    **COVERAGE_SCORE_PROPS,
-    "status": _array(_string(enum=sorted(STATUS_VALUES)), min_items=1),
+    "status": _string(enum=["covered", "not_covered", "excluded"]),
     "attempts": _integer(0),
     "real_successes": _integer(0),
-    "without_attempts": _integer(0),
 }, required=[
-    "name", "full_name", *COVERAGE_SCORE_PROPS, "status", "attempts",
-    "real_successes", "without_attempts",
+    "full_name", "status", "attempts", "real_successes",
 ])
 
 
@@ -1275,17 +1257,8 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
         _items_data(_object({
             "scope": _string(min_length=1),
             "directory": _string(min_length=1),
-            "navigation": _object({
-                "json": _string(min_length=1),
-                "xout": _string(min_length=1),
-            }, required=["json", "xout"]),
-            "metrics": _array(_object({
-                "metric": _string(enum=["line", "condition", "branch", "toggle", "fsm"]),
-                "json": _string(min_length=1),
-                "xout": _string(min_length=1),
-                "raw": _string(min_length=1),
-            }, required=["metric", "json", "xout", "raw"])),
-        }, required=["scope", "directory", "navigation", "metrics"])),
+            "metrics": _string_array(["line", "condition", "branch", "toggle", "fsm"], min_items=1),
+        }, required=["scope", "directory", "metrics"])),
     ),
     "export.functional_coverage": _schema_entry(
         "export.functional_coverage",

@@ -704,12 +704,18 @@ def parse_metric_report(
     source_root, sources = _source_context(absolute_sources)
     parsers = {"toggle": lambda: _toggle_gaps(section)}
     coverage = _coverage(section, metric)
+    non_actionable = _non_actionable(section)
+    def _with_non_actionable(doc: Json) -> Json:
+        if non_actionable:
+            doc["non_actionable_count"] = len(non_actionable)
+            doc["non_actionable"] = non_actionable
+        return doc
     if metric == "line":
         groups = _line_groups(section, sources)
         gap_count = sum(len(group["uncovered"]) for group in groups)
         if gap_count != coverage["missing"]:
             raise CoverageExportParseError(metric, scope, "line gap count does not match coverage missing")
-        return {
+        return _with_non_actionable({
             "schema": "xcov.code_coverage.line.v2",
             "scope": scope,
             "module": module,
@@ -720,11 +726,9 @@ def parse_metric_report(
             "coverage": coverage,
             "line_group_count": len(groups),
             "gap_count": gap_count,
-            "non_actionable_count": len(_non_actionable(section)),
             "analysis_complete": True,
             "line_groups": groups,
-            "non_actionable": _non_actionable(section),
-        }
+        })
     if metric == "condition":
         groups, coverage_object_gap_count = _condition_groups(section, sources)
         gap_count = sum(len(group["uncovered"]) for group in groups)
@@ -732,7 +736,7 @@ def parse_metric_report(
             raise CoverageExportParseError(
                 metric, scope, "condition coverage object gap count does not match coverage missing"
             )
-        return {
+        return _with_non_actionable({
             "schema": "xcov.code_coverage.condition.v2",
             "scope": scope,
             "module": module,
@@ -744,17 +748,15 @@ def parse_metric_report(
             "condition_group_count": len(groups),
             "coverage_object_gap_count": coverage_object_gap_count,
             "gap_count": gap_count,
-            "non_actionable_count": len(_non_actionable(section)),
             "analysis_complete": True,
             "condition_groups": groups,
-            "non_actionable": _non_actionable(section),
-        }
+        })
     if metric == "branch":
         groups = _branch_groups(section, sources, absolute_sources)
         gap_count = sum(len(group["uncovered"]) for group in groups)
         if coverage["missing"] and not gap_count:
             raise CoverageExportParseError(metric, scope, "uncovered objects could not be resolved")
-        return {
+        return _with_non_actionable({
             "schema": "xcov.code_coverage.branch.v2",
             "scope": scope,
             "module": module,
@@ -765,17 +767,15 @@ def parse_metric_report(
             "coverage": coverage,
             "decision_group_count": len(groups),
             "gap_count": gap_count,
-            "non_actionable_count": len(_non_actionable(section)),
             "analysis_complete": True,
             "decision_groups": groups,
-            "non_actionable": _non_actionable(section),
-        }
+        })
     if metric == "fsm":
         groups, aggregate = _fsm_groups(section, sources)
         gap_count = sum(len(group["gaps"]) for group in groups)
         if aggregate["missing"] and not gap_count:
             raise CoverageExportParseError(metric, scope, "uncovered objects could not be resolved")
-        return {
+        return _with_non_actionable({
             "schema": "xcov.code_coverage.fsm.v2",
             "scope": scope,
             "module": module,
@@ -786,18 +786,16 @@ def parse_metric_report(
             "coverage": aggregate,
             "fsm_group_count": len(groups),
             "gap_count": gap_count,
-            "non_actionable_count": len(_non_actionable(section)),
             "analysis_complete": True,
             "fsm_groups": groups,
-            "non_actionable": _non_actionable(section),
-        }
+        })
     gaps = parsers[metric]()
     if coverage["missing"] and not gaps:
         raise CoverageExportParseError(metric, scope, "uncovered objects could not be resolved")
     prefix = {"line": "L", "condition": "C", "branch": "B", "toggle": "T", "fsm": "F"}[metric]
     for index, gap in enumerate(gaps, 1):
         gap["gap_id"] = f"{prefix}{index:04d}"
-    return {
+    return _with_non_actionable({
         "schema": f"xcov.code_coverage.{metric}.v1",
         "scope": scope,
         "module": module,
@@ -807,11 +805,9 @@ def parse_metric_report(
         "coverage_basis": "self",
         "coverage": coverage,
         "gap_count": len(gaps),
-        "non_actionable_count": len(_non_actionable(section)),
         "analysis_complete": True,
         "gaps": gaps,
-        "non_actionable": _non_actionable(section),
-    }
+    })
 
 
 def _scalar(value: Any) -> str:
@@ -836,6 +832,7 @@ def render_metric_xout(payload: Json, raw_name: str) -> str:
     if payload["metric"] == "fsm" and payload["schema"] == "xcov.code_coverage.fsm.v2":
         return _render_fsm_xout(payload, raw_name)
     coverage = payload["coverage"]
+    non_actionable = payload.get("non_actionable") or []
     lines = [
         f"@{payload['schema']}",
         f"scope: {_scalar(payload['scope'])}",
@@ -846,22 +843,26 @@ def render_metric_xout(payload: Json, raw_name: str) -> str:
             f"{key}={coverage[key]}" for key in ("covered", "coverable", "missing", "pct")
         ),
         f"gap_count: {payload['gap_count']}",
-        f"non_actionable_count: {payload['non_actionable_count']}",
+    ]
+    if non_actionable:
+        lines.append(f"non_actionable_count: {len(non_actionable)}")
+    lines.extend([
         "analysis_complete: true",
         f"raw: {raw_name}",
         "",
         "gaps:",
-    ]
+    ])
     for gap in payload["gaps"]:
         lines.append(f"- gap_id: {gap['gap_id']}")
         for key, value in gap.items():
             if key in {"gap_id", "terms"} or value is None:
                 continue
             lines.append(f"  {key}: {_scalar(value)}")
-    lines.extend(["", "non_actionable:"])
-    for item in payload["non_actionable"]:
-        lines.append(f"- object: {_scalar(item['object'])}")
-        lines.append(f"  status: {item['status']}")
+    if non_actionable:
+        lines.extend(["", "non_actionable:"])
+        for item in non_actionable:
+            lines.append(f"- object: {_scalar(item['object'])}")
+            lines.append(f"  status: {item['status']}")
     return "\n".join(lines) + "\n"
 
 
@@ -878,6 +879,7 @@ def _aligned_table(headers: List[str], rows: List[List[Any]], indent: str = "   
 
 def _render_line_xout(payload: Json, raw_name: str) -> str:
     coverage = payload["coverage"]
+    non_actionable = payload.get("non_actionable") or []
     lines = [
         "@xcov.code_coverage.line.v2",
         f"scope: {_scalar(payload['scope'])}",
@@ -889,12 +891,15 @@ def _render_line_xout(payload: Json, raw_name: str) -> str:
         ),
         f"line_group_count: {payload['line_group_count']}",
         f"gap_count: {payload['gap_count']}",
-        f"non_actionable_count: {payload['non_actionable_count']}",
+    ]
+    if non_actionable:
+        lines.append(f"non_actionable_count: {len(non_actionable)}")
+    lines.extend([
         "analysis_complete: true",
         f"raw: {raw_name}",
         "",
         "line_groups:",
-    ]
+    ])
     for group in payload["line_groups"]:
         context = group["context"]
         lines.extend([f"- group_id: {group['group_id']}", "  context:"])
@@ -907,15 +912,17 @@ def _render_line_xout(payload: Json, raw_name: str) -> str:
             ["gap_id", "at", "statement"],
             [[row[key] for key in ("gap_id", "at", "statement")] for row in group["uncovered"]],
         ))
-    lines.extend(["", "non_actionable:"])
-    for item in payload["non_actionable"]:
-        lines.append(f"- object: {_scalar(item['object'])}")
-        lines.append(f"  status: {item['status']}")
+    if non_actionable:
+        lines.extend(["", "non_actionable:"])
+        for item in non_actionable:
+            lines.append(f"- object: {_scalar(item['object'])}")
+            lines.append(f"  status: {item['status']}")
     return "\n".join(lines) + "\n"
 
 
 def _render_condition_xout(payload: Json, raw_name: str) -> str:
     coverage = payload["coverage"]
+    non_actionable = payload.get("non_actionable") or []
     lines = [
         "@xcov.code_coverage.condition.v2",
         f"scope: {_scalar(payload['scope'])}",
@@ -928,12 +935,15 @@ def _render_condition_xout(payload: Json, raw_name: str) -> str:
         f"condition_group_count: {payload['condition_group_count']}",
         f"coverage_object_gap_count: {payload['coverage_object_gap_count']}",
         f"gap_count: {payload['gap_count']}",
-        f"non_actionable_count: {payload['non_actionable_count']}",
+    ]
+    if non_actionable:
+        lines.append(f"non_actionable_count: {len(non_actionable)}")
+    lines.extend([
         "analysis_complete: true",
         f"raw: {raw_name}",
         "",
         "condition_groups:",
-    ]
+    ])
     for group in payload["condition_groups"]:
         condition = group["condition"]
         lines.extend([f"- group_id: {group['group_id']}", "  condition:"])
@@ -952,15 +962,17 @@ def _render_condition_xout(payload: Json, raw_name: str) -> str:
             ["gap_id", *markers],
             [[row["gap_id"], *row["values"]] for row in group["uncovered"]],
         ))
-    lines.extend(["", "non_actionable:"])
-    for item in payload["non_actionable"]:
-        lines.append(f"- object: {_scalar(item['object'])}")
-        lines.append(f"  status: {item['status']}")
+    if non_actionable:
+        lines.extend(["", "non_actionable:"])
+        for item in non_actionable:
+            lines.append(f"- object: {_scalar(item['object'])}")
+            lines.append(f"  status: {item['status']}")
     return "\n".join(lines) + "\n"
 
 
 def _render_branch_xout(payload: Json, raw_name: str) -> str:
     coverage = payload["coverage"]
+    non_actionable = payload.get("non_actionable") or []
     lines = [
         "@xcov.code_coverage.branch.v2",
         f"scope: {_scalar(payload['scope'])}",
@@ -972,12 +984,15 @@ def _render_branch_xout(payload: Json, raw_name: str) -> str:
         ),
         f"decision_group_count: {payload['decision_group_count']}",
         f"gap_count: {payload['gap_count']}",
-        f"non_actionable_count: {payload['non_actionable_count']}",
+    ]
+    if non_actionable:
+        lines.append(f"non_actionable_count: {len(non_actionable)}")
+    lines.extend([
         "analysis_complete: true",
         f"raw: {raw_name}",
         "",
         "decision_groups:",
-    ]
+    ])
     for group in payload["decision_groups"]:
         lines.extend([f"- group_id: {group['group_id']}", "  decision_path:"])
         lines.extend(_aligned_table(
@@ -992,15 +1007,17 @@ def _render_branch_xout(payload: Json, raw_name: str) -> str:
             ["gap_id", *markers],
             [[row["gap_id"], *row["values"]] for row in group["uncovered"]],
         ))
-    lines.extend(["", "non_actionable:"])
-    for item in payload["non_actionable"]:
-        lines.append(f"- object: {_scalar(item['object'])}")
-        lines.append(f"  status: {item['status']}")
+    if non_actionable:
+        lines.extend(["", "non_actionable:"])
+        for item in non_actionable:
+            lines.append(f"- object: {_scalar(item['object'])}")
+            lines.append(f"  status: {item['status']}")
     return "\n".join(lines) + "\n"
 
 
 def _render_fsm_xout(payload: Json, raw_name: str) -> str:
     coverage = payload["coverage"]
+    non_actionable = payload.get("non_actionable") or []
     lines = [
         "@xcov.code_coverage.fsm.v2",
         f"scope: {_scalar(payload['scope'])}",
@@ -1012,12 +1029,15 @@ def _render_fsm_xout(payload: Json, raw_name: str) -> str:
         ),
         f"fsm_group_count: {payload['fsm_group_count']}",
         f"gap_count: {payload['gap_count']}",
-        f"non_actionable_count: {payload['non_actionable_count']}",
+    ]
+    if non_actionable:
+        lines.append(f"non_actionable_count: {len(non_actionable)}")
+    lines.extend([
         "analysis_complete: true",
         f"raw: {raw_name}",
         "",
         "fsm_groups:",
-    ]
+    ])
     for index, group in enumerate(payload["fsm_groups"]):
         if index:
             lines.append("")
@@ -1033,10 +1053,11 @@ def _render_fsm_xout(payload: Json, raw_name: str) -> str:
             [[gap["gap_id"], gap["object_kind"], gap["object"], gap["at"]]
              for gap in group["gaps"]],
         ))
-    lines.extend(["", "non_actionable:"])
-    for item in payload["non_actionable"]:
-        lines.append(f"- object: {_scalar(item['object'])}")
-        lines.append(f"  status: {item['status']}")
+    if non_actionable:
+        lines.extend(["", "non_actionable:"])
+        for item in non_actionable:
+            lines.append(f"- object: {_scalar(item['object'])}")
+            lines.append(f"  status: {item['status']}")
     return "\n".join(lines) + "\n"
 
 

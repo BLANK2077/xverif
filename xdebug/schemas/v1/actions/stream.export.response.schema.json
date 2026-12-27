@@ -1165,7 +1165,8 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/nonSamplingStreamBeat"
-          }
+          },
+          "minItems": 1
         },
         "scan_complete": {
           "const": false
@@ -1197,7 +1198,6 @@
       "required": [
         "head",
         "returned_count",
-        "tail",
         "total_count"
       ]
     },
@@ -1237,10 +1237,10 @@
           "minimum": 0
         },
         "partial_begin": {
-          "type": "boolean"
+          "const": true
         },
         "partial_end": {
-          "type": "boolean"
+          "const": true
         },
         "packet_stable_fields": {
           "$ref": "#/$defs/nonSamplingStreamFieldMap"
@@ -1277,16 +1277,11 @@
               "field",
               "time"
             ]
-          }
+          },
+          "minItems": 1
         },
         "beat_fields_preview": {
           "$ref": "#/$defs/nonSamplingStreamBeatPreview"
-        },
-        "first_fields": {
-          "$ref": "#/$defs/nonSamplingStreamFieldMap"
-        },
-        "last_fields": {
-          "$ref": "#/$defs/nonSamplingStreamFieldMap"
         },
         "channel_id": {
           "$ref": "#/$defs/logicValue"
@@ -1298,13 +1293,7 @@
         "beat_fields_preview",
         "end_cycle",
         "end_time",
-        "first_fields",
-        "last_fields",
         "packet_index",
-        "packet_stable_fields",
-        "packet_stable_mismatches",
-        "partial_begin",
-        "partial_end",
         "start_cycle",
         "start_time"
       ]
@@ -1320,26 +1309,17 @@
           "type": "string",
           "minLength": 1
         },
-        "vld": {
-          "type": "boolean"
-        },
-        "rdy": {
-          "type": "boolean"
-        },
-        "bp": {
-          "type": "boolean"
-        },
         "sop": {
-          "type": "boolean"
+          "const": true
         },
         "eop": {
-          "type": "boolean"
+          "const": true
         },
         "transfer": {
-          "type": "boolean"
+          "const": false
         },
         "stall": {
-          "type": "boolean"
+          "const": true
         },
         "stall_reason": {
           "type": "string",
@@ -1365,17 +1345,9 @@
       },
       "additionalProperties": false,
       "required": [
-        "beat_index",
-        "bp",
         "cycle",
-        "eop",
         "fields",
-        "rdy",
-        "sop",
-        "stall",
-        "time",
-        "transfer",
-        "vld"
+        "time"
       ]
     },
     "nonSamplingTimeRange": {
@@ -1840,9 +1812,6 @@
           "type": "integer",
           "minimum": 0
         },
-        "line_limit": {
-          "type": "integer"
-        },
         "kind": {
           "const": "transfer"
         },
@@ -1883,7 +1852,6 @@
         "edge",
         "handshake",
         "kind",
-        "line_limit",
         "output",
         "packet_count_status",
         "packet_enabled",
@@ -2397,9 +2365,6 @@
           "type": "integer",
           "minimum": 0
         },
-        "line_limit": {
-          "type": "integer"
-        },
         "kind": {
           "const": "packet_beats"
         },
@@ -2440,7 +2405,6 @@
         "edge",
         "handshake",
         "kind",
-        "line_limit",
         "output",
         "packet_count_status",
         "packet_enabled",
@@ -2954,9 +2918,6 @@
           "type": "integer",
           "minimum": 0
         },
-        "line_limit": {
-          "type": "integer"
-        },
         "kind": {
           "const": "packet"
         },
@@ -2997,7 +2958,6 @@
         "edge",
         "handshake",
         "kind",
-        "line_limit",
         "output",
         "packet_count_status",
         "packet_enabled",

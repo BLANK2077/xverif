@@ -1270,18 +1270,20 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
         data["final"] = bit_value_json(final_bits, width);
         data["min"] = bit_value_json(min_bits, width);
         data["max"] = bit_value_json(max_bits, width);
-        data["low_cycles"] = low_cycles;
-        data["high_cycles"] = high_cycles;
-        data["high_ratio"] = known > 0 ? static_cast<double>(high_cycles) / static_cast<double>(known) : 0.0;
         if (has_first_change) data["first_change_time"] = format_time(first_change_time);
         if (has_last_change) data["last_change_time"] = format_time(last_change_time);
-        data["activity"] = {
-            {"high_burst_count", high_bursts},
-            {"first_high_time", has_first_high ? Json(format_time(first_high_time)) : Json(nullptr)},
-            {"last_high_time", has_last_high ? Json(format_time(last_high_time)) : Json(nullptr)},
-            {"last_fall_time", has_last_fall ? Json(format_time(last_fall_time)) : Json(nullptr)},
-            {"max_high_cycles", max_high_cycles}
-        };
+        if (first_bits.size() == 1) {
+            data["low_cycles"] = low_cycles;
+            data["high_cycles"] = high_cycles;
+            data["high_ratio"] = known > 0 ? static_cast<double>(high_cycles) / static_cast<double>(known) : 0.0;
+            data["activity"] = {
+                {"high_burst_count", high_bursts},
+                {"first_high_time", has_first_high ? Json(format_time(first_high_time)) : Json(nullptr)},
+                {"last_high_time", has_last_high ? Json(format_time(last_high_time)) : Json(nullptr)},
+                {"last_fall_time", has_last_fall ? Json(format_time(last_fall_time)) : Json(nullptr)},
+                {"max_high_cycles", max_high_cycles}
+            };
+        }
     }
     return data;
 }

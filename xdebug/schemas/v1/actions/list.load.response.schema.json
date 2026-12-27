@@ -4,7 +4,7 @@
   "title": "list.load response",
   "description": "Load and validate one or more named waveform signal lists from JSON configuration.",
   "x-description-zh": "从 JSON 配置加载并验证一个或多个命名波形信号列表。",
-  "x-output_notes": "list.load 成功响应的 summary 字段为 summary.loaded, summary.mode；data 字段为 data.lists, data.validation。未知字段会被拒绝。",
+  "x-output_notes": "list.load 成功响应的 summary 字段为 summary.loaded, summary.mode；data 字段为 data.validation。未知字段会被拒绝。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -62,13 +62,6 @@
     "successData": {
       "type": "object",
       "properties": {
-        "lists": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
         "validation": {
           "type": "array",
           "items": {
@@ -78,42 +71,24 @@
                 "type": "string",
                 "minLength": 1
               },
-              "status": {
-                "const": "ok"
-              },
               "signals": {
                 "type": "array",
                 "items": {
-                  "type": "object",
-                  "properties": {
-                    "signal": {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "status": {
-                      "const": "ok"
-                    }
-                  },
-                  "additionalProperties": false,
-                  "required": [
-                    "signal",
-                    "status"
-                  ]
+                  "type": "string",
+                  "minLength": 1
                 }
               }
             },
             "additionalProperties": false,
             "required": [
               "name",
-              "signals",
-              "status"
+              "signals"
             ]
           }
         }
       },
       "additionalProperties": false,
       "required": [
-        "lists",
         "validation"
       ]
     },

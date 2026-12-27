@@ -812,6 +812,12 @@
           "type": "string",
           "minLength": 1
         },
+        "direction": {
+          "enum": [
+            "read",
+            "write"
+          ]
+        },
         "addr": {
           "type": "string",
           "minLength": 1
@@ -838,10 +844,10 @@
         },
         "wait_cycles": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 1
         },
         "has_error": {
-          "type": "boolean"
+          "const": true
         },
         "prot": {
           "type": "string",
@@ -854,14 +860,7 @@
         "security": {
           "enum": [
             "secure",
-            "non_secure",
-            "unknown"
-          ]
-        },
-        "direction": {
-          "enum": [
-            "read",
-            "write"
+            "non_secure"
           ]
         }
       },
@@ -869,13 +868,9 @@
       "required": [
         "addr",
         "addr_time",
-        "beat_index",
-        "burst_length",
         "data",
         "direction",
-        "has_error",
-        "time",
-        "wait_cycles"
+        "time"
       ]
     },
     "successSummary0": {

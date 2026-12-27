@@ -21,16 +21,14 @@
   "data": {
     "transaction": {
       "time": "105ns",
-      "addr_time": "95ns",
       "direction": "write",
+      "addr_time": "95ns",
       "addr": "32'h00001000",
       "data": "32'h00000012",
       "burst": "3'h3",
       "size": "3'h2",
       "beat_index": 0,
       "burst_length": 4,
-      "wait_cycles": 0,
-      "has_error": false,
       "prot": "4'h2",
       "nonsec": "1'h0",
       "security": "secure"

@@ -7,8 +7,6 @@
     "path": "top",
     "level": 2,
     "kind": "all",
-    "include_patterns": [],
-    "exclude_patterns": [],
     "visited_count": 6,
     "scanned_row_count": 6,
     "returned_module_count": 1,
@@ -71,7 +69,6 @@
         "traceable": true
       }
     ],
-    "internal_scopes": [],
     "modports": [
       {
         "name": "producer",
@@ -96,8 +93,6 @@
         "traceable": true,
         "direction": "output"
       }
-    ],
-    "ports": [],
-    "signals": []
+    ]
   }
 }

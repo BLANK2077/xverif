@@ -155,7 +155,7 @@ def test_specialized_current_layout_is_a_protected_contract() -> None:
     assert "transactions:" in by_action["apb.query"].required_text
     assert "transactions:" in by_action["axi.query"].required_text
     assert "phase_order" in by_action["axi.query"].required_text
-    assert "response_dependency_violation" in by_action["axi.query"].required_text
+    assert "latency" in by_action["axi.query"].required_text
     assert "packet:" in by_action["stream.query"].required_text
     value = by_action["value.at"]
     assert "values:" in value.required_text

@@ -187,27 +187,29 @@ public:
         if (analysis == "latency") {
             AxiStatResult selected, read, write;
             g_axi_analyzer.get_latency_stats(name, filter, nullptr, selected);
-            g_axi_analyzer.get_latency_stats(name, 2, nullptr, read);
-            g_axi_analyzer.get_latency_stats(name, 1, nullptr, write);
             Json selected_json = latency_stat_json(selected);
             total_count = selected.samples;
             returned_count = selected.samples;
             for (Json::const_iterator it = selected_json.begin(); it != selected_json.end(); ++it)
                 out["summary"][it.key()] = it.value();
-            out["latency"] = {
-                {"read", latency_stat_json(read)},
-                {"write", latency_stat_json(write)},
-                {"definitions", {{"read", "AR handshake to RLAST handshake"},
-                                  {"write", "AW handshake to B handshake"}}}
-            };
-            Json phase_counts = {{"aw_before_w", 0}, {"same_cycle", 0}, {"w_before_aw", 0},
-                                 {"unknown", 0}};
-            for (const auto& txn : canonical->writes) {
-                const std::string key = phase_counts.contains(txn.phase_order)
-                    ? txn.phase_order : "unknown";
-                phase_counts[key] = phase_counts[key].get<int>() + 1;
+            Json latency = Json::object();
+            if (dir == "all") {
+                g_axi_analyzer.get_latency_stats(name, 2, nullptr, read);
+                g_axi_analyzer.get_latency_stats(name, 1, nullptr, write);
+                latency["read"] = latency_stat_json(read);
+                latency["write"] = latency_stat_json(write);
             }
-            out["latency"]["write_phase_order_counts"] = phase_counts;
+            if (dir != "read") {
+                Json phase_counts = {{"aw_before_w", 0}, {"same_cycle", 0}, {"w_before_aw", 0},
+                                     {"unknown", 0}};
+                for (const auto& txn : canonical->writes) {
+                    const std::string key = phase_counts.contains(txn.phase_order)
+                        ? txn.phase_order : "unknown";
+                    phase_counts[key] = phase_counts[key].get<int>() + 1;
+                }
+                latency["write_phase_order_counts"] = phase_counts;
+            }
+            if (!latency.empty()) out["latency"] = std::move(latency);
             if (selected.max_txn) {
                 out["slowest"] = axi_transaction_to_json(
                     g_fsdb_file, *selected.max_txn, false);
@@ -215,23 +217,22 @@ public:
         } else if (analysis == "osd") {
             AxiStatResult selected, read, write;
             g_axi_analyzer.get_outstanding_stats(name, filter, nullptr, selected);
-            g_axi_analyzer.get_outstanding_stats(name, 2, nullptr, read);
-            g_axi_analyzer.get_outstanding_stats(name, 1, nullptr, write);
             const Json selected_json = outstanding_stat_json(selected);
-            const Json read_json = outstanding_stat_json(read);
-            const Json write_json = outstanding_stat_json(write);
             out["summary"]["max"] = selected_json["max"];
             out["summary"]["min"] = selected_json["min"];
             out["summary"]["avg"] = selected_json["avg"];
             out["summary"]["samples"] = selected_json["samples"];
             total_count = selected.samples;
             returned_count = selected.samples;
-            out["osd"] = {{"read", read_json},
-                          {"write", write_json},
-                          {"final_read", diag.final_read_outstanding},
-                          {"final_write", diag.final_write_outstanding},
-                          {"definitions", {{"read", "increment on AR handshake, decrement on RLAST handshake"},
-                                           {"write", "increment on AW handshake, decrement on B handshake"}}}};
+            Json osd = {{"final_read", diag.final_read_outstanding},
+                        {"final_write", diag.final_write_outstanding}};
+            if (dir == "all") {
+                g_axi_analyzer.get_outstanding_stats(name, 2, nullptr, read);
+                g_axi_analyzer.get_outstanding_stats(name, 1, nullptr, write);
+                osd["read"] = outstanding_stat_json(read);
+                osd["write"] = outstanding_stat_json(write);
+            }
+            out["osd"] = std::move(osd);
         } else if (analysis == "pending") {
             int line_limit = args.value("line_limit", 20);
             Json transactions = Json::array();

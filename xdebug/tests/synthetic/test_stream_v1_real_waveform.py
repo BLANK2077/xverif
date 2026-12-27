@@ -369,7 +369,8 @@ def test_stream_v1_real_waveform_actions(
                 case_name="stream-v1-first-transfer-" + stream_name,
                 artifact_root=artifact_root,
             )
-            assert first["data"]["row"]["transfer"] is True
+            assert "transfer" not in first["data"]["row"]
+            assert first["data"]["row"].get("transfer", True) is True
 
             last = _query(
                 cli_runner,
@@ -386,7 +387,8 @@ def test_stream_v1_real_waveform_actions(
                 case_name="stream-v1-last-transfer-" + stream_name,
                 artifact_root=artifact_root,
             )
-            assert last["data"]["row"]["transfer"] is True
+            assert "transfer" not in last["data"]["row"]
+            assert last["data"]["row"].get("transfer", True) is True
             assert last["data"]["row"]["time"] == summary["last_transfer_time"]
 
             window = _query(

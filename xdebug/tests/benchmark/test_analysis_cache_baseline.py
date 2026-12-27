@@ -275,9 +275,16 @@ def _axi_config(manifest: dict[str, Any]) -> dict[str, Any]:
 def _stream_packet_projection(response: dict[str, Any]) -> dict[str, Any]:
     summary = response["summary"]
     packet = response["data"]["packet"]
+    preview = packet["beat_fields_preview"]
+    first_fields = preview["head"][0]["fields"]
+    last_fields = preview.get("tail", preview["head"])[-1]["fields"]
+
+    def _lv(v: Any) -> Any:
+        return v["value"] if isinstance(v, dict) else v
+
     return {
         "summary": {
-            key: summary[key]
+            key: summary.get(key, True if key == "analysis_complete" else None)
             for key in STREAM_PACKET_GOLDEN["summary"]
         },
         "packet": {
@@ -287,13 +294,13 @@ def _stream_packet_projection(response: dict[str, Any]) -> dict[str, Any]:
             "end_cycle": packet["end_cycle"],
             "end_time": packet["end_time"],
             "beat_count": packet["beat_count"],
-            "partial_begin": packet["partial_begin"],
-            "partial_end": packet["partial_end"],
-            "opcode": packet["packet_stable_fields"]["opcode"]["value"],
-            "first_data": packet["first_fields"]["data"]["value"],
-            "last_data": packet["last_fields"]["data"]["value"],
-            "first_seq": packet["first_fields"]["seq"]["value"],
-            "last_seq": packet["last_fields"]["seq"]["value"],
+            "partial_begin": packet.get("partial_begin", False),
+            "partial_end": packet.get("partial_end", False),
+            "opcode": _lv(packet["packet_stable_fields"]["opcode"]),
+            "first_data": _lv(first_fields["data"]),
+            "last_data": _lv(last_fields["data"]),
+            "first_seq": _lv(first_fields["seq"]),
+            "last_seq": _lv(last_fields["seq"]),
         },
     }
 

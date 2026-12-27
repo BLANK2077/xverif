@@ -129,7 +129,7 @@
         "transactions": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/nonSamplingApbWindowTransaction"
+            "$ref": "#/$defs/nonSamplingApbTransaction"
           }
         }
       },
@@ -841,12 +841,18 @@
         }
       ]
     },
-    "nonSamplingApbWindowTransaction": {
+    "nonSamplingApbTransaction": {
       "type": "object",
       "properties": {
         "time": {
           "type": "string",
           "minLength": 1
+        },
+        "direction": {
+          "enum": [
+            "read",
+            "write"
+          ]
         },
         "addr": {
           "type": "string",
@@ -857,7 +863,7 @@
           "minLength": 1
         },
         "has_error": {
-          "type": "boolean"
+          "const": true
         },
         "pstrb": {
           "type": "string",
@@ -870,14 +876,7 @@
         "security": {
           "enum": [
             "secure",
-            "non_secure",
-            "unknown"
-          ]
-        },
-        "type": {
-          "enum": [
-            "WR",
-            "RD"
+            "non_secure"
           ]
         }
       },
@@ -885,9 +884,8 @@
       "required": [
         "addr",
         "data",
-        "has_error",
-        "time",
-        "type"
+        "direction",
+        "time"
       ]
     }
   },

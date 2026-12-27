@@ -66,9 +66,7 @@
           "direction": "write",
           "latency": "40ns",
           "phase_order": "aw_before_w",
-          "response_dependency_violation": false,
           "address": {
-            "channel": "aw",
             "valid_begin_time": "90ns",
             "handshake_time": "100ns",
             "addr": "32'h00001040",
@@ -78,24 +76,20 @@
             "burst": "2'h1"
           },
           "data": {
-            "channel": "w",
             "valid_begin_time": "105ns",
             "first_handshake_time": "110ns",
             "last_handshake_time": "110ns",
             "beat_count": 1,
-            "expected_beat_count": 1,
             "beats": [
               {
                 "index": 1,
                 "handshake_time": "110ns",
                 "data": "32'h12345678",
-                "wstrb": "4'hf",
-                "last": true
+                "wstrb": "4'hf"
               }
             ]
           },
           "response": {
-            "channel": "b",
             "handshake_time": "140ns",
             "resp": "2'h0"
           },

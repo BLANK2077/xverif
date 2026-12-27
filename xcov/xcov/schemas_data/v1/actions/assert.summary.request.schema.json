@@ -84,14 +84,9 @@
               "enum": [
                 "name",
                 "full_name",
-                "covered",
-                "coverable",
-                "missing",
-                "coverage_pct",
                 "status",
                 "attempts",
-                "real_successes",
-                "without_attempts"
+                "real_successes"
               ],
               "type": "string"
             },

@@ -1144,14 +1144,6 @@
         "origin": {
           "type": "object",
           "properties": {
-            "signal": {
-              "type": "string",
-              "minLength": 1
-            },
-            "x_onset_time": {
-              "type": "string",
-              "minLength": 1
-            },
             "kind": {
               "type": "string"
             },
@@ -1164,24 +1156,13 @@
                 "proven",
                 "best_effort"
               ]
-            },
-            "file": {
-              "type": "string"
-            },
-            "line": {
-              "type": "integer",
-              "minimum": 0
             }
           },
           "additionalProperties": false,
           "required": [
             "evidence_status",
-            "file",
             "kind",
-            "line",
-            "reason",
-            "signal",
-            "x_onset_time"
+            "reason"
           ]
         },
         "pending_x_dependencies": {
@@ -1259,17 +1240,12 @@
         },
         "value": {
           "$ref": "#/$defs/logicValue"
-        },
-        "x_mask": {
-          "type": "string",
-          "minLength": 1
         }
       },
       "additionalProperties": false,
       "required": [
         "signal",
         "value",
-        "x_mask",
         "x_onset_time"
       ]
     },
@@ -1335,10 +1311,6 @@
         "value": {
           "$ref": "#/$defs/logicValue"
         },
-        "x_mask": {
-          "type": "string",
-          "minLength": 1
-        },
         "relation": {
           "type": "string",
           "minLength": 1
@@ -1349,14 +1321,6 @@
         "line": {
           "type": "integer",
           "minimum": 0
-        },
-        "signal_path": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "minItems": 1
         }
       },
       "additionalProperties": false,
@@ -1368,9 +1332,7 @@
         "line",
         "relation",
         "signal",
-        "signal_path",
         "value",
-        "x_mask",
         "x_onset_time"
       ]
     },

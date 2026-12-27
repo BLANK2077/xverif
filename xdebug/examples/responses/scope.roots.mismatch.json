@@ -56,27 +56,6 @@
         },
         "design": null
       }
-    ],
-    "wave_roots": [
-      {
-        "path": "wave_top",
-        "name": "wave_top",
-        "full_name": "wave_top",
-        "def_name": "wave_top",
-        "type": 0,
-        "queryable": true
-      }
-    ],
-    "design_roots": [
-      {
-        "path": "design_top",
-        "name": "design_top",
-        "full_name": "design_top",
-        "def_name": "design_top",
-        "kind": "module",
-        "discovery": "npi_top",
-        "traceable": true
-      }
     ]
   }
 }

@@ -24,8 +24,11 @@ void append_apb_attribute_json(nlohmann::ordered_json& out,
         out["pprot"] =
             rendered_value(transaction.pprot, transaction.pprot_width);
     }
-    out["security"] = security_state_text(security_from_bit(
-        transaction.pprot, transaction.has_pprot, transaction.security_bit));
+    const auto sec = security_from_bit(
+        transaction.pprot, transaction.has_pprot, transaction.security_bit);
+    if (sec != SecurityState::Unknown) {
+        out["security"] = security_state_text(sec);
+    }
 }
 
 }  // namespace xdebug_waveform

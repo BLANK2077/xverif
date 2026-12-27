@@ -11,26 +11,13 @@
     "mode": "replace"
   },
   "data": {
-    "lists": [
-      "ctrl_context"
-    ],
     "validation": [
       {
         "name": "ctrl_context",
-        "status": "ok",
         "signals": [
-          {
-            "signal": "top.u.clk",
-            "status": "ok"
-          },
-          {
-            "signal": "top.u.valid",
-            "status": "ok"
-          },
-          {
-            "signal": "top.u.ready",
-            "status": "ok"
-          }
+          "top.u.clk",
+          "top.u.valid",
+          "top.u.ready"
         ]
       }
     ]

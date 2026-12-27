@@ -383,7 +383,8 @@ std::string render_catalog_schema_xout(const Json& response) {
     return out.str();
 }
 
-std::string render_catalog_actions_xout(const Json& response) {
+std::string render_catalog_actions_xout(const Json& response,
+                                        const Json* modes_override = nullptr) {
     xdebug::TextResponseBuilder out("xdebug");
     out.emit_header("actions");
     const Json summary = response.value("summary", Json::object());
@@ -418,7 +419,9 @@ std::string render_catalog_actions_xout(const Json& response) {
         out.emit_section("actions");
         out.emit_table({"name", "category", "requires", "description"}, rows);
     } else {
-        const Json modes = data.value("modes", Json::object());
+        const Json modes = modes_override
+            ? *modes_override
+            : data.value("modes", Json::object());
         for (const char* category : {"builtin", "session", "design", "waveform", "combined"}) {
             if (!modes.contains(category) || !modes[category].is_array() ||
                 modes[category].empty()) continue;
@@ -697,9 +700,9 @@ Json catalog_actions_response(const Json& request) {
             {"guide_limit_bytes", kActionGuideMaxBytes}
         };
         response["data"] = {
-            {"guide", guide},
-            {"filters", filter}
+            {"guide", guide}
         };
+        if (!filter.empty()) response["data"]["filters"] = filter;
         response["__xout"] = render_catalog_actions_xout(response);
         return response;
     }
@@ -711,11 +714,11 @@ Json catalog_actions_response(const Json& request) {
         {"filtered", !filter.empty()}
     };
     response["data"] = {
-        {"actions", actions},
-        {"modes", filtered_modes(specs)},
-        {"filters", filter}
+        {"actions", actions}
     };
-    response["__xout"] = render_catalog_actions_xout(response);
+    if (!filter.empty()) response["data"]["filters"] = filter;
+    const Json modes = filtered_modes(specs);
+    response["__xout"] = render_catalog_actions_xout(response, &modes);
     return response;
 }
 

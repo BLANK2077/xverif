@@ -59,14 +59,9 @@
               "full_name": {
                 "minLength": 1,
                 "type": "string"
-              },
-              "name": {
-                "minLength": 1,
-                "type": "string"
               }
             },
             "required": [
-              "name",
               "full_name",
               "coverage_pct"
             ],

@@ -183,8 +183,10 @@ public:
             if (!width_diagnostics.empty())
                 out["summary"]["width_diagnostics"] = width_diagnostics;
         }
-        out["notes"] = {{"unresolved_transaction_count",
-                         statistics_unresolved_note()}};
+        if (unresolved > 0) {
+            out["notes"] = {{"unresolved_transaction_count",
+                             statistics_unresolved_note()}};
+        }
         return out;
     }
 

@@ -1051,9 +1051,13 @@ def test_event_counter_and_signal_empty_branches_are_predicate_closed() -> None:
     unknown_with_transition = json.loads(json.dumps(clock_unknown))
     unknown_with_transition["data"]["transition_count"] = 1
     assert not signal.is_valid(unknown_with_transition)
-    known_without_activity = json.loads(json.dumps(clock_no_transition))
-    known_without_activity["data"].pop("activity")
-    assert not signal.is_valid(known_without_activity)
+    known_without_first = json.loads(json.dumps(clock_no_transition))
+    known_without_first["data"].pop("first")
+    assert not signal.is_valid(known_without_first)
+    known_multibit_without_activity = json.loads(json.dumps(clock_no_transition))
+    for bit_only_key in ("low_cycles", "high_cycles", "high_ratio", "activity"):
+        known_multibit_without_activity["data"].pop(bit_only_key, None)
+    assert signal.is_valid(known_multibit_without_activity)
     no_transition_with_time = json.loads(
         json.dumps(clock_no_transition)
     )
@@ -1901,9 +1905,6 @@ def test_scope_roots_response_schema_enforces_root_state_machine() -> None:
     verified_wave_root["data"]["roots"][0]["design"]["discovery"] = (
         "verified_wave_root"
     )
-    verified_wave_root["data"]["design_roots"][0]["discovery"] = (
-        "verified_wave_root"
-    )
     validator.validate(verified_wave_root)
 
     empty_roots = json.loads(json.dumps(examples["wave_only"]))
@@ -1919,7 +1920,6 @@ def test_scope_roots_response_schema_enforces_root_state_machine() -> None:
         }
     )
     empty_roots["data"]["roots"] = []
-    empty_roots["data"]["wave_roots"] = []
     empty_roots["data"]["limitations"].append(
         "wave root iterator returned no scopes"
     )

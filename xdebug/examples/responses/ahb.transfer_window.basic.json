@@ -17,6 +17,7 @@
     "transactions": [
       {
         "time": "105ns",
+        "direction": "write",
         "addr_time": "95ns",
         "addr": "32'h00001000",
         "data": "32'h00000012",
@@ -24,15 +25,13 @@
         "size": "3'h2",
         "beat_index": 0,
         "burst_length": 4,
-        "wait_cycles": 0,
-        "has_error": false,
-        "type": "WR",
         "prot": "4'h2",
         "nonsec": "1'h0",
         "security": "secure"
       },
       {
         "time": "125ns",
+        "direction": "write",
         "addr_time": "115ns",
         "addr": "32'h00001000",
         "data": "32'h00000012",
@@ -40,9 +39,6 @@
         "size": "3'h2",
         "beat_index": 0,
         "burst_length": 4,
-        "wait_cycles": 0,
-        "has_error": false,
-        "type": "WR",
         "prot": "4'h2",
         "nonsec": "1'h0",
         "security": "secure"

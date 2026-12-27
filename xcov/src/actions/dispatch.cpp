@@ -480,9 +480,22 @@ bool row_field_value(const nlohmann::json& row, const std::string& field,
         }
     }
     auto it = row.find(field);
-    if (it == row.end() || it->is_null()) return false;
-    *out = json_scalar_text(*it);
-    return true;
+    if (it != row.end() && !it->is_null()) {
+        *out = json_scalar_text(*it);
+        return true;
+    }
+    if (field == "name") {
+        auto fn = row.find("full_name");
+        if (fn != row.end() && fn->is_string()) {
+            const std::string& full = fn->get_ref<const std::string&>();
+            if (!full.empty()) {
+                const std::size_t dot = full.rfind('.');
+                *out = dot == std::string::npos ? full : full.substr(dot + 1);
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 void validate_glob_pattern(const std::string& pattern) {
@@ -609,11 +622,22 @@ bool json_less(const nlohmann::json& a, const nlohmann::json& b) {
 /// "field present with null" (participates in ordering). Query filtering is
 /// stricter and drops null rows, so it keeps using row_field_value().
 bool sort_key_value(const nlohmann::json& row, const std::string& field,
-                    nlohmann::json* value) {
+                    nlohmann::json* value, bool sparse_pct = false) {
     auto it = row.find(field);
     if (it != row.end()) {
         *value = *it;
         return true;
+    }
+    if (field == "name") {
+        auto fn = row.find("full_name");
+        if (fn != row.end() && fn->is_string()) {
+            const std::string& full = fn->get_ref<const std::string&>();
+            if (!full.empty()) {
+                const std::size_t dot = full.rfind('.');
+                *value = dot == std::string::npos ? full : full.substr(dot + 1);
+                return true;
+            }
+        }
     }
     if ((field == "file" || field == "line") && row.contains("evidence") &&
         row.at("evidence").is_object()) {
@@ -622,6 +646,10 @@ bool sort_key_value(const nlohmann::json& row, const std::string& field,
             *value = evidence.at(field);
             return true;
         }
+    }
+    if (sparse_pct) {
+        *value = nullptr;
+        return true;
     }
     return false;
 }
@@ -641,9 +669,12 @@ std::vector<nlohmann::json> sort_rows(const std::string& action,
     if (order != "asc" && order != "desc") {
         throw Error("INVALID_SORT_ORDER", "sort.order must be asc or desc");
     }
+    const bool sparse_pct =
+        action == "scope.summary" && key != "coverage_pct" &&
+        key.size() > 4 && key.compare(key.size() - 4, 4, "_pct") == 0;
     std::vector<nlohmann::json> keys(rows.size());
     for (std::size_t index = 0; index < rows.size(); ++index) {
-        if (sort_key_value(rows[index], key, &keys[index])) continue;
+        if (sort_key_value(rows[index], key, &keys[index], sparse_pct)) continue;
         throw Error("INVALID_SORT_FIELD",
                     "sort.by is not present in the " + action + " response variant",
                     {{"field", key}, {"row_index", index}});
@@ -747,7 +778,6 @@ nlohmann::json rows_json(const std::vector<nlohmann::json>& rows) {
 nlohmann::json scope_row(const ScopeInfo& scope, bool summary,
                          const std::set<std::string>& selected_metrics) {
     nlohmann::json row = nlohmann::json::object();
-    row["name"] = scope.name;
     row["full_name"] = scope.full_name;
     std::vector<double> percentages;
     std::vector<MetricAggregate> present;
@@ -756,18 +786,15 @@ nlohmann::json scope_row(const ScopeInfo& scope, bool summary,
                             MetricKind::Assert, MetricKind::Functional}) {
         if (!selected_metrics.empty() &&
             selected_metrics.find(metric_key(kind)) == selected_metrics.end()) {
-            if (summary) row[std::string(metric_key(kind)) + "_pct"] = nullptr;
             continue;
         }
         auto it = scope.deep_metrics.find(kind);
         if (it == scope.deep_metrics.end() ||
             scope.deep_present.find(kind) == scope.deep_present.end()) {
-            if (summary) row[std::string(metric_key(kind)) + "_pct"] = nullptr;
             continue;
         }
         present.push_back(it->second);
         if (it->second.coverable <= 0) {
-            if (summary) row[std::string(metric_key(kind)) + "_pct"] = nullptr;
             continue;
         }
         const double pct = metric_pct(it->second);
@@ -1048,7 +1075,6 @@ nlohmann::json Dispatcher::action_code_coverage(const nlohmann::json& req) {
         auto build_scope_code_row = [&](const ScopeInfo& scope) {
             nlohmann::json row = nlohmann::json::object();
             row["scope"] = scope.full_name;
-            row["metric"] = "summary";
             std::vector<double> percentages;
             std::vector<MetricAggregate> selected;
             for (MetricKind kind : metrics) {
@@ -1420,24 +1446,11 @@ nlohmann::json Dispatcher::action_assert(const nlohmann::json& req) {
     auto build_assert_row = [](const UcapiBackend::AssertionRow* item) {
         const long success =
             item->type == 1 ? item->all_successes : item->real_successes;
-        const long covered = success > 0 ? 1 : 0;
-        const long coverable = item->excluded ? 0 : 1;
+        const bool covered = success > 0;
         nlohmann::json row = nlohmann::json::object();
-        row["name"] = item->name;
         row["full_name"] = item->full_name;
-        row["covered"] = covered;
-        row["coverable"] = coverable;
-        row["missing"] = coverable > covered ? coverable - covered : 0;
-        if (item->excluded) {
-            row["coverage_pct"] = nullptr;
-            row["status"] = nlohmann::json::array({"excluded"});
-            row["without_attempts"] = 0;
-        } else {
-            row["coverage_pct"] = covered > 0 ? 100.0 : 0.0;
-            row["status"] = nlohmann::json::array(
-                {covered > 0 ? "covered" : "not_covered"});
-            row["without_attempts"] = item->attempts == 0 ? 1 : 0;
-        }
+        row["status"] = item->excluded ? "excluded"
+                                       : (covered ? "covered" : "not_covered");
         row["attempts"] = item->attempts;
         row["real_successes"] = success;
         return row;
@@ -1516,16 +1529,8 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                                          : item.full_name.substr(0, dot);
             gap["scope"] = assert_scope;
             gap["kind"] = item.type == 1 ? "npiCovCoverProperty" : "npiCovAssert";
-            gap["name"] = item.name;
             gap["full_name"] = item.full_name;
-            gap["covergroup"] = nullptr;
-            gap["coverpoint"] = nullptr;
-            gap["cross"] = nullptr;
-            gap["bin"] = nullptr;
-            gap["covered"] = 0;
-            gap["coverable"] = 1;
             gap["count"] = 0;
-            gap["evidence"] = nlohmann::json::object();
             nlohmann::json ref_row = {
                 {"metric", "assert"},
                 {"scope", assert_scope},
@@ -1812,14 +1817,41 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                     {"analysis_complete", true},
                     {"coverage", coverage},
                     {"gap_count", rows.size()},
-                    {"gaps", rows},
+                };
+                std::map<std::string, const nlohmann::json*> rows_by_gap_id;
+                for (const auto& r : rows) {
+                    const std::string gid = r.value("gap_id", std::string());
+                    if (!gid.empty()) rows_by_gap_id[gid] = &r;
+                }
+                std::set<std::string> grouped_gap_ids;
+                auto attach_row_locator = [&](nlohmann::json& entry, const std::string& gid) {
+                    grouped_gap_ids.insert(gid);
+                    auto found = rows_by_gap_id.find(gid);
+                    if (found != rows_by_gap_id.end()) {
+                        const nlohmann::json& src = *found->second;
+                        if (src.contains("coverage_ref")) entry["coverage_ref"] = src.at("coverage_ref");
+                        if (src.contains("name")) entry["name"] = src.at("name");
+                        if (src.contains("full_name")) entry["full_name"] = src.at("full_name");
+                    }
                 };
                 if (std::string(metric) == "line") {
+                    for (auto& grp : line_groups) {
+                        for (auto& u : grp.at("uncovered")) {
+                            attach_row_locator(u, u.value("gap_id", std::string()));
+                        }
+                    }
+                    payload["schema"] = "xcov.code_coverage.line.v2";
                     payload["line_group_count"] = line_groups.size();
                     payload["line_groups"] = line_groups;
-                }
-                if (std::string(metric) == "condition" ||
-                    std::string(metric) == "branch") {
+                    nlohmann::json leftover = nlohmann::json::array();
+                    for (const auto& r : rows) {
+                        if (!grouped_gap_ids.count(r.value("gap_id", std::string()))) {
+                            leftover.push_back(r);
+                        }
+                    }
+                    if (!leftover.empty()) payload["gaps"] = leftover;
+                } else if (std::string(metric) == "condition" ||
+                           std::string(metric) == "branch") {
                     nlohmann::json groups = nlohmann::json::array();
                     int covered_object_gaps = 0;
                     int group_index = 0;
@@ -1868,10 +1900,11 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                                 std::snprintf(gap_id, sizeof gap_id, "%c%04d",
                                               std::string(metric) == "condition" ? 'C' : 'B',
                                               covered_object_gaps);
-                                uncovered.push_back(
-                                    {{"gap_id", gap_id},
-                                     {"values", arm.pattern},
-                                     {"status", "not_covered"}});
+                                nlohmann::json u = {{"gap_id", gap_id},
+                                                    {"values", arm.pattern},
+                                                    {"status", "not_covered"}};
+                                attach_row_locator(u, gap_id);
+                                uncovered.push_back(std::move(u));
                             }
                         }
                         for (long k = arm_gaps; k < group.missing_gaps; ++k) {
@@ -1880,10 +1913,11 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                             std::snprintf(gap_id, sizeof gap_id, "%c%04d",
                                           std::string(metric) == "condition" ? 'C' : 'B',
                                           covered_object_gaps);
-                            uncovered.push_back(
-                                {{"gap_id", gap_id},
-                                 {"values", std::string()},
-                                 {"status", "unattributed"}});
+                            nlohmann::json u = {{"gap_id", gap_id},
+                                                {"values", std::string()},
+                                                {"status", "unattributed"}};
+                            attach_row_locator(u, gap_id);
+                            uncovered.push_back(std::move(u));
                         }
                         entry["terms"] = terms;
                         entry["uncovered"] = uncovered;
@@ -1892,18 +1926,29 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                     const long missing_total =
                         coverage["missing"].get<long>();
                     if (std::string(metric) == "condition") {
+                        payload["schema"] = "xcov.code_coverage.condition.v2";
                         payload["condition_group_count"] = groups.size();
                         payload["coverage_object_gap_count"] = missing_total;
                         payload["unattributed_gap_count"] =
                             missing_total - covered_object_gaps;
                         payload["condition_groups"] = groups;
                     } else {
+                        payload["schema"] = "xcov.code_coverage.branch.v2";
                         payload["decision_group_count"] = groups.size();
                         payload["coverage_object_gap_count"] = missing_total;
                         payload["unattributed_gap_count"] =
                             missing_total - covered_object_gaps;
                         payload["decision_groups"] = groups;
                     }
+                    nlohmann::json leftover = nlohmann::json::array();
+                    for (const auto& r : rows) {
+                        if (!grouped_gap_ids.count(r.value("gap_id", std::string()))) {
+                            leftover.push_back(r);
+                        }
+                    }
+                    if (!leftover.empty()) payload["gaps"] = leftover;
+                } else {
+                    payload["gaps"] = rows;
                 }
                 write_file(dir + "/" + name, payload.dump() + "\n");
                 std::ostringstream mx;
@@ -1989,10 +2034,7 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                     }
                 }
                 write_file(dir + "/" + metric_str + ".xout", mx.str());
-                metrics_meta.push_back({{"metric", metric},
-                                        {"json", name},
-                                        {"xout", metric_str + ".xout"},
-                                        {"raw", "../raw/modinfo.urg.txt"}});
+                metrics_meta.push_back(metric);
             }
             auto scope_nav_metrics = [](const ScopeInfo& info) {
                 nlohmann::json m = nlohmann::json::object();
@@ -2050,9 +2092,7 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
             items.push_back(
                 {{"scope", scope_name},
                  {"directory", dir},
-                 {"metrics", metrics_meta},
-                 {"navigation", {{"json", "navigation.json"},
-                                 {"xout", "navigation.xout"}}}});
+                 {"metrics", metrics_meta}});
         }
         ensure_directory(raw_path + "/raw");
         write_file(raw_path + "/raw/modinfo.urg.txt", raw_text);
@@ -2077,20 +2117,12 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
             row["gap_id"] = id;
             row["scope"] = gap.scope;
             row["kind"] = "npiCovCoverBin";
-            row["name"] = gap.bin;
             row["full_name"] = gap.full_name;
             row["covergroup"] = gap.covergroup;
-            row["coverpoint"] = gap.coverpoint.empty()
-                                    ? nlohmann::json(nullptr)
-                                    : nlohmann::json(gap.coverpoint);
-            row["cross"] = gap.cross.empty()
-                               ? nlohmann::json(nullptr)
-                               : nlohmann::json(gap.cross);
+            if (!gap.coverpoint.empty()) row["coverpoint"] = gap.coverpoint;
+            if (!gap.cross.empty()) row["cross"] = gap.cross;
             row["bin"] = gap.bin;
-            row["covered"] = 0;
-            row["coverable"] = 1;
             row["count"] = 0;
-            row["evidence"] = nlohmann::json::object();
             rows.push_back(row);
         }
         const std::string raw_text_path = raw_path + "/functional.txt";
@@ -2099,12 +2131,13 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
         std::string markdown = "# Functional gaps\n\n| gap_id | covergroup | coverpoint | cross | bin |\n|---|---|---|---|---|\n";
         for (const auto& gap : rows) {
             const std::string coverpoint =
-                gap["coverpoint"].is_string()
+                gap.contains("coverpoint") && gap["coverpoint"].is_string()
                     ? gap["coverpoint"].get<std::string>()
                     : std::string();
             const std::string cross =
-                gap["cross"].is_string() ? gap["cross"].get<std::string>()
-                                         : std::string();
+                gap.contains("cross") && gap["cross"].is_string()
+                    ? gap["cross"].get<std::string>()
+                    : std::string();
             raw_text += gap.value("full_name", std::string()) + "\n";
             markdown += "| " + gap.value("gap_id", std::string()) + " | " +
                         gap.value("covergroup", std::string()) + " | " +
@@ -2131,8 +2164,11 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
             fx << "\ngaps:\n  gap_id  covergroup  target  bin\n";
             for (const auto& row : rows) {
                 const std::string tgt =
-                    row["coverpoint"].is_string() ? row["coverpoint"].get<std::string>()
-                    : (row["cross"].is_string() ? row["cross"].get<std::string>() : std::string());
+                    (row.contains("coverpoint") && row["coverpoint"].is_string())
+                        ? row["coverpoint"].get<std::string>()
+                        : ((row.contains("cross") && row["cross"].is_string())
+                               ? row["cross"].get<std::string>()
+                               : std::string());
                 fx << "  " << row.value("gap_id", std::string()) << "  "
                    << row.value("covergroup", std::string()) << "  "
                    << tgt << "  " << row.value("bin", std::string()) << "\n";
@@ -2562,6 +2598,16 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
                 }
                 if (!row.contains("name") && row.contains("object")) {
                     row["name"] = row.at("object");
+                }
+                if (!row.contains("name") && row.contains("bin")) {
+                    row["name"] = row.at("bin");
+                }
+                if (!row.contains("name") && row.contains("full_name") &&
+                    row.at("full_name").is_string()) {
+                    const std::string& fn =
+                        row.at("full_name").get_ref<const std::string&>();
+                    const std::size_t dot = fn.rfind('.');
+                    row["name"] = dot == std::string::npos ? fn : fn.substr(dot + 1);
                 }
                 if (!row.contains("full_name") && row.contains("name")) {
                     row["full_name"] = row.at("name");

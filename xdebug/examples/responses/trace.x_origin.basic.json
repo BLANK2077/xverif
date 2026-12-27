@@ -49,8 +49,7 @@
             "bits": "xxxxxxxx",
             "has_x": true,
             "has_z": false
-          },
-          "x_mask": "'b11111111"
+          }
         },
         "hops": [
           {
@@ -67,13 +66,9 @@
               "has_x": true,
               "has_z": false
             },
-            "x_mask": "'b11111111",
             "relation": "root",
             "file": "trace_x_xprop_tb.sv",
-            "line": 87,
-            "signal_path": [
-              "trace_x_xprop_tb.multi_rhs_out"
-            ]
+            "line": 87
           },
           {
             "index": 1,
@@ -89,23 +84,15 @@
               "has_x": true,
               "has_z": false
             },
-            "x_mask": "'b11111111",
             "relation": "rhs",
             "file": "trace_x_xprop_tb.sv",
-            "line": 116,
-            "signal_path": [
-              "trace_x_xprop_tb.multi_rhs_a"
-            ]
+            "line": 116
           }
         ],
         "origin": {
-          "signal": "trace_x_xprop_tb.multi_rhs_a",
-          "x_onset_time": "10ns",
           "kind": "assignment",
           "reason": "candidate_x_source",
-          "evidence_status": "best_effort",
-          "file": "trace_x_xprop_tb.sv",
-          "line": 116
+          "evidence_status": "best_effort"
         }
       },
       {
@@ -123,8 +110,7 @@
             "bits": "xxxxxxxx",
             "has_x": true,
             "has_z": false
-          },
-          "x_mask": "'b11111111"
+          }
         },
         "hops": [
           {
@@ -141,13 +127,9 @@
               "has_x": true,
               "has_z": false
             },
-            "x_mask": "'b11111111",
             "relation": "root",
             "file": "trace_x_xprop_tb.sv",
-            "line": 87,
-            "signal_path": [
-              "trace_x_xprop_tb.multi_rhs_out"
-            ]
+            "line": 87
           },
           {
             "index": 1,
@@ -163,23 +145,15 @@
               "has_x": true,
               "has_z": false
             },
-            "x_mask": "'b11111111",
             "relation": "rhs",
             "file": "trace_x_xprop_tb.sv",
-            "line": 117,
-            "signal_path": [
-              "trace_x_xprop_tb.multi_rhs_b"
-            ]
+            "line": 117
           }
         ],
         "origin": {
-          "signal": "trace_x_xprop_tb.multi_rhs_b",
-          "x_onset_time": "10ns",
           "kind": "assignment",
           "reason": "candidate_x_source",
-          "evidence_status": "best_effort",
-          "file": "trace_x_xprop_tb.sv",
-          "line": 117
+          "evidence_status": "best_effort"
         }
       }
     ],

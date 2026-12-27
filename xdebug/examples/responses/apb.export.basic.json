@@ -41,7 +41,6 @@
         "direction": "write",
         "addr": "32'h00001000",
         "data": "32'h00000012",
-        "has_error": false,
         "pstrb": "4'hf",
         "pprot": "3'h0",
         "security": "secure"
@@ -51,7 +50,6 @@
         "direction": "read",
         "addr": "32'h00001004",
         "data": "32'h00000034",
-        "has_error": false,
         "pstrb": "4'hf",
         "pprot": "3'h0",
         "security": "secure"
@@ -61,7 +59,6 @@
         "direction": "write",
         "addr": "32'h00001008",
         "data": "32'h00000056",
-        "has_error": false,
         "pstrb": "4'hf",
         "pprot": "3'h0",
         "security": "secure"
@@ -71,7 +68,6 @@
         "direction": "read",
         "addr": "32'h0000100c",
         "data": "32'h00000078",
-        "has_error": false,
         "pstrb": "4'hf",
         "pprot": "3'h0",
         "security": "secure"
@@ -81,7 +77,6 @@
         "direction": "write",
         "addr": "32'h00001010",
         "data": "32'h0000009a",
-        "has_error": false,
         "pstrb": "4'hf",
         "pprot": "3'h0",
         "security": "secure"
@@ -91,7 +86,6 @@
         "direction": "read",
         "addr": "32'h00001014",
         "data": "32'h000000bc",
-        "has_error": false,
         "pstrb": "4'hf",
         "pprot": "3'h0",
         "security": "secure"
@@ -101,7 +95,6 @@
         "direction": "write",
         "addr": "32'h00001018",
         "data": "32'h000000de",
-        "has_error": false,
         "pstrb": "4'hf",
         "pprot": "3'h0",
         "security": "secure"

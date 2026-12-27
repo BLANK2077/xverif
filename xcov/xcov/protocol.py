@@ -214,7 +214,7 @@ def _render_table(items: List[Json], indent: str = "  ") -> List[str]:
     return [line(), *(line(row) for row in values)]
 
 
-_SCOPE_COLUMNS = ["name", "full_name", "covered", "coverable", "missing", "coverage_pct"]
+_SCOPE_COLUMNS = ["full_name", "covered", "coverable", "missing", "coverage_pct"]
 _SCOPE_METRICS = [("line", "line_pct"), ("toggle", "toggle_pct"), ("branch", "branch_pct"), ("condition", "condition_pct"), ("fsm", "fsm_pct"), ("assert", "assert_pct"), ("functional", "functional_pct")]
 
 
@@ -297,17 +297,12 @@ def _render_human_xout(rsp: Json, *, action: str, include_envelope: bool) -> str
                 for row in rows:
                     lines.append(f"- scope: {_scalar(row.get('scope'))}")
                     lines.append(f"  directory: {_scalar(row.get('directory'))}")
-                    navigation = row.get("navigation") or {}
-                    lines.append(
-                        "  navigation: "
-                        f"json={_scalar(navigation.get('json'))} xout={_scalar(navigation.get('xout'))}"
-                    )
-                    lines.append("  artifacts:")
-                    for artifact in row.get("metrics") or []:
-                        lines.append(
-                            f"    {artifact.get('metric')}: json={artifact.get('json')} "
-                            f"xout={artifact.get('xout')} raw={artifact.get('raw')}"
-                        )
+                    metrics_list = row.get("metrics") or []
+                    if metrics_list and isinstance(metrics_list[0], dict):
+                        metrics_text = ",".join(str(a.get("metric")) for a in metrics_list)
+                    else:
+                        metrics_text = ",".join(str(m) for m in metrics_list)
+                    lines.append(f"  metrics: [{metrics_text}]")
                 items = None
             if items is not None and safe_action == "scope.summary" and len(rows) == len(items):
                 projected = [{key: row[key] for key in _SCOPE_COLUMNS if key in row} for row in rows]

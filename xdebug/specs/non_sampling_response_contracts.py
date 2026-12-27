@@ -596,17 +596,12 @@ def _axi_validation_schema() -> Schema:
     signal = _closed(
         {
             "field": {"enum": list(validated_fields)},
-            "requested_path": _string(),
             "resolved_path": _string(),
             "width": _integer(),
-            "status": {"const": "ok"},
         },
         (
             "field",
-            "requested_path",
-            "resolved_path",
             "width",
-            "status",
         ),
     )
     signals = _array(
@@ -625,39 +620,31 @@ def _axi_validation_schema() -> Schema:
     ]
     return _closed(
         {
-            "status": {"const": "ok"},
             "clock": _closed(
                 {
-                    "status": {"const": "ok"},
                     "edge": {"enum": ["posedge", "negedge", "dual"]},
-                    "first_edge": _integer(),
+                    "first_edge": _string(),
                 },
-                ("status", "edge", "first_edge"),
+                ("edge", "first_edge"),
             ),
             "signals": signals,
         },
-        ("status", "clock", "signals"),
+        ("clock", "signals"),
     )
 
 
-def _apb_transaction_schema(*, include_type: bool) -> Schema:
+def _apb_transaction_schema() -> Schema:
     properties = {
         "time": _string(),
+        "direction": {"enum": ["read", "write"]},
         "addr": _string(),
         "data": _string(),
-        "has_error": {"type": "boolean"},
+        "has_error": {"const": True},
         "pstrb": _string(),
         "pprot": _string(),
-        "security": {"enum": ["secure", "non_secure", "unknown"]},
+        "security": {"enum": ["secure", "non_secure"]},
     }
-    required = ["time", "addr", "data", "has_error"]
-    if include_type:
-        properties["type"] = {"enum": ["WR", "RD"]}
-        required.append("type")
-    else:
-        properties["is_write"] = {"type": "boolean"}
-        required.append("is_write")
-    return _closed(properties, required)
+    return _closed(properties, ("time", "direction", "addr", "data"))
 
 
 def _ahb_config_schema() -> Schema:
@@ -697,39 +684,27 @@ def _ahb_config_schema() -> Schema:
     )
 
 
-def _ahb_transaction_schema(*, include_type: bool) -> Schema:
+def _ahb_transaction_schema() -> Schema:
     properties = {
         "time": _string(),
         "addr_time": _string(),
+        "direction": {"enum": ["read", "write"]},
         "addr": _string(),
         "data": _string(),
         "burst": _string(),
         "size": _string(),
         "beat_index": _integer(),
         "burst_length": _integer(),
-        "wait_cycles": _integer(),
-        "has_error": {"type": "boolean"},
+        "wait_cycles": _integer(minimum=1),
+        "has_error": {"const": True},
         "prot": _string(),
         "nonsec": _string(),
-        "security": {"enum": ["secure", "non_secure", "unknown"]},
+        "security": {"enum": ["secure", "non_secure"]},
     }
-    required = [
-        "time",
-        "addr_time",
-        "addr",
-        "data",
-        "beat_index",
-        "burst_length",
-        "wait_cycles",
-        "has_error",
-    ]
-    if include_type:
-        properties["type"] = {"enum": ["WR", "RD"]}
-        required.insert(1, "type")
-    else:
-        properties["direction"] = {"enum": ["read", "write"]}
-        required.insert(1, "direction")
-    return _closed(properties, required)
+    return _closed(
+        properties,
+        ("time", "direction", "addr_time", "addr", "data"),
+    )
 
 
 def _axi_beat_schema(*, write: bool) -> Schema:
@@ -746,7 +721,7 @@ def _axi_beat_schema(*, write: bool) -> Schema:
     properties["user"] = _string()
     return _closed(
         properties,
-        ("index", "handshake_time", "data", "last"),
+        ("index", "handshake_time", "data"),
     )
 
 
@@ -757,7 +732,6 @@ def _axi_transaction_direction_schema(
 ) -> Schema:
     address = _closed(
         {
-            "channel": {"const": "aw" if write else "ar"},
             "valid_begin_time": _string(),
             "handshake_time": _string(),
             "addr": _string(),
@@ -772,11 +746,10 @@ def _axi_transaction_direction_schema(
             "region": _string(),
             "user": _string(),
         },
-        ("channel", "handshake_time", "addr", "id", "len", "size", "burst"),
+        ("handshake_time", "addr", "id", "len", "size", "burst"),
     )
     data = _closed(
         {
-            "channel": {"const": "w" if write else "r"},
             "valid_begin_time": _string(),
             "first_handshake_time": _string(),
             "last_handshake_time": _string(),
@@ -786,50 +759,43 @@ def _axi_transaction_direction_schema(
             "first_beat": _axi_beat_schema(write=write),
         },
         (
-            "channel",
             "first_handshake_time",
             "last_handshake_time",
             "beat_count",
-            "expected_beat_count",
         ),
     )
     response = _closed(
         {
-            "channel": {"const": "b" if write else "r"},
             "handshake_time": _string(),
             "resp": _string(),
             "user": _string(),
         },
-        ("channel", "handshake_time", "resp"),
+        ("handshake_time", "resp"),
     )
     properties = {
         "direction": {"const": "write" if write else "read"},
         "latency": _string(),
-        "response_dependency_violation": {"type": "boolean"},
+        "response_dependency_violation": {"const": True},
         "address": address,
         "data": data,
         "response": response,
-        "security": {"enum": ["secure", "non_secure", "unknown"]},
-        "privileged": {"enum": ["privileged", "unprivileged", "unknown"]},
-        "instruction": {"enum": ["data", "instruction", "unknown"]},
+        "security": {"enum": ["secure", "non_secure"]},
+        "privileged": {"enum": ["privileged", "unprivileged"]},
+        "instruction": {"enum": ["data", "instruction"]},
         "bufferable": {"type": "boolean"},
         "cacheable": {"type": "boolean"},
         "read_allocate": {"type": "boolean"},
         "write_allocate": {"type": "boolean"},
         "exclusive": {"type": "boolean"},
-        "crosses_4kb": {"type": "boolean"},
-        "is_narrow": {"type": "boolean"},
-        "is_unaligned": {"type": "boolean"},
+        "crosses_4kb": {"const": True},
+        "is_narrow": {"const": True},
+        "is_unaligned": {"const": True},
     }
     required = [
         "direction",
         "latency",
-        "response_dependency_violation",
         "address",
         "response",
-        "security",
-        "privileged",
-        "instruction",
     ]
     if write:
         properties["phase_order"] = {
@@ -1105,13 +1071,10 @@ def _stream_row_schema() -> Schema:
         {
             "cycle": _integer(),
             "time": _string(),
-            "vld": {"type": "boolean"},
-            "rdy": {"type": "boolean"},
-            "bp": {"type": "boolean"},
-            "sop": {"type": "boolean"},
-            "eop": {"type": "boolean"},
-            "transfer": {"type": "boolean"},
-            "stall": {"type": "boolean"},
+            "sop": {"const": True},
+            "eop": {"const": True},
+            "transfer": {"const": False},
+            "stall": {"const": True},
             "stall_reason": _string(),
             "packet_index": _integer(),
             "beat_index": _integer(),
@@ -1122,14 +1085,6 @@ def _stream_row_schema() -> Schema:
         (
             "cycle",
             "time",
-            "vld",
-            "rdy",
-            "bp",
-            "sop",
-            "eop",
-            "transfer",
-            "stall",
-            "beat_index",
             "fields",
         ),
     )
@@ -1172,10 +1127,10 @@ def _stream_beat_preview_schema() -> Schema:
     return _closed(
         {
             "head": _array(_ref("nonSamplingStreamBeat")),
-            "tail": _array(_ref("nonSamplingStreamBeat")),
+            "tail": _array(_ref("nonSamplingStreamBeat"), min_items=1),
             **_completeness_properties(),
         },
-        ("head", "tail", *_completeness_required()),
+        ("head", *_completeness_required()),
     )
 
 
@@ -1198,13 +1153,11 @@ def _stream_packet_schema() -> Schema:
             "start_time": _string(),
             "end_time": _string(),
             "beat_count": _integer(),
-            "partial_begin": {"type": "boolean"},
-            "partial_end": {"type": "boolean"},
+            "partial_begin": {"const": True},
+            "partial_end": {"const": True},
             "packet_stable_fields": _ref("nonSamplingStreamFieldMap"),
-            "packet_stable_mismatches": _array(mismatch),
+            "packet_stable_mismatches": _array(mismatch, min_items=1),
             "beat_fields_preview": _ref("nonSamplingStreamBeatPreview"),
-            "first_fields": _ref("nonSamplingStreamFieldMap"),
-            "last_fields": _ref("nonSamplingStreamFieldMap"),
             "channel_id": _ref("logicValue"),
         },
         (
@@ -1214,13 +1167,7 @@ def _stream_packet_schema() -> Schema:
             "start_time",
             "end_time",
             "beat_count",
-            "partial_begin",
-            "partial_end",
-            "packet_stable_fields",
-            "packet_stable_mismatches",
             "beat_fields_preview",
-            "first_fields",
-            "last_fields",
         ),
     )
 
@@ -1371,18 +1318,8 @@ def _definitions() -> dict[str, Schema]:
         "nonSamplingEventConfig": _event_config_schema(),
         "nonSamplingAxiConfig": _axi_config_schema(),
         "nonSamplingAxiValidation": _axi_validation_schema(),
-        "nonSamplingAhbTransaction": _ahb_transaction_schema(
-            include_type=False
-        ),
-        "nonSamplingAhbWindowTransaction": _ahb_transaction_schema(
-            include_type=True
-        ),
-        "nonSamplingApbTransaction": _apb_transaction_schema(
-            include_type=False
-        ),
-        "nonSamplingApbWindowTransaction": _apb_transaction_schema(
-            include_type=True
-        ),
+        "nonSamplingAhbTransaction": _ahb_transaction_schema(),
+        "nonSamplingApbTransaction": _apb_transaction_schema(),
         "nonSamplingAxiTransaction": _axi_transaction_schema(),
         "nonSamplingMatchedAxiTransaction": _axi_transaction_schema(
             require_match_time=True
@@ -1402,9 +1339,13 @@ def _definitions() -> dict[str, Schema]:
         "nonSamplingActiveChainAmbiguity": (
             _active_chain_ambiguity_schema()
         ),
-        "nonSamplingXOriginQuery": _x_origin_point_schema("query_time"),
+        "nonSamplingXOriginQuery": _x_origin_point_schema(
+            "query_time",
+            include_x_mask=True,
+        ),
         "nonSamplingXOriginCurrent": _x_origin_point_schema(
-            "x_onset_time"
+            "x_onset_time",
+            include_x_mask=False,
         ),
         "nonSamplingXOriginHop": _x_origin_hop_schema(),
         "nonSamplingXOriginPending": _x_origin_pending_schema(),
@@ -1569,7 +1510,7 @@ def _protocol_statistics_contract(action: str, *, axi: bool) -> tuple[NonSamplin
                 ("unresolved_transaction_count",),
             ),
         },
-        ("filter", "notes"),
+        ("filter",),
     )
     return (_variant("statistics", summary, data),)
 
@@ -1759,19 +1700,7 @@ def _apb_query_contract() -> tuple[NonSamplingSuccessVariant, ...]:
 
 
 def _apb_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
-    export_row = _closed(
-        {
-            "time": _string(),
-            "direction": {"enum": ["read", "write"]},
-            "addr": _string(),
-            "data": _string(),
-            "has_error": {"type": "boolean"},
-            "pstrb": _string(),
-            "pprot": _string(),
-            "security": {"enum": ["secure", "non_secure", "unknown"]},
-        },
-        ("time", "direction", "addr", "data", "has_error"),
-    )
+    export_row = _ref("nonSamplingApbTransaction")
     common = {
         "name": _string(),
         "direction": {"enum": ["all", "read", "write"]},
@@ -1781,7 +1710,6 @@ def _apb_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         "matched_write_count": _integer(),
         "matched_read_count": _integer(),
         "unresolved_filter_count": _integer(),
-        "preview_row_count": _integer(),
         "sample_count": _integer(),
         "full_scan_count": _integer(),
         "requested_range": _ref("nonSamplingTimeRange"),
@@ -1796,9 +1724,10 @@ def _apb_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         _summary(
             {
                 **common,
+                "preview_row_count": _integer(),
                 "status": {"const": "preview"},
             },
-            (*common_required, "status"),
+            (*common_required, "preview_row_count", "status"),
             complete=True,
         ),
         _closed(
@@ -2098,10 +2027,6 @@ def _axi_analysis_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         {
             "read": _latency_stat_schema(),
             "write": _latency_stat_schema(),
-            "definitions": _closed(
-                {"read": _string(), "write": _string()},
-                ("read", "write"),
-            ),
             "write_phase_order_counts": _closed(
                 {
                     name: _integer()
@@ -2115,8 +2040,8 @@ def _axi_analysis_contract() -> tuple[NonSamplingSuccessVariant, ...]:
                 ("aw_before_w", "same_cycle", "w_before_aw", "unknown"),
             ),
         },
-        ("read", "write", "definitions", "write_phase_order_counts"),
     )
+    latency_container["minProperties"] = 1
     latency_fields = {
         **common,
         "analysis": {"const": "latency"},
@@ -2144,7 +2069,7 @@ def _axi_analysis_contract() -> tuple[NonSamplingSuccessVariant, ...]:
                 "latency": latency_container,
                 "slowest": _ref("nonSamplingAxiTransaction"),
             },
-            ("latency", "slowest"),
+            ("slowest",),
         ),
     )
     latency_empty_fields = {
@@ -2174,7 +2099,7 @@ def _axi_analysis_contract() -> tuple[NonSamplingSuccessVariant, ...]:
             ),
             complete=True,
         ),
-        _closed({"latency": latency_container}, ("latency",)),
+        _closed({"latency": latency_container}),
     )
     outstanding_stat = {
         "oneOf": [
@@ -2222,17 +2147,10 @@ def _axi_analysis_contract() -> tuple[NonSamplingSuccessVariant, ...]:
                         "write": outstanding_stat,
                         "final_read": _integer(),
                         "final_write": _integer(),
-                        "definitions": _closed(
-                            {"read": _string(), "write": _string()},
-                            ("read", "write"),
-                        ),
                     },
                     (
-                        "read",
-                        "write",
                         "final_read",
                         "final_write",
-                        "definitions",
                     ),
                 )
             },
@@ -2266,8 +2184,6 @@ def _axi_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         "name": _string(),
         "write_count": _integer(),
         "read_count": _integer(),
-        "row_count": _integer(),
-        "format": {"enum": ["tsv", "csv"]},
         "status": {"const": "written"},
         "sample_count": _integer(),
         "full_scan_count": _integer(),
@@ -2328,7 +2244,7 @@ def _apb_transfer_window_contract() -> tuple[NonSamplingSuccessVariant, ...]:
             _closed(
                 {
                     "transactions": _array(
-                        _ref("nonSamplingApbWindowTransaction")
+                        _ref("nonSamplingApbTransaction")
                     )
                 },
                 ("transactions",),
@@ -2495,7 +2411,7 @@ def _ahb_statistics_contract() -> tuple[NonSamplingSuccessVariant, ...]:
                 ("unresolved_transaction_count",),
             ),
         },
-        ("filter", "notes"),
+        ("filter",),
     )
     return (_variant("statistics", summary, data),)
 
@@ -2511,7 +2427,6 @@ def _ahb_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         "matched_write_count": _integer(),
         "matched_read_count": _integer(),
         "unresolved_filter_count": _integer(),
-        "preview_row_count": _integer(),
         "sample_count": _integer(),
         "full_scan_count": _integer(),
         "requested_range": _ref("nonSamplingTimeRange"),
@@ -2526,9 +2441,10 @@ def _ahb_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         _summary(
             {
                 **common,
+                "preview_row_count": _integer(),
                 "status": {"const": "preview"},
             },
-            (*common_required, "status"),
+            (*common_required, "preview_row_count", "status"),
             complete=True,
         ),
         _closed(
@@ -2588,7 +2504,7 @@ def _ahb_transfer_window_contract() -> tuple[NonSamplingSuccessVariant, ...]:
             _closed(
                 {
                     "transactions": _array(
-                        _ref("nonSamplingAhbWindowTransaction")
+                        _ref("nonSamplingAhbTransaction")
                     )
                 },
                 ("transactions",),
@@ -2640,24 +2556,12 @@ def _axi_request_response_pair_contract() -> tuple[NonSamplingSuccessVariant, ..
             ),
             _closed(
                 {
-                    "pairing_rule": _closed(
-                        {
-                            "write_data": _string(),
-                            "write_response": _string(),
-                            "read_response": _string(),
-                        },
-                        (
-                            "write_data",
-                            "write_response",
-                            "read_response",
-                        ),
-                    ),
                     "diagnostics": _axi_diagnostics_schema(),
                     "transactions": _array(
                         _ref("nonSamplingMatchedAxiTransaction")
                     ),
                 },
-                ("pairing_rule", "diagnostics", "transactions"),
+                ("diagnostics", "transactions"),
             ),
         ),
     )
@@ -2724,12 +2628,6 @@ def _axi_outstanding_timeline_contract() -> tuple[NonSamplingSuccessVariant, ...
             "write": _integer(),
             "read_delta": _integer(minimum=None),
             "write_delta": _integer(minimum=None),
-            "read_event": {
-                "enum": ["ar_handshake", "rlast_handshake", "none"]
-            },
-            "write_event": {
-                "enum": ["aw_handshake", "b_handshake", "none"]
-            },
         },
         (
             "time",
@@ -2737,8 +2635,6 @@ def _axi_outstanding_timeline_contract() -> tuple[NonSamplingSuccessVariant, ...
             "write",
             "read_delta",
             "write_delta",
-            "read_event",
-            "write_event",
         ),
     )
     read = _closed(
@@ -2746,22 +2642,16 @@ def _axi_outstanding_timeline_contract() -> tuple[NonSamplingSuccessVariant, ...
             **common,
             "read": _integer(),
             "read_delta": _integer(minimum=None),
-            "read_event": {
-                "enum": ["ar_handshake", "rlast_handshake", "none"]
-            },
         },
-        ("time", "read", "read_delta", "read_event"),
+        ("time", "read", "read_delta"),
     )
     write = _closed(
         {
             **common,
             "write": _integer(),
             "write_delta": _integer(minimum=None),
-            "write_event": {
-                "enum": ["aw_handshake", "b_handshake", "none"]
-            },
         },
-        ("time", "write", "write_delta", "write_event"),
+        ("time", "write", "write_delta"),
     )
     change_points = {
         "oneOf": [
@@ -2981,20 +2871,12 @@ def _list_create_contract() -> tuple[NonSamplingSuccessVariant, ...]:
 
 
 def _list_load_contract() -> tuple[NonSamplingSuccessVariant, ...]:
-    signal_validation = _closed(
-        {
-            "signal": _string(),
-            "status": {"const": "ok"},
-        },
-        ("signal", "status"),
-    )
     list_validation = _closed(
         {
             "name": _string(),
-            "status": {"const": "ok"},
-            "signals": _array(signal_validation),
+            "signals": _array(_string()),
         },
-        ("name", "status", "signals"),
+        ("name", "signals"),
     )
     return (
         _variant(
@@ -3008,10 +2890,9 @@ def _list_load_contract() -> tuple[NonSamplingSuccessVariant, ...]:
             ),
             _closed(
                 {
-                    "lists": _array(_string()),
                     "validation": _array(list_validation),
                 },
-                ("lists", "validation"),
+                ("validation",),
             ),
         ),
     )
@@ -3274,8 +3155,8 @@ def _scope_list_contract() -> tuple[NonSamplingSuccessVariant, ...]:
                     "path": {"type": "string"},
                     "level": _integer(),
                     "kind": {"enum": ["all", *kinds]},
-                    "include_patterns": _array(_string()),
-                    "exclude_patterns": _array(_string()),
+                    "include_patterns": _array(_string(), min_items=1),
+                    "exclude_patterns": _array(_string(), min_items=1),
                     "visited_count": _integer(),
                     "scanned_row_count": _integer(),
                     "returned_module_count": _integer(),
@@ -3290,8 +3171,6 @@ def _scope_list_contract() -> tuple[NonSamplingSuccessVariant, ...]:
                     "path",
                     "level",
                     "kind",
-                    "include_patterns",
-                    "exclude_patterns",
                     "visited_count",
                     "scanned_row_count",
                     "returned_module_count",
@@ -3305,10 +3184,9 @@ def _scope_list_contract() -> tuple[NonSamplingSuccessVariant, ...]:
             ),
             _closed(
                 {
-                    group: _array(hierarchy_item(kind))
+                    group: _array(hierarchy_item(kind), min_items=1)
                     for group, kind in group_kinds.items()
                 },
-                tuple(group_kinds),
             ),
         ),
     )
@@ -3469,7 +3347,6 @@ def _expr_normalize_contract() -> tuple[NonSamplingSuccessVariant, ...]:
                 ]
             },
             "lhs": _ref("nonSamplingNpiExprAst"),
-            "rhs": _ref("nonSamplingNpiExprAst"),
             "source": _string(nonempty=False),
             "location": _closed(
                 {
@@ -3479,9 +3356,8 @@ def _expr_normalize_contract() -> tuple[NonSamplingSuccessVariant, ...]:
                 ("file", "line"),
             ),
             "npi_type": _integer(),
-            "rhs_signals": _array(_string()),
         },
-        ("kind", "lhs", "rhs", "source", "location", "npi_type"),
+        ("kind", "lhs", "source", "location", "npi_type"),
     )
     signal_summary = _summary(
         {
@@ -4408,16 +4284,21 @@ def _trace_active_driver_chain_contract() -> tuple[NonSamplingSuccessVariant, ..
     return normal, depth, ambiguity
 
 
-def _x_origin_point_schema(time_field: str) -> Schema:
-    return _closed(
-        {
-            "signal": _string(),
-            time_field: _string(),
-            "value": _ref("logicValue"),
-            "x_mask": _string(),
-        },
-        ("signal", time_field, "value", "x_mask"),
-    )
+def _x_origin_point_schema(
+    time_field: str,
+    *,
+    include_x_mask: bool = True,
+) -> Schema:
+    properties = {
+        "signal": _string(),
+        time_field: _string(),
+        "value": _ref("logicValue"),
+    }
+    required = ["signal", time_field, "value"]
+    if include_x_mask:
+        properties["x_mask"] = _string()
+        required.append("x_mask")
+    return _closed(properties, required)
 
 
 def _x_origin_hop_schema() -> Schema:
@@ -4429,11 +4310,9 @@ def _x_origin_hop_schema() -> Schema:
             "x_onset_time": _string(),
             "active_time": _string(nonempty=False),
             "value": _ref("logicValue"),
-            "x_mask": _string(),
             "relation": _string(),
             "file": _string(nonempty=False),
             "line": _integer(),
-            "signal_path": _array(_string(), min_items=1),
         },
         (
             "index",
@@ -4442,11 +4321,9 @@ def _x_origin_hop_schema() -> Schema:
             "x_onset_time",
             "active_time",
             "value",
-            "x_mask",
             "relation",
             "file",
             "line",
-            "signal_path",
         ),
     )
 
@@ -4477,22 +4354,14 @@ def _x_origin_pending_schema() -> Schema:
 def _x_origin_chain_schema() -> Schema:
     origin = _closed(
         {
-            "signal": _string(),
-            "x_onset_time": _string(),
             "kind": _string(nonempty=False),
             "reason": _string(),
             "evidence_status": {"enum": ["proven", "best_effort"]},
-            "file": _string(nonempty=False),
-            "line": _integer(),
         },
         (
-            "signal",
-            "x_onset_time",
             "kind",
             "reason",
             "evidence_status",
-            "file",
-            "line",
         ),
     )
     pending = _ref("nonSamplingXOriginPending")
@@ -5204,7 +5073,6 @@ def _stream_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
             {
                 "status": {"const": "written"},
                 "row_count": _integer(),
-                "line_limit": _integer(minimum=None),
                 "kind": {"const": kind},
                 "output": _closed(
                     {
@@ -5220,7 +5088,6 @@ def _stream_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
             (
                 "status",
                 "row_count",
-                "line_limit",
                 "kind",
                 "output",
             ),

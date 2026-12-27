@@ -149,9 +149,6 @@
                       }
                     ]
                   },
-                  "metric": {
-                    "const": "summary"
-                  },
                   "missing": {
                     "anyOf": [
                       {
@@ -169,7 +166,6 @@
                   }
                 },
                 "required": [
-                  "metric",
                   "scope",
                   "coverage_pct"
                 ],

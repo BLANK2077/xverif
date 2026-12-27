@@ -762,6 +762,53 @@
         }
       ]
     },
+    "nonSamplingApbTransaction": {
+      "type": "object",
+      "properties": {
+        "time": {
+          "type": "string",
+          "minLength": 1
+        },
+        "direction": {
+          "enum": [
+            "read",
+            "write"
+          ]
+        },
+        "addr": {
+          "type": "string",
+          "minLength": 1
+        },
+        "data": {
+          "type": "string",
+          "minLength": 1
+        },
+        "has_error": {
+          "const": true
+        },
+        "pstrb": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pprot": {
+          "type": "string",
+          "minLength": 1
+        },
+        "security": {
+          "enum": [
+            "secure",
+            "non_secure"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "addr",
+        "data",
+        "direction",
+        "time"
+      ]
+    },
     "nonSamplingTimeRange": {
       "type": "object",
       "properties": {
@@ -818,10 +865,6 @@
           "type": "integer",
           "minimum": 0
         },
-        "preview_row_count": {
-          "type": "integer",
-          "minimum": 0
-        },
         "sample_count": {
           "type": "integer",
           "minimum": 0
@@ -869,6 +912,10 @@
             ]
           },
           "minItems": 1
+        },
+        "preview_row_count": {
+          "type": "integer",
+          "minimum": 0
         },
         "status": {
           "const": "preview"
@@ -925,53 +972,7 @@
         "preview": {
           "type": "array",
           "items": {
-            "type": "object",
-            "properties": {
-              "time": {
-                "type": "string",
-                "minLength": 1
-              },
-              "direction": {
-                "enum": [
-                  "read",
-                  "write"
-                ]
-              },
-              "addr": {
-                "type": "string",
-                "minLength": 1
-              },
-              "data": {
-                "type": "string",
-                "minLength": 1
-              },
-              "has_error": {
-                "type": "boolean"
-              },
-              "pstrb": {
-                "type": "string",
-                "minLength": 1
-              },
-              "pprot": {
-                "type": "string",
-                "minLength": 1
-              },
-              "security": {
-                "enum": [
-                  "secure",
-                  "non_secure",
-                  "unknown"
-                ]
-              }
-            },
-            "additionalProperties": false,
-            "required": [
-              "addr",
-              "data",
-              "direction",
-              "has_error",
-              "time"
-            ]
+            "$ref": "#/$defs/nonSamplingApbTransaction"
           },
           "maxItems": 8
         }
@@ -1016,10 +1017,6 @@
           "minimum": 0
         },
         "unresolved_filter_count": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "preview_row_count": {
           "type": "integer",
           "minimum": 0
         },
@@ -1145,7 +1142,6 @@
         "matched_write_count",
         "name",
         "output",
-        "preview_row_count",
         "requested_range",
         "returned_count",
         "sample_count",

@@ -800,6 +800,12 @@
           "type": "string",
           "minLength": 1
         },
+        "direction": {
+          "enum": [
+            "read",
+            "write"
+          ]
+        },
         "addr": {
           "type": "string",
           "minLength": 1
@@ -826,10 +832,10 @@
         },
         "wait_cycles": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 1
         },
         "has_error": {
-          "type": "boolean"
+          "const": true
         },
         "prot": {
           "type": "string",
@@ -842,14 +848,7 @@
         "security": {
           "enum": [
             "secure",
-            "non_secure",
-            "unknown"
-          ]
-        },
-        "direction": {
-          "enum": [
-            "read",
-            "write"
+            "non_secure"
           ]
         }
       },
@@ -857,13 +856,9 @@
       "required": [
         "addr",
         "addr_time",
-        "beat_index",
-        "burst_length",
         "data",
         "direction",
-        "has_error",
-        "time",
-        "wait_cycles"
+        "time"
       ]
     },
     "nonSamplingTimeRange": {
@@ -922,10 +917,6 @@
           "type": "integer",
           "minimum": 0
         },
-        "preview_row_count": {
-          "type": "integer",
-          "minimum": 0
-        },
         "sample_count": {
           "type": "integer",
           "minimum": 0
@@ -949,6 +940,10 @@
             "$ref": "#/$defs/valueWidthDiagnostic"
           },
           "minItems": 1
+        },
+        "preview_row_count": {
+          "type": "integer",
+          "minimum": 0
         },
         "status": {
           "const": "preview"
@@ -1053,10 +1048,6 @@
           "type": "integer",
           "minimum": 0
         },
-        "preview_row_count": {
-          "type": "integer",
-          "minimum": 0
-        },
         "sample_count": {
           "type": "integer",
           "minimum": 0
@@ -1155,7 +1146,6 @@
         "matched_write_count",
         "name",
         "output",
-        "preview_row_count",
         "requested_range",
         "returned_count",
         "sample_count",

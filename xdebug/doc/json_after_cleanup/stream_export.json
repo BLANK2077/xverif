@@ -60,7 +60,6 @@
       "last_stall_time": "200ns",
       "status": "written",
       "row_count": 128,
-      "line_limit": 16,
       "kind": "transfer",
       "output": {
         "path": "artifacts/req_stream.tsv",

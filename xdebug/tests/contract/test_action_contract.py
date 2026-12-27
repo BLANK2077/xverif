@@ -151,8 +151,8 @@ def test_runtime_catalog_guide_is_complete_concise_and_bounded(
         "guide_limit_bytes": 10_000,
     }
     assert len(guide.encode("utf-8")) <= 10_000
-    assert result.response["data"]["filters"] == {}
-    assert set(result.response["data"]) == {"guide", "filters"}
+    assert "filters" not in result.response["data"]
+    assert set(result.response["data"]) == {"guide"}
 
 
 @pytest.mark.contract
@@ -1908,13 +1908,27 @@ def test_runtime_modes_are_derived_from_action_categories(
     cli_runner: CliRunner,
 ) -> None:
     catalog = _runtime_catalog(cli_runner)
+    assert "modes" not in catalog["data"]
     expected = defaultdict(set)
     for descriptor in catalog["data"]["actions"]:
         expected[descriptor["category"]].add(descriptor["name"])
-    actual = {
-        category: set(actions)
-        for category, actions in catalog["data"]["modes"].items()
-    }
+    xout = cli_runner.run(
+        {"api_version": "xdebug.v1", "action": "actions"},
+        output_format="xout",
+    )
+    assert xout.ok, xout.stderr_raw
+    actual = defaultdict(set)
+    current = None
+    for raw_line in xout.stdout_raw.splitlines():
+        line = raw_line.strip()
+        if line in {"builtin:", "session:", "design:", "waveform:", "combined:"}:
+            current = line[:-1]
+            continue
+        if current is not None and line and not line.endswith(":"):
+            for token in line.split(","):
+                name = token.strip()
+                if name:
+                    actual[current].add(name)
     for category in ("builtin", "session", "design", "waveform", "combined"):
         assert actual[category] == expected[category]
 

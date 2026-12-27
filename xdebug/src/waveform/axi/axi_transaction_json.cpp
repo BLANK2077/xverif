@@ -22,18 +22,20 @@ void add_attribute(AxiJson& out, const char* name, AttributeState state) {
 // AXI derived protocol facts. All of them degrade to "not emitted" when the
 // underlying raw value is unavailable instead of guessing.
 void add_protocol_facts(AxiJson& out, const AxiTransaction& txn) {
-    out["security"] = security_state_text(
-        security_from_bit(txn.prot, txn.has_prot, txn.security_bit));
+    const auto sec = security_from_bit(txn.prot, txn.has_prot, txn.security_bit);
+    if (sec != SecurityState::Unknown) {
+        out["security"] = security_state_text(sec);
+    }
     const AttributeState privileged =
         attribute_from_bit(txn.prot, txn.has_prot, 0);
-    out["privileged"] = privileged == AttributeState::Yes    ? "privileged"
-                        : privileged == AttributeState::No   ? "unprivileged"
-                                                             : "unknown";
+    if (privileged != AttributeState::Unknown) {
+        out["privileged"] = privileged == AttributeState::Yes ? "privileged" : "unprivileged";
+    }
     const AttributeState instruction =
         attribute_from_bit(txn.prot, txn.has_prot, 2);
-    out["instruction"] = instruction == AttributeState::Yes    ? "instruction"
-                         : instruction == AttributeState::No   ? "data"
-                                                               : "unknown";
+    if (instruction != AttributeState::Unknown) {
+        out["instruction"] = instruction == AttributeState::Yes ? "instruction" : "data";
+    }
 
     add_attribute(out, "bufferable",
                   attribute_from_bit(txn.cache, txn.has_cache, 0));
@@ -48,9 +50,9 @@ void add_protocol_facts(AxiJson& out, const AxiTransaction& txn) {
 
     const AxiProtocolFacts facts = axi_protocol_facts(
         txn.addr, txn.len, txn.size, txn.data_width, txn.burst);
-    if (facts.has_crosses_4kb) out["crosses_4kb"] = facts.crosses_4kb;
-    if (facts.has_is_unaligned) out["is_unaligned"] = facts.is_unaligned;
-    if (facts.has_is_narrow) out["is_narrow"] = facts.is_narrow;
+    if (facts.has_crosses_4kb && facts.crosses_4kb) out["crosses_4kb"] = true;
+    if (facts.has_is_unaligned && facts.is_unaligned) out["is_unaligned"] = true;
+    if (facts.has_is_narrow && facts.is_narrow) out["is_narrow"] = true;
 }
 
 } // namespace
@@ -64,10 +66,11 @@ AxiJson axi_transaction_to_json(npiFsdbFileHandle file,
     if (txn.is_write) out["phase_order"] = txn.phase_order;
     out["latency"] = xdebug_core::format_duration(
         file, txn.resp_time >= txn.addr_time ? txn.resp_time - txn.addr_time : 0);
-    out["response_dependency_violation"] = txn.response_dependency_violation;
+    if (txn.response_dependency_violation) {
+        out["response_dependency_violation"] = true;
+    }
 
     AxiJson address;
-    address["channel"] = txn.is_write ? "aw" : "ar";
     if (txn.has_addr_valid_begin_time)
         address["valid_begin_time"] = xdebug_core::format_time(file, txn.addr_valid_begin_time);
     address["handshake_time"] = xdebug_core::format_time(file, txn.addr_time);
@@ -90,14 +93,15 @@ AxiJson axi_transaction_to_json(npiFsdbFileHandle file,
 
     if (!txn.data_handshake_times.empty() || !txn.data.empty()) {
         AxiJson data;
-        data["channel"] = txn.is_write ? "w" : "r";
         if (txn.has_first_data_valid_begin_time)
             data["valid_begin_time"] = xdebug_core::format_time(
                 file, txn.first_data_valid_begin_time);
         data["first_handshake_time"] = xdebug_core::format_time(file, txn.first_data_time);
         data["last_handshake_time"] = xdebug_core::format_time(file, txn.last_data_time);
         data["beat_count"] = txn.data.size();
-        data["expected_beat_count"] = txn.expected_beat_count;
+        if (txn.expected_beat_count != txn.data.size()) {
+            data["expected_beat_count"] = txn.expected_beat_count;
+        }
         const auto beat_json = [&](size_t i) {
             AxiJson beat = {
                 {"index", i + 1},
@@ -116,9 +120,13 @@ AxiJson axi_transaction_to_json(npiFsdbFileHandle file,
             if (!txn.is_write && i < txn.data_resp.size())
                 beat["resp"] = rendered(
                     txn.data_resp[i], txn.resp_width);
-            beat["last"] = i < txn.data_last.size()
+            const bool expected_last = (i + 1 == txn.data.size());
+            const bool actual_last = i < txn.data_last.size()
                 ? txn.data_last[i]
-                : i + 1 == txn.data.size();
+                : expected_last;
+            if (actual_last != expected_last) {
+                beat["last"] = actual_last;
+            }
             return beat;
         };
         if (include_data) {
@@ -134,7 +142,6 @@ AxiJson axi_transaction_to_json(npiFsdbFileHandle file,
     }
 
     out["response"] = {
-        {"channel", txn.is_write ? "b" : "r"},
         {"handshake_time", xdebug_core::format_time(file, txn.resp_time)},
         {"resp", rendered(txn.resp, txn.resp_width)},
     };
