@@ -538,3 +538,60 @@ flowchart LR
 3. 沙箱外主机门禁：`XVERIF_TEST_EXECUTION_ENV=host pytest --xverif-gate regression --xverif-suite xdebug.session`、`xdebug.contract`、`xdebug.mcp_direct`、`xverif_mcp.process` 及 LSF/Slurm 相关测试（`test_native_lsf_cli.py`、`test_stdio_loop_session_lifecycle.py`、`test_slurm_backend.py`）；
 4. 复用本轮基准脚本复测 UDS / `--stdio-loop` / Oneshot / `batch` / 大载荷延迟与内存对比。
 
+---
+
+## 7. 整改落地汇总、全量回归与前后性能对比
+
+按评审结论与选定的**方案 2（轻量化无 NPI 前端 + 进程内 UDS/TCP/File RPC 快路径）**，本轮整改分 7 个功能批次及 1 次全仓门禁收口逐步落地并完成全量回归验收。
+
+### 7.1 分批提交清单与覆盖范围
+
+| 批次 | Commit | 主题与主要落地项 | 批前验证 |
+|---|---|---|---|
+| 基线 | `d37449a7` | 交付本全面审查报告，建立整改前性能基准 | 文档检查 + 基准采集 |
+| 第 1 批 | `73a15b7f` | **Core/Session/Runtime/CLI 缺陷（C-P0-1..5, C-P1-1..8）**：限定 `session.doctor` 不误关 `all`、`/proc/self/exe` 兜底 schema 路径、非法日志 env 优雅报错、`log bundle --redact` 脱敏、`INVALID_CONFIG` 完整错误字段、`--help` 与 stdin 上限、`ProcessRunner` 超时排空、`wait_for_server` 单调墙钟与 `SIGTERM`、TCP `auth_token` 脱敏、`flock` `EINTR` 重试、`direct_*` 清理与 ODR 去重 | 关联回归 310/310 通过 |
+| 第 2 批 | `77f5373f` | **方案 2 低延迟架构**：`xdebug/xdebug` 彻底剥离 `libNPI.so`/`libnpiL1.so`（3 → 0 依赖）、`EngineAdapter` 热态 `target.session_id` 进程内 UDS/TCP/File RPC 快路径（保留前后端分离与 LSF/Slurm 无缝兼容）、`routing.output_format="json"` 按需跳过 `__xout`、`json_convert.h` 原地 AST 转换取代 `dump+parse`、紧凑 IPC JSON、`batch.response.schema.json` `$defs` 共享去重（5.48 MB → 2.06 MB） | 6 项 schema 校验 + 关联回归 573/573 通过 |
+| 第 3 批 | `87b0771d` | **Waveform/Signal/Event/Cursor/Time 缺陷与提速（W-P0-1..6, W-P1）**：`signal.anomaly.inspect` 钳位 `fsdb_max_time`、`signal.sampled_pulse.inspect` 修复单周期同步脉冲、`offset(dual)` 沿索引、`value_filter` Mask 语义、`ClockSampleScanner` off-by-one、`ClockPointSampler`、`EventAnalyzer` 统一接入 `common/expression.h`、`ai_window_verify`、含连字符 cursor 与 `time_contract.cpp` TLS timescale 缓存 | 关联回归 288/288 通过 |
+| 第 4 批 | `5c225a08` | **Protocol/Stream/Cache 缺陷与热路径提速（P-P0-1..5, P-P1-1..6）**：修复 AXI/APB/AHB/Stream 协议与缓存边界缺陷；AXI 引入 `AxiWidthCache` 与 COW `shared_ptr` outstanding map；Stream 改走 `ClockSampleScanner` 单次扫描与零 map `build_base`；scanner 复用单 `ClockSample` 增量更新；`SignalValueReader` 改 `unordered_map`；`AnalysisRepository` `mtime_nsec` 精确身份与估算；`file_transport_loop` 空闲退避 | 6 项 schema 校验 + 回归 347/347 + VIP nightly 3/3 + 5 项复现通过 |
+| 第 5 批 | `e619c050` | **Design/Combined Trace 缺陷与源码读取提速（D-P0-1..5, D-P1-1..3）**：`trace_engine` 过滤与末段词边界跳过、位选/SV 变量；`trace_x_origin` 修复 `at_fsdb_start`、`ReadMode::Before`、动态索引优先级、`max_chains` 前缀归因、`XTraceContext` 缓存与 deadline checkpoint；`active_trace` `force` 优先级、跨 FF 非阻塞同沿回退与 `max_trace_signals`；`trace_source_path_formatter` 不可读文件保留与 `SourceFileCache`；`control_dep` RAII 与循环/generate 支持；`expr.normalize` 缺失信号报错与 AST 解析修复 | 6 项 schema 校验 + 关联回归 279/279 + 4 项复现通过 |
+| 第 6 批 | `a6cefe30` | **XOUT 信息保真与 AI 报错准确度（X1..X9）**：`batch` 混合成功/失败同时渲染 `result_i_` 与 `error_i_`；`schema` XOUT 展示 `target`、递归展开子属性并内联 `example_request`；`signal.statistics`/`counter.statistics` 两阶段渲染避免标量串入 `sampling.effective` 并输出 `warnings`/`suggested_next_actions`；`stream.query` 修复 `beat_fields_preview`；`axi.query` 压缩宽 hex 前导零（XOUT 缩至 Compact JSON 的 0.71×）并补齐 `security` 等属性；`CLOCK_NOT_FOUND` 优先于 `SIGNAL_NOT_FOUND`；`oneOf` discriminator 匹配、收紧 `did_you_mean`、截断 `error.received`、修复非法手写 `correct_example` 并新增全量 action 示例自校验单测 | 关联回归 288/288 + 9 项专项复现全通过 |
+| 第 7 批 | `00e48f04` | **可维护性清理与工具链治理**：删除未调用的 `event_handlers.cpp`、`design_postprocess.{h,cpp}`、`trace_bfs_engine.{h,cpp}` 及 `runtime_schema_validator.cpp` 遗留未使用函数（净删减 1,210 行，清零 `-Wunused-function` 告警）；修复 `sync_runtime_request_schemas.py` 中 `ADDITIONAL_ARG_SCHEMAS` 自遮蔽隐患（0 基线漂移）；同步更新 `doc/agents/xdebug/{architecture,protocols,log}.md` | 6 项 schema 校验 + 0 告警编译 + 关联回归 330/330 通过 |
+| 收口 | `0421db87` | **全仓 `fast` 门禁收口**：恢复 `clk`/`clock_edge`/`posedge`/`sampling` 旧采样别名 `did_you_mean` 映射；修正 `run_active_driver_fixture.py` 中 `if_sink_observed_q_30ns` 沿用旧版跨 FF 错拍的断言（`30ns` `8'ha5` -> line 21，并新增 `40ns` `8'h5a` -> line 23）；脱敏报告中的临时路径字面量 | 全仓 `fast` 门禁 1,417/1,417 通过 |
+
+### 7.2 最终全量回归验收
+
+全部整改落地后，在宿主机（`XVERIF_TEST_EXECUTION_ENV=host`）串行完成以下全仓验证，**零失败、零跳过**：
+
+1. **静态 Schema 全链路检查**：6/6 全部通过（311 个 schema 文件、249 个样例、8 个非法请求反例、Draft-7 兼容性审计，0 基线漂移）；
+2. **前置环境与 differential fixture 重建**：`pytest --xverif-prepare xdebug.stream_differential_tool` 重建发布成功，`tools/check_test_environment.py --gate regression` 全部前置项 `OK`；
+3. **全仓 `fast` 门禁**：`1,417 passed in 169.05s`（含 `xdebug`、`xcov`、`xbit`、`xentry`、`xloc`、`xsva`、`xverif_mcp`、`skills`、`testinfra`）；
+4. **全仓 `regression` 门禁**：`2,100 passed in 449.07s`（含真实 NPI/FSDB/daidir、session 生命周期、stream differential 矩阵、MCP direct/fake-LSF/fake-Slurm、SDK-free LSF/Slurm CLI、C++ 单元测试与全量契约套件）。
+
+### 7.3 整改前后性能基线对比（同一基准脚本、同宿主机实测）
+
+| 指标 | 基线（整改前） | 最终实测（整改后） | 变化 / 提速 |
+|---|---:|---:|---:|
+| 前端 `ldd` NPI 动态库依赖数（`frontend_npi_deps_count`） | 3 | **0** | **-3（彻底剥离）** |
+| `batch.response.schema.json` 体积 | 5,479,611 B | **2,061,771 B** | **-62.4%** |
+| 51 次 loop 查询生成的 `owners/` 目录数 | 52 | **1** | **-98.1%** |
+| 纯本地 `actions` Oneshot CLI（`cli_local_actions_ms`） | 56.97 ms | **29.20 ms** | **1.95× 提速** |
+| `value.at` `--stdio-loop` 冷态 | 115.86 ms | **76.81 ms** | **1.51× 提速** |
+| `value.at` `--stdio-loop` 热态 | 48.37 ms | **8.52 ms** | **5.68× 提速** |
+| `batch` 10× `--stdio-loop` 冷态 | 1,087.11 ms | **317.10 ms** | **3.43× 提速** |
+| `batch` 10× `--stdio-loop` 热态 | 478.25 ms | **81.92 ms** | **5.84× 提速** |
+| `value.at` Oneshot CLI（`--json` / XOUT） | 147.81 / 147.01 ms | **84.72 / 84.49 ms** | **1.74× 提速** |
+| `batch` 10× Oneshot CLI（`--json`） | 1,170.30 ms | **386.20 ms** | **3.03× 提速** |
+| `signal.statistics` | 114.95 ms | **47.25 ms** | **2.43× 提速** |
+| `trace.driver` | 115.10 ms | **48.45 ms** | **2.38× 提速** |
+| `trace.x_origin` | 139.30 ms | **65.51 ms** | **2.13× 提速** |
+| AXI 冷扫描（UDS，`axi_cold_scan_uds_ms`） | 6,155.41 ms | **2,005.15 ms** | **3.07× 提速** |
+| AXI 热命中（UDS，`axi_warm_hit_uds_ms`） | 5.98 ms | **4.46 ms** | **1.34× 提速** |
+| AXI 200 txns 大载荷 CLI `--json` | 1,142.96 ms | **453.92 ms** | **2.52× 提速** |
+| APB 冷扫描 / 热命中（UDS） | 85.37 / 1.82 ms | **37.64 / 0.94 ms** | **2.27× / 1.94× 提速** |
+| AHB 冷扫描 / 热命中（UDS） | 110.01 / 2.48 ms | **101.87 / 2.69 ms** | **持平（无退化）** |
+| Stream 冷扫描 / 热命中（UDS） | 725.38 / 3.60 ms | **193.12 / 2.93 ms** | **3.76× / 1.23× 提速** |
+| `axi.query`（5 txns）XOUT vs Compact JSON 体积 | XOUT 1.07×（大于 JSON） | **5,184 B vs 7,260 B（0.71×）** | **首次显著小于 Compact JSON** |
+
+> 注：所有查询、扫描、批处理与协议分析指标均达到持平或显著提速，无功能或查询/扫描性能退化；单次 `session.open` 冷启动时间受宿主机 EDA license 签出与 FSDB 首开 I/O 波动影响（整体 136~241 ms，与基线 165~239 ms 处于同一区间）。
+
+
