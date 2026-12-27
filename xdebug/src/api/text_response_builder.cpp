@@ -232,12 +232,48 @@ struct TableColumn {
     std::string key;
 };
 
+std::string compact_object_array(const Json& values) {
+    if (!values.is_array() || values.empty()) return std::string();
+    std::string out;
+    const size_t limit = std::min<size_t>(values.size(), 8);
+    for (size_t i = 0; i < limit; ++i) {
+        const Json& item = values[i];
+        if (!item.is_object()) return std::string();
+        if (!out.empty()) out += "; ";
+        // Compact signal/key=value pair (e.g. value.at samples[].values)
+        if (item.contains("value") &&
+            (item.contains("key") || item.contains("signal"))) {
+            const std::string label = item.contains("key")
+                ? json_to_xout_value(item["key"])
+                : json_to_xout_value(item["signal"]);
+            out += label + "=" + json_to_xout_value(item["value"]);
+            continue;
+        }
+        std::string entry;
+        for (auto it = item.begin(); it != item.end(); ++it) {
+            if (!is_xout_scalar_json(it.value())) continue;
+            if (!entry.empty()) entry += " ";
+            entry += sanitize_xout_key(it.key()) + "=" + json_to_xout_value(it.value());
+        }
+        out += entry.empty() ? json_to_xout_value(item) : entry;
+    }
+    if (values.size() > limit) {
+        out += " (+" + std::to_string(values.size() - limit) + " more)";
+    }
+    return out;
+}
+
 void collect_table_columns_from_item(const Json& item,
                                      std::vector<TableColumn>& columns,
                                      std::set<std::string>& seen) {
     if (!item.is_object()) return;
     for (auto it = item.begin(); it != item.end(); ++it) {
         if (is_xout_scalar_json(it.value())) {
+            std::string label = sanitize_xout_key(it.key());
+            if (seen.insert(label).second) columns.push_back({label, std::string(), it.key()});
+        } else if (it.value().is_array() && !it.value().empty() &&
+                   (!compact_scalar_array(it.value()).empty() ||
+                    !compact_object_array(it.value()).empty())) {
             std::string label = sanitize_xout_key(it.key());
             if (seen.insert(label).second) columns.push_back({label, std::string(), it.key()});
         } else if (it.value().is_object()) {
@@ -257,6 +293,13 @@ std::string table_cell_value(const Json& item, const TableColumn& column) {
     if (column.parent.empty()) {
         auto it = item.find(column.key);
         if (it == item.end()) return std::string();
+        if (it->is_array()) {
+            const std::string scalar_text = compact_scalar_array(*it);
+            if (!scalar_text.empty()) return scalar_text;
+            const std::string obj_text = compact_object_array(*it);
+            if (!obj_text.empty()) return obj_text;
+            return json_to_xout_value(*it);
+        }
         return json_to_xout_value(*it);
     }
     auto parent = item.find(column.parent);
@@ -437,9 +480,13 @@ void TextResponseBuilder::emit_error(const Json& error) {
         emit_kv("mutually_exclusive", error["mutually_exclusive"]);
     if (error.contains("requires")) emit_kv("requires", error["requires"]);
     if (error.contains("did_you_mean")) emit_kv("did_you_mean", error["did_you_mean"]);
-    if (error.contains("issue_count")) emit_kv("issue_count", error["issue_count"]);
-    if (error.contains("issues_truncated"))
-        emit_kv("issues_truncated", error["issues_truncated"]);
+    // When validation_issues is present, xout_renderer emits issue_count/issues_truncated
+    // inside the validation_issues section; avoid printing them twice.
+    if (!error.contains("validation_issues")) {
+        if (error.contains("issue_count")) emit_kv("issue_count", error["issue_count"]);
+        if (error.contains("issues_truncated"))
+            emit_kv("issues_truncated", error["issues_truncated"]);
+    }
     if (error.contains("cause_code")) emit_kv("cause_code", error["cause_code"]);
     if (error.contains("failure_kind")) emit_kv("failure_kind", error["failure_kind"]);
     if (error.contains("failure_phase")) emit_kv("failure_phase", error["failure_phase"]);
@@ -447,7 +494,70 @@ void TextResponseBuilder::emit_error(const Json& error) {
     if (error.contains("diagnostic_log")) emit_kv("diagnostic_log", error["diagnostic_log"]);
     if (error.contains("native_error_summary"))
         emit_kv("native_error_summary", error["native_error_summary"]);
+    // Emit structured config/memory/limit/provenance diagnostics that previously vanished in XOUT.
+    for (const char* key : {
+             "config_key", "config_source",
+             "current_estimated_bytes", "hard_max_bytes", "protocol", "key_summary",
+             "limit_name", "max_bytes", "actual_bytes",
+             "manifest_path", "manifest_schema_version", "manifest_state",
+             "expected_fsdb_path", "actual_fsdb_path",
+             "expected_fsdb_sha256", "actual_fsdb_sha256",
+             "expected_daidir_path", "actual_daidir_path",
+             "expected_daidir_sha256", "actual_daidir_sha256"}) {
+        if (error.contains(key)) emit_kv(key, error[key]);
+    }
+    // Emit schema_path only for internal/config schema failures (not ordinary INVALID_REQUEST).
+    const std::string err_code = error.value("code", std::string());
+    const std::string err_layer = error.value("error_layer", std::string());
+    if (error.contains("schema_path") &&
+        (err_code == "INTERNAL_RESPONSE_SCHEMA_VIOLATION" ||
+         err_code == "SCHEMA_VALIDATION_CONFIG_ERROR" ||
+         err_layer == "internal")) {
+        emit_kv("schema_path", error["schema_path"]);
+    }
     if (error.contains("example_note")) emit_kv("example_note", error["example_note"]);
+    if (error.contains("validation") && error["validation"].is_object()) {
+        const Json& val = error["validation"];
+        bool emitted_val_section = false;
+        for (auto it = val.begin(); it != val.end(); ++it) {
+            if (is_xout_scalar_json(it.value())) {
+                if (!emitted_val_section) {
+                    emit_section("validation");
+                    emitted_val_section = true;
+                }
+                emit_kv(it.key(), it.value());
+            }
+        }
+        if (val.contains("issues") && val["issues"].is_array() && !val["issues"].empty()) {
+            emit_section("validation.issues");
+            const size_t rendered = std::min<size_t>(10, val["issues"].size());
+            std::vector<std::vector<std::string>> rows;
+            for (size_t i = 0; i < rendered; ++i) {
+                const Json& item = val["issues"][i];
+                if (item.is_object()) {
+                    rows.push_back({
+                        item.contains("path") ? json_to_xout_value(item["path"]) : std::string(),
+                        item.contains("message") ? json_to_xout_value(item["message"]) : json_to_xout_value(item),
+                    });
+                } else {
+                    rows.push_back({std::string(), json_to_xout_value(item)});
+                }
+            }
+            emit_table({"path", "message"}, rows);
+        }
+        for (const char* arr_key : {"signals", "missing_signals", "invalid_signals"}) {
+            if (val.contains(arr_key) && val[arr_key].is_array() && !val[arr_key].empty()) {
+                emit_section(std::string("validation.") + arr_key);
+                const Json& arr = val[arr_key];
+                const int limit = static_cast<int>(std::min<size_t>(15, arr.size()));
+                if (arr[0].is_object()) {
+                    emit_json_table(arr, limit);
+                } else {
+                    for (int i = 0; i < limit; ++i) emit_row({json_to_xout_value(arr[i])});
+                }
+            }
+        }
+    }
     if (error.contains("correct_example")) {
         emit_section("correct_example");
         emit_kv("json", error["correct_example"]);
@@ -582,6 +692,15 @@ void emit_xout_summary(TextResponseBuilder& out, const Json& summary) {
         if ((it.key() == "min_value" || it.key() == "max_value") &&
             it.value().is_object() && it.value().contains("value")) {
             out.emit_kv(it.key(), json_to_xout_value(it.value()));
+            continue;
+        }
+        if (it.key() == "width_diagnostics") continue;
+        if (it.value().is_object() && !it.value().empty()) {
+            for (auto child = it.value().begin(); child != it.value().end(); ++child) {
+                if (is_xout_scalar_json(child.value())) {
+                    out.emit_kv(it.key() + "." + child.key(), child.value());
+                }
+            }
         }
     }
 }

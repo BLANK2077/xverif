@@ -309,9 +309,10 @@ inline Json protocol_example_args(const std::string& action) {
     }
     if (action == "axi.export" || action == "apb.export" ||
         action == "ahb.export") {
+        const std::string family = protocol_family_of(action);
         return Json{{"name", protocol_default_name(action)},
                     {"time_range", {{"begin", "0ns"}, {"end", "1000ns"}}},
-                    {"output", {{"path", "xdebug-axi-export"}, {"file_format", "tsv"}}}};
+                    {"output", {{"path", "xdebug-" + family + "-export"}, {"file_format", "tsv"}}}};
     }
     if (action == "axi.transaction.cursor" ||
         action == "apb.transaction.cursor" ||

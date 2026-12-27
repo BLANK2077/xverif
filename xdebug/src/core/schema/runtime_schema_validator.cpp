@@ -1441,11 +1441,18 @@ int string_edit_distance(const std::string& a, const std::string& b) {
     return prev[b.size()];
 }
 
+int max_suggestion_distance(const std::string& value) {
+    if (value.size() <= 1) return 1;
+    const int half = static_cast<int>(value.size() / 2);
+    return std::min<int>(3, std::max<int>(1, half));
+}
+
 std::string closest_property_name(const std::string& value,
                                   const PlainJson& properties) {
     if (!properties.is_object()) return std::string();
     std::string best;
-    int best_distance = 7;
+    const int limit = max_suggestion_distance(value);
+    int best_distance = limit + 1;
     for (auto it = properties.begin(); it != properties.end(); ++it) {
         if (it.key() == value) continue;
         int distance = string_edit_distance(value, it.key());
@@ -1457,38 +1464,86 @@ std::string closest_property_name(const std::string& value,
     return best;
 }
 
-void collect_property_names(const PlainJson& schema,
-                            std::vector<std::string>& names,
-                            int depth = 0) {
-    if (!schema.is_object() || depth > 8) return;
+// Collect property names allowed on THIS object level (including allOf/anyOf/oneOf
+// branches for the same object), without descending into child properties or items.
+void collect_same_level_property_names(const PlainJson& schema,
+                                       std::vector<std::string>& names,
+                                       int depth = 0) {
+    if (!schema.is_object() || depth > 6) return;
     if (schema.contains("properties") && schema["properties"].is_object()) {
         for (auto it = schema["properties"].begin();
              it != schema["properties"].end(); ++it) {
             names.push_back(it.key());
-            collect_property_names(it.value(), names, depth + 1);
         }
     }
     for (const char* key : {"allOf", "anyOf", "oneOf"}) {
         if (schema.contains(key) && schema[key].is_array()) {
             for (const auto& sub : schema[key])
-                collect_property_names(sub, names, depth + 1);
+                collect_same_level_property_names(sub, names, depth + 1);
         }
     }
-    if (schema.contains("items") && schema["items"].is_object())
-        collect_property_names(schema["items"], names, depth + 1);
+}
+
+// Search 1-level nested object properties (e.g., args.limit -> query.line_limit,
+// args.verbose -> output.verbose) using strict exact or underscore-suffix matching
+// so relocated/nested fields get accurate qualified suggestions without noisy matches.
+std::string closest_nested_property_path(const std::string& value,
+                                         const PlainJson& schema) {
+    if (value.size() < 3 || !schema.is_object()) return std::string();
+    std::string best;
+    int best_score = 3;
+    std::vector<const PlainJson*> object_schemas = {&schema};
+    for (size_t idx = 0; idx < object_schemas.size() && idx < 32; ++idx) {
+        const PlainJson* cur = object_schemas[idx];
+        if (!cur || !cur->is_object()) continue;
+        if (cur->contains("properties") && (*cur)["properties"].is_object()) {
+            const PlainJson& props = (*cur)["properties"];
+            for (auto it = props.begin(); it != props.end(); ++it) {
+                if (!it.value().is_object()) continue;
+                std::vector<std::string> child_names;
+                collect_same_level_property_names(it.value(), child_names);
+                for (const std::string& child : child_names) {
+                    int score = 3;
+                    if (child == value) {
+                        score = 0;
+                    } else if (child.size() > value.size() + 1 &&
+                               child[child.size() - value.size() - 1] == '_' &&
+                               child.compare(child.size() - value.size(),
+                                             value.size(), value) == 0) {
+                        score = 1;
+                    }
+                    if (score < best_score) {
+                        best_score = score;
+                        best = it.key() + "." + child;
+                        if (best_score == 0) return best;
+                    }
+                }
+            }
+        }
+        for (const char* key : {"allOf", "anyOf", "oneOf"}) {
+            if (cur->contains(key) && (*cur)[key].is_array()) {
+                for (const auto& sub : (*cur)[key]) {
+                    if (sub.is_object()) object_schemas.push_back(&sub);
+                }
+            }
+        }
+    }
+    return best;
 }
 
 std::string closest_name(const std::string& value,
                          const std::vector<std::string>& names) {
     std::string best;
-    int best_distance = 8;
+    const int limit = max_suggestion_distance(value);
+    int best_distance = limit + 1;
     for (const std::string& name : names) {
         if (name == value) continue;
         int distance = string_edit_distance(value, name);
-        if (name.size() >= value.size() &&
+        if (value.size() >= 3 && name.size() >= value.size() &&
             name.compare(name.size() - value.size(), value.size(), value) == 0) {
             distance = 0;
-        } else if (name.find(value) != std::string::npos) {
+        } else if (value.size() >= 3 && name.find(value) != std::string::npos &&
+                   name.size() <= value.size() + 4) {
             distance = std::min(distance, 1);
         }
         if (distance < best_distance) {
@@ -1820,6 +1875,38 @@ void analyze_instance(const PlainJson& value,
                       std::vector<DiagnosticIssue>& issues,
                       int depth);
 
+int discriminator_match_score(const PlainJson& value, const PlainJson& branch) {
+    if (!value.is_object() || !branch.is_object()) return 0;
+    int score = 0;
+    if (branch.contains("properties") && branch["properties"].is_object()) {
+        const PlainJson& props = branch["properties"];
+        for (auto it = props.begin(); it != props.end(); ++it) {
+            if (!value.contains(it.key()) || !it.value().is_object()) continue;
+            const PlainJson& prop_schema = it.value();
+            if (prop_schema.contains("const")) {
+                if (schema_value_equals(value[it.key()], prop_schema["const"])) {
+                    score += 10;
+                } else {
+                    score -= 10;
+                }
+            } else if (prop_schema.contains("enum") && prop_schema["enum"].is_array() &&
+                       prop_schema["enum"].size() == 1) {
+                if (schema_value_equals(value[it.key()], prop_schema["enum"][0])) {
+                    score += 10;
+                } else {
+                    score -= 10;
+                }
+            }
+        }
+    }
+    if (branch.contains("allOf") && branch["allOf"].is_array()) {
+        for (const auto& sub : branch["allOf"]) {
+            score += discriminator_match_score(value, sub);
+        }
+    }
+    return score;
+}
+
 void analyze_one_of(const PlainJson& value,
                     const PlainJson& branches,
                     const std::string& pointer,
@@ -1827,11 +1914,13 @@ void analyze_one_of(const PlainJson& value,
                     int depth) {
     int matches = 0;
     std::vector<std::vector<DiagnosticIssue>> branch_issues;
+    std::vector<int> branch_scores;
     for (const auto& branch : branches) {
         if (schema_matches(value, branch)) ++matches;
         std::vector<DiagnosticIssue> local;
         analyze_instance(value, branch, pointer, local, depth + 1);
         branch_issues.push_back(std::move(local));
+        branch_scores.push_back(discriminator_match_score(value, branch));
     }
     if (matches == 1) return;
     if (matches > 1) {
@@ -1840,14 +1929,17 @@ void analyze_one_of(const PlainJson& value,
                   "exactly one alternative", 2);
         return;
     }
-    // Pick the branch with the fewest leaf failures; if all branches only
-    // report missing required fields, express the alternative groups.
+    // Prefer branches matching const/enum discriminator fields first; break ties by
+    // fewest leaf failures.
     size_t best = 0;
+    int best_score = -1000000;
     size_t best_count = static_cast<size_t>(-1);
     for (size_t i = 0; i < branch_issues.size(); ++i) {
-        size_t count = branch_issues[i].size();
-        if (count < best_count) {
+        const int score = branch_scores[i];
+        const size_t count = branch_issues[i].size();
+        if (score > best_score || (score == best_score && count < best_count)) {
             best = i;
+            best_score = score;
             best_count = count;
         }
     }
@@ -1888,22 +1980,26 @@ void analyze_instance(const PlainJson& value,
     if (schema.contains("not") && schema["not"].is_object() &&
         schema_matches(value, schema["not"])) {
         const PlainJson& neg = schema["not"];
+        const std::string base_path = pointer_to_arg_path(pointer);
+        auto qualify_key = [&](const std::string& key) -> std::string {
+            if (base_path.empty() || base_path == "$") return key;
+            return base_path + "." + key;
+        };
         std::vector<std::string> paths;
         if (neg.contains("required") && neg["required"].is_array()) {
             for (const auto& key : neg["required"]) {
                 if (key.is_string()) {
-                    paths.push_back(neg.contains("properties")
-                                        ? "args." + key.get<std::string>()
-                                        : key.get<std::string>());
+                    paths.push_back(qualify_key(key.get<std::string>()));
                 }
             }
         } else if (neg.contains("anyOf") && neg["anyOf"].is_array()) {
+            // Only report the sub-branch that actually matched `value`.
             for (const auto& sub : neg["anyOf"]) {
-                if (sub.is_object() && sub.contains("required") &&
-                    sub["required"].is_array()) {
+                if (!sub.is_object() || !schema_matches(value, sub)) continue;
+                if (sub.contains("required") && sub["required"].is_array()) {
                     for (const auto& key : sub["required"])
                         if (key.is_string())
-                            paths.push_back("args." + key.get<std::string>());
+                            paths.push_back(qualify_key(key.get<std::string>()));
                     break;
                 }
             }
@@ -2140,8 +2236,11 @@ void analyze_instance(const PlainJson& value,
                         for (auto p = properties->begin();
                              p != properties->end(); ++p)
                             candidates.push_back(p.key());
-                        collect_property_names(schema, candidates);
+                        collect_same_level_property_names(schema, candidates);
                         std::string suggestion = closest_name(it.key(), candidates);
+                        if (suggestion.empty()) {
+                            suggestion = closest_nested_property_path(it.key(), schema);
+                        }
                         if (!suggestion.empty()) {
                             issue.did_you_mean = suggestion;
                             issue.message += "; did you mean '" +
@@ -2151,7 +2250,7 @@ void analyze_instance(const PlainJson& value,
                             }
                             issue.rank = 0;
                         } else {
-                            issue.rank = 2;
+                            issue.rank = 1;
                         }
                         issues.push_back(issue);
                     } else if (schema.contains("additionalProperties") &&
@@ -2562,9 +2661,21 @@ RuntimeSchemaValidationResult make_diagnostic_error(
         builder.requires(rule_extra["requires"]);
     OrderedJson example = compact_correct_example(cached.example);
     if (!example.is_null()) {
-        if (instance.is_object() && instance.contains("target") &&
-            instance["target"].is_object() &&
-            primary.invalid_arg.compare(0, 7, "target.") != 0) {
+        bool target_has_issue =
+            primary.invalid_arg == "target" ||
+            primary.invalid_arg.compare(0, 7, "target.") == 0;
+        if (!target_has_issue) {
+            for (const auto& issue : issues) {
+                if (issue.path == "target" ||
+                    issue.path.compare(0, 7, "target.") == 0) {
+                    target_has_issue = true;
+                    break;
+                }
+            }
+        }
+        if (!target_has_issue &&
+            instance.is_object() && instance.contains("target") &&
+            instance["target"].is_object()) {
             example["target"] = plain_to_ordered(instance["target"]);
         }
         builder.correct_example(example);

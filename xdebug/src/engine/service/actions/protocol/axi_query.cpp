@@ -11,6 +11,8 @@
 #include "waveform/axi/axi_manager.h"
 #include "waveform/axi/axi_transaction_json.h"
 
+#include <algorithm>
+#include <cctype>
 #include <memory>
 #include <set>
 #include <string>
@@ -21,12 +23,37 @@ namespace {
 
 enum class AxiDataProjection { None, Default, All };
 
+std::string compact_sv_hex_string(const std::string& text) {
+    const size_t tick = text.find('\'');
+    if (tick == std::string::npos || tick + 2 >= text.size()) return text;
+    for (size_t i = 0; i < tick; ++i) {
+        if (!std::isdigit(static_cast<unsigned char>(text[i]))) return text;
+    }
+    const char radix = static_cast<char>(std::tolower(
+        static_cast<unsigned char>(text[tick + 1])));
+    if (radix != 'h') return text;
+    std::string body = text.substr(tick + 2);
+    body.erase(std::remove(body.begin(), body.end(), '_'), body.end());
+    if (body.empty()) return text;
+    bool all_x = true, all_z = true;
+    for (char ch : body) {
+        const char lo = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (lo != 'x') all_x = false;
+        if (lo != 'z') all_z = false;
+    }
+    if (all_x) return text.substr(0, tick) + "'hx";
+    if (all_z) return text.substr(0, tick) + "'hz";
+    const size_t first = body.find_first_not_of('0');
+    const std::string trimmed = (first == std::string::npos) ? "0" : body.substr(first);
+    return text.substr(0, tick) + "'h" + trimmed;
+}
+
 std::string xout_scalar(const Json& object, const char* key) {
     if (!object.is_object() || !object.contains(key) ||
         !xdebug::is_xout_scalar_json(object[key])) {
         return std::string();
     }
-    return xdebug::json_to_xout_value(object[key]);
+    return compact_sv_hex_string(xdebug::json_to_xout_value(object[key]));
 }
 
 void emit_axi_scalar_section(
@@ -39,12 +66,12 @@ void emit_axi_scalar_section(
     std::set<std::string> emitted;
     for (const char* key : preferred) {
         if (!object.contains(key) || !xdebug::is_xout_scalar_json(object[key])) continue;
-        out.emit_kv(key, object[key]);
+        out.emit_kv(key, xout_scalar(object, key));
         emitted.insert(key);
     }
     for (auto it = object.begin(); it != object.end(); ++it) {
         if (emitted.count(it.key()) || !xdebug::is_xout_scalar_json(it.value())) continue;
-        out.emit_kv(it.key(), it.value());
+        out.emit_kv(it.key(), xout_scalar(object, it.key().c_str()));
     }
 }
 
@@ -68,17 +95,27 @@ void emit_axi_transaction_domains(
         beats = Json::array({data["first_beat"]});
     }
     if (beats.is_array() && !beats.empty()) {
+        bool has_user = false;
+        for (const auto& beat : beats) {
+            if (beat.is_object() && beat.contains("user")) {
+                has_user = true;
+                break;
+            }
+        }
         std::vector<std::vector<std::string>> rows;
         for (const auto& beat : beats) {
-            rows.push_back({
+            std::vector<std::string> row = {
                 xout_scalar(beat, "index"), xout_scalar(beat, "handshake_time"),
                 xout_scalar(beat, "data"), xout_scalar(beat, "wstrb"),
-                xout_scalar(beat, "resp"), xout_scalar(beat, "last")});
+                xout_scalar(beat, "resp"), xout_scalar(beat, "last")};
+            if (has_user) row.push_back(xout_scalar(beat, "user"));
+            rows.push_back(std::move(row));
         }
         out.emit_section(prefix + "_beats");
-        out.emit_table(
-            {"index", "handshake_time", "data", "wstrb", "resp", "last"},
-            rows);
+        std::vector<std::string> cols = {
+            "index", "handshake_time", "data", "wstrb", "resp", "last"};
+        if (has_user) cols.push_back("user");
+        out.emit_table(cols, rows);
     }
 
     emit_axi_scalar_section(
@@ -107,19 +144,37 @@ std::string render_axi_query_xout(const Json& response) {
 
     const Json transactions = data.value("transactions", Json::array());
     if (transactions.is_array() && !transactions.empty()) {
+        bool has_sec = false, has_priv = false, has_excl = false, has_4kb = false;
+        for (const auto& item : transactions) {
+            if (!item.is_object()) continue;
+            if (item.contains("security")) has_sec = true;
+            if (item.contains("privileged")) has_priv = true;
+            if (item.contains("exclusive")) has_excl = true;
+            if (item.contains("crosses_4kb")) has_4kb = true;
+        }
+        std::vector<std::string> cols = {
+            "index", "direction", "phase_order", "latency",
+            "response_dependency_violation", "match_time"};
+        if (has_sec) cols.push_back("security");
+        if (has_priv) cols.push_back("privileged");
+        if (has_excl) cols.push_back("exclusive");
+        if (has_4kb) cols.push_back("crosses_4kb");
         std::vector<std::vector<std::string>> rows;
         for (size_t i = 0; i < transactions.size(); ++i) {
             const Json& item = transactions[i];
-            rows.push_back({
+            std::vector<std::string> row = {
                 std::to_string(i + 1), xout_scalar(item, "direction"),
                 xout_scalar(item, "phase_order"), xout_scalar(item, "latency"),
                 xout_scalar(item, "response_dependency_violation"),
-                xout_scalar(item, "match_time")});
+                xout_scalar(item, "match_time")};
+            if (has_sec) row.push_back(xout_scalar(item, "security"));
+            if (has_priv) row.push_back(xout_scalar(item, "privileged"));
+            if (has_excl) row.push_back(xout_scalar(item, "exclusive"));
+            if (has_4kb) row.push_back(xout_scalar(item, "crosses_4kb"));
+            rows.push_back(std::move(row));
         }
         out.emit_section("transactions");
-        out.emit_table(
-            {"index", "direction", "phase_order", "latency",
-             "response_dependency_violation", "match_time"}, rows);
+        out.emit_table(cols, rows);
         for (size_t i = 0; i < transactions.size(); ++i) {
             emit_axi_transaction_domains(
                 out, transactions[i], "transaction_" + std::to_string(i + 1));

@@ -1,5 +1,6 @@
 #include "api/request_validator.h"
 #include "core/diagnostic_error.h"
+#include "core/schema/runtime_schema_validator.h"
 #include "api/response.h"
 
 namespace xdebug {
@@ -31,6 +32,11 @@ bool is_missing_session_selector(const RequestEnvelope& request) {
 }
 
 Json session_target_example(const std::string& action) {
+    Json valid = xdebug_core::valid_request_example(action);
+    if (valid.is_object() && !valid.empty()) {
+        valid["target"] = {{"session_id", "case_a"}};
+        return valid;
+    }
     return {
         {"api_version", "xdebug.v1"},
         {"action", action},

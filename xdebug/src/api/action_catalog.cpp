@@ -2,6 +2,7 @@
 #include "api/action_registry_init.h"
 #include "api/text_response_builder.h"
 #include "core/diagnostic_error.h"
+#include "core/schema/runtime_schema_validator.h"
 #include "api/response.h"
 #include "common/env_config.h"
 
@@ -194,23 +195,52 @@ Json compact_batch_response_schema(const std::vector<ActionSpec>& specs) {
     };
 }
 
-std::string schema_type_text(const Json& property) {
-    if (!property.is_object() || !property.contains("type")) return "any";
-    const Json& type = property["type"];
-    if (type.is_string()) return type.get<std::string>();
-    if (!type.is_array()) return "any";
-    std::string out;
-    for (const auto& item : type) {
-        if (!item.is_string()) continue;
-        if (!out.empty()) out += "|";
-        out += item.get<std::string>();
+const Json& resolve_local_schema_ref(const Json& node, const Json& root_schema, int depth = 0) {
+    if (depth > 8 || !node.is_object() || !node.contains("$ref") || !node["$ref"].is_string()) {
+        return node;
     }
-    return out.empty() ? "any" : out;
+    const std::string ref = node["$ref"].get<std::string>();
+    const std::string defs_prefix = "#/$defs/";
+    if (ref.compare(0, defs_prefix.size(), defs_prefix) != 0) return node;
+    const std::string key = ref.substr(defs_prefix.size());
+    if (root_schema.is_object() && root_schema.contains("$defs") &&
+        root_schema["$defs"].is_object() && root_schema["$defs"].contains(key)) {
+        return resolve_local_schema_ref(root_schema["$defs"][key], root_schema, depth + 1);
+    }
+    return node;
 }
 
-std::string schema_property_notes(const Json& property) {
+std::string schema_type_text(const Json& raw_property, const Json& root_schema) {
+    const Json& property = resolve_local_schema_ref(raw_property, root_schema);
+    if (!property.is_object()) return "any";
+    if (property.contains("type")) {
+        const Json& type = property["type"];
+        if (type.is_string()) return type.get<std::string>();
+        if (type.is_array()) {
+            std::string out;
+            for (const auto& item : type) {
+                if (!item.is_string()) continue;
+                if (!out.empty()) out += "|";
+                out += item.get<std::string>();
+            }
+            if (!out.empty()) return out;
+        }
+    }
+    if (property.contains("const")) return "const";
+    if (property.contains("oneOf") && property["oneOf"].is_array()) return "oneOf";
+    if (property.contains("anyOf") && property["anyOf"].is_array()) return "anyOf";
+    if (property.contains("properties") && property["properties"].is_object()) return "object";
+    return "any";
+}
+
+std::string schema_property_notes(const Json& raw_property, const Json& root_schema) {
+    const Json& property = resolve_local_schema_ref(raw_property, root_schema);
     if (!property.is_object()) return std::string();
-    std::string notes = property.value("description", std::string());
+    std::string notes = raw_property.value("description", property.value("description", std::string()));
+    if (property.contains("const") && property["const"].is_primitive()) {
+        if (!notes.empty()) notes += " ";
+        notes += "const=" + xdebug::json_to_xout_value(property["const"]);
+    }
     if (property.contains("enum") && property["enum"].is_array()) {
         std::string values;
         for (const auto& item : property["enum"]) {
@@ -232,25 +262,73 @@ std::string schema_property_notes(const Json& property) {
 
 void emit_schema_properties(xdebug::TextResponseBuilder& out,
                             const std::string& section,
-                            const Json& object_schema) {
+                            const Json& raw_object_schema,
+                            const Json& root_schema,
+                            int depth = 0) {
+    if (depth > 3) return;
+    const Json& object_schema = resolve_local_schema_ref(raw_object_schema, root_schema);
     if (!object_schema.is_object()) return;
+
     const Json properties = object_schema.value("properties", Json::object());
-    if (!properties.is_object() || properties.empty()) return;
-    std::set<std::string> required;
-    const Json required_json = object_schema.value("required", Json::array());
-    if (required_json.is_array()) {
-        for (const auto& item : required_json) {
-            if (item.is_string()) required.insert(item.get<std::string>());
+    if (properties.is_object() && !properties.empty()) {
+        std::set<std::string> required;
+        const Json required_json = object_schema.value("required", Json::array());
+        if (required_json.is_array()) {
+            for (const auto& item : required_json) {
+                if (item.is_string()) required.insert(item.get<std::string>());
+            }
+        }
+        std::vector<std::vector<std::string> > rows;
+        std::vector<std::pair<std::string, Json> > nested;
+        for (auto it = properties.begin(); it != properties.end(); ++it) {
+            rows.push_back({it.key(), schema_type_text(it.value(), root_schema),
+                            required.count(it.key()) ? "yes" : "no",
+                            schema_property_notes(it.value(), root_schema)});
+            const Json& resolved = resolve_local_schema_ref(it.value(), root_schema);
+            if (depth < 2 && resolved.is_object()) {
+                if ((resolved.contains("properties") && resolved["properties"].is_object() &&
+                     !resolved["properties"].empty()) ||
+                    (resolved.contains("oneOf") && resolved["oneOf"].is_array()) ||
+                    (resolved.contains("anyOf") && resolved["anyOf"].is_array())) {
+                    nested.push_back({section + "." + it.key(), resolved});
+                } else if (resolved.contains("items") && resolved["items"].is_object()) {
+                    const Json& item_schema = resolve_local_schema_ref(resolved["items"], root_schema);
+                    if (item_schema.is_object() && item_schema.contains("properties") &&
+                        item_schema["properties"].is_object() && !item_schema["properties"].empty()) {
+                        nested.push_back({section + "." + it.key() + "[]", item_schema});
+                    }
+                }
+            }
+        }
+        out.emit_section(section);
+        out.emit_table({"name", "type", "required", "description"}, rows);
+        for (const auto& sub : nested) {
+            emit_schema_properties(out, sub.first, sub.second, root_schema, depth + 1);
         }
     }
-    std::vector<std::vector<std::string> > rows;
-    for (auto it = properties.begin(); it != properties.end(); ++it) {
-        rows.push_back({it.key(), schema_type_text(it.value()),
-                        required.count(it.key()) ? "yes" : "no",
-                        schema_property_notes(it.value())});
+
+    for (const char* comb : {"oneOf", "anyOf"}) {
+        if (!object_schema.contains(comb) || !object_schema[comb].is_array()) continue;
+        const Json& branches = object_schema[comb];
+        if (branches.size() > 6) continue;
+        size_t branch_idx = 0;
+        for (const auto& raw_branch : branches) {
+            const Json& branch = resolve_local_schema_ref(raw_branch, root_schema);
+            if (branch.is_object() && branch.contains("properties") &&
+                branch["properties"].is_object() && !branch["properties"].empty()) {
+                std::string label = section + ".alt_" + std::to_string(branch_idx);
+                if (branch["properties"].contains("mode") &&
+                    branch["properties"]["mode"].is_object() &&
+                    branch["properties"]["mode"].contains("const") &&
+                    branch["properties"]["mode"]["const"].is_string()) {
+                    label = section + "." +
+                            branch["properties"]["mode"]["const"].get<std::string>();
+                }
+                emit_schema_properties(out, label, branch, root_schema, depth + 1);
+            }
+            ++branch_idx;
+        }
     }
-    out.emit_section(section);
-    out.emit_table({"name", "type", "required", "description"}, rows);
 }
 
 std::string render_catalog_schema_xout(const Json& response) {
@@ -272,12 +350,14 @@ std::string render_catalog_schema_xout(const Json& response) {
             out.emit_kv(key, schema[key]);
     }
     const Json top_properties = schema.value("properties", Json::object());
+    if (top_properties.is_object() && top_properties.contains("target"))
+        emit_schema_properties(out, "target", top_properties["target"], schema, 0);
     if (top_properties.is_object() && top_properties.contains("args"))
-        emit_schema_properties(out, "arguments", top_properties["args"]);
+        emit_schema_properties(out, "arguments", top_properties["args"], schema, 0);
     else
-        emit_schema_properties(out, "fields", schema);
+        emit_schema_properties(out, "fields", schema, schema, 0);
     if (top_properties.is_object() && top_properties.contains("limits"))
-        emit_schema_properties(out, "limits", top_properties["limits"]);
+        emit_schema_properties(out, "limits", top_properties["limits"], schema, 0);
     const Json constraints = data.value("constraints", Json::array());
     if (constraints.is_array() && !constraints.empty()) {
         out.emit_section("constraints");
@@ -293,6 +373,15 @@ std::string render_catalog_schema_xout(const Json& response) {
                 example["path"].is_string()) {
                 out.emit_row({example["path"].get<std::string>()});
             }
+        }
+    }
+    if (summary.value("kind", std::string()) == "request" &&
+        summary.contains("action") && summary["action"].is_string()) {
+        Json inline_ex = xdebug_core::valid_request_example(
+            summary["action"].get<std::string>());
+        if (inline_ex.is_object() && !inline_ex.empty()) {
+            out.emit_section("example_request");
+            out.emit_kv("json", inline_ex);
         }
     }
     return out.str();
@@ -385,14 +474,22 @@ const std::set<std::string>& waveform_actions() {
 }
 
 Json suggested_action_names(const std::string& action, size_t limit) {
+    const size_t max_distance =
+        std::min<size_t>(4, std::max<size_t>(1, action.size() / 2));
     std::vector<std::pair<size_t, std::string> > ranked;
     for (const auto& spec : default_action_registry().list_specs()) {
-        size_t score = edit_distance(action, spec.name);
+        size_t raw_dist = edit_distance(action, spec.name);
+        size_t score = raw_dist;
         const size_t dot = action.find('.');
-        if (dot != std::string::npos && spec.name.compare(0, dot + 1, action, 0, dot + 1) == 0) {
+        const bool same_ns =
+            dot != std::string::npos &&
+            spec.name.compare(0, dot + 1, action, 0, dot + 1) == 0;
+        if (same_ns) {
             score = score > 2 ? score - 2 : 0;
         }
-        ranked.push_back(std::make_pair(score, spec.name));
+        if (score <= max_distance && (same_ns || raw_dist <= max_distance)) {
+            ranked.push_back(std::make_pair(score, spec.name));
+        }
     }
     std::sort(ranked.begin(), ranked.end());
     Json out = Json::array();

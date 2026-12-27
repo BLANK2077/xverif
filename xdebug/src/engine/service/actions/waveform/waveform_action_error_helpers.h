@@ -1,10 +1,13 @@
 #pragma once
 
 #include "service/engine_action_handler.h"
+#include "core/schema/runtime_schema_validator.h"
 
 namespace xdebug_design {
 
 inline Json waveform_action_example(const std::string& action) {
+    Json valid = xdebug_core::valid_request_example(action);
+    if (valid.is_object() && !valid.empty()) return valid;
     Json args = Json::object();
     if (action == "verify.conditions") {
         args = {{"clock", "top.u.clk"},

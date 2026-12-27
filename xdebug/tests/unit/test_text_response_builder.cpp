@@ -434,5 +434,89 @@ int main() {
     const std::string ignored_handler_xout = "@xdebug.should.not.pass.v1\n";
     assert(render_xout_response(error, ignored_handler_xout) == text);
     assert(render_xout_transport_payload(error, ignored_handler_xout) == text);
+
+    // X1: Mixed ok+err batch must render BOTH successful child payloads and error details.
+    Json mixed_batch = {
+        {"api_version", "xdebug.v1"},
+        {"ok", true},
+        {"action", "batch"},
+        {"summary", {{"count", 2}, {"all_ok", false}, {"failed_count", 1}}},
+        {"data", {{"results", Json::array({
+            Json{{"ok", true}, {"action", "value.at"},
+                 {"summary", {{"sampling_mode", "raw_time"}}},
+                 {"data", {{"samples", Json::array({
+                     Json{{"time", "10ns"}, {"value", Json{{"value", "8'h22"}, {"known", true}, {"width", 8}}}}
+                 })}}}},
+            Json{{"ok", false}, {"action", "value.at"},
+                 {"error", {{"code", "INVALID_REQUEST"}, {"message", "bad arg"},
+                            {"invalid_arg", "args.bad"}}}}
+        })}}}
+    };
+    text = render_xout_response(mixed_batch);
+    assert(text.find("result_0_:") != std::string::npos);
+    assert(text.find("8'h22") != std::string::npos);
+    assert(text.find("error_1_:") != std::string::npos);
+    assert(text.find("INVALID_REQUEST") != std::string::npos);
+
+    // X3 & X4: Structured diagnostics rendered in emit_error; issue_count not duplicated.
+    Json diag_error = {
+        {"ok", false},
+        {"action", "axi.query"},
+        {"error", {
+            {"code", "ANALYSIS_MEMORY_LIMIT_EXCEEDED"},
+            {"message", "memory limit exceeded"},
+            {"recoverable", true},
+            {"error_layer", "handler"},
+            {"current_estimated_bytes", 123456},
+            {"hard_max_bytes", 65536},
+            {"protocol", "axi"},
+            {"key_summary", "axi:axi0"},
+            {"validation", {
+                {"status", "invalid"},
+                {"issues", Json::array({Json{{"path", "data.x"}, {"message", "bad field"}}})}
+            }}
+        }}
+    };
+    text = render_xout_response(diag_error);
+    assert(text.find("current_estimated_bytes: 123456") != std::string::npos);
+    assert(text.find("hard_max_bytes") != std::string::npos);
+    assert(text.find("protocol") != std::string::npos);
+    assert(text.find("validation.issues:") != std::string::npos);
+    assert(text.find("bad field") != std::string::npos);
+
+    Json dup_check_error = {
+        {"ok", false},
+        {"action", "value.at"},
+        {"error", {
+            {"code", "INVALID_REQUEST"},
+            {"message", "bad"},
+            {"issue_count", 2},
+            {"issues_truncated", false},
+            {"validation_issues", Json::array({
+                Json{{"path", "args.a"}, {"message", "m1"}},
+                Json{{"path", "args.b"}, {"message", "m2"}}
+            })}
+        }}
+    };
+    text = render_xout_response(dup_check_error);
+    const size_t first_ic = text.find("issue_count");
+    assert(first_ic != std::string::npos);
+    assert(text.find("issue_count", first_ic + 1) == std::string::npos);
+
+    // X6: summary.offset rendered in emit_xout_summary.
+    Json offset_summary = {
+        {"api_version", "xdebug.v1"},
+        {"ok", true},
+        {"action", "value.at"},
+        {"summary", {
+            {"sampling_mode", "raw_time"},
+            {"offset", {{"value", 2}, {"unit", "cycle"}, {"edge", "posedge"}}}
+        }},
+        {"data", Json::object()}
+    };
+    text = render_xout_response(offset_summary);
+    assert(text.find("offset.value") != std::string::npos);
+    assert(text.find("offset.unit") != std::string::npos);
+
     return 0;
 }

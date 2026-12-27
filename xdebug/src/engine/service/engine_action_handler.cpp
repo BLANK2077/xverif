@@ -57,12 +57,12 @@ std::string code_for_handler_message(const std::string& message) {
         contains_text(lower, "value not available")) {
         return "VALUE_NOT_AVAILABLE";
     }
+    if (contains_text(lower, "clock") && contains_text(lower, "not found")) {
+        return "CLOCK_NOT_FOUND";
+    }
     if (contains_text(lower, "signal not found") ||
         contains_text(lower, "failed to read value for signal")) {
         return "SIGNAL_NOT_FOUND";
-    }
-    if (contains_text(lower, "clock") && contains_text(lower, "not found")) {
-        return "CLOCK_NOT_FOUND";
     }
     if (contains_text(lower, "config not found") ||
         contains_text(lower, "configuration not found")) {
@@ -129,6 +129,9 @@ Json make_handler_error_from_message(const std::string& message) {
             details["invalid_arg"] = invalid;
             details["expected"] = "valid value for " + invalid;
         }
+    } else if (code == "CLOCK_NOT_FOUND") {
+        details["invalid_arg"] = "args.clock";
+        details["expected"] = "existing clock signal path";
     } else if (code == "SIGNAL_NOT_FOUND") {
         details["invalid_arg"] = "args.signal";
         details["expected"] = "existing signal path";
@@ -254,13 +257,32 @@ std::string EngineActionHandler::render_xout(const Json& response) const {
     xdebug::emit_xout_first_section(
         out, first_response, include_xout_summary());
 
-    // ── data ── recursive tree
+    // ── data ── two-pass so top-level scalars stay under data: instead of bleeding
+    // into a preceding nested section such as sampling.effective:.
     const Json& data = response.value("data", Json::object());
     if (data.is_object() && !data.empty()) {
-        out.emit_section("data");
+        bool emitted_top_scalar = false;
         for (auto it = data.begin(); it != data.end(); ++it) {
-            if (it.key() == "summary") continue;  // already rendered above
-            if (it.key() == "common_blocks") continue;
+            if (it.key() == "summary" || it.key() == "common_blocks" ||
+                it.key() == "warnings" || it.key() == "suggested_next_actions") {
+                continue;
+            }
+            if (should_emit_scalar_key(it.key(), it.value()) ||
+                (it.value().is_array() && it.value().empty())) {
+                if (!emitted_top_scalar) out.emit_section("data");
+                render_data_value(out, it.key(), it.value());
+                emitted_top_scalar = true;
+            }
+        }
+        for (auto it = data.begin(); it != data.end(); ++it) {
+            if (it.key() == "summary" || it.key() == "common_blocks" ||
+                it.key() == "warnings" || it.key() == "suggested_next_actions") {
+                continue;
+            }
+            if (should_emit_scalar_key(it.key(), it.value()) ||
+                (it.value().is_array() && it.value().empty())) {
+                continue;
+            }
             render_data_value(out, it.key(), it.value());
         }
     }
@@ -269,6 +291,50 @@ std::string EngineActionHandler::render_xout(const Json& response) const {
     if (response.contains("findings") && response["findings"].is_array() &&
         !response["findings"].empty()) {
         render_data_value(out, "findings", response["findings"]);
+    }
+
+    // ── warnings ── render top-level or not-yet-promoted data.warnings
+    const Json* warnings_ptr = nullptr;
+    if (response.contains("warnings") && response["warnings"].is_array() &&
+        !response["warnings"].empty()) {
+        warnings_ptr = &response["warnings"];
+    } else if (data.is_object() && data.contains("warnings") &&
+               data["warnings"].is_array() && !data["warnings"].empty()) {
+        warnings_ptr = &data["warnings"];
+    }
+    if (warnings_ptr != nullptr) {
+        out.emit_section("warnings");
+        std::vector<std::vector<std::string>> rows;
+        for (const auto& item : *warnings_ptr) {
+            if (item.is_object()) {
+                rows.push_back({scalar_text(item, "code"), scalar_text(item, "message")});
+            } else {
+                rows.push_back({std::string(), xdebug::json_to_xout_value(item)});
+            }
+        }
+        out.emit_table({"code", "message"}, rows);
+    }
+
+    // ── suggested_next_actions ──
+    const Json* next_ptr = nullptr;
+    if (response.contains("suggested_next_actions") &&
+        response["suggested_next_actions"].is_array() &&
+        !response["suggested_next_actions"].empty()) {
+        next_ptr = &response["suggested_next_actions"];
+    } else if (data.is_object() && data.contains("suggested_next_actions") &&
+               data["suggested_next_actions"].is_array() &&
+               !data["suggested_next_actions"].empty()) {
+        next_ptr = &data["suggested_next_actions"];
+    }
+    if (next_ptr != nullptr) {
+        out.emit_section("next");
+        for (const auto& item : *next_ptr) {
+            if (item.is_object()) {
+                out.emit_row({scalar_text(item, "action"), scalar_text(item, "reason")});
+            } else {
+                out.emit_row({xdebug::json_to_xout_value(item)});
+            }
+        }
     }
 
     return append_common_blocks_xout(out.str(), response);

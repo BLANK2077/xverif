@@ -145,6 +145,22 @@ public:
     }
 
     DiagnosticErrorBuilder& received(const DiagnosticJson& value) {
+        constexpr size_t kMaxReceivedBytes = 256;
+        if (value.is_string()) {
+            const std::string& text = value.get_ref<const std::string&>();
+            if (text.size() > kMaxReceivedBytes) {
+                error_["received"] = text.substr(0, kMaxReceivedBytes) +
+                    "... [truncated, total " + std::to_string(text.size()) + " bytes]";
+                return *this;
+            }
+        } else if (value.is_object() || value.is_array()) {
+            const std::string dumped = value.dump();
+            if (dumped.size() > kMaxReceivedBytes) {
+                error_["received"] = dumped.substr(0, kMaxReceivedBytes) +
+                    "... [truncated, total " + std::to_string(dumped.size()) + " bytes]";
+                return *this;
+            }
+        }
         error_["received"] = value;
         return *this;
     }

@@ -86,12 +86,38 @@ Json compact_packet_table_row(const Json& row) {
         }
         if (it.key() == "beat_fields_preview" && it.value().is_object()) {
             const Json& preview = it.value();
-            if (preview.contains("total_beats"))
+            if (preview.contains("total_count"))
+                compact["beat_fields_preview.total_beats"] =
+                    compact_stream_xout_value(preview.at("total_count"));
+            else if (preview.contains("total_beats"))
                 compact["beat_fields_preview.total_beats"] =
                     compact_stream_xout_value(preview.at("total_beats"));
-            if (preview.contains("truncated"))
+            if (preview.contains("returned_count"))
+                compact["beat_fields_preview.returned_count"] =
+                    compact_stream_xout_value(preview.at("returned_count"));
+            if (preview.contains("response_truncated"))
+                compact["beat_fields_preview.truncated"] =
+                    compact_stream_xout_value(preview.at("response_truncated"));
+            else if (preview.contains("truncated"))
                 compact["beat_fields_preview.truncated"] =
                     compact_stream_xout_value(preview.at("truncated"));
+            if (preview.contains("beats") && preview["beats"].is_array() &&
+                !preview["beats"].empty()) {
+                std::string beats_text;
+                for (const auto& beat : preview["beats"]) {
+                    if (!beat.is_object()) continue;
+                    if (!beats_text.empty()) beats_text += "; ";
+                    if (beat.contains("beat_index")) {
+                        beats_text += "#" + xdebug::json_to_xout_value(beat["beat_index"]) + ":";
+                    }
+                    if (beat.contains("fields") && is_stream_fields_object(beat["fields"])) {
+                        beats_text += stream_fields_text(beat["fields"]);
+                    }
+                }
+                if (!beats_text.empty()) {
+                    compact["beat_fields_preview.beats"] = beats_text;
+                }
+            }
             continue;
         }
         compact[it.key()] = compact_stream_xout_value(it.value());
@@ -158,9 +184,19 @@ std::string render_stream_query_xout(const Json& response) {
                  "ready_bp_conflict_count", "packet_stable_mismatch_count"}) {
             copy_summary(key);
         }
-    } else if (summary.contains("packet_count_status") &&
-               query.find("packet") != std::string::npos) {
-        copy_summary("packet_count_status");
+    } else {
+        if (summary.contains("packet_count_status") &&
+            query.find("packet") != std::string::npos) {
+            copy_summary("packet_count_status");
+        }
+        for (const char* key : {
+                 "control_xz_count", "data_xz_count",
+                 "ready_bp_conflict_count"}) {
+            if (summary.contains(key) && summary[key].is_number() &&
+                summary[key].get<long long>() > 0) {
+                copy_summary(key);
+            }
+        }
     }
     for (const char* key : {
              "unresolved_filter_count", "matched_packet_count",

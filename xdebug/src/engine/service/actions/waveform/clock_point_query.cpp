@@ -122,7 +122,9 @@ bool parse_point_clock_args(const Json& args,
             expected = "strict or level1";
         }
         error = invalid_arg(arg, expected);
-        error["message"] = parse_error;
+        if (error.contains("error") && error["error"].is_object()) {
+            error["error"]["message"] = parse_error;
+        }
         return false;
     }
     if (!xdebug_waveform::normalize_clock_sample_spec(nullptr, spec,

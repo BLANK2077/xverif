@@ -940,5 +940,79 @@ int main() {
     }
     assert(rejected_observability_typo);
 
+    // Batch 6 AI error accuracy checks:
+    // 1. error.received truncates huge strings (> 256 bytes).
+    const std::string huge_str(4096, 'A');
+    Json huge_err = xdebug_core::DiagnosticErrorBuilder::schema("INVALID_REQUEST", "too big")
+                        .invalid_arg("args.signal")
+                        .received(huge_str)
+                        .to_json();
+    assert(huge_err["received"].is_string());
+    assert(huge_err["received"].get<std::string>().size() < 340);
+    assert(huge_err["received"].get<std::string>().find("[truncated, total 4096 bytes]") !=
+           std::string::npos);
+
+    // 2. not-constraint on target uses actual target.* prefix & does not copy bad target into correct_example.
+    const ActionSpec* scope_list_spec = default_action_registry().find_spec("scope.list");
+    assert(scope_list_spec != nullptr);
+    Json bad_target_req = {
+        {"api_version", "xdebug.v1"},
+        {"action", "scope.list"},
+        {"target", {{"session_id", "r2_w"}, {"fsdb", "waves.fsdb"}}},
+        {"args", Json::object()},
+    };
+    ValidationResult bad_target_val = validator.validate(
+        RequestEnvelope::from_json(bad_target_req), *scope_list_spec);
+    assert(!bad_target_val.ok);
+    assert(bad_target_val.error["message"].get<std::string>().find("args.daidir") ==
+           std::string::npos);
+    if (bad_target_val.error.contains("correct_example") &&
+        bad_target_val.error["correct_example"].contains("target")) {
+        const Json& ex_target = bad_target_val.error["correct_example"]["target"];
+        assert(!(ex_target.contains("session_id") && ex_target.contains("fsdb")));
+    }
+
+    // 3. oneOf prefers const/enum discriminator (mode="exact") over fewer errors on wrong branch.
+    const ActionSpec* ahb_export_spec = default_action_registry().find_spec("ahb.export");
+    assert(ahb_export_spec != nullptr);
+    Json exact_bad_vals = {
+        {"api_version", "xdebug.v1"},
+        {"action", "ahb.export"},
+        {"target", {{"session_id", "case_a"}}},
+        {"args", {
+            {"name", "ahb0"},
+            {"time_range", {{"begin", "0ns"}, {"end", "100ns"}}},
+            {"address", {{"mode", "exact"}, {"values", Json::array({"0x10", "0x20", "0x30", "0x40", "0x50"})}}},
+        }},
+    };
+    ValidationResult exact_val = validator.validate(
+        RequestEnvelope::from_json(exact_bad_vals), *ahb_export_spec);
+    assert(!exact_val.ok);
+    assert(exact_val.error["message"].get<std::string>().find("unknown property 'values'") ==
+           std::string::npos);
+
+    // 4. did_you_mean does not suggest unrelated distant or deeply nested keys.
+    const ActionSpec* ahb_stats_spec = default_action_registry().find_spec("ahb.statistics");
+    assert(ahb_stats_spec != nullptr);
+    Json bad_prop_req = {
+        {"api_version", "xdebug.v1"},
+        {"action", "ahb.statistics"},
+        {"target", {{"session_id", "case_a"}}},
+        {"args", {{"name", "ahb0"}, {"zzzzzzzzzzzz", 1}}},
+    };
+    ValidationResult bad_prop_val = validator.validate(
+        RequestEnvelope::from_json(bad_prop_req), *ahb_stats_spec);
+    assert(!bad_prop_val.ok);
+    assert(!bad_prop_val.error.contains("did_you_mean"));
+
+    // 5. Guard: every action's valid_request_example must pass its own request schema!
+    for (const auto& spec : default_action_registry().list_specs()) {
+        Json ex = xdebug_core::valid_request_example(spec.name);
+        if (ex.is_null() || !ex.is_object()) continue;
+        ValidationResult ex_val = validator.validate(
+            RequestEnvelope::from_json(ex), spec);
+        assert(ex_val.ok);
+    }
+
     return 0;
 }

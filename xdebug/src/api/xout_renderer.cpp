@@ -152,7 +152,36 @@ void render_generic(TextResponseBuilder& out, const Json& response) {
         out.emit_table({"index", "ok", "action", "error_code", "invalid_arg", "expected"}, rows);
         for (std::size_t index = 0; index < results.size(); ++index) {
             const Json& item = results[index];
-            if (!item.is_object() || item.value("ok", false)) continue;
+            if (!item.is_object()) continue;
+            if (item.value("ok", false)) {
+                out.emit_section("result[" + std::to_string(index) + "]");
+                if (item.contains("action")) out.emit_kv("action", item["action"]);
+                const Json child_summary = item.value("summary", Json::object());
+                if (child_summary.is_object() && !child_summary.empty()) {
+                    for (auto it = child_summary.begin(); it != child_summary.end(); ++it) {
+                        if (is_xout_scalar_json(it.value())) {
+                            out.emit_kv(it.key(), it.value());
+                        }
+                    }
+                }
+                const Json child_data = item.value("data", Json::object());
+                if (child_data.is_object() && !child_data.empty()) {
+                    for (auto it = child_data.begin(); it != child_data.end(); ++it) {
+                        if (it.key() == "common_blocks" || it.key() == "summary") continue;
+                        if (should_emit_scalar_key(it.key(), it.value())) {
+                            out.emit_kv(it.key(), it.value());
+                        }
+                    }
+                    for (auto it = child_data.begin(); it != child_data.end(); ++it) {
+                        if (it.key() == "common_blocks" || it.key() == "summary") continue;
+                        if (should_emit_scalar_key(it.key(), it.value())) continue;
+                        render_data_value(
+                            out, "result[" + std::to_string(index) + "]." + it.key(),
+                            it.value());
+                    }
+                }
+                continue;
+            }
             Json error = item.value("error", Json());
             if (!error.is_object()) continue;
             out.emit_section("error[" + std::to_string(index) + "]");
@@ -174,9 +203,20 @@ void render_generic(TextResponseBuilder& out, const Json& response) {
         return;
     }
     if (data.is_object() && !data.empty()) {
-        out.emit_section("data");
+        bool emitted_top_scalar = false;
         for (auto it = data.begin(); it != data.end(); ++it) {
             if (it.key() == "common_blocks") continue;
+            if (should_emit_scalar_key(it.key(), it.value()) ||
+                (it.value().is_array() && it.value().empty())) {
+                if (!emitted_top_scalar) out.emit_section("data");
+                render_data_value(out, it.key(), it.value());
+                emitted_top_scalar = true;
+            }
+        }
+        for (auto it = data.begin(); it != data.end(); ++it) {
+            if (it.key() == "common_blocks") continue;
+            if (should_emit_scalar_key(it.key(), it.value()) ||
+                (it.value().is_array() && it.value().empty())) continue;
             render_data_value(out, it.key(), it.value());
         }
     }

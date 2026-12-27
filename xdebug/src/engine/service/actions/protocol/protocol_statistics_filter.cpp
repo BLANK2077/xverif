@@ -119,8 +119,8 @@ bool parse_statistics_filter(const Json& args, bool allow_ids,
 
     if (filter.contains("ids")) {
         if (!allow_ids) {
-            error = {"args.filter.ids", "APB statistics does not support transaction IDs",
-                     "omit ids for APB statistics"};
+            error = {"args.filter.ids", "This protocol statistics action does not support transaction IDs",
+                     "omit ids for this protocol statistics query"};
             return false;
         }
         out.has_ids = true;

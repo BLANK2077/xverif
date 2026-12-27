@@ -23,6 +23,11 @@ Json invalid_signal_anomaly_inspect_checks(const std::string& invalid_arg,
     error["code"] = "INVALID_REQUEST";
     error["message"] = message;
     error["recoverable"] = true;
+    error["error_layer"] = "handler";
+    error["invalid_arg"] = invalid_arg;
+    error["expected"] = "args.checks must be an array of objects with a string type field";
+    error["available_values"] = Json::array({"unknown_xz", "glitch", "stuck"});
+    if (!received.is_null()) error["received_type"] = json_type_name(received);
     error["next_actions"] = Json::array({
         "Use object checks such as {\"type\":\"unknown_xz\"}. String shorthand is not supported.",
         "Allowed check types are unknown_xz, glitch, and stuck."
@@ -30,16 +35,6 @@ Json invalid_signal_anomaly_inspect_checks(const std::string& invalid_arg,
 
     Json out;
     out["error"] = error;
-    out["message"] = message;
-    out["invalid_arg"] = invalid_arg;
-    out["expected"] = "args.checks must be an array of objects with a string type field";
-    out["allowed_types"] = Json::array({"unknown_xz", "glitch", "stuck"});
-    out["example"] = Json::array({
-        Json{{"type", "unknown_xz"}},
-        Json{{"type", "glitch"}, {"min_pulse_width", "1ns"}},
-        Json{{"type", "stuck"}, {"min_duration", "1us"}}
-    });
-    if (!received.is_null()) out["received_type"] = json_type_name(received);
     return out;
 }
 

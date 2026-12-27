@@ -38,8 +38,8 @@ bool parse_protocol_query_filter(
 
     if (!id.is_null()) {
         if (!allow_id) {
-            error = {"args.id", "APB query does not support transaction IDs",
-                     "omit id for apb.query"};
+            error = {"args.id", "This protocol query does not support transaction IDs",
+                     "omit id for this protocol query"};
             return false;
         }
         out.has_id = true;
