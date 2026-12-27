@@ -2609,6 +2609,7 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
             }
             const bool known = (res != ExclusionResult::NotFound);
             bool applied = (res == ExclusionResult::Changed);
+            bool functional_already_in_state = false;
             if (!applied && !known) {
                 std::string locator_scope;
                 std::string locator_metric;
@@ -2620,6 +2621,7 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
                         applied = sess.backend->exclude_assertion(
                             locator_name, adding, reason);
                     } else if (locator_metric == "toggle" &&
+                               entry.is_object() &&
                                entry.contains("toggle_object")) {
                         const std::string object =
                             entry.value("toggle_object", std::string());
@@ -2634,33 +2636,65 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
                                 }
                             }
                         }
-                    } else if (locator_metric == "functional" &&
-                               entry.contains("functional_covergroup")) {
-                        const std::string covergroup =
-                            entry.value("functional_covergroup", std::string());
-                        const std::string bin =
-                            entry.value("functional_bin", std::string());
-                        const std::string coverpoint =
-                            entry.value("functional_coverpoint", std::string());
-                        const std::string cross =
-                            entry.value("functional_cross", std::string());
-                        const std::string target_kind =
-                            !bin.empty() ? "bin"
-                                         : !cross.empty() ? "cross"
-                                                          : !coverpoint.empty()
-                                                                ? "coverpoint"
+                    } else if (locator_metric == "functional") {
+                        std::string covergroup =
+                            entry.is_object()
+                                ? entry.value("functional_covergroup",
+                                              std::string())
+                                : std::string();
+                        std::string bin =
+                            entry.is_object()
+                                ? entry.value("functional_bin", std::string())
+                                : std::string();
+                        std::string coverpoint =
+                            entry.is_object()
+                                ? entry.value("functional_coverpoint",
+                                              std::string())
+                                : std::string();
+                        std::string cross =
+                            entry.is_object()
+                                ? entry.value("functional_cross", std::string())
+                                : std::string();
+                        std::string target_kind;
+                        std::string item_str;
+                        if (!covergroup.empty()) {
+                            target_kind =
+                                !bin.empty()
+                                    ? "bin"
+                                    : !cross.empty()
+                                          ? "cross"
+                                          : !coverpoint.empty() ? "coverpoint"
                                                                 : "covergroup";
-                        std::string item =
-                            !bin.empty() ? bin
-                                         : !cross.empty() ? cross : coverpoint;
-                        if (!bin.empty() &&
-                            (!cross.empty() || !coverpoint.empty())) {
-                            item = (cross.empty() ? coverpoint : cross) +
-                                   "\x1f" + bin;
+                            item_str = !bin.empty()
+                                           ? bin
+                                           : !cross.empty() ? cross
+                                                            : coverpoint;
+                            if (!bin.empty() &&
+                                (!cross.empty() || !coverpoint.empty())) {
+                                item_str = (cross.empty() ? coverpoint : cross) +
+                                           "\x1f" + bin;
+                            }
+                        } else {
+                            for (const auto& kv : sess.exclusion_records) {
+                                if (kv.second.kind == "functional" &&
+                                    kv.second.coverage_ref == ref) {
+                                    covergroup = kv.second.covergroup;
+                                    target_kind = kv.second.target_kind;
+                                    item_str = kv.second.item;
+                                    break;
+                                }
+                            }
                         }
-                        applied = sess.backend->exclude_functional(
-                                      locator_scope, covergroup, target_kind,
-                                      item, reason, adding) > 0;
+                        if (!covergroup.empty() && !target_kind.empty()) {
+                            bool matched_target = false;
+                            applied = sess.backend->exclude_functional(
+                                          locator_scope, covergroup,
+                                          target_kind, item_str, reason,
+                                          adding, &matched_target) > 0;
+                            if (!applied && matched_target) {
+                                functional_already_in_state = true;
+                            }
+                        }
                     } else if (locator_metric != "functional") {
                         applied = adding
                                       ? sess.backend->exclude_leaf(
@@ -2672,13 +2706,17 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
                     }
                 }
             }
-            if (adding && applied) {
+            if (adding && (applied || functional_already_in_state)) {
                 sess.removed_refs.erase(ref);
                 sess.removed_ref_names.erase(ref);
             }
-            item["status"] = applied ? "changed" : (known ? "failed" : "invalid");
+            item["status"] = applied
+                                 ? "changed"
+                                 : (functional_already_in_state
+                                        ? "already_in_state"
+                                        : (known ? "failed" : "invalid"));
             item["error"] = nullptr;
-            if (applied && adding) {
+            if ((applied || functional_already_in_state) && adding) {
                 item["reason"] = reason;
                 ExclusionRecord record;
                 record.coverage_ref = ref;
@@ -2690,13 +2728,52 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
                                               &locator_metric, &locator_name);
                 assign_locator_record(locator_scope, locator_metric,
                                       locator_name, &record);
-                record.kind = record.metric == "assert" ? "assertion" : "code";
-                if (record.kind == "assertion") {
+                if (locator_metric == "functional" && entry.is_object() &&
+                    entry.contains("functional_covergroup")) {
+                    const std::string covergroup =
+                        entry.value("functional_covergroup", std::string());
+                    const std::string bin =
+                        entry.value("functional_bin", std::string());
+                    const std::string coverpoint =
+                        entry.value("functional_coverpoint", std::string());
+                    const std::string cross =
+                        entry.value("functional_cross", std::string());
+                    record.kind = "functional";
+                    record.covergroup = covergroup;
+                    record.bin = bin;
                     record.target_kind =
-                        assertion_kind_for_record(sess, record.full_name);
+                        !bin.empty()
+                            ? "bin"
+                            : (!cross.empty()
+                                   ? "cross"
+                                   : (!coverpoint.empty() ? "coverpoint"
+                                                          : "covergroup"));
+                    std::string item_str =
+                        !bin.empty() ? bin
+                                     : (!cross.empty() ? cross : coverpoint);
+                    if (!bin.empty() &&
+                        (!cross.empty() || !coverpoint.empty())) {
+                        item_str = (cross.empty() ? coverpoint : cross) +
+                                   "\x1f" + bin;
+                    }
+                    record.item = item_str;
+                    record.name = !bin.empty()
+                                      ? bin
+                                      : (item_str.empty() ? covergroup
+                                                          : item_str);
+                    record.full_name = record.scope.empty()
+                                           ? record.name
+                                           : (record.scope + "." + record.name);
+                } else {
+                    record.kind =
+                        record.metric == "assert" ? "assertion" : "code";
+                    if (record.kind == "assertion") {
+                        record.target_kind =
+                            assertion_kind_for_record(sess, record.full_name);
+                    }
                 }
                 records_changed |= put_exclusion_record(sess, record);
-            } else if (applied) {
+            } else if (applied || functional_already_in_state) {
                 sess.removed_refs.insert(ref);
                 std::string r_scope;
                 std::string r_metric;
@@ -2920,10 +2997,26 @@ nlohmann::json Dispatcher::action_csv_export(const nlohmann::json& req) {
     for (const auto& item : sess.exclusion_records) {
         const ExclusionRecord& record = item.second;
         if (record.kind == "functional") {
-            const std::string coverpoint =
-                record.target_kind == "coverpoint" ? record.item : std::string();
-            const std::string cross =
-                record.target_kind == "cross" ? record.item : std::string();
+            std::string coverpoint;
+            std::string cross;
+            if (record.target_kind == "coverpoint") {
+                coverpoint = record.item;
+            } else if (record.target_kind == "cross") {
+                cross = record.item;
+            } else if (record.target_kind == "bin") {
+                const std::size_t sep = record.item.find('\x1f');
+                if (sep != std::string::npos) {
+                    const std::string qualifier = record.item.substr(0, sep);
+                    const std::string qkind =
+                        sess.backend->functional_target_kind(
+                            record.scope, record.covergroup, qualifier);
+                    if (qkind == "cross") {
+                        cross = qualifier;
+                    } else {
+                        coverpoint = qualifier;
+                    }
+                }
+            }
             push_row("functional", record.source_file,
                      {record.scope, record.line, record.covergroup, coverpoint,
                       cross, record.bin, record.reason});
@@ -4161,8 +4254,9 @@ nlohmann::json Dispatcher::action_exclude_container(const nlohmann::json& req) {
             const std::size_t changed = sess.backend->exclude_functional(
                 scope, record.covergroup, record.target_kind, record.item,
                 reason, adding);
-            if (!adding && record.target_kind == "coverpoint") {
-                // Removing a coverpoint also drops its bin-child records;
+            if (!adding && (record.target_kind == "coverpoint" ||
+                            record.target_kind == "cross")) {
+                // Removing a coverpoint/cross also drops its bin-child records;
                 // otherwise a compiled bin row survives as an orphan in CSV.
                 const std::string prefix = record.item + "\x1f";
                 for (auto it = sess.exclusion_records.begin();

@@ -2380,17 +2380,22 @@ class NpiCoverageBackend(CoverageBackend):
         handle_callback: Optional[Callable[[Any, Json], None]] = None,
         traversal_path: tuple[int, ...] = (),
         group_filter: Optional[set[str]] = None,
+        *,
+        preloaded_type: Optional[str] = None,
+        preloaded_name: Optional[str] = None,
+        display_name_override: Optional[str] = None,
     ) -> None:
         api = self._api()
-        typ = _required_string(api, "coverage.type", hdl)
-        name = _required_string(api, "coverage.name", hdl)
+        typ = preloaded_type if preloaded_type is not None else _required_string(api, "coverage.type", hdl)
+        raw_name = preloaded_name if preloaded_name is not None else _required_string(api, "coverage.name", hdl)
+        name = display_name_override if display_name_override is not None else raw_name
         path = dict(functional_path)
         api_full_name = _optional_string(api, "coverage.full_name", hdl)
         if typ == "npiCovCovergroup":
             path = {"covergroup": name}
             if (
                 group_filter is not None
-                and name not in group_filter
+                and raw_name not in group_filter
                 and api_full_name not in group_filter
             ):
                 return
@@ -2401,6 +2406,13 @@ class NpiCoverageBackend(CoverageBackend):
         elif typ == "npiCovCoverBin":
             path["bin"] = name
         full_name = api_full_name
+        if full_name and name != raw_name:
+            if full_name == raw_name:
+                full_name = name
+            elif full_name.endswith("." + raw_name):
+                full_name = full_name[:-len(raw_name)] + name
+            elif full_name.endswith("::" + raw_name):
+                full_name = full_name[:-len(raw_name)] + name
         if not full_name:
             full_name = ".".join(
                 value for value in (
@@ -2473,7 +2485,7 @@ class NpiCoverageBackend(CoverageBackend):
                 ),
                 "_exclude_targets": [{
                     "root": "functional", "metric": "functional",
-                    "path": list(traversal_path), "type": typ, "name": name,
+                    "path": list(traversal_path), "type": typ, "name": raw_name,
                 }],
                 **path,
             })
@@ -2489,8 +2501,41 @@ class NpiCoverageBackend(CoverageBackend):
         children = list(api.call("coverage.child_handles", hdl))
         released = 0
         try:
+            child_meta: Optional[List[tuple[str, str]]] = None
+            duplicate_keys: set[tuple[str, str]] = set()
+            seen_counts: Dict[tuple[str, str], int] = {}
+            if typ == "npiCovCross" and len(children) > 1:
+                # Some Verdi libNPI releases (e.g. X-2025.06-SP1) report literal
+                # "auto" for every covered automatically-generated cross bin and
+                # expose no component handles on the bin itself. Disambiguate
+                # colliding sibling cross-bin names deterministically by order
+                # while keeping locator["name"] bound to raw NPI coverage.name.
+                child_meta = [
+                    (
+                        _required_string(api, "coverage.type", child),
+                        _required_string(api, "coverage.name", child),
+                    )
+                    for child in children
+                ]
+                totals: Dict[tuple[str, str], int] = {}
+                for key in child_meta:
+                    totals[key] = totals.get(key, 0) + 1
+                duplicate_keys = {
+                    key for key, total in totals.items()
+                    if key[0] == "npiCovCoverBin" and total > 1
+                }
             for index, child in enumerate(children):
                 try:
+                    c_type: Optional[str] = None
+                    c_raw_name: Optional[str] = None
+                    c_display_name: Optional[str] = None
+                    if child_meta is not None:
+                        c_type, c_raw_name = child_meta[index]
+                        key = (c_type, c_raw_name)
+                        if key in duplicate_keys:
+                            occ = seen_counts.get(key, 0)
+                            seen_counts[key] = occ + 1
+                            c_display_name = f"{c_raw_name}#{occ}"
                     self._walk_functional_leaf(
                         child,
                         test_hdl,
@@ -2501,6 +2546,9 @@ class NpiCoverageBackend(CoverageBackend):
                         handle_callback,
                         (*traversal_path, index),
                         group_filter,
+                        preloaded_type=c_type,
+                        preloaded_name=c_raw_name,
+                        display_name_override=c_display_name,
                     )
                 finally:
                     self.release_if_handle(child)

@@ -1113,3 +1113,113 @@ def test_toggle_single_edge_el_preserves_annotation(
         assert f'ANNOTATION: "{reason}"' in el_text, el_text
     finally:
         loop.close()
+
+
+def test_ucapi_cross_auto_bin_export_exclude_remove_and_csv_roundtrip(
+        xverif_fixture, tmp_path, monkeypatch):
+    """UCAPI must exclude, remove, export, and re-apply cross auto bins across UCAPI and EL spellings."""
+    vdb = xverif_fixture("xcov.exclusion") / "exclusion.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+
+    loop = Loop(vdb)
+    try:
+        out = tmp_path / "func-export"
+        exported = loop.call("export.functional_coverage", {
+            "output": {"path": str(out), "allow_absolute_path": True},
+        })
+        assert exported["ok"], exported
+        payload = json.loads((out / "functional.json").read_text(encoding="utf-8"))
+        cp_gap = next(g for g in payload["gaps"] if g.get("coverpoint") == "sel_cp")
+        cross_gap = next(g for g in payload["gaps"] if g.get("cross") == "sel_en_cross")
+
+        # 1. Exclude cross auto bin directly from exported functional.json.
+        add_cross = loop.call("exclude.add", {
+            "exports": [{
+                "path": str(out / "functional.json"),
+                "items": [{"gap_id": cross_gap["gap_id"], "reason": "cross_auto_reason"}],
+            }],
+        })
+        assert add_cross["ok"], add_cross
+        assert add_cross["data"]["items"][0]["status"] == "changed", add_cross
+        cross_ref = add_cross["data"]["items"][0]["coverage_ref"]
+
+        el_path = tmp_path / "cross.el"
+        assert loop.call("export.exclude", {
+            "output": {"path": str(el_path), "allow_absolute_path": True},
+        })["ok"]
+        el_text = el_path.read_text(encoding="utf-8")
+        assert 'coveritem "sel_en_cross"' in el_text, el_text
+        assert 'ANNOTATION: "cross_auto_reason"' in el_text, el_text
+        assert '{{"other"},{auto[0]-auto[1]}}' in el_text, el_text
+
+        # 2. CSV export places the cross bin into functional_exclusions.csv with cross populated.
+        csv_dir = tmp_path / "csv-out"
+        csv_exp = loop.call("exclude.csv.export", {
+            "directory": str(csv_dir), "allow_absolute_path": True,
+        })
+        assert csv_exp["ok"], csv_exp
+        func_csv = (csv_dir / "functional_exclusions.csv").read_text(encoding="utf-8")
+        assert "top,,top::behavior_cg,,sel_en_cross,[other] [auto[0] - auto[1]],cross_auto_reason" in func_csv, func_csv
+        code_csv = (csv_dir / "code_exclusions.csv").read_text(encoding="utf-8")
+        assert "sel_en_cross" not in code_csv, code_csv
+
+        # 3. Remove via coverage_ref succeeds.
+        removed = loop.call("exclude.remove", {"coverage_refs": [cross_ref]})
+        assert removed["ok"], removed
+        assert removed["data"]["items"][0]["status"] == "changed", removed
+
+        # 4. Atomic batch excluding coverpoint bin + dependent cross auto bin
+        # succeeds (cascaded cross bin reports already_in_state, not invalid).
+        batch = loop.call("exclude.add", {
+            "exports": [{
+                "path": str(out / "functional.json"),
+                "items": [
+                    {"gap_id": cp_gap["gap_id"], "reason": "cp_reason"},
+                    {"gap_id": cross_gap["gap_id"], "reason": "cross_reason"},
+                ],
+            }],
+        })
+        assert batch["ok"], batch
+        statuses = [item["status"] for item in batch["data"]["items"]]
+        assert statuses == ["changed", "already_in_state"], batch
+    finally:
+        loop.close()
+
+    # 5. Fresh session applies EL brace-syntax cross auto bin from CSV and is idempotent.
+    el_csv_dir = tmp_path / "el-csv"
+    el_csv_dir.mkdir()
+    (el_csv_dir / "code_exclusions.csv").write_text(
+        "# schema_version=xcov-code-exclusions.v1\n"
+        "# coverage_kind=code\n"
+        "scope,metric,line,object,bin,reason\n",
+        encoding="utf-8",
+    )
+    (el_csv_dir / "assertion_exclusions.csv").write_text(
+        "# schema_version=xcov-assertion-exclusions.v1\n"
+        "# coverage_kind=assertion\n"
+        "scope,line,assertion,assertion_kind,reason\n",
+        encoding="utf-8",
+    )
+    (el_csv_dir / "functional_exclusions.csv").write_text(
+        "# schema_version=xcov-functional-exclusions.v1\n"
+        "# coverage_kind=functional\n"
+        "scope,line,covergroup,coverpoint,cross,bin,reason\n"
+        'top,,top::behavior_cg,,sel_en_cross,"{{""other""},{auto[0]-auto[1]}}",el_brace_reason\n',
+        encoding="utf-8",
+    )
+    loop2 = Loop(vdb)
+    try:
+        applied1 = loop2.call("exclude.csv.apply", {"directory": str(el_csv_dir)})
+        assert applied1["ok"], applied1
+        cross_after = loop2.call("functional_coverage.summary", {"group_by": "cross"})
+        assert cross_after["ok"], cross_after
+        row = cross_after["data"]["items"][0]
+        assert row["cross"] == "sel_en_cross"
+        assert row["covered"] == 4 and row["coverable"] == 4 and row["missing"] == 0, row
+        # Idempotent second apply succeeds via functional_target_exists.
+        applied2 = loop2.call("exclude.csv.apply", {"directory": str(el_csv_dir)})
+        assert applied2["ok"], applied2
+    finally:
+        loop2.close()

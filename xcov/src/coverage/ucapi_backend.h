@@ -235,7 +235,8 @@ public:
                                    const std::string& target_kind,
                                    const std::string& item,
                                    const std::string& reason,
-                                   bool excluded = true);
+                                   bool excluded = true,
+                                   bool* matched_out = nullptr);
     void save_exclusions(const std::string& path) const;
     void load_exclusions(const std::string& path);
     void unload_exclusions();

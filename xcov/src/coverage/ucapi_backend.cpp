@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -809,6 +810,203 @@ void collect_branch_node(const UcapiLibrary& api, ucapi::Handle obj,
             scan->branch_groups.push_back(std::move(group));
         }
     }
+}
+
+std::string trim_ascii(const std::string& s) {
+    std::size_t begin = 0;
+    while (begin < s.size() &&
+           std::isspace(static_cast<unsigned char>(s[begin]))) {
+        ++begin;
+    }
+    std::size_t end = s.size();
+    while (end > begin &&
+           std::isspace(static_cast<unsigned char>(s[end - 1]))) {
+        --end;
+    }
+    return s.substr(begin, end - begin);
+}
+
+std::string cross_bin_label(const UcapiLibrary& api, ucapi::Handle bin) {
+    std::string label;
+    ucapi::Handle comps = api.iterate(bin, ucapi::kComponents);
+    ucapi::Handle comp;
+    while (comps != nullptr && (comp = api.scan(comps)) != nullptr) {
+        const std::string value = safe_str(api.get_str(comp, ucapi::kName));
+        if (!label.empty()) label += " ";
+        label += value;
+    }
+    if (comps != nullptr) api.release(comps);
+    if (label.empty()) {
+        label = safe_str(api.get_str(bin, ucapi::kName));
+    }
+    return label;
+}
+
+std::string normalize_cross_dimension(const std::string& raw) {
+    // Strip quotes and normalize whitespace around ',' and '-' while keeping
+    // nested subscripts like auto[0] intact.
+    std::string cleaned;
+    cleaned.reserve(raw.size());
+    bool pending_space = false;
+    for (char ch : raw) {
+        if (ch == '"') continue;
+        if (std::isspace(static_cast<unsigned char>(ch))) {
+            pending_space = !cleaned.empty();
+            continue;
+        }
+        if (ch == ',' || ch == '-') {
+            cleaned.push_back(ch);
+            pending_space = false;
+            continue;
+        }
+        if (pending_space && !cleaned.empty() && cleaned.back() != ',' &&
+            cleaned.back() != '-') {
+            cleaned.push_back(' ');
+        }
+        cleaned.push_back(ch);
+        pending_space = false;
+    }
+    return trim_ascii(cleaned);
+}
+
+// Parse balanced groups delimited by (open_ch, close_ch). Returns true iff
+// the entire string consists of one or more balanced groups (separated by
+// whitespace or optional_sep such as ',').
+bool split_balanced_groups(const std::string& text, char open_ch, char close_ch,
+                           char optional_sep,
+                           std::vector<std::string>* groups) {
+    groups->clear();
+    std::size_t i = 0;
+    const std::size_t n = text.size();
+    while (i < n) {
+        while (i < n && (std::isspace(static_cast<unsigned char>(text[i])) ||
+                         (optional_sep != '\0' && text[i] == optional_sep))) {
+            ++i;
+        }
+        if (i >= n) break;
+        if (text[i] != open_ch) return false;
+        int depth = 0;
+        const std::size_t start = i + 1;
+        bool closed = false;
+        while (i < n) {
+            if (text[i] == open_ch) {
+                ++depth;
+            } else if (text[i] == close_ch) {
+                --depth;
+                if (depth == 0) {
+                    groups->push_back(text.substr(start, i - start));
+                    ++i;
+                    closed = true;
+                    break;
+                }
+            }
+            ++i;
+        }
+        if (!closed) return false;
+    }
+    return !groups->empty();
+}
+
+// Canonicalize semantically identical cross-bin spellings across UCAPI
+// ("[other] [auto[0] - auto[1]]", "[lo , z] [auto[1]]", "one auto[0]"),
+// EL/CSV ('{{"other"},{auto[0]-auto[1]}}', '{{"lo","z"},{auto[1]}}'),
+// URG ("[modes_1] [active_LOAD]"), and PyNPI ("[modes_1|active_LOAD]").
+// Returns empty string for single-dimension or non-cross names so exact
+// single-bin names never collide with multi-bin ranges.
+std::string canonical_cross_bin_key(const std::string& raw) {
+    const std::string trimmed = trim_ascii(raw);
+    if (trimmed.empty()) return std::string();
+    std::vector<std::string> dims;
+
+    // 1. EL / CSV form: {{"a","b"},{c-d}}
+    if (trimmed.size() >= 4 && trimmed.front() == '{' &&
+        trimmed.back() == '}') {
+        const std::string inner = trimmed.substr(1, trimmed.size() - 2);
+        std::vector<std::string> brace_groups;
+        if (split_balanced_groups(inner, '{', '}', ',', &brace_groups) &&
+            brace_groups.size() >= 2) {
+            dims = std::move(brace_groups);
+        }
+    }
+
+    // 2. Bracketed form: "[a] [b]" (UCAPI/URG) or "[a|b]" (PyNPI)
+    if (dims.empty() && trimmed.front() == '[' && trimmed.back() == ']') {
+        std::vector<std::string> bracket_groups;
+        if (split_balanced_groups(trimmed, '[', ']', '\0', &bracket_groups)) {
+            if (bracket_groups.size() >= 2) {
+                dims = std::move(bracket_groups);
+            } else if (bracket_groups.size() == 1) {
+                const std::string& inner = bracket_groups[0];
+                int depth = 0;
+                std::size_t part_start = 0;
+                std::vector<std::string> pipe_parts;
+                for (std::size_t i = 0; i < inner.size(); ++i) {
+                    if (inner[i] == '[') {
+                        ++depth;
+                    } else if (inner[i] == ']' && depth > 0) {
+                        --depth;
+                    } else if (inner[i] == '|' && depth == 0) {
+                        pipe_parts.push_back(
+                            inner.substr(part_start, i - part_start));
+                        part_start = i + 1;
+                    }
+                }
+                if (!pipe_parts.empty()) {
+                    pipe_parts.push_back(inner.substr(part_start));
+                    if (pipe_parts.size() >= 2) {
+                        dims = std::move(pipe_parts);
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Space-separated UCAPI covered auto cross bin components: "one auto[0]"
+    if (dims.empty() && trimmed.front() != '[' && trimmed.front() != '{') {
+        std::vector<std::string> tokens;
+        std::size_t i = 0;
+        while (i < trimmed.size()) {
+            while (i < trimmed.size() &&
+                   std::isspace(static_cast<unsigned char>(trimmed[i]))) {
+                ++i;
+            }
+            if (i >= trimmed.size()) break;
+            const std::size_t start = i;
+            while (i < trimmed.size() &&
+                   !std::isspace(static_cast<unsigned char>(trimmed[i]))) {
+                ++i;
+            }
+            tokens.push_back(trimmed.substr(start, i - start));
+        }
+        if (tokens.size() >= 2) {
+            dims = std::move(tokens);
+        }
+    }
+
+    if (dims.size() < 2) return std::string();
+    std::string key;
+    for (std::size_t idx = 0; idx < dims.size(); ++idx) {
+        const std::string norm = normalize_cross_dimension(dims[idx]);
+        if (norm.empty()) return std::string();
+        if (idx > 0) key.push_back('\x1f');
+        key += norm;
+    }
+    return key;
+}
+
+bool functional_bin_matches(const UcapiLibrary& api, ucapi::Handle node,
+                            int node_type, const std::string& node_name,
+                            const std::string& wanted,
+                            const std::string& wanted_cross_key) {
+    if (node_name == wanted) return true;
+    if (node_type != ucapi::kCrossObj) return false;
+    const std::string label = cross_bin_label(api, node);
+    if (label == wanted) return true;
+    if (!wanted_cross_key.empty() &&
+        canonical_cross_bin_key(label) == wanted_cross_key) {
+        return true;
+    }
+    return false;
 }
 
 } // namespace
@@ -1833,24 +2031,8 @@ std::vector<UcapiBackend::FunctionalGap> UcapiBackend::collect_functional_gaps(
                             const int bin_type =
                                 api.get(bin, region, nullptr, ucapi::kType);
                             if (cp_is_cross || bin_type == ucapi::kCrossObj) {
-                                std::string label;
-                                ucapi::Handle comps =
-                                    api.iterate(bin, ucapi::kComponents);
-                                ucapi::Handle comp;
-                                while (comps != nullptr &&
-                                       (comp = api.scan(comps)) != nullptr) {
-                                    const std::string value = safe_str(
-                                        api.get_str(comp, ucapi::kName));
-                                    if (!label.empty()) label += " ";
-                                    label += value;
-                                }
-                                if (comps != nullptr) api.release(comps);
-                                if (label.empty()) {
-                                    label = safe_str(
-                                        api.get_str(bin, ucapi::kName));
-                                }
                                 emit(variant_full, variant_scope, cp_name,
-                                     cp_name, label);
+                                     cp_name, cross_bin_label(api, bin));
                             } else {
                                 emit(variant_full, variant_scope, cp_name, "",
                                      safe_str(api.get_str(bin, ucapi::kName)));
@@ -3035,6 +3217,62 @@ bool UcapiBackend::functional_target_exists(const std::string& scope,
                 if (!name_match) continue;
                 if (target_kind == "covergroup") {
                     found = true;
+                } else if (target_kind == "bin") {
+                    std::string bin_qualifier;
+                    std::string wanted = item;
+                    const std::size_t separator = item.find('\x1f');
+                    if (separator != std::string::npos) {
+                        bin_qualifier = item.substr(0, separator);
+                        wanted = item.substr(separator + 1);
+                    }
+                    const std::string wanted_cross_key =
+                        canonical_cross_bin_key(wanted);
+                    ucapi::Handle persistent_variant =
+                        api.make_persistent(variant);
+                    std::function<void(ucapi::Handle, const std::string&)>
+                        walk_exists = [&](ucapi::Handle node,
+                                          const std::string& ancestor) {
+                            if (found) return;
+                            const int node_type = api.get(
+                                node, persistent_variant, test_, ucapi::kType);
+                            const std::string node_name =
+                                safe_str(api.get_str(node, ucapi::kName));
+                            if (node_type != ucapi::kContainer) {
+                                if ((bin_qualifier.empty() ||
+                                     ancestor == bin_qualifier) &&
+                                    functional_bin_matches(
+                                        api, node, node_type, node_name, wanted,
+                                        wanted_cross_key)) {
+                                    found = true;
+                                }
+                                return;
+                            }
+                            if (ancestor.empty() && !bin_qualifier.empty() &&
+                                node_name != bin_qualifier) {
+                                return;
+                            }
+                            ucapi::Handle nested =
+                                api.iterate(node, ucapi::kObjects);
+                            if (nested == nullptr) return;
+                            ucapi::Handle child;
+                            while (!found &&
+                                   (child = api.scan(nested)) != nullptr) {
+                                walk_exists(
+                                    child,
+                                    ancestor.empty() ? node_name : ancestor);
+                            }
+                            api.release(nested);
+                        };
+                    ucapi::Handle kids =
+                        api.iterate(persistent_variant, ucapi::kObjects);
+                    if (kids != nullptr) {
+                        ucapi::Handle kid;
+                        while (!found && (kid = api.scan(kids)) != nullptr) {
+                            walk_exists(kid, std::string());
+                        }
+                        api.release(kids);
+                    }
+                    api.release(persistent_variant);
                 } else {
                     ucapi::Handle persistent_variant =
                         api.make_persistent(variant);
@@ -3067,7 +3305,9 @@ std::size_t UcapiBackend::exclude_functional(const std::string& scope,
                                              const std::string& target_kind,
                                              const std::string& item,
                                              const std::string& reason,
-                                             bool excluded) {
+                                             bool excluded,
+                                             bool* matched_out) {
+    if (matched_out != nullptr) *matched_out = false;
     const UcapiLibrary& api = UcapiLibrary::instance();
     ucapi::Handle tb_metric = metric_handle(MetricKind::Functional);
     if (tb_metric == nullptr) return 0;
@@ -3098,6 +3338,7 @@ std::size_t UcapiBackend::exclude_functional(const std::string& scope,
             ScopedHandle persistent_variant_guard(
                 api, api.make_persistent(variant));
             if (target_kind == "covergroup") {
+                if (matched_out != nullptr) *matched_out = true;
                 changed += exclude_leaf_node(
                     api, persistent_variant_guard.handle, nullptr, test_,
                     reason, excluded, strict, /*obj_is_persistent=*/true);
@@ -3113,14 +3354,26 @@ std::size_t UcapiBackend::exclude_functional(const std::string& scope,
                 }
             }
             const std::string wanted = target_kind == "bin" ? bin_item : item;
+            const std::string wanted_cross_key =
+                target_kind == "bin" ? canonical_cross_bin_key(wanted)
+                                     : std::string();
             auto visit = [&](ucapi::Handle region) {
                 std::function<void(ucapi::Handle, const std::string&)> walk =
                     [&](ucapi::Handle node, const std::string& ancestor) {
+                        const int node_type =
+                            api.get(node, region, test_, ucapi::kType);
                         const std::string node_name =
                             safe_str(api.get_str(node, ucapi::kName));
-                        if (node_name == wanted &&
-                            (target_kind != "bin" || bin_qualifier.empty() ||
-                             ancestor == bin_qualifier)) {
+                        const bool is_match =
+                            target_kind == "bin"
+                                ? (node_type != ucapi::kContainer &&
+                                   (bin_qualifier.empty() ||
+                                    ancestor == bin_qualifier) &&
+                                   functional_bin_matches(
+                                       api, node, node_type, node_name, wanted,
+                                       wanted_cross_key))
+                                : (node_name == wanted);
+                        if (is_match) {
                             if (excluded && strict &&
                                 api.get(node, region, test_, ucapi::kCovered) >
                                     0) {
@@ -3134,9 +3387,9 @@ std::size_t UcapiBackend::exclude_functional(const std::string& scope,
                                      {"item", item},
                                      {"strict_covered_target", true}});
                             }
+                            if (matched_out != nullptr) *matched_out = true;
                             if (target_kind != "bin" &&
-                                api.get(node, region, test_, ucapi::kType) ==
-                                    ucapi::kContainer) {
+                                node_type == ucapi::kContainer) {
                                 changed += set_direct_exclusion(
                                     api, node, region, test_, reason, excluded,
                                     strict);
@@ -3148,8 +3401,11 @@ std::size_t UcapiBackend::exclude_functional(const std::string& scope,
                             return;
                         }
                         if (target_kind != "bin") return;
-                        if (api.get(node, region, test_, ucapi::kType) !=
-                            ucapi::kContainer) {
+                        if (node_type != ucapi::kContainer) {
+                            return;
+                        }
+                        if (ancestor.empty() && !bin_qualifier.empty() &&
+                            node_name != bin_qualifier) {
                             return;
                         }
                         ScopedHandle nested_guard(

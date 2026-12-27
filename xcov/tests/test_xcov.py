@@ -3239,3 +3239,119 @@ def test_npi_resolve_gap_payload_prunes_covergroups_and_scopes():
     assert recorded[1][0] == "assert"
     assert recorded[1][4] == {"top.u1"}
     assert len(assert_payload["gaps"][0]["_exclude_targets"]) == 1
+
+
+def test_npi_cross_duplicate_auto_bins_disambiguated_and_excludable():
+    """Duplicate sibling 'auto' cross bins must get unique identities while preserving raw NPI locator names."""
+    from xcov.backend import NpiCoverageBackend
+    from xcov.coverage_contract import coverage_identity_for_row
+
+    class _FakeNode:
+        def __init__(self, typ, name, *, covered=1, coverable=1, count=1, children=None, file_name=None, line_no=None):
+            self._typ = typ
+            self._name = name
+            self._covered = covered
+            self._coverable = coverable
+            self._count = count
+            self._children = list(children or [])
+            self._file_name = file_name
+            self._line_no = line_no
+            self.excluded = False
+
+        def type(self): return self._typ
+        def name(self): return self._name
+        def full_name(self): return None
+        def file_name(self): return self._file_name
+        def line_no(self, _t=None): return self._line_no
+        def covered(self, _t): return self._covered
+        def coverable(self, _t): return self._coverable
+        def count(self, _t): return self._count
+        def child_handles(self): return list(self._children)
+        def has_status_excluded_at_report_time(self, _t): return 1 if self.excluded else 0
+        def set_status_excluded_at_report_time(self, _t, val):
+            self.excluded = bool(val)
+            return 1
+
+    auto0 = _FakeNode("npiCovCoverBin", "auto", count=2)
+    auto1 = _FakeNode("npiCovCoverBin", "auto", count=3)
+    uncov = _FakeNode("npiCovCoverBin", "[other|auto[0]]", covered=0, count=0)
+    cross_multi = _FakeNode(
+        "npiCovCross", "sel_en_cross", covered=2, coverable=3, count=5,
+        children=[auto0, auto1, uncov], file_name="/d/top.sv", line_no=63,
+    )
+    solo_auto = _FakeNode("npiCovCoverBin", "auto", count=4)
+    cross_single = _FakeNode(
+        "npiCovCross", "solo_cross", covered=1, coverable=1, count=4,
+        children=[solo_auto], file_name="/d/top.sv", line_no=64,
+    )
+    cg = _FakeNode(
+        "npiCovCovergroup", "top::behavior_cg", covered=3, coverable=4, count=9,
+        children=[cross_multi, cross_single], file_name="/d/top.sv", line_no=55,
+    )
+    tb_metric = _FakeNode("npiCovTestbenchMetric", "merged", children=[cg])
+
+    class _FakeTest:
+        def testbench_metric_handle(self): return tb_metric
+
+    class _FakeApi:
+        def call(self, op, obj, *args):
+            method = op.split(".", 1)[1]
+            fn = getattr(obj, method, None)
+            if fn is None:
+                return 0
+            return fn(*args)
+
+        def module_call(self, op, *args):
+            return None
+
+        def expect(self, op, obj, value, *, expected, predicate):
+            assert predicate(value), f"{op} expected {expected}, got {value!r}"
+            return value
+
+    backend = object.__new__(NpiCoverageBackend)
+    backend.api = _FakeApi()
+    backend.db = None
+    backend.merged_test = _FakeTest()
+    backend.test_map = {"merged": backend.merged_test}
+    backend.coverage_ref_namespace = "ns-cross-auto"
+    backend.coverage_identities = {}
+    backend.locator_handles = {}
+    backend._pinned_handle_ids = set()
+    backend._merged_assert_counts_ready = True
+
+    rows = backend.items(metrics=["functional"])
+    identities = [
+        json.dumps(coverage_identity_for_row(r), sort_keys=True) for r in rows
+    ]
+    assert len(set(identities)) == len(rows), identities
+
+    multi_bins = [
+        r for r in rows
+        if r["type"] == "npiCovCoverBin" and r.get("cross") == "sel_en_cross"
+    ]
+    assert [r["bin"] for r in multi_bins] == ["auto#0", "auto#1", "[other|auto[0]]"]
+    assert [r["name"] for r in multi_bins] == ["auto#0", "auto#1", "[other|auto[0]]"]
+    assert all(r["scope"] == "top" for r in multi_bins)
+
+    # Single non-colliding 'auto' bin keeps its original name untouched.
+    solo_bins = [
+        r for r in rows
+        if r["type"] == "npiCovCoverBin" and r.get("cross") == "solo_cross"
+    ]
+    assert [r["bin"] for r in solo_bins] == ["auto"]
+
+    # set_exclusion targets ONLY auto1 without mutating auto0.
+    res = backend.set_exclusion(multi_bins[1]["coverage_ref"], True)
+    assert res["status"] == "changed"
+    assert auto0.excluded is False
+    assert auto1.excluded is True
+
+    # Locator targets keep raw NPI name ("auto") so set_exclusion_locator passes.
+    gap_rows = []
+    backend._walk_functional_items(backend.merged_test, None, gap_rows)
+    auto1_gap = next(r for r in gap_rows if r.get("bin") == "auto#1")
+    locator = auto1_gap["_exclude_targets"][0]
+    assert locator["name"] == "auto"
+    loc_res = backend.set_exclusion_locator(locator, False)
+    assert loc_res["status"] == "changed"
+    assert auto1.excluded is False
