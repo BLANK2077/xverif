@@ -39,7 +39,8 @@ bool build_clock_point_query(npiFsdbFileHandle fsdb,
                              const std::string& invalid_arg,
                              xdebug_waveform::SignalValueReader* reader,
                              ClockPointQueryResult& out,
-                             Json& error);
+                             Json& error,
+                             bool sample_brackets = true);
 
 Json point_cell_value(const Json& row, const char* key);
 

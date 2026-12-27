@@ -76,6 +76,7 @@ bool OffsetCursor::prime(npiFsdbTime file_min, std::string& error) {
         return true;
     }
     has_position_ = true;
+    at_eof_ = false;
     position_time_ = time;
     first_time_known_ = true;
     first_time_found_ = true;
@@ -112,13 +113,18 @@ bool OffsetCursor::seek(npiFsdbTime time, std::string& error) {
     }
     position_time_ = position;
     has_position_ = true;
+    at_eof_ = false;
     return true;
 }
 
 bool OffsetCursor::advance(npiFsdbTime time, std::string& error) {
+    if (at_eof_) return true;
     xdebug_core::request_deadline_checkpoint();
     for (int step = 0; step < kMaxAdvanceSteps; ++step) {
-        if (!npi_fsdb_goto_next(vct_.get())) break;
+        if (!npi_fsdb_goto_next(vct_.get())) {
+            at_eof_ = true;
+            return true;
+        }
         npiFsdbTime next_time = 0;
         if (!npi_fsdb_vct_time(vct_.get(), &next_time)) break;
         if (next_time > time) {
@@ -127,6 +133,7 @@ bool OffsetCursor::advance(npiFsdbTime time, std::string& error) {
                 if (npi_fsdb_vct_time(vct_.get(), &rolled_back)) {
                     position_time_ = rolled_back;
                     has_position_ = true;
+                    at_eof_ = false;
                     ++stats_->rollbacks;
                 }
             }
@@ -169,7 +176,7 @@ bool OffsetCursor::read_at(npiFsdbTime file_min, npiFsdbTime time,
     }
     if (!has_position_) return false;
 
-    if (strictly_before && position_time_ == time) {
+    while (strictly_before && position_time_ == time) {
         if (!npi_fsdb_goto_prev(vct_.get())) {
             before_first = true;
             return true;
@@ -179,6 +186,7 @@ bool OffsetCursor::read_at(npiFsdbTime file_min, npiFsdbTime time,
             return false;
         }
         position_time_ = rolled_back;
+        at_eof_ = false;
     }
 
     ++stats_->reads;

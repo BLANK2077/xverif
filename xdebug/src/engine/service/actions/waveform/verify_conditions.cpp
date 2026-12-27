@@ -227,7 +227,8 @@ public:
                                      "args.signals",
                                      &value_reader,
                                      point,
-                                     point_error)) {
+                                     point_error,
+                                     false)) {
             return point_error;
         }
 
@@ -237,9 +238,25 @@ public:
             Json middle = row.value("middle", Json::object());
             if (middle.value("status", std::string()) == "ok") {
                 Json observed_json = middle.value("value", Json::object());
-                std::string bits = observed_json.value("bits", observed_json.value("value", std::string()));
+                std::string bits;
                 bool known = observed_json.value("known", true);
-                values[alias] = xdebug_waveform::ExpressionValue{bits, known};
+                if (observed_json.is_object() &&
+                    observed_json.contains("bits") &&
+                    observed_json["bits"].is_string()) {
+                    bits = observed_json["bits"].get<std::string>();
+                } else if (observed_json.is_object() &&
+                           observed_json.contains("value") &&
+                           observed_json["value"].is_string()) {
+                    xdebug_core::LogicValue parsed =
+                        xdebug_core::parse_user_logic_literal(
+                            observed_json["value"].get<std::string>());
+                    if (parsed.valid && !parsed.bits.empty()) {
+                        bits = parsed.bits;
+                        known = parsed.known;
+                    }
+                }
+                values[alias] = xdebug_waveform::ExpressionValue{
+                    bits.empty() ? "x" : bits, known};
             }
         }
         Json results = Json::array();

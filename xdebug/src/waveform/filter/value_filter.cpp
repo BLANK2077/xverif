@@ -113,18 +113,23 @@ bool parse_value_filter(const Json& spec, const std::string& path,
 ValueFilterMatch match_value_filter(const ValueFilter& filter,
                                     const xdebug_core::LogicValue& value) {
     if (filter.mode == ValueFilterMode::Mask) {
+        if (!value.valid) return ValueFilterMatch::Unresolved;
         const size_t width = std::max(value.bits.size(),
             std::max(filter.value.size(), filter.mask.size()));
+        bool saw_unresolved = false;
         for (size_t offset = 0; offset < width; ++offset) {
             const auto from_lsb = [offset](const std::string& bits) -> char {
                 return offset < bits.size() ? bits[bits.size() - 1 - offset] : '0';
             };
             if (from_lsb(filter.mask) != '1') continue;
             const char actual = from_lsb(value.bits);
-            if (actual != '0' && actual != '1') return ValueFilterMatch::Unresolved;
+            if (actual != '0' && actual != '1') {
+                saw_unresolved = true;
+                continue;
+            }
             if (actual != from_lsb(filter.value)) return ValueFilterMatch::No;
         }
-        return ValueFilterMatch::Yes;
+        return saw_unresolved ? ValueFilterMatch::Unresolved : ValueFilterMatch::Yes;
     }
     if (!value.valid || xdebug_core::logic_value_has_xz(value))
         return ValueFilterMatch::Unresolved;

@@ -95,10 +95,11 @@ public:
         auto refs = xdebug_waveform::collect_rc_signal_refs(cfg);
 
         // Validate signals exist in FSDB
-        if (!allow_invalid) {
-            for (auto& ref : refs) {
-                if (ref.kind != "signal") continue;
-                if (!npi_fsdb_sig_by_name(g_fsdb_file, ref.input_path.c_str(), NULL)) {
+        size_t missing_signals = 0;
+        for (auto& ref : refs) {
+            if (ref.kind != "signal") continue;
+            if (!npi_fsdb_sig_by_name(g_fsdb_file, ref.input_path.c_str(), NULL)) {
+                if (!allow_invalid) {
                     return make_handler_error(
                         "SIGNAL_NOT_FOUND",
                         "signal not in FSDB: " + ref.input_path,
@@ -107,6 +108,7 @@ public:
                          {"missing_resource", "signal"},
                          {"expected", "rc config signals that exist in the active FSDB"}});
                 }
+                ++missing_signals;
             }
         }
 
@@ -117,7 +119,7 @@ public:
         Json counts = Json::parse(xdebug_waveform::rc_config_counts(cfg).dump());
         Json out;
         out["summary"] = {{"written", true}, {"config_path", config_path},
-            {"output", {{"path", rc_path}}}, {"valid", true}};
+            {"output", {{"path", rc_path}}}, {"valid", missing_signals == 0}};
         if (counts.contains("group_count")) out["summary"]["group_count"] = counts["group_count"];
         if (counts.contains("signal_count")) out["summary"]["signal_count"] = counts["signal_count"];
         out["validation"] = {{"signals", refs.size()},

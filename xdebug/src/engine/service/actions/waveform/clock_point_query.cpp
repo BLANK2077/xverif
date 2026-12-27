@@ -143,7 +143,8 @@ bool build_clock_point_query(npiFsdbFileHandle fsdb,
                              const std::string& invalid_arg,
                              xdebug_waveform::SignalValueReader* reader,
                              ClockPointQueryResult& out,
-                             Json& error) {
+                             Json& error,
+                             bool sample_brackets) {
     (void)formatted_requested_time;
     std::vector<xdebug_waveform::ClockPointSignal> point_signals;
     point_signals.reserve(signals.size());
@@ -162,7 +163,7 @@ bool build_clock_point_query(npiFsdbFileHandle fsdb,
     std::string sampler_error;
     xdebug_waveform::ClockPointSampler sampler(fsdb, spec, reader);
     if (!sampler.sample(requested_time, point_signals, value_type, value_prefix,
-                        point_result, sampler_error)) {
+                        point_result, sampler_error, sample_brackets)) {
         error = make_handler_error_from_message(sampler_error);
         return false;
     }
@@ -175,9 +176,13 @@ bool build_clock_point_query(npiFsdbFileHandle fsdb,
         Json row;
         row["signal"] = row_result.label;
         row["path"] = row_result.path;
-        row["before"] = cell_json(fsdb, signal, row_result.before, value_prefix);
+        if (sample_brackets) {
+            row["before"] = cell_json(fsdb, signal, row_result.before, value_prefix);
+        }
         row["middle"] = cell_json(fsdb, signal, row_result.middle, value_prefix);
-        row["after"] = cell_json(fsdb, signal, row_result.after, value_prefix);
+        if (sample_brackets) {
+            row["after"] = cell_json(fsdb, signal, row_result.after, value_prefix);
+        }
         rows.push_back(row);
     }
 
@@ -186,14 +191,18 @@ bool build_clock_point_query(npiFsdbFileHandle fsdb,
 
     out.clock_context = context;
     out.rows = rows;
-    out.samples = {
-        {"before", sample_rows_json(fsdb, point_result.rows, point_signals, "before",
-            context["previous_sample_time"], value_prefix)},
-        {"middle", sample_rows_json(fsdb, point_result.rows, point_signals, "middle",
-            context["requested_time"], value_prefix)},
-        {"after", sample_rows_json(fsdb, point_result.rows, point_signals, "after",
-            context["next_sample_time"], value_prefix)}
-    };
+    if (sample_brackets) {
+        out.samples = {
+            {"before", sample_rows_json(fsdb, point_result.rows, point_signals, "before",
+                context["previous_sample_time"], value_prefix)},
+            {"middle", sample_rows_json(fsdb, point_result.rows, point_signals, "middle",
+                context["requested_time"], value_prefix)},
+            {"after", sample_rows_json(fsdb, point_result.rows, point_signals, "after",
+                context["next_sample_time"], value_prefix)}
+        };
+    } else {
+        out.samples = Json::object();
+    }
     return true;
 }
 

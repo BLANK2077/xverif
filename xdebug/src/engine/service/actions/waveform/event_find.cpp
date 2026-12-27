@@ -273,6 +273,14 @@ public:
             !parse_t(time_range.value("end", ""), true, tend, time_error)) {
             return event_time_error(action_name(), time_error);
         }
+        if (tend < tbegin) {
+            return make_handler_error(
+                "TIME_RANGE_INVALID",
+                "args.time_range.end is before args.time_range.begin",
+                {{"invalid_arg", "args.time_range"},
+                 {"expected", "time_range.begin <= time_range.end"},
+                 {"correct_example", event_action_example(action_name())}});
+        }
 
         EventQuery query;
         query.expr = args.value("expr", "");

@@ -115,15 +115,9 @@ bool SignalValueReader::resolve_read_time(const Offset& offset,
         status = CellStatus::SignalNotFound;
         return true;
     }
-    EdgeIndexSource* source = view->single();
-    if (!source) {
-        error.clear();
-        status = CellStatus::CycleOutOfRange;
-        return true;
-    }
     bool out_of_range = false;
-    if (!source->resolve_cycle(anchor, offset.cycles, read_time,
-                               out_of_range, error)) {
+    if (!view->resolve_cycle(anchor, offset.cycles, read_time,
+                             out_of_range, error)) {
         return false;
     }
     if (out_of_range) {
@@ -352,10 +346,51 @@ bool SignalValueReader::stream(
         if (!warm_up(entry, error)) return false;
     }
 
+    bool has_offset = false;
+    for (const ReaderEntry& entry : entries) {
+        if (!offset_is_identity(entry.offset)) {
+            has_offset = true;
+            break;
+        }
+    }
+
     TimeBasedVcIterGuard guard(file_);
     npiFsdbTimeBasedVcIter& iter = guard.iter();
     for (auto handle : handles) iter.add(handle);
     guard.start(begin, end);
+
+    if (has_offset) {
+        std::vector<npiFsdbTime> timestamps;
+        bool have_group = false;
+        npiFsdbTime group_time = 0;
+        npiFsdbTime current_time = 0;
+        npiFsdbSigHandle changed = nullptr;
+        while (iter.iter_next(current_time, changed) > 0) {
+            xdebug_core::request_deadline_checkpoint();
+            if (!have_group) {
+                have_group = true;
+                group_time = current_time;
+                continue;
+            }
+            if (current_time == group_time) continue;
+            timestamps.push_back(group_time);
+            group_time = current_time;
+        }
+        if (have_group) timestamps.push_back(group_time);
+        if (!guard.stop()) {
+            error =
+                "failed to restore the FSDB value-change window after range scan";
+            return false;
+        }
+        for (npiFsdbTime t : timestamps) {
+            ReaderRow row;
+            if (!read_row(t, entries, ReadMode::Current, row, error)) {
+                return false;
+            }
+            if (!on_row(row)) break;
+        }
+        return true;
+    }
 
     bool have_group = false;
     npiFsdbTime group_time = 0;

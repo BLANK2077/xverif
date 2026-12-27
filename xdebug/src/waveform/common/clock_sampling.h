@@ -219,7 +219,8 @@ public:
                 npiFsdbValType format,
                 char prefix,
                 ClockPointResult& result,
-                std::string& error) const;
+                std::string& error,
+                bool sample_brackets = true) const;
 
 private:
     npiFsdbFileHandle fsdb_ = nullptr;

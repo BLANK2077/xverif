@@ -1,5 +1,7 @@
 #include "event_analyzer.h"
+#include "event_expr.h"
 #include "../common/clock_sampling.h"
+#include "../common/expression.h"
 #include "../io/fsdb_value_reader.h"
 #include "../io/fsdb_scan_utils.h"
 
@@ -32,130 +34,11 @@ static std::string bits_only(const std::string& value) {
     return out;
 }
 
-enum class TriValue {
-    False,
-    True,
-    Unknown
-};
-
-static TriValue tri_not(TriValue value) {
-    if (value == TriValue::True) return TriValue::False;
-    if (value == TriValue::False) return TriValue::True;
-    return TriValue::Unknown;
-}
-
-static TriValue tri_and(TriValue lhs, TriValue rhs) {
-    if (lhs == TriValue::False || rhs == TriValue::False) return TriValue::False;
-    if (lhs == TriValue::True && rhs == TriValue::True) return TriValue::True;
-    return TriValue::Unknown;
-}
-
-static TriValue tri_or(TriValue lhs, TriValue rhs) {
-    if (lhs == TriValue::True || rhs == TriValue::True) return TriValue::True;
-    if (lhs == TriValue::False && rhs == TriValue::False) return TriValue::False;
-    return TriValue::Unknown;
-}
-
 static bool has_unknown_bit(const std::string& value) {
     for (char c : value) {
         if (c == 'x' || c == 'X' || c == 'z' || c == 'Z') return true;
     }
     return false;
-}
-
-static TriValue truth_value(const std::string& value) {
-    std::string bits = bits_only(value);
-    if (bits.empty()) {
-        std::string raw = strip_value_prefix(value);
-        if (raw == "1") return TriValue::True;
-        if (raw == "0") return TriValue::False;
-        return TriValue::Unknown;
-    }
-    if (has_unknown_bit(bits)) return TriValue::Unknown;
-    for (char c : bits) {
-        if (c == '1') return TriValue::True;
-    }
-    return TriValue::False;
-}
-
-static std::string hex_to_bits(const std::string& hex) {
-    std::string out;
-    for (char c : hex) {
-        if (c == '_' || c == ' ') continue;
-        int v = -1;
-        if (c >= '0' && c <= '9') v = c - '0';
-        else if (c >= 'a' && c <= 'f') v = 10 + c - 'a';
-        else if (c >= 'A' && c <= 'F') v = 10 + c - 'A';
-        if (v < 0) return "";
-        for (int bit = 3; bit >= 0; --bit) out.push_back((v & (1 << bit)) ? '1' : '0');
-    }
-    size_t first_one = out.find('1');
-    if (first_one == std::string::npos) return "0";
-    return out.substr(first_one);
-}
-
-static std::string dec_to_bits(const std::string& dec) {
-    std::string clean;
-    for (char c : dec) {
-        if (c != '_') clean.push_back(c);
-    }
-    char* end = nullptr;
-    unsigned long long v = strtoull(clean.c_str(), &end, 10);
-    if (!end || *end != '\0') return "";
-    if (v == 0) return "0";
-    std::string out;
-    while (v) {
-        out.push_back((v & 1ULL) ? '1' : '0');
-        v >>= 1;
-    }
-    std::reverse(out.begin(), out.end());
-    return out;
-}
-
-static std::string literal_to_bits(const std::string& literal) {
-    std::string s = literal;
-    size_t tick = s.find('\'');
-    if (tick != std::string::npos && tick + 1 < s.size()) {
-        char base = static_cast<char>(std::tolower(static_cast<unsigned char>(s[tick + 1])));
-        std::string body = s.substr(tick + 2);
-        if (base == 'b') return bits_only(body);
-        if (base == 'h') return hex_to_bits(body);
-        if (base == 'd') return dec_to_bits(body);
-    }
-    if (s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) return hex_to_bits(s.substr(2));
-    if (s.size() > 2 && s[0] == '0' && (s[1] == 'b' || s[1] == 'B')) return bits_only(s.substr(2));
-    return dec_to_bits(s);
-}
-
-static bool is_decimal_literal_text(const std::string& value) {
-    bool saw_digit = false;
-    for (char c : value) {
-        if (c == '_') continue;
-        if (!std::isdigit(static_cast<unsigned char>(c))) return false;
-        saw_digit = true;
-    }
-    return saw_digit;
-}
-
-static std::string normalize_for_compare(const std::string& value, size_t min_width) {
-    std::string bits;
-    if (value.size() > 2 && value[0] == '0' && (value[1] == 'x' || value[1] == 'X' || value[1] == 'b' || value[1] == 'B')) {
-        bits = literal_to_bits(value);
-    } else if (value.find('\'') != std::string::npos) {
-        bits = literal_to_bits(value);
-        if (bits.empty()) bits = bits_only(value);
-    } else if (is_decimal_literal_text(value)) {
-        bits = literal_to_bits(value);
-    } else {
-        bits = bits_only(value);
-        if (bits.empty()) bits = literal_to_bits(value);
-    }
-    if (bits.empty()) return value;
-    size_t first = bits.find_first_not_of('0');
-    if (first == std::string::npos) bits = "0";
-    else bits = bits.substr(first);
-    while (bits.size() < min_width) bits.insert(bits.begin(), '0');
-    return bits;
 }
 
 static std::string extract_slice_value(const std::string& value, int left, int right) {
@@ -170,194 +53,11 @@ static std::string extract_slice_value(const std::string& value, int left, int r
     return "'b" + bits.substr(start, end - start + 1);
 }
 
-class ExprParser {
-public:
-    ExprParser(const std::string& expr, const std::map<std::string, std::string>& values)
-        : expr_(expr), values_(values) {}
-
-    bool eval(TriValue& result, std::string& error) {
-        pos_ = 0;
-        error.clear();
-        result = parse_or(error);
-        skip_ws();
-        if (error.empty() && pos_ != expr_.size()) {
-            error = "Unexpected token near: " + expr_.substr(pos_);
-        }
-        return error.empty();
-    }
-
-private:
-    TriValue parse_or(std::string& error) {
-        TriValue lhs = parse_and(error);
-        while (error.empty()) {
-            skip_ws();
-            if (!consume("||")) break;
-            TriValue rhs = parse_and(error);
-            lhs = tri_or(lhs, rhs);
-        }
-        return lhs;
-    }
-
-    TriValue parse_and(std::string& error) {
-        TriValue lhs = parse_unary(error);
-        while (error.empty()) {
-            skip_ws();
-            if (!consume("&&")) break;
-            TriValue rhs = parse_unary(error);
-            lhs = tri_and(lhs, rhs);
-        }
-        return lhs;
-    }
-
-    TriValue parse_unary(std::string& error) {
-        skip_ws();
-        if (consume("!")) return tri_not(parse_unary(error));
-        return parse_primary(error);
-    }
-
-    TriValue parse_primary(std::string& error) {
-        skip_ws();
-        if (consume("(")) {
-            TriValue v = parse_or(error);
-            if (error.empty() && !consume(")")) error = "Missing ')'";
-            return v;
-        }
-
-        std::string lhs = parse_atom(error);
-        if (!error.empty()) return TriValue::False;
-        skip_ws();
-        if (consume("==") || consume("=")) {
-            std::string rhs = parse_atom(error);
-            if (!error.empty()) return TriValue::False;
-            return compare(lhs, rhs);
-        }
-        if (consume("!=")) {
-            std::string rhs = parse_atom(error);
-            if (!error.empty()) return TriValue::False;
-            TriValue eq = compare(lhs, rhs);
-            if (eq == TriValue::Unknown) return TriValue::Unknown;
-            return eq == TriValue::True ? TriValue::False : TriValue::True;
-        }
-        if (consume(">=")) {
-            std::string rhs = parse_atom(error);
-            if (!error.empty()) return TriValue::False;
-            return compare_order(lhs, rhs, ">=");
-        }
-        if (consume("<=")) {
-            std::string rhs = parse_atom(error);
-            if (!error.empty()) return TriValue::False;
-            return compare_order(lhs, rhs, "<=");
-        }
-        if (consume(">")) {
-            std::string rhs = parse_atom(error);
-            if (!error.empty()) return TriValue::False;
-            return compare_order(lhs, rhs, ">");
-        }
-        if (consume("<")) {
-            std::string rhs = parse_atom(error);
-            if (!error.empty()) return TriValue::False;
-            return compare_order(lhs, rhs, "<");
-        }
-        return truth_value(lhs);
-    }
-
-    TriValue compare(const std::string& lhs, const std::string& rhs) {
-        std::string lhs_norm = normalize_for_compare(lhs, 1);
-        std::string rhs_norm = normalize_for_compare(rhs, 1);
-        const size_t width = std::max(lhs_norm.size(), rhs_norm.size());
-        if (lhs_norm.size() < width) lhs_norm.insert(lhs_norm.begin(), width - lhs_norm.size(), '0');
-        if (rhs_norm.size() < width) rhs_norm.insert(rhs_norm.begin(), width - rhs_norm.size(), '0');
-        if (has_unknown_bit(lhs_norm) || has_unknown_bit(rhs_norm)) return TriValue::Unknown;
-        return lhs_norm == rhs_norm ? TriValue::True : TriValue::False;
-    }
-
-    TriValue compare_order(const std::string& lhs, const std::string& rhs, const char* op) {
-        std::string lhs_norm = normalize_for_compare(lhs, 1);
-        std::string rhs_norm = normalize_for_compare(rhs, 1);
-        const size_t width = std::max(lhs_norm.size(), rhs_norm.size());
-        if (lhs_norm.size() < width) lhs_norm.insert(lhs_norm.begin(), width - lhs_norm.size(), '0');
-        if (rhs_norm.size() < width) rhs_norm.insert(rhs_norm.begin(), width - rhs_norm.size(), '0');
-        if (has_unknown_bit(lhs_norm) || has_unknown_bit(rhs_norm)) return TriValue::Unknown;
-        int cmp = lhs_norm.compare(rhs_norm);
-        bool result = false;
-        if (std::strcmp(op, ">=") == 0) result = cmp >= 0;
-        else if (std::strcmp(op, "<=") == 0) result = cmp <= 0;
-        else if (std::strcmp(op, ">") == 0) result = cmp > 0;
-        else if (std::strcmp(op, "<") == 0) result = cmp < 0;
-        return result ? TriValue::True : TriValue::False;
-    }
-
-    std::string parse_atom(std::string& error) {
-        skip_ws();
-        if (pos_ >= expr_.size()) {
-            error = "Unexpected end of expression";
-            return "";
-        }
-        if (expr_[pos_] == '\'' || std::isdigit(static_cast<unsigned char>(expr_[pos_]))) {
-            return parse_literal();
-        }
-        if (is_ident_start(expr_[pos_])) {
-            std::string name = parse_identifier();
-            auto it = values_.find(name);
-            if (it == values_.end()) {
-                error = "Unknown alias in expression: " + name;
-                return "";
-            }
-            return it->second;
-        }
-        error = "Unexpected token near: " + expr_.substr(pos_);
-        return "";
-    }
-
-    std::string parse_literal() {
-        size_t start = pos_;
-        if (expr_[pos_] == '\'') {
-            pos_++;
-            if (pos_ < expr_.size()) pos_++;
-            while (pos_ < expr_.size() && is_literal_char(expr_[pos_])) pos_++;
-            return expr_.substr(start, pos_ - start);
-        }
-        while (pos_ < expr_.size() && is_literal_char(expr_[pos_])) pos_++;
-        return expr_.substr(start, pos_ - start);
-    }
-
-    std::string parse_identifier() {
-        size_t start = pos_;
-        pos_++;
-        while (pos_ < expr_.size() && is_ident_char(expr_[pos_])) pos_++;
-        return expr_.substr(start, pos_ - start);
-    }
-
-    bool consume(const char* token) {
-        skip_ws();
-        size_t n = strlen(token);
-        if (expr_.compare(pos_, n, token) == 0) {
-            pos_ += n;
-            return true;
-        }
-        return false;
-    }
-
-    void skip_ws() {
-        while (pos_ < expr_.size() && std::isspace(static_cast<unsigned char>(expr_[pos_]))) pos_++;
-    }
-
-    static bool is_ident_start(char c) {
-        return std::isalpha(static_cast<unsigned char>(c)) || c == '_';
-    }
-
-    static bool is_ident_char(char c) {
-        return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.';
-    }
-
-    static bool is_literal_char(char c) {
-        return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '\'' || c == 'x' || c == 'X';
-    }
-
-    std::string expr_;
-    const std::map<std::string, std::string>& values_;
-    size_t pos_ = 0;
-};
+static ExpressionValue expr_value_from_binary_sample(const std::string& value) {
+    std::string bits = bits_only(value);
+    if (bits.empty()) return ExpressionValue{"x", false};
+    return ExpressionValue{bits, !has_unknown_bit(bits)};
+}
 
 bool EventAnalyzer::validate_config(npiFsdbFileHandle file,
                                     const EventConfig& config,
@@ -435,12 +135,16 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
     std::vector<std::string> paths;
     if (!validate_config(file, config, aliases, paths, error)) return false;
 
-    std::map<std::string, std::string> dummy_values;
-    for (const auto& alias : aliases) dummy_values[alias] = "'b0";
-    for (const auto& kv : config.fields) dummy_values[kv.first] = "'b0";
-    TriValue ignored = TriValue::False;
-    ExprParser validator(query.expr, dummy_values);
-    if (!validator.eval(ignored, error)) return false;
+    Expression compiled_expr;
+    if (!compiled_expr.parse(query.expr, error)) return false;
+    std::set<std::string> known_aliases(aliases.begin(), aliases.end());
+    for (const auto& kv : config.fields) known_aliases.insert(kv.first);
+    for (const auto& alias : compiled_expr.aliases()) {
+        if (known_aliases.find(alias) == known_aliases.end()) {
+            error = "Unknown alias in expression: " + alias;
+            return false;
+        }
+    }
 
     npiFsdbSigHandle rst = nullptr;
     if (config.has_reset) {
@@ -457,13 +161,21 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
     }
 
     fsdbSigVec_t signal_handles;
-    for (const auto& path : paths) {
-        npiFsdbSigHandle sig = npi_fsdb_sig_by_name(file, path.c_str(), NULL);
+    std::map<std::string, int> precomputed_signal_widths;
+    for (size_t i = 0; i < paths.size(); ++i) {
+        npiFsdbSigHandle sig = npi_fsdb_sig_by_name(file, paths[i].c_str(), NULL);
         if (!sig) {
-            error = "Signal not found: " + path;
+            error = "Signal not found: " + paths[i];
             return false;
         }
         signal_handles.push_back(sig);
+        FsdbSignalWidth width = fsdb_signal_width(sig);
+        precomputed_signal_widths[aliases[i]] = width.reliable ? width.width : 0;
+    }
+    std::map<std::string, int> precomputed_field_widths;
+    for (const auto& kv : config.fields) {
+        precomputed_field_widths[kv.first] =
+            std::abs(kv.second.left - kv.second.right) + 1;
     }
     std::vector<ClockSampleSignal> sample_signals;
     if (rst) sample_signals.push_back({"__reset", config.reset.signal, rst});
@@ -485,7 +197,11 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
         }
 
         std::map<std::string, std::string> value_map;
-        for (size_t i = 0; i < aliases.size(); ++i) value_map[aliases[i]] = sampled_values[i];
+        std::map<std::string, ExpressionValue> expr_values;
+        for (size_t i = 0; i < aliases.size(); ++i) {
+            value_map[aliases[i]] = sampled_values[i];
+            expr_values[aliases[i]] = expr_value_from_binary_sample(sampled_values[i]);
+        }
 
         std::map<std::string, std::string> field_map;
         for (const auto& kv : config.fields) {
@@ -497,32 +213,27 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
                 return false;
             }
             field_map[kv.first] = sliced;
-            value_map[kv.first] = sliced;
+            expr_values[kv.first] = expr_value_from_binary_sample(sliced);
         }
 
-        TriValue matched = TriValue::False;
-        ExprParser parser(query.expr, value_map);
-        if (!parser.eval(matched, process_error)) return false;
-        if (matched == TriValue::True) {
+        ExpressionResult evaluated = compiled_expr.evaluate(expr_values);
+        if (!evaluated.ok) {
+            process_error = evaluated.message;
+            return false;
+        }
+        ExprTri matched = expression_tri_from_value(evaluated.value);
+        if (matched == ExprTri::True) {
             ++matched_count;
             if (matched_count == 1) first_match_time = t;
             last_match_time = t;
             EventRecord rec;
             rec.time = t;
-            rec.signals = value_map;
-            for (const auto& kv : config.fields) rec.signals.erase(kv.first);
-            rec.fields = field_map;
-            for (size_t i = 0; i < aliases.size(); ++i) {
-                FsdbSignalWidth width = fsdb_signal_width(signal_handles[i]);
-                rec.signal_widths[aliases[i]] =
-                    width.reliable ? width.width : 0;
-            }
-            for (const auto& kv : config.fields) {
-                rec.field_widths[kv.first] =
-                    std::abs(kv.second.left - kv.second.right) + 1;
-            }
-            if (query.retain_last_only && !records.empty()) records[0] = rec;
-            else records.push_back(rec);
+            rec.signals = std::move(value_map);
+            rec.fields = std::move(field_map);
+            rec.signal_widths = precomputed_signal_widths;
+            rec.field_widths = precomputed_field_widths;
+            if (query.retain_last_only && !records.empty()) records[0] = std::move(rec);
+            else records.push_back(std::move(rec));
         }
         return true;
     };

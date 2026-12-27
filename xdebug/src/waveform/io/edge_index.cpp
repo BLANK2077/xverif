@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <limits>
 
 namespace xdebug_waveform {
 namespace {
@@ -601,9 +602,79 @@ bool EdgeCursorView::is_edge(npiFsdbTime time, bool& found, WaveEdge* actual,
     if (pos_ && !pos_->is_edge(time, pos_found, error)) return false;
     if (neg_ && !neg_->is_edge(time, neg_found, error)) return false;
     found = pos_found || neg_found;
-    if (actual) {
-        *actual = pos_found ? WaveEdge::Posedge : WaveEdge::Negedge;
+    if (actual && found) {
+        *actual = pos_found ? pos_->edge()
+                            : (neg_ ? neg_->edge() : WaveEdge::Negedge);
     }
+    return true;
+}
+
+bool EdgeCursorView::resolve_cycle(npiFsdbTime base, long long cycles,
+                                   npiFsdbTime& out, bool& out_of_range,
+                                   std::string& error) {
+    out_of_range = false;
+    if (pos_ && !neg_) {
+        return pos_->resolve_cycle(base, cycles, out, out_of_range, error);
+    }
+    if (neg_ && !pos_) {
+        return neg_->resolve_cycle(base, cycles, out, out_of_range, error);
+    }
+    if (!pos_ && !neg_) {
+        out_of_range = true;
+        return true;
+    }
+    if (cycles == 0) {
+        bool on_edge = false;
+        if (!is_edge(base, on_edge, nullptr, error)) return false;
+        if (on_edge) {
+            out = base;
+            return true;
+        }
+        bool has_prev = false;
+        npiFsdbTime prev_time = 0;
+        if (!previous(base, prev_time, has_prev, error)) return false;
+        if (!has_prev) {
+            out_of_range = true;
+            return true;
+        }
+        bool has_next = false;
+        if (!next(base, out, has_next, error)) return false;
+        if (!has_next) out_of_range = true;
+        return true;
+    }
+    if (cycles > 0) {
+        npiFsdbTime cursor = base;
+        for (long long step = 0; step < cycles; ++step) {
+            xdebug_core::request_deadline_checkpoint();
+            if (cursor == std::numeric_limits<npiFsdbTime>::max()) {
+                out_of_range = true;
+                return true;
+            }
+            bool found = false;
+            npiFsdbTime next_edge = 0;
+            if (!next(cursor + 1, next_edge, found, error)) return false;
+            if (!found) {
+                out_of_range = true;
+                return true;
+            }
+            cursor = next_edge;
+        }
+        out = cursor;
+        return true;
+    }
+    npiFsdbTime cursor = base;
+    for (long long step = 0; step > cycles; --step) {
+        xdebug_core::request_deadline_checkpoint();
+        bool found = false;
+        npiFsdbTime prev_edge = 0;
+        if (!previous(cursor, prev_edge, found, error)) return false;
+        if (!found) {
+            out_of_range = true;
+            return true;
+        }
+        cursor = prev_edge;
+    }
+    out = cursor;
     return true;
 }
 

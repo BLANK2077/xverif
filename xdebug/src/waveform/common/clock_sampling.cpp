@@ -308,11 +308,11 @@ bool ClockSampleScanner::scan(const std::vector<ClockSampleSignal>& signals,
             if (edge_transition_matches(previous_clock_raw, current.raw,
                                         requested, EdgeSemantics::Strict,
                                         &actual_kind)) {
-                ++sample_count;
-                if (max_samples >= 0 && sample_count > max_samples) {
+                if (max_samples >= 0 && sample_count >= max_samples) {
                     truncated = true;
                     return false;
                 }
+                ++sample_count;
                 ClockSample sample;
                 sample.time = time;
                 sample.edge_kind = actual_kind == WaveEdge::Posedge
@@ -471,11 +471,11 @@ bool ClockExpressionSampleScanner::scan(
                     edge_, previous_one, current_one, &actual_kind);
             }
             if (matched) {
-                ++sample_count;
-                if (max_samples >= 0 && sample_count > max_samples) {
+                if (max_samples >= 0 && sample_count >= max_samples) {
                     truncated = true;
                     return false;
                 }
+                ++sample_count;
                 ClockSample sample;
                 sample.time = time;
                 sample.edge_kind = actual_kind;
@@ -523,7 +523,8 @@ bool ClockPointSampler::sample(npiFsdbTime requested_time,
                                npiFsdbValType format,
                                char prefix,
                                ClockPointResult& result,
-                               std::string& error) const {
+                               std::string& error,
+                               bool sample_brackets) const {
     result = ClockPointResult();
     result.signals = signals;
     ClockSampleTimeResolver resolver(fsdb_, spec_, reader_);
@@ -598,21 +599,29 @@ bool ClockPointSampler::sample(npiFsdbTime requested_time,
         ClockPointRow row;
         row.label = signal.label.empty() ? signal.path : signal.label;
         row.path = signal.path;
-        if (have_prev) {
-            read_cell(signal, prev_point.sample_time, edge_sample_before,
-                      row.before);
+        if (sample_brackets) {
+            if (have_prev) {
+                read_cell(signal, prev_point.sample_time, edge_sample_before,
+                          row.before);
+            } else {
+                row.before.status = "missing_edge";
+            }
         } else {
-            row.before.status = "missing_edge";
+            row.before.status = have_prev ? "missing_value" : "missing_edge";
         }
 
         bool middle_before = target_edge_hit && edge_sample_before;
         read_cell(signal, requested_time, middle_before, row.middle);
 
-        if (have_next) {
-            read_cell(signal, next_point.sample_time, edge_sample_before,
-                      row.after);
+        if (sample_brackets) {
+            if (have_next) {
+                read_cell(signal, next_point.sample_time, edge_sample_before,
+                          row.after);
+            } else {
+                row.after.status = "missing_edge";
+            }
         } else {
-            row.after.status = "missing_edge";
+            row.after.status = have_next ? "missing_value" : "missing_edge";
         }
         result.rows.push_back(row);
     }

@@ -110,7 +110,11 @@ bool parse_time_spec_text(const std::string& text, ParsedTimeSpec& out, std::str
             if (s[pos] == '+') break;
             if (s[pos] == '-' && pos + 1 < s.size() &&
                 (std::isdigit(static_cast<unsigned char>(s[pos + 1])) || s[pos + 1] == '.')) {
-                break;
+                DurationSpec probe;
+                std::string probe_error;
+                if (parse_duration_spec(s.substr(pos + 1), probe, probe_error)) {
+                    break;
+                }
             }
             if (!is_cursor_name_char(s[pos])) break;
             ++pos;

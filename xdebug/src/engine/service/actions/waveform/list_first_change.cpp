@@ -74,6 +74,14 @@ public:
                 {{"invalid_arg", "args.time_range"},
                  {"expected", "time_range.begin/end strings such as 0ns and 500ns"},
                  {"correct_example", list_action_example("list.first_change")}});
+        if (et < bt) {
+            return make_handler_error(
+                "TIME_RANGE_INVALID",
+                "args.time_range.end is before args.time_range.begin",
+                {{"invalid_arg", "args.time_range"},
+                 {"expected", "time_range.begin <= time_range.end"},
+                 {"correct_example", list_action_example("list.first_change")}});
+        }
         npiFsdbTime dt = 0;
         std::vector<xdebug_waveform::ListFirstChange> first_changes;
         bool found = xdebug_waveform::find_list_first_changes(

@@ -892,13 +892,26 @@ Json ai_window_verify(const Json& args, std::string& error) {
         }
         return rendered;
     };
-    struct CondState { std::string expr; std::string mode; int pass = 0; int fail = 0; int unknown = 0; };
+    struct CondState {
+        std::string expr;
+        std::string mode;
+        Expression compiled;
+        int pass = 0;
+        int fail = 0;
+        int unknown = 0;
+        bool decided() const {
+            if (mode == "eventually") return pass > 0;
+            return fail > 0 || unknown > 0;
+        }
+    };
     std::vector<CondState> states;
+    states.reserve(args["conditions"].size());
     for (const auto& cond : args["conditions"]) {
         CondState st;
         st.expr = server_compact_expr_ws(cond.value("expr", std::string()));
         st.mode = cond.value("mode", std::string("always"));
-        states.push_back(st);
+        if (!st.compiled.parse(st.expr, error)) return Json();
+        states.push_back(std::move(st));
     }
 
     int samples = 0;
@@ -918,16 +931,16 @@ Json ai_window_verify(const Json& args, std::string& error) {
             }
             last_sample_time = sample.time;
             std::map<std::string, std::string> values = clock_sample_value_map(sample_signals, sample.values);
-            bool has_eventually = false;
-            bool has_universal = false;
-            bool all_eventually_seen = true;
+            std::map<std::string, ExpressionValue> expr_values =
+                expression_stream_values_from_raw(values);
+            bool all_decided = true;
             for (auto& st : states) {
-                ExprTri r = ExprTri::Unknown;
-                std::string eval_error;
-                if (!xdebug_waveform::eval_event_expression(st.expr, values, r, eval_error)) {
-                    error = eval_error;
+                ExpressionResult eval_res = st.compiled.evaluate(expr_values);
+                if (!eval_res.ok) {
+                    error = eval_res.message;
                     return false;
                 }
+                ExprTri r = expression_tri_from_value(eval_res.value);
                 bool pass = false;
                 if (st.mode == "eventually") pass = (r == ExprTri::True);
                 else if (st.mode == "never") pass = (r == ExprTri::False);
@@ -944,18 +957,9 @@ Json ai_window_verify(const Json& args, std::string& error) {
                                             {"signals", rendered_signal_values(values)}});
                     }
                 }
-                if (st.mode == "eventually") {
-                    has_eventually = true;
-                    if (st.pass == 0) all_eventually_seen = false;
-                } else {
-                    has_universal = true;
-                    if (r == ExprTri::Unknown || !pass) {
-                        decisive_proof = true;
-                        return false;
-                    }
-                }
+                if (!st.decided()) all_decided = false;
             }
-            if (has_eventually && !has_universal && all_eventually_seen) {
+            if (all_decided) {
                 decisive_proof = true;
                 return false;
             }
@@ -969,15 +973,20 @@ Json ai_window_verify(const Json& args, std::string& error) {
     for (const auto& st : states) {
         bool passed = false;
         if (st.mode == "eventually") passed = st.pass > 0;
-        else passed = st.fail == 0 && st.unknown == 0;
+        else passed = samples > 0 && st.fail == 0 && st.unknown == 0;
         if (!passed) all_passed = false;
         failed_samples += st.fail;
         unknown_samples += st.unknown;
         conds.push_back({{"expr", st.expr}, {"mode", st.mode}, {"passed", passed},
                          {"pass_samples", st.pass}, {"failed_samples", st.fail}, {"unknown_samples", st.unknown}});
     }
+    const bool vacuous_zero_edges =
+        samples == 0 && std::all_of(states.begin(), states.end(), [](const CondState& st) {
+            return st.mode != "eventually";
+        });
     const bool scan_complete = !truncated;
-    const bool analysis_complete = decisive_proof || scan_complete;
+    const bool analysis_complete =
+        !vacuous_zero_edges && (decisive_proof || scan_complete);
     const bool response_truncated = evidence_limit >= 0 && finding_count > evidence_limit;
     const std::string verdict = !analysis_complete ? "inconclusive" :
                                 all_passed ? "pass" : "fail";
@@ -1129,8 +1138,11 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
     bool have_known = false;
     std::string first_bits, final_bits, min_bits, max_bits, prev_bits;
     npiFsdbTime first_change_time = 0, last_change_time = 0;
+    bool has_first_change = false, has_last_change = false;
     npiFsdbTime first_high_time = 0, last_high_time = 0, last_fall_time = 0;
+    bool has_first_high = false, has_last_high = false, has_last_fall = false;
     bool prev_high = false;
+    bool prev_was_unknown = false;
     Json evidence = Json::array();
     int evidence_count = 0;
     auto add_evidence = [&](npiFsdbTime time, const std::string& kind, const std::string& value) {
@@ -1149,10 +1161,21 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
             if (it == values.end() || contains_xz_value(it->second)) {
                 unknown++;
                 add_evidence(t, "unknown", it == values.end() ? std::string("'bx") : it->second);
+                if (have_known && !prev_was_unknown) {
+                    transitions++;
+                    if (!has_first_change) {
+                        first_change_time = t;
+                        has_first_change = true;
+                    }
+                    last_change_time = t;
+                    has_last_change = true;
+                }
+                prev_was_unknown = true;
                 if (prev_high) {
                     if (current_high > max_high_cycles) max_high_cycles = current_high;
                     current_high = 0;
                     last_fall_time = t;
+                    has_last_fall = true;
                     prev_high = false;
                 }
                 return true;
@@ -1160,6 +1183,7 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
             std::string bits = bit_string_from_value(it->second);
             if (bits.empty()) {
                 unknown++;
+                prev_was_unknown = true;
                 return true;
             }
             known++;
@@ -1171,30 +1195,50 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
                 if (!prev_high) {
                     high_bursts++;
                     current_high = 0;
-                    if (first_high_time == 0) first_high_time = t;
+                    if (!has_first_high) {
+                        first_high_time = t;
+                        has_first_high = true;
+                    }
                 }
                 current_high++;
                 last_high_time = t;
+                has_last_high = true;
             } else if (prev_high) {
                 if (current_high > max_high_cycles) max_high_cycles = current_high;
                 current_high = 0;
                 last_fall_time = t;
+                has_last_fall = true;
             }
             prev_high = high;
             if (!have_known) {
                 first_bits = final_bits = min_bits = max_bits = prev_bits = bits;
                 have_known = true;
-            } else {
-                if (compare_bit_strings(bits, prev_bits) != 0) {
+                if (prev_was_unknown) {
                     transitions++;
                     add_evidence(t, "value_change", it->second);
-                    if (first_change_time == 0) first_change_time = t;
+                    if (!has_first_change) {
+                        first_change_time = t;
+                        has_first_change = true;
+                    }
                     last_change_time = t;
+                    has_last_change = true;
+                }
+            } else {
+                if (prev_was_unknown || compare_bit_strings(bits, prev_bits) != 0) {
+                    transitions++;
+                    add_evidence(t, "value_change", it->second);
+                    if (!has_first_change) {
+                        first_change_time = t;
+                        has_first_change = true;
+                    }
+                    last_change_time = t;
+                    has_last_change = true;
                 }
                 if (compare_bit_strings(bits, min_bits) < 0) min_bits = bits;
                 if (compare_bit_strings(bits, max_bits) > 0) max_bits = bits;
                 prev_bits = final_bits = bits;
             }
+            prev_was_unknown = false;
             return true;
         }, error, samples, truncated)) return Json();
     if (prev_high && current_high > max_high_cycles) max_high_cycles = current_high;
@@ -1236,13 +1280,13 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
         data["low_cycles"] = low_cycles;
         data["high_cycles"] = high_cycles;
         data["high_ratio"] = known > 0 ? static_cast<double>(high_cycles) / static_cast<double>(known) : 0.0;
-        if (first_change_time != 0) data["first_change_time"] = format_time(first_change_time);
-        if (last_change_time != 0) data["last_change_time"] = format_time(last_change_time);
+        if (has_first_change) data["first_change_time"] = format_time(first_change_time);
+        if (has_last_change) data["last_change_time"] = format_time(last_change_time);
         data["activity"] = {
             {"high_burst_count", high_bursts},
-            {"first_high_time", first_high_time ? Json(format_time(first_high_time)) : Json(nullptr)},
-            {"last_high_time", last_high_time ? Json(format_time(last_high_time)) : Json(nullptr)},
-            {"last_fall_time", last_fall_time ? Json(format_time(last_fall_time)) : Json(nullptr)},
+            {"first_high_time", has_first_high ? Json(format_time(first_high_time)) : Json(nullptr)},
+            {"last_high_time", has_last_high ? Json(format_time(last_high_time)) : Json(nullptr)},
+            {"last_fall_time", has_last_fall ? Json(format_time(last_fall_time)) : Json(nullptr)},
             {"max_high_cycles", max_high_cycles}
         };
     }
@@ -1321,17 +1365,21 @@ Json ai_counter_statistics(const Json& args, std::string& error) {
             evidence.push_back({{"time", format_time(time)}, {"kind", kind}, {"value", value}});
     };
 
+    Expression compiled_valid_expr;
+    if (!compiled_valid_expr.parse(valid_expr, error)) return Json();
+
     ClockSampleScanner scanner(g_fsdb_file, clock_sample);
     if (!scanner.scan(sample_signals, begin, end, npiFsdbBinStrVal, 'b', max_samples,
         [&](const ClockSample& sample) -> bool {
             npiFsdbTime t = sample.time;
             std::map<std::string, std::string> values = clock_sample_value_map(sample_signals, sample.values);
-            ExprTri valid = ExprTri::Unknown;
-            std::string eval_error;
-            if (!xdebug_waveform::eval_event_expression(valid_expr, values, valid, eval_error)) {
-                error = eval_error;
+            ExpressionResult eval_res =
+                compiled_valid_expr.evaluate(expression_stream_values_from_raw(values));
+            if (!eval_res.ok) {
+                error = eval_res.message;
                 return false;
             }
+            ExprTri valid = expression_tri_from_value(eval_res.value);
             if (valid == ExprTri::False) {
                 valid_false_count++;
                 return true;

@@ -226,9 +226,13 @@ Json ai_signal_sampled_pulse_inspect(const Json& args, std::string& error) {
         findings.push_back(item);
     };
 
+    const bool sample_before_edge =
+        clock_sample.edge != ClockEdgeKind::Negedge &&
+        clock_sample.sample_point == ClockSamplePointKind::Before;
     auto valid_sampled_high_between = [&](npiFsdbTime lo, npiFsdbTime hi) {
         int idx = lower_sample_edge(edges, lo);
-        while (idx >= 0 && idx < static_cast<int>(edges.size()) && edges[idx].time < hi) {
+        while (idx >= 0 && idx < static_cast<int>(edges.size()) &&
+               (sample_before_edge ? edges[idx].time <= hi : edges[idx].time < hi)) {
             auto it = edges[idx].values.find("valid");
             if (it != edges[idx].values.end() && xdebug_waveform::expr_truth_value(it->second) == ExprTri::True) return true;
             ++idx;
@@ -759,11 +763,17 @@ Json ai_signal_anomaly_inspect(const Json& args, std::string& error) {
                 }
             }
         }
-        if (check_stuck && !changes.empty() && end >= changes.back().first &&
-            end - changes.back().first >= stuck_duration) {
-            npiFsdbTime width = end - changes.back().first;
+        npiFsdbTime effective_end = end;
+        npiFsdbTime fsdb_max = 0;
+        if (g_fsdb_file && npi_fsdb_max_time(g_fsdb_file, &fsdb_max) &&
+            effective_end > fsdb_max) {
+            effective_end = fsdb_max;
+        }
+        if (check_stuck && !changes.empty() && effective_end >= changes.back().first &&
+            effective_end - changes.back().first >= stuck_duration) {
+            npiFsdbTime width = effective_end - changes.back().first;
             add_finding({{"type", "stuck"}, {"signal", signal}, {"severity", "warning"},
-                         {"begin", format_time(changes.back().first)}, {"end", format_time(end)},
+                         {"begin", format_time(changes.back().first)}, {"end", format_time(effective_end)},
                          {"duration", format_time(width)},
                          {"value", wave_value_json(
                              changes.back().second, 'b', signal)},

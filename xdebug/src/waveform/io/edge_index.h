@@ -147,6 +147,8 @@ public:
               std::string& error);
     bool is_edge(npiFsdbTime time, bool& found, WaveEdge* actual,
                  std::string& error);
+    bool resolve_cycle(npiFsdbTime base, long long cycles, npiFsdbTime& out,
+                       bool& out_of_range, std::string& error);
     EdgeIndexSource* single() const { return pos_.get(); }
 
 private:

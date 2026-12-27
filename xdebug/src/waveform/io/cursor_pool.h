@@ -51,6 +51,7 @@ private:
     ReaderStats* stats_ = nullptr;
     bool primed_ = false;
     bool has_position_ = false;
+    bool at_eof_ = false;
     npiFsdbTime position_time_ = 0;
     bool first_time_known_ = false;
     bool first_time_found_ = false;

@@ -445,11 +445,26 @@ ObservedValue observed_from_json(const Json& cell) {
         observed.origin_time = cell["origin_time"];
     }
     observed.clamped = cell.value("clamped", false);
-    const std::string bits =
-        observed.value.value("bits", std::string("x"));
+    std::string bits;
+    bool known = observed.value.value("known", false);
+    if (observed.value.is_object() &&
+        observed.value.contains("bits") &&
+        observed.value["bits"].is_string()) {
+        bits = observed.value["bits"].get<std::string>();
+    } else if (observed.value.is_object() &&
+               observed.value.contains("value") &&
+               observed.value["value"].is_string()) {
+        xdebug_core::LogicValue parsed =
+            xdebug_core::parse_user_logic_literal(
+                observed.value["value"].get<std::string>());
+        if (parsed.valid && !parsed.bits.empty()) {
+            bits = parsed.bits;
+            known = parsed.known;
+        }
+    }
     observed.expression_value = xdebug_waveform::StreamValue(
         bits.empty() ? "x" : bits,
-        observed.value.value("known", false),
+        known,
         observed.value.value("width_reliable", true));
     return observed;
 }
@@ -484,7 +499,8 @@ bool sample_dependencies(
                 source_arg,
                 reader,
                 point,
-                error)) {
+                error,
+                false)) {
             return false;
         }
         for (size_t index = 0; index < targets.size(); ++index) {

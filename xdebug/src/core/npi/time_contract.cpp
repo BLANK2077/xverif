@@ -109,7 +109,16 @@ bool tick_in_ps(npiFsdbFileHandle fsdb, Decimal& tick) {
         tick = {"1", 0};
         return true;
     }
-    const std::string scale = fsdb_time_scale(fsdb);
+    const char* raw_scale = npi_fsdb_time_scale_unit(fsdb);
+    if (!raw_scale || !*raw_scale) return false;
+    thread_local std::string cached_scale;
+    thread_local Decimal cached_tick;
+    thread_local bool cached_valid = false;
+    if (cached_valid && cached_scale == raw_scale) {
+        tick = cached_tick;
+        return true;
+    }
+    const std::string scale(raw_scale);
     char* unit = nullptr;
     const double value = std::strtod(scale.c_str(), &unit);
     if (value <= 0 || !std::isfinite(value)) return false;
@@ -121,6 +130,9 @@ bool tick_in_ps(npiFsdbFileHandle fsdb, Decimal& tick) {
     else if (!unit_exponent(suffix, exponent)) return false;
     tick = decimal_token(scale.substr(0, unit - scale.c_str()), value);
     tick.exponent += exponent;
+    cached_scale = scale;
+    cached_tick = tick;
+    cached_valid = true;
     return true;
 }
 
@@ -221,19 +233,33 @@ bool convert_without_fsdb(double value,
     return true;
 }
 
-bool format_in_unit(npiFsdbFileHandle fsdb, npiFsdbTime t, const char* unit, std::string& out) {
+bool format_in_unit_with_tick(npiFsdbFileHandle fsdb,
+                              const Decimal& base_tick,
+                              npiFsdbTime t,
+                              const char* unit,
+                              std::string& out) {
     if (t == kMaxSentinel) {
         out = "max";
         return true;
     }
     int exponent;
-    Decimal tick;
-    if (!unit_exponent(unit, exponent) || !tick_in_ps(fsdb, tick)) return false;
+    if (!unit_exponent(unit, exponent)) return false;
     // Without a file the existing formatter provides ps, ns and us.
     if (!fsdb && (exponent < 0 || exponent > 6)) return false;
+    Decimal tick = base_tick;
     tick.exponent -= exponent;
     out = decimal_text(scaled_by(tick, t)) + unit;
     return true;
+}
+
+bool format_in_unit(npiFsdbFileHandle fsdb, npiFsdbTime t, const char* unit, std::string& out) {
+    if (t == kMaxSentinel) {
+        out = "max";
+        return true;
+    }
+    Decimal tick;
+    if (!tick_in_ps(fsdb, tick)) return false;
+    return format_in_unit_with_tick(fsdb, tick, t, unit, out);
 }
 
 bool is_integral_in_unit(npiFsdbFileHandle fsdb, npiFsdbTime t, const char* unit) {
@@ -253,11 +279,23 @@ std::string format_time_unit(npiFsdbFileHandle fsdb, npiFsdbTime t, const char* 
 
 std::string format_time_auto(npiFsdbFileHandle fsdb, npiFsdbTime time) {
     if (time == kMaxSentinel) return "max";
-
-    for (const char* unit : {"us", "ns"}) {
-        if (time && is_integral_in_unit(fsdb, time, unit)) return format_time_unit(fsdb, time, unit);
+    Decimal tick;
+    if (!tick_in_ps(fsdb, tick)) return std::to_string(time) + "ps";
+    if (time) {
+        const Decimal scaled = scaled_by(tick, time);
+        if (scaled.exponent >= 6) {
+            Decimal out_val = scaled;
+            out_val.exponent -= 6;
+            return decimal_text(out_val) + "us";
+        }
+        if (scaled.exponent >= 3) {
+            Decimal out_val = scaled;
+            out_val.exponent -= 3;
+            return decimal_text(out_val) + "ns";
+        }
+        return decimal_text(scaled) + "ps";
     }
-    return format_time_unit(fsdb, time, "ps");
+    return "0ps";
 }
 
 const char* render_unit_text(TimeRenderUnit unit) {

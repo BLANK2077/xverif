@@ -527,29 +527,46 @@ bool validate_rc_time_refs(const RcConfig& cfg, npiFsdbFileHandle fsdb, std::str
 }
 
 bool normalize_rc_user_marker_times(RcConfig& cfg, npiFsdbFileHandle fsdb, std::string& err) {
+    auto normalize_to_ns = [&](std::string& field, const std::string& label, bool allow_max) -> bool {
+        if (field.empty()) return true;
+        if (allow_max && !fsdb &&
+            (strcasecmp(field.c_str(), "max") == 0 || strcasecmp(field.c_str(), "inf") == 0)) {
+            return true;
+        }
+        xdebug_core::TimeParseOptions options;
+        options.allow_max = allow_max;
+        options.use_fsdb_max = allow_max;
+        options.default_unit = "ns";
+        npiFsdbTime value = 0;
+        std::string parse_error;
+        if (!xdebug_core::parse_time(fsdb, field, options, value, parse_error)) {
+            err = label + ": " + parse_error;
+            return false;
+        }
+        std::string formatted;
+        if (!xdebug_core::format_time_in_unit(fsdb, value, "ns", formatted, parse_error)) {
+            err = label + ": " + parse_error;
+            return false;
+        }
+        if (formatted.size() < 2 || formatted.substr(formatted.size() - 2) != "ns") {
+            err = label + ": failed to format time in ns";
+            return false;
+        }
+        field = formatted.substr(0, formatted.size() - 2);
+        return true;
+    };
+    if (!normalize_to_ns(cfg.cursor, "cursor", false)) return false;
+    if (!normalize_to_ns(cfg.main_marker, "main_marker", false)) return false;
+    if (!normalize_to_ns(cfg.zoom_begin, "zoom.begin", false)) return false;
+    if (!normalize_to_ns(cfg.zoom_end, "zoom.end", true)) return false;
     for (auto& marker : cfg.user_markers) {
         if (!xdebug_core::has_explicit_time_unit(marker.time)) {
             err = "user_marker '" + marker.name + "' time must include an explicit unit";
             return false;
         }
-        xdebug_core::TimeParseOptions options;
-        options.default_unit = "ns";
-        npiFsdbTime value = 0;
-        std::string parse_error;
-        if (!xdebug_core::parse_time(fsdb, marker.time, options, value, parse_error)) {
-            err = "user_marker '" + marker.name + "': " + parse_error;
+        if (!normalize_to_ns(marker.time, "user_marker '" + marker.name + "'", false)) {
             return false;
         }
-        std::string formatted;
-        if (!xdebug_core::format_time_in_unit(fsdb, value, "ns", formatted, parse_error)) {
-            err = "user_marker '" + marker.name + "': " + parse_error;
-            return false;
-        }
-        if (formatted.size() < 2 || formatted.substr(formatted.size() - 2) != "ns") {
-            err = "user_marker '" + marker.name + "': failed to format time in ns";
-            return false;
-        }
-        marker.time = formatted.substr(0, formatted.size() - 2);
     }
     return true;
 }

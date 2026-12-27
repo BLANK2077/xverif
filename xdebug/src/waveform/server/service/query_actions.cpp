@@ -330,9 +330,9 @@ Json ai_axi_outstanding_timeline(const Json& args, std::string& error) {
         return Json();
     }
     Json change_points = Json::array();
-    int previous_read = 0;
-    int previous_write = 0;
-    bool have_previous = false;
+    int previous_read = result.initial_read;
+    int previous_write = result.initial_write;
+    bool have_previous = result.has_initial_before_range;
     for (const auto& s : result.change_points) {
         Json item;
         item["time"] = format_time(s.time);

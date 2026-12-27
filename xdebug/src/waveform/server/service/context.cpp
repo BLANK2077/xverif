@@ -190,16 +190,10 @@ bool resolve_cycle_offset(npiFsdbTime base,
                 offset.clock;
         return false;
     }
-    EdgeIndexSource* source = view ? view->single() : nullptr;
-    if (!source) {
-        error = "WAVE_QUERY_FAILED: failed to create clock edge cursor for " +
-                offset.clock;
-        return false;
-    }
     bool out_of_range = false;
     std::string resolve_error;
-    if (!source->resolve_cycle(base, cycles, out_time, out_of_range,
-                               resolve_error)) {
+    if (!view || !view->resolve_cycle(base, cycles, out_time, out_of_range,
+                                      resolve_error)) {
         error = "WAVE_QUERY_FAILED: " + resolve_error;
         return false;
     }
@@ -274,12 +268,27 @@ bool parse_user_time(const char* text,
     Cursor cursor;
     StoreResult loaded =
         cm.get_cursor(g_session_id, cursor_name, cursor);
+    bool apply_offset = spec.has_offset;
+    if (loaded.status == StoreStatus::NotFound &&
+        !spec.use_active_cursor && spec.has_offset &&
+        spec.source.size() > 1) {
+        // Support hyphenated cursor names like "err-1" referenced as "@err-1"
+        // when no cursor named "err" exists.
+        Cursor exact_cursor;
+        StoreResult exact_loaded =
+            cm.get_cursor(g_session_id, spec.source.substr(1), exact_cursor);
+        if (exact_loaded.ok()) {
+            cursor = exact_cursor;
+            loaded = exact_loaded;
+            apply_offset = false;
+        }
+    }
     if (!loaded.ok()) {
         error = store_error_text(loaded);
         return false;
     }
     uint64_t resolved = cursor.time;
-    if (spec.has_offset) {
+    if (apply_offset) {
         npiFsdbTime adjusted = 0;
         if (!apply_duration_offset(resolved, spec.offset, adjusted, error)) return false;
         resolved = adjusted;

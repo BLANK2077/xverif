@@ -36,9 +36,9 @@
 namespace xdebug_design {
 namespace {
 
-static Json value_object(const std::string& raw) {
+static Json value_object(const std::string& raw, int width) {
     return xdebug_core::logic_value_json(
-        xdebug_core::logic_value_from_fsdb_raw(raw, 'h'));
+        xdebug_core::logic_value_from_fsdb_raw(raw, 'h', width));
 }
 
 static Json expression_alias_error(const char* action, const std::string& message) {
@@ -201,6 +201,14 @@ public:
                 time_error)) {
             return event_time_error(action_name(), time_error);
         }
+        if (tend < tbegin) {
+            return make_handler_error(
+                "TIME_RANGE_INVALID",
+                "args.time_range.end is before args.time_range.begin",
+                {{"invalid_arg", "args.time_range"},
+                 {"expected", "time_range.begin <= time_range.end"},
+                 {"correct_example", event_action_example(action_name())}});
+        }
 
         EventQuery query;
         query.expr = args.value("expr", "");
@@ -258,11 +266,17 @@ public:
             Json je;
             je["time"] = xdebug_core::format_time(g_fsdb_file, rec.time);
             Json signal_values = Json::object();
-            for (const auto& value : rec.signals)
-                signal_values[value.first] = value_object(value.second);
+            for (const auto& value : rec.signals) {
+                auto wit = rec.signal_widths.find(value.first);
+                const int width = wit != rec.signal_widths.end() ? wit->second : 0;
+                signal_values[value.first] = value_object(value.second, width);
+            }
             Json field_values = Json::object();
-            for (const auto& value : rec.fields)
-                field_values[value.first] = value_object(value.second);
+            for (const auto& value : rec.fields) {
+                auto wit = rec.field_widths.find(value.first);
+                const int width = wit != rec.field_widths.end() ? wit->second : 0;
+                field_values[value.first] = value_object(value.second, width);
+            }
             je["signals"] = signal_values;
             je["fields"] = field_values;
             arr.push_back(je);
@@ -319,10 +333,21 @@ public:
                     for (const auto& field : group_by) {
                         std::string name = field.get<std::string>();
                         Json value;
-                        if (event["fields"].contains(name)) value = event["fields"][name]["value"];
-                        else if (event["signals"].contains(name)) value = event["signals"][name]["value"];
+                        if (event["fields"].contains(name) &&
+                            event["fields"][name].is_object() &&
+                            event["fields"][name].contains("value")) {
+                            value = event["fields"][name]["value"];
+                        } else if (event["signals"].contains(name) &&
+                                   event["signals"][name].is_object() &&
+                                   event["signals"][name].contains("value")) {
+                            value = event["signals"][name]["value"];
+                        }
                         if (!key.empty()) key += "|";
-                        key += name + "=" + value.get<std::string>();
+                        const std::string value_text =
+                            value.is_string()
+                                ? value.get<std::string>()
+                                : (value.is_null() ? std::string("null") : value.dump());
+                        key += name + "=" + value_text;
                     }
                     groups[key] = groups.value(key, 0) + 1;
                 }

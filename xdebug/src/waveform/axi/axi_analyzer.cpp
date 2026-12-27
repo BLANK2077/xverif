@@ -1223,6 +1223,12 @@ bool AxiAnalyzer::summarize_outstanding_in_range(const std::string& name,
         [](const AxiOutstandingSample& sample, npiFsdbTime time) {
             return sample.time < time;
         });
+    if (it != result->outstanding_samples.begin()) {
+        auto prev = std::prev(it);
+        out.has_initial_before_range = true;
+        out.initial_read = prev->read;
+        out.initial_write = prev->write;
+    }
     int previous_read = -1;
     int previous_write = -1;
     for (; it != result->outstanding_samples.end() && it->time <= end; ++it) {

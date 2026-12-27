@@ -36,6 +36,9 @@ struct AxiOutstandingSummary {
     int final_read = 0;
     int final_write = 0;
     bool has_samples = false;
+    bool has_initial_before_range = false;
+    int initial_read = 0;
+    int initial_write = 0;
 };
 
 struct AxiStatResult {
