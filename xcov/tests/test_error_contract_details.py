@@ -41,7 +41,7 @@ def test_schema_errors_include_minimal_correct_example() -> None:
     example = error["correct_example"]
     assert example["api_version"] == "xcov.v1"
     assert example["action"] == "actions"
-    assert error["detail.correct_example"] == example
+    assert "detail.correct_example" not in error
     _validate(example, SCHEMAS["actions"]["request"])
 
 

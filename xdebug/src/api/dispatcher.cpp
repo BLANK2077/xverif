@@ -1245,7 +1245,6 @@ Json Dispatcher::handle_engine_forward(const Json& request,
                 .received(record.mode)
                 .received_type("string")
                 .available_values(available)
-                .example_note("Open a session with the compatible resource mode, or call the action with that session id.")
                 .next_actions(Json::array({
                     "Call session.list to inspect each session's mode.",
                     "Open a new session with target.fsdb, target.daidir, or both as required by this action.",
@@ -1595,7 +1594,6 @@ Json Dispatcher::handle_session(
                         .received_type("string")
                         .missing_name(daidir)
                         .missing_resource("daidir")
-                        .correct_example(open_example("daidir"))
                         .next_actions(Json::array({
                             "Verify the .daidir path; it may have moved since compilation.",
                             "Open a waveform session with target.fsdb if only waveform data is needed."}))
@@ -1627,7 +1625,6 @@ Json Dispatcher::handle_session(
                         .received_type("string")
                         .missing_name(fsdb)
                         .missing_resource("fsdb")
-                        .correct_example(open_example("fsdb"))
                         .next_actions(Json::array({
                             "Verify the FSDB path and that the file is readable.",
                             "Open a design session with target.daidir if only design data is needed."}))

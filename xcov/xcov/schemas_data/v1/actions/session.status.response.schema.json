@@ -148,9 +148,6 @@
               ],
               "type": "string"
             },
-            "npi_initialized": {
-              "type": "boolean"
-            },
             "observability": {
               "additionalProperties": false,
               "properties": {
@@ -236,16 +233,13 @@
             "top_scope_count",
             "top_scopes",
             "worker",
-            "exclusion_policy",
-            "npi_initialized",
-            "observability"
+            "exclusion_policy"
           ],
           "type": "object"
         }
       },
       "required": [
-        "session",
-        "cached_indexes"
+        "session"
       ],
       "type": "object"
     },
@@ -297,6 +291,7 @@
       "items": {
         "type": "string"
       },
+      "minItems": 1,
       "type": "array"
     }
   },
@@ -306,8 +301,7 @@
     "request_id",
     "action",
     "summary",
-    "data",
-    "warnings"
+    "data"
   ],
   "type": "object",
   "x-error-schema": "internal/error.response.schema.json"

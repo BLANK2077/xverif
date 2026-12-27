@@ -215,6 +215,16 @@ def tool_schema() -> dict[str, Any]:
     return closed(fields, ("name", "version"))
 
 
+def session_ref_schema() -> dict[str, Any]:
+    return closed(
+        {
+            "session_id": {"type": "string", "minLength": 1},
+            "mode": {"enum": ["design", "waveform", "combined"]},
+        },
+        ("session_id", "mode"),
+    )
+
+
 def session_schema() -> dict[str, Any]:
     string_fields = (
         "session_id",
@@ -700,7 +710,6 @@ def error_schema(action: str) -> dict[str, Any]:
         "missing_name": {"type": "string"},
         "missing_resource": {"type": "string"},
         "next_actions": array({"type": "string", "minLength": 1}),
-        "example_note": {"type": "string"},
         "correct_example": JSON_VALUE_REF,
         "cause_code": {"type": "string"},
         "validation": JSON_VALUE_REF,
@@ -4187,23 +4196,15 @@ def response_schema(
                 for index in range(len(success_variants))
             ]
         }
-    error_summary = closed(
-        {
-            "status": {"const": "error"},
-            "error_code": {"type": "string"},
-        },
-        ("status", "error_code"),
-    )
     strict_error = error_schema(action)
     definitions = json_definitions()
     definitions.update(
         {
             "successSummary": success_summary,
             "successData": success_data,
-            "errorSummary": error_summary,
             "validationIssue": validation_issue_schema(),
             "error": strict_error,
-            "tool": tool_schema(),
+            "sessionRef": session_ref_schema(),
             "sessionRecord": session_record_schema(),
             "suggestedNextAction": suggested_next_action_schema(),
             "finding": common_finding_schema(),
@@ -4373,43 +4374,39 @@ def response_schema(
                     f"{first.message}"
                 )
 
-    properties = {
+    no_session_actions = {
+        "actions",
+        "schema",
+        "batch",
+        "session.list",
+        "session.close",
+        "session.gc",
+    }
+    full_session_actions = {"session.open", "session.doctor"}
+
+    properties: dict[str, Any] = {
         "api_version": {"const": "xdebug.v1"},
         "request_id": {"type": "string"},
         "ok": {"type": "boolean"},
         "action": {"const": action},
-        "tool": {"$ref": "#/$defs/tool"},
-        "session": {
-            "anyOf": [
-                {"type": "null"},
-                {"$ref": "#/$defs/sessionRecord"},
-            ]
-        },
-        "schema_version": {"type": "string"},
-        "suggested_next_actions": array(
-            {"$ref": "#/$defs/suggestedNextAction"}
-        ),
-        "summary": {
-            "anyOf": [
-                {"$ref": "#/$defs/successSummary"},
-                {"$ref": "#/$defs/errorSummary"},
-            ]
-        },
-        "data": {
-            "anyOf": [
-                {"$ref": "#/$defs/successData"},
-                {"type": "null"},
-            ]
-        },
-        "findings": array({"$ref": "#/$defs/finding"}),
-        "warnings": array({"$ref": "#/$defs/warning"}),
-        "error": {
-            "anyOf": [
-                {"type": "null"},
-                {"$ref": "#/$defs/error"},
-            ]
-        },
     }
+    if action in full_session_actions:
+        properties["session"] = {"$ref": "#/$defs/sessionRecord"}
+    elif action not in no_session_actions:
+        properties["session"] = {"$ref": "#/$defs/sessionRef"}
+    properties.update(
+        {
+            "schema_version": {"type": "string"},
+            "suggested_next_actions": array(
+                {"$ref": "#/$defs/suggestedNextAction"}
+            ),
+            "summary": {"$ref": "#/$defs/successSummary"},
+            "data": {"$ref": "#/$defs/successData"},
+            "findings": array({"$ref": "#/$defs/finding"}),
+            "warnings": array({"$ref": "#/$defs/warning"}),
+            "error": {"$ref": "#/$defs/error"},
+        }
+    )
     if action == "session.open":
         definitions["duplicateResourceAdvisory"] = (
             duplicate_resource_advisory_schema()
@@ -4417,29 +4414,21 @@ def response_schema(
         properties["advisories"] = array(
             {"$ref": "#/$defs/duplicateResourceAdvisory"}
         )
-    required = (
-        "api_version",
-        "ok",
-        "action",
-        "tool",
-        "session",
-        "summary",
-        "data",
-        "error",
-    )
+    core_required = ("api_version", "ok", "action")
+    success_required = list(core_required) + ["summary", "data"]
+    if action in full_session_actions:
+        success_required.append("session")
     success_branch: dict[str, Any] = {
         "properties": {
             "ok": {"const": True},
-            "error": {"type": "null"},
         },
-        "required": list(required),
+        "required": success_required,
+        "not": {"required": ["error"]},
     }
-    if action in {"session.open", "session.doctor"}:
+    if action in full_session_actions:
         success_branch["properties"]["session"] = {
             "$ref": "#/$defs/sessionRecord"
         }
-    elif action.startswith("session."):
-        success_branch["properties"]["session"] = {"type": "null"}
     if len(success_variants) == 1:
         success_branch["properties"].update(
             {
@@ -4463,15 +4452,19 @@ def response_schema(
     conditions = success_response_conditions(action)
     if conditions:
         success_branch["allOf"] = conditions
+    error_forbidden = [
+        {"required": ["summary"]},
+        {"required": ["data"]},
+    ]
+    if "session" in properties:
+        error_forbidden.append({"required": ["session"]})
     error_branch = {
         "properties": {
             "ok": {"const": False},
-            "session": {"type": "null"},
-            "summary": {"$ref": "#/$defs/errorSummary"},
-            "data": {"type": "null"},
             "error": {"$ref": "#/$defs/error"},
         },
-        "required": list(required),
+        "required": list(core_required) + ["error"],
+        "not": {"anyOf": error_forbidden},
     }
     return prune_unreachable_definitions({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4483,27 +4476,18 @@ def response_schema(
         "$defs": definitions,
         "type": "object",
         "properties": properties,
-        "required": list(required),
+        "required": list(core_required),
         "oneOf": [success_branch, error_branch],
         "additionalProperties": False,
     })
 
 
 def generic_error_response_schema() -> dict[str, Any]:
-    error_summary = closed(
-        {
-            "status": {"const": "error"},
-            "error_code": {"type": "string"},
-        },
-        ("status", "error_code"),
-    )
     definitions = json_definitions()
     definitions.update(
         {
-            "errorSummary": error_summary,
             "validationIssue": validation_issue_schema(),
             "error": error_schema("__generic__"),
-            "tool": tool_schema(),
             "warning": warning_schema(),
         }
     )
@@ -4522,11 +4506,7 @@ def generic_error_response_schema() -> dict[str, Any]:
             "request_id": {"type": "string"},
             "ok": {"const": False},
             "action": {"type": "string"},
-            "tool": {"$ref": "#/$defs/tool"},
-            "session": {"type": "null"},
             "schema_version": {"const": "xdebug.error.v1"},
-            "summary": {"$ref": "#/$defs/errorSummary"},
-            "data": {"type": "null"},
             "warnings": array({"$ref": "#/$defs/warning"}),
             "error": {"$ref": "#/$defs/error"},
         },
@@ -4534,10 +4514,6 @@ def generic_error_response_schema() -> dict[str, Any]:
             "api_version",
             "ok",
             "action",
-            "tool",
-            "session",
-            "summary",
-            "data",
             "error",
         ],
         "additionalProperties": False,

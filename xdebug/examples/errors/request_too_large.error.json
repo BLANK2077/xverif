@@ -2,16 +2,6 @@
   "api_version": "xdebug.v1",
   "ok": false,
   "action": "batch",
-  "tool": {
-    "name": "xdebug",
-    "version": "1.0.2"
-  },
-  "session": null,
-  "summary": {
-    "status": "error",
-    "error_code": "REQUEST_TOO_LARGE"
-  },
-  "data": null,
   "error": {
     "code": "REQUEST_TOO_LARGE",
     "message": "request exceeds the bounded transport payload",

@@ -175,7 +175,9 @@ def stdio_loop(dispatcher: Dispatcher) -> int:
             validate_response(action, rsp)
             log_transport_event("adhoc", "parse_failed", False, {"error": rsp.get("error")})
         ok = bool(rsp.get("ok"))
-        wants_xout = payload_format != "json"
+        wants_xout = (ok and payload_format != "json") or (
+            (not ok) and payload_format == "envelope"
+        )
         wants_json = (not ok) or payload_format != "xout"
         envelope: Json = {
             "request_id": req["request_id"],

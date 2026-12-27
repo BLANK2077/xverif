@@ -56,7 +56,8 @@ def test_stdio_loop_recovers_after_blank_malformed_and_invalid_request(
 
     malformed = stdio_loop.send_raw("{not-json")
     assert malformed["ok"] is False
-    assert malformed["error"]["code"] == "INVALID_JSON"
+    assert "error" not in malformed
+    assert malformed["json"]["error"]["code"] == "INVALID_JSON"
 
     invalid_version = stdio_loop.request(
         {
@@ -67,7 +68,8 @@ def test_stdio_loop_recovers_after_blank_malformed_and_invalid_request(
     )
     assert not invalid_version.ok
     assert invalid_version.envelope["id"] == "bad-version"
-    assert invalid_version.envelope["error"]["code"] == "UNSUPPORTED_API_VERSION"
+    assert "error" not in invalid_version.envelope
+    assert invalid_version.envelope["json"]["error"]["code"] == "UNSUPPORTED_API_VERSION"
 
     recovered = stdio_loop.request(
         {
@@ -148,8 +150,9 @@ def test_stdio_loop_rejects_invalid_or_legacy_transport_metadata(
         }
     )
     assert not invalid_trace.ok
-    assert invalid_trace.envelope["error"]["code"] == "INVALID_REQUEST"
-    assert "trace_id" in invalid_trace.envelope["error"]["message"]
+    assert "error" not in invalid_trace.envelope
+    assert invalid_trace.envelope["json"]["error"]["code"] == "INVALID_REQUEST"
+    assert "trace_id" in invalid_trace.envelope["json"]["error"]["message"]
 
     legacy_marker = stdio_loop.request(
         {
@@ -160,7 +163,8 @@ def test_stdio_loop_rejects_invalid_or_legacy_transport_metadata(
         }
     )
     assert not legacy_marker.ok
-    assert legacy_marker.envelope["error"]["code"] == "INVALID_REQUEST"
+    assert "error" not in legacy_marker.envelope
+    assert legacy_marker.envelope["json"]["error"]["code"] == "INVALID_REQUEST"
 
 
 @pytest.mark.session

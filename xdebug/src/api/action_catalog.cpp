@@ -135,17 +135,13 @@ Json compact_batch_response_schema(const std::vector<ActionSpec>& specs) {
          "validation; request response_detail=full only when the complete "
          "recursive union is required."},
         {"type", "object"},
-        {"required", Json::array(
-             {"api_version", "ok", "action", "tool", "session", "summary",
-              "data", "error"})},
+        {"required", Json::array({"api_version", "ok", "action"})},
         {"properties",
          {
              {"api_version", {{"const", "xdebug.v1"}}},
              {"request_id", {{"type", "string"}, {"minLength", 1}}},
              {"ok", {{"type", "boolean"}}},
              {"action", {{"const", "batch"}}},
-             {"tool", {{"type", "object"}}},
-             {"session", {{"type", Json::array({"object", "null"})}}},
              {"summary",
               {{"type", "object"},
                {"required", Json::array(
@@ -182,7 +178,7 @@ Json compact_batch_response_schema(const std::vector<ActionSpec>& specs) {
                       "schema(action=batch, kind=response, "
                       "response_detail=child, child_action=<result.action>)"}}}}}}},
                {"additionalProperties", false}}},
-             {"error", {{"type", Json::array({"object", "null"})}}},
+             {"error", {{"type", "object"}}},
          }},
         {"additionalProperties", false},
         {"x-contract-completeness", "outer-envelope-only"},
@@ -543,7 +539,6 @@ Json catalog_schema_response(const Json& request) {
                          .expected("one of request, response")
                          .received(kind)
                          .available_values(Json::array({"request", "response"}))
-                         .example_note("示例仅说明 schema action 的 native JSON 形态；kind 必须是 request 或 response。")
                          .correct_example(example)
                          .to_json();
         return make_error(request, "schema", error);

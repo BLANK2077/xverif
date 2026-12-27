@@ -22,11 +22,10 @@ Json make_response(const Json& request, const std::string& action, bool ok) {
     }
     response["ok"] = ok;
     response["action"] = action;
-    response["tool"] = tool_metadata();
-    response["session"] = nullptr;
-    response["summary"] = Json::object();
-    response["data"] = ok ? Json::object() : Json(nullptr);
-    response["error"] = nullptr;
+    if (ok) {
+        response["summary"] = Json::object();
+        response["data"] = Json::object();
+    }
     return response;
 }
 
@@ -40,13 +39,14 @@ Json make_error(const Json& request,
         request,
         action.empty() ? std::string("error") : action,
         false);
-    response["error"] = {
-        {"code", code},
-        {"message", message},
-        {"recoverable", recoverable},
-        {"error_layer", error_layer}
-    };
-    response["summary"] = {{"status", "error"}, {"error_code", code}};
+    response["error"] = xdebug_core::normalize_diagnostic_error(
+        {
+            {"code", code},
+            {"message", message},
+            {"recoverable", recoverable},
+            {"error_layer", error_layer}
+        },
+        error_layer);
     return response;
 }
 
@@ -61,18 +61,38 @@ Json make_error(const Json& request,
     if (!normalized.contains("code")) normalized["code"] = "ACTION_FAILED";
     if (!normalized.contains("message")) normalized["message"] = "action failed";
     response["error"] = normalized;
-    response["summary"] = {
-        {"status", "error"},
-        {"error_code", normalized.value("code", std::string("ACTION_FAILED"))}
-    };
     return response;
 }
 
 Json normalize_engine_response(const Json& engine_response) {
     Json response = engine_response;
     response["api_version"] = kApiVersion;
-    if (response.contains("tool") && response["tool"].is_object()) {
-        response["tool"] = tool_metadata();
+    response.erase("tool");
+    if (response.contains("request_id") &&
+        response["request_id"].is_string() &&
+        response["request_id"].get<std::string>().empty()) {
+        response.erase("request_id");
+    }
+    if (response.contains("warnings") &&
+        response["warnings"].is_array() &&
+        response["warnings"].empty()) {
+        response.erase("warnings");
+    }
+    if (response.value("ok", false)) {
+        if (response.contains("session") && response["session"].is_null()) {
+            response.erase("session");
+        }
+        if (response.contains("error") && response["error"].is_null()) {
+            response.erase("error");
+        }
+    } else {
+        response.erase("session");
+        response.erase("summary");
+        response.erase("data");
+        if (response.contains("error") && response["error"].is_object()) {
+            response["error"] = xdebug_core::normalize_diagnostic_error(
+                response["error"], "handler");
+        }
     }
     if (response.contains("suggested_next_actions") &&
         response["suggested_next_actions"].is_array()) {

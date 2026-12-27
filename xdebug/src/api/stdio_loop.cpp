@@ -229,7 +229,6 @@ Json make_envelope(const std::string& id, const Json& req, const Json& rsp,
     out["action"] = rsp.value("action", request_action_name(req));
 
     if (!rsp.value("ok", false)) {
-        out["error"] = rsp.value("error", Json::object());
         out["json"] = rsp;
         if (!wants_json) {
             out["payload_format"] = "xout";

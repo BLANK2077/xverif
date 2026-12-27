@@ -39,8 +39,9 @@ void normalize_handler_error(const ErrorNormalizationJson& request,
         error["code"] = "TIME_RANGE_INVALID";
     if (message.find("TIME_SPEC_INVALID:") == 0)
         error["code"] = "TIME_SPEC_INVALID";
-    ErrorNormalizationJson example =
-        xdebug_core::valid_request_example(action);
+    bool attach_syntax_example = false;
+    std::string patch_path;
+    ErrorNormalizationJson patch_value;
     const auto infer_parameter = [&](const std::string& invalid_arg,
                                      const std::string& expected) {
         if (error.contains("invalid_arg")) return;
@@ -54,8 +55,8 @@ void normalize_handler_error(const ErrorNormalizationJson& request,
             infer_parameter(
                 "args.time_range.end",
                 "time_range.end must be greater than or equal to time_range.begin");
-            patch_example_path(example, "args.time_range.end",
-                               ErrorNormalizationJson());
+            patch_path = "args.time_range.end";
+            attach_syntax_example = true;
         }
     } else if (message.find("Invalid time") != std::string::npos ||
                message.find("TIME_SPEC_INVALID") != std::string::npos) {
@@ -74,7 +75,8 @@ void normalize_handler_error(const ErrorNormalizationJson& request,
         if (!error.contains("invalid_arg")) {
             infer_parameter(invalid,
                             "time string such as 10ns, 100ps, or max for end");
-            patch_example_path(example, invalid, ErrorNormalizationJson());
+            patch_path = invalid;
+            attach_syntax_example = true;
         }
     } else if (message.find("Clock signal not found") != std::string::npos) {
         infer_parameter("args.clock", "existing clock signal path");
@@ -102,11 +104,36 @@ void normalize_handler_error(const ErrorNormalizationJson& request,
             error["expected"] = "one of aw, w, b, ar, r";
             error["available_values"] =
                 ErrorNormalizationJson::array({"aw", "w", "b", "ar", "r"});
-            patch_example_path(example, "args.channel", "ar");
+            patch_path = "args.channel";
+            patch_value = "ar";
+            attach_syntax_example = true;
         }
     }
-    if (error.contains("invalid_arg") && !error.contains("correct_example"))
-        error["correct_example"] = example;
+    const std::string code =
+        error.contains("code") && error["code"].is_string()
+            ? error["code"].get<std::string>()
+            : std::string();
+    if (!attach_syntax_example) {
+        attach_syntax_example =
+            code == "INVALID_REQUEST" ||
+            code == "TIME_RANGE_INVALID" ||
+            code == "TIME_SPEC_INVALID" ||
+            code == "INVALID_ENUM" ||
+            code == "INVALID_ARGUMENT" ||
+            code == "MISSING_FIELD";
+    }
+    if (attach_syntax_example &&
+        error.contains("invalid_arg") &&
+        !error.contains("correct_example")) {
+        ErrorNormalizationJson example =
+            xdebug_core::valid_request_example(action);
+        if (!patch_path.empty()) {
+            patch_example_path(example, patch_path, patch_value);
+        }
+        if (!example.is_null()) {
+            error["correct_example"] = example;
+        }
+    }
 }
 
 }  // namespace xdebug_design

@@ -314,9 +314,12 @@ int main() {
 
     Json public_error =
         make_error(bad_stream_describe_json, "stream.describe", built_error);
-    assert(public_error["summary"]["status"] == "error");
-    assert(public_error["summary"]["error_code"] == "INVALID_REQUEST");
-    assert(public_error["data"].is_null());
+    assert(public_error["ok"] == false);
+    assert(public_error["error"]["code"] == "INVALID_REQUEST");
+    assert(!public_error.contains("summary"));
+    assert(!public_error.contains("data"));
+    assert(!public_error.contains("tool"));
+    assert(!public_error.contains("session"));
 
     const std::string sensitive_value =
         "managed-token-value-must-never-be-published";

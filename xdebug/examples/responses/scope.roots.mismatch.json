@@ -3,18 +3,9 @@
   "request_id": "scope-roots-mismatch",
   "ok": true,
   "action": "scope.roots",
-  "tool": {
-    "name": "xdebug",
-    "version": "1.0.2"
-  },
   "session": {
     "session_id": "example-mismatch",
-    "mode": "combined",
-    "daidir": "simv.daidir",
-    "fsdb": "waves.fsdb",
-    "socket_path": "session-endpoints/example-mismatch.sock",
-    "transport": "uds",
-    "server_host": "localhost"
+    "mode": "combined"
   },
   "summary": {
     "source": "auto",
@@ -91,6 +82,5 @@
         "traceable": true
       }
     ]
-  },
-  "error": null
+  }
 }

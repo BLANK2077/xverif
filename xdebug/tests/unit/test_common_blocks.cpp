@@ -65,8 +65,6 @@ int main() {
         {"api_version", "xdebug.v1"},
         {"ok", true},
         {"action", "trace.driver"},
-        {"tool", Json{{"name", "xdebug"}, {"version", "test"}}},
-        {"session", nullptr},
         {"summary",
          Json{
              {"signal", "top.u.ready"},
@@ -95,7 +93,6 @@ int main() {
                        Json::array({"top.u.valid_i", "top.u.ready"})},
                   }})},
          }},
-        {"error", nullptr},
     };
     append_common_blocks_to_payload(response["data"]);
     assert(response["data"]["common_blocks"].size() == 1);

@@ -118,15 +118,17 @@ def ok_response(
     data: Optional[Json] = None,
     warnings: Optional[List[str]] = None,
 ) -> Json:
-    return {
+    rsp: Json = {
         "ok": True,
         "api_version": API_VERSION,
         "request_id": req.get("request_id", "req-unknown"),
         "action": req.get("action", ""),
         "summary": dict(summary or {}),
         "data": dict(data or {}),
-        "warnings": list(warnings or []),
     }
+    if warnings:
+        rsp["warnings"] = list(warnings)
+    return rsp
 
 
 def completeness_summary(
@@ -255,6 +257,10 @@ def _render_human_xout(rsp: Json, *, action: str, include_envelope: bool) -> str
         data = rsp.get("data", {})
         if isinstance(data, dict):
             _append_kv_section(lines, "session", data.get("session"), skip=frozenset({"observability"}))
+            if "session_id" in data and "session" not in data:
+                _append_kv_section(lines, "session", {
+                    k: data[k] for k in ("session_id", "state") if k in data
+                })
             _append_kv_section(lines, "resource_snapshot", data.get("resource_snapshot"), skip=frozenset({"vdb"}))
             _append_kv_section(lines, "cached_indexes", data.get("cached_indexes"))
             _append_kv_section(lines, "structured", data.get("structured"))

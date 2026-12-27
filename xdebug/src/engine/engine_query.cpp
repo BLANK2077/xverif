@@ -139,14 +139,13 @@ OrderedJson make_response(const OrderedJson& request, const std::string& action,
         request_id =
             request["observability"]["request_id"].get<std::string>();
     }
-    response["request_id"] = request_id;
+    if (!request_id.empty()) response["request_id"] = request_id;
     response["ok"] = ok;
     response["action"] = action;
-    response["tool"] = xdebug::tool_metadata();
-    response["session"] = nullptr;
-    response["summary"] = OrderedJson::object();
-    response["data"] = OrderedJson::object();
-    response["error"] = nullptr;
+    if (ok) {
+        response["summary"] = OrderedJson::object();
+        response["data"] = OrderedJson::object();
+    }
     return response;
 }
 
@@ -169,11 +168,6 @@ OrderedJson internal_validation_error(
     error["recoverable"] = false;
     error["error_layer"] = "schema";
     OrderedJson response = make_response(request, action, false);
-    response["summary"] = {
-        {"status", "error"},
-        {"error_code", error["code"]}
-    };
-    response["data"] = nullptr;
     response["error"] =
         xdebug_core::normalize_diagnostic_error(error, "schema");
     return response;
@@ -186,12 +180,6 @@ OrderedJson make_error(const OrderedJson& request,
         error,
         "handler");
     OrderedJson response = make_response(request, action, false);
-    response["summary"] = {
-        {"status", "error"},
-        {"error_code",
-         error.value("code", std::string("ACTION_FAILED"))}
-    };
-    response["data"] = nullptr;
     response["error"] = error;
     return response;
 }
@@ -253,6 +241,16 @@ OrderedJson session_to_json(const SessionInfo& s) {
     if (s.fsdb_dev) item["fsdb_dev"] = s.fsdb_dev;
     if (s.fsdb_inode) item["fsdb_inode"] = s.fsdb_inode;
     return item;
+}
+
+OrderedJson session_ref_json(const SessionInfo& s) {
+    return {
+        {"session_id", s.session_id},
+        {"mode",
+         !s.dbdir_path.empty() && !s.fsdb_file.empty()
+             ? "combined"
+             : (!s.dbdir_path.empty() ? "design" : "waveform")},
+    };
 }
 
 std::string session_mode(const SessionInfo& session) {
@@ -1051,7 +1049,7 @@ OrderedJson handle_engine_forward(
 
     OrderedJson ordered_data = xdebug_core::plain_to_ordered_json(data);
     OrderedJson response = make_response(request, action);
-    if (have_session_info) response["session"] = session_to_json(session_info);
+    if (have_session_info) response["session"] = session_ref_json(session_info);
     if (ordered_data.contains("__xout") &&
         ordered_data["__xout"].is_string()) {
         response["__xout"] = ordered_data["__xout"];

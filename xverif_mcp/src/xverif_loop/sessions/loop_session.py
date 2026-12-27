@@ -137,6 +137,11 @@ def _response_error_code(response: Json) -> Optional[str]:
     error = response.get("error")
     if isinstance(error, dict) and isinstance(error.get("code"), str):
         return error["code"]
+    payload = response.get("json")
+    if isinstance(payload, dict):
+        inner_error = payload.get("error")
+        if isinstance(inner_error, dict) and isinstance(inner_error.get("code"), str):
+            return inner_error["code"]
     return None
 
 
@@ -1580,20 +1585,20 @@ class XdebugLoopSession:
                     return out
             if self.backend == "xcov":
                 backend_response = rsp.get("json") if isinstance(rsp.get("json"), dict) else rsp
+                if isinstance(backend_response, dict):
+                    backend_response = translate_native_example_for_query(
+                        backend_response,
+                        session_id=self.session_id,
+                        tool_name="xverif_cov_query",
+                    )
                 error_obj = backend_response.get("error", rsp.get("error", {})) if isinstance(backend_response, dict) else rsp.get("error", {})
                 if output_format == "xout":
-                    structured = {
-                        "ok": False,
-                        "tool": "xcov",
-                        "xout": rsp.get("xout", ""),
-                        "error": error_obj,
-                    }
                     if retain_transport_envelope:
                         out = dict(rsp)
                         out["error"] = error_obj
                         out["json"] = backend_response
                         return out
-                    return structured
+                    return backend_response
                 if output_format == "json":
                     return backend_response
                 if output_format == "envelope":

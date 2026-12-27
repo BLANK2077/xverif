@@ -2,18 +2,9 @@
   "api_version": "xdebug.v1",
   "ok": true,
   "action": "trace.x_origin",
-  "tool": {
-    "name": "xdebug",
-    "version": "1.0.2"
-  },
   "session": {
     "session_id": "xprop_debug",
-    "mode": "combined",
-    "daidir": "simv.daidir",
-    "fsdb": "waves.fsdb",
-    "socket_path": "session-endpoints/xprop_debug.sock",
-    "transport": "uds",
-    "server_host": "localhost"
+    "mode": "combined"
   },
   "summary": {
     "signal": "trace_x_xprop_tb.multi_rhs_out",
@@ -84,7 +75,9 @@
             "relation": "root",
             "file": "trace_x_xprop_tb.sv",
             "line": 87,
-            "signal_path": ["trace_x_xprop_tb.multi_rhs_out"]
+            "signal_path": [
+              "trace_x_xprop_tb.multi_rhs_out"
+            ]
           },
           {
             "index": 1,
@@ -104,7 +97,9 @@
             "relation": "rhs",
             "file": "trace_x_xprop_tb.sv",
             "line": 116,
-            "signal_path": ["trace_x_xprop_tb.multi_rhs_a"]
+            "signal_path": [
+              "trace_x_xprop_tb.multi_rhs_a"
+            ]
           }
         ],
         "origin": {
@@ -154,7 +149,9 @@
             "relation": "root",
             "file": "trace_x_xprop_tb.sv",
             "line": 87,
-            "signal_path": ["trace_x_xprop_tb.multi_rhs_out"]
+            "signal_path": [
+              "trace_x_xprop_tb.multi_rhs_out"
+            ]
           },
           {
             "index": 1,
@@ -174,7 +171,9 @@
             "relation": "rhs",
             "file": "trace_x_xprop_tb.sv",
             "line": 117,
-            "signal_path": ["trace_x_xprop_tb.multi_rhs_b"]
+            "signal_path": [
+              "trace_x_xprop_tb.multi_rhs_b"
+            ]
           }
         ],
         "origin": {
@@ -189,6 +188,5 @@
       }
     ],
     "limitations": []
-  },
-  "error": null
+  }
 }

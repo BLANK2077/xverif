@@ -11,11 +11,6 @@
     "api_version": "xdebug.v1",
     "ok": true,
     "action": "schema",
-    "tool": {
-      "name": "xdebug",
-      "version": "1.0.2"
-    },
-    "session": null,
     "summary": {
       "action": "signal.statistics",
       "kind": "request"
@@ -34,8 +29,7 @@
           "args"
         ]
       }
-    },
-    "error": null
+    }
   },
   "stderr": ""
 }

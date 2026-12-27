@@ -2,16 +2,6 @@
   "api_version": "xdebug.v1",
   "ok": false,
   "action": "value.at",
-  "tool": {
-    "name": "xdebug",
-    "version": "1.0.2"
-  },
-  "session": null,
-  "summary": {
-    "status": "error",
-    "error_code": "RESOURCE_REQUIRED"
-  },
-  "data": null,
   "error": {
     "code": "RESOURCE_REQUIRED",
     "message": "waveform action requires target.fsdb or a waveform session",

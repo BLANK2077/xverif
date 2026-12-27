@@ -2,11 +2,6 @@
   "api_version": "xdebug.v1",
   "ok": true,
   "action": "trace.load",
-  "tool": {
-    "name": "xdebug",
-    "version": "1.0.2"
-  },
-  "session": null,
   "summary": {
     "signal": "top.u.ready",
     "mode": "load",
@@ -23,13 +18,41 @@
         "file": "rtl/consumer.sv",
         "line": 57,
         "source_context": [
-          {"line": 54, "text": "always_ff @(posedge clk) begin", "active": false},
-          {"line": 55, "text": "  if (rst) begin", "active": false},
-          {"line": 56, "text": "    hold <= 1'b0;", "active": false},
-          {"line": 57, "text": "  end else if (ready) begin", "active": true},
-          {"line": 58, "text": "    hold <= data_i;", "active": false},
-          {"line": 59, "text": "  end", "active": false},
-          {"line": 60, "text": "end", "active": false}
+          {
+            "line": 54,
+            "text": "always_ff @(posedge clk) begin",
+            "active": false
+          },
+          {
+            "line": 55,
+            "text": "  if (rst) begin",
+            "active": false
+          },
+          {
+            "line": 56,
+            "text": "    hold <= 1'b0;",
+            "active": false
+          },
+          {
+            "line": 57,
+            "text": "  end else if (ready) begin",
+            "active": true
+          },
+          {
+            "line": 58,
+            "text": "    hold <= data_i;",
+            "active": false
+          },
+          {
+            "line": 59,
+            "text": "  end",
+            "active": false
+          },
+          {
+            "line": 60,
+            "text": "end",
+            "active": false
+          }
         ],
         "signal_path": [
           "top.u.ready",
@@ -37,6 +60,5 @@
         ]
       }
     ]
-  },
-  "error": null
+  }
 }

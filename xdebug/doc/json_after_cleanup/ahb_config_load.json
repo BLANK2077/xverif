@@ -31,17 +31,9 @@
     "api_version": "xdebug.v1",
     "ok": true,
     "action": "ahb.config.load",
-    "tool": {
-      "name": "xdebug",
-      "version": "1.0.2"
-    },
     "session": {
       "session_id": "case_a",
-      "mode": "waveform",
-      "fsdb": "waves.fsdb",
-      "socket_path": "session-endpoints/case_a.sock",
-      "transport": "uds",
-      "server_host": "localhost"
+      "mode": "waveform"
     },
     "summary": {
       "name": "if0",
@@ -96,8 +88,7 @@
           "purpose": "实验性 AHB 窗口分析。"
         }
       ]
-    },
-    "error": null
+    }
   },
   "stderr": ""
 }

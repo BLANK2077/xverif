@@ -191,7 +191,7 @@ def test_cov_fake_lsf_outer_and_inner_urg_full_chain(
     assert doctor["ok"] is True, doctor
     status = doctor["backend_response"]
     assert status["ok"] is True, status
-    assert status["data"]["session"]["npi_initialized"] is False
+    assert "npi_initialized" not in status["data"]["session"]
     cached = status["data"]["cached_indexes"]
     assert cached["state"] == "ready"
     assert cached["hit"] is False
@@ -229,7 +229,7 @@ def test_cov_fake_lsf_outer_and_inner_urg_full_chain(
     assert warm_doctor["ok"] is True, warm_doctor
     warm_status = warm_doctor["backend_response"]
     assert warm_status["ok"] is True, warm_status
-    assert warm_status["data"]["session"]["npi_initialized"] is False
+    assert "npi_initialized" not in warm_status["data"]["session"]
     warm_cached = warm_status["data"]["cached_indexes"]
     assert warm_cached["state"] == "ready"
     assert warm_cached["hit"] is True

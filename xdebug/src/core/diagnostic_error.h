@@ -255,6 +255,7 @@ inline DiagnosticJson normalize_diagnostic_error(DiagnosticJson error,
     if (!error.contains("message")) error["message"] = "action failed";
     if (!error.contains("error_layer")) error["error_layer"] = default_layer;
     if (!error.contains("recoverable")) error["recoverable"] = true;
+    error.erase("example_note");
     return redact_sensitive_diagnostic(error);
 }
 

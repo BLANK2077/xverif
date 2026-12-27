@@ -2,17 +2,9 @@
   "api_version": "xdebug.v1",
   "ok": true,
   "action": "stream.config.load",
-  "tool": {
-    "name": "xdebug",
-    "version": "1.0.2"
-  },
   "session": {
     "session_id": "wave0",
-    "mode": "waveform",
-    "fsdb": "waves.fsdb",
-    "socket_path": "session-endpoints/wave0.sock",
-    "transport": "uds",
-    "server_host": "localhost"
+    "mode": "waveform"
   },
   "summary": {
     "loaded": 1,
@@ -126,6 +118,5 @@
         "purpose": "从显式 full 或 range 基础分析缓存范围导出 stream 查询结果。"
       }
     ]
-  },
-  "error": null
+  }
 }

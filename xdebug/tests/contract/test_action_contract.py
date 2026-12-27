@@ -323,9 +323,9 @@ def test_all_response_schemas_are_strict_and_synced(xdebug_root: Path) -> None:
         assert schema.get("additionalProperties") is False, spec["name"]
         assert len(schema.get("oneOf", [])) == 2, spec["name"]
         assert {
-            "api_version", "ok", "action", "tool", "session",
-            "summary", "data", "error",
+            "api_version", "ok", "action",
         }.issubset(schema.get("required", [])), spec["name"]
+        assert "tool" not in schema.get("properties", {}), spec["name"]
         validator = jsonschema.Draft202012Validator(schema)
         response_examples = [
             _load_json(xdebug_root / relative)
@@ -350,13 +350,6 @@ def test_all_response_schemas_are_strict_and_synced(xdebug_root: Path) -> None:
                 "api_version": "xdebug.v1",
                 "ok": False,
                 "action": spec["name"],
-                "tool": success_example["tool"],
-                "session": None,
-                "summary": {
-                    "status": "error",
-                    "error_code": "CONTRACT_TEST_ERROR",
-                },
-                "data": None,
                 "error": {
                     "code": "CONTRACT_TEST_ERROR",
                     "message": "canonical strict error branch",
@@ -371,13 +364,6 @@ def test_all_response_schemas_are_strict_and_synced(xdebug_root: Path) -> None:
                     "api_version": "xdebug.v1",
                     "ok": False,
                     "action": spec["name"],
-                    "tool": success_example["tool"],
-                    "session": None,
-                    "summary": {
-                        "status": "error",
-                        "error_code": "CONTRACT_TEST_ERROR",
-                    },
-                    "data": None,
                     "error": {
                         "code": "CONTRACT_TEST_ERROR",
                         "message": "canonical strict error branch",
@@ -969,11 +955,10 @@ def test_schema_error_has_canonical_shape_and_all_validation_issues(
     )
     assert not result.ok
     response = result.response
-    assert response["summary"] == {
-        "status": "error",
-        "error_code": "INVALID_REQUEST",
-    }
-    assert response.get("data") is None
+    assert "summary" not in response
+    assert "data" not in response
+    assert "tool" not in response
+    assert "session" not in response
     error = response["error"]
     assert error["error_layer"] == "schema"
     assert len(error["validation_issues"]) >= 1
@@ -1224,7 +1209,7 @@ def test_stream_handler_errors_include_current_entry_examples(
             if code == "CONFIG_NOT_FOUND":
                 assert error["missing_resource"] == "stream config"
             assert "next_actions" in error
-            assert "example_note" in error
+            assert "example_note" not in error
             assert error["correct_example"]["action"] == example_action
     finally:
         cli_runner.run(
@@ -1327,7 +1312,7 @@ def test_list_handler_errors_include_current_entry_examples(
             assert error["error_layer"] == "handler"
             assert error["invalid_arg"] == invalid_arg
             assert "expected" in error
-            assert "example_note" in error
+            assert "example_note" not in error
             assert error["correct_example"]["action"] == example_action
 
         missing_signal = cli_runner.run(
@@ -1480,8 +1465,7 @@ def test_event_handler_errors_include_current_entry_examples(
             assert error["error_layer"] == error_layer
             assert error["invalid_arg"] == invalid_arg
             assert "expected" in error
-            if error_layer == "handler":
-                assert "example_note" in error
+            assert "example_note" not in error
             assert error["correct_example"]["action"] == example_action
     finally:
         cli_runner.run(
@@ -1751,9 +1735,7 @@ def test_nwave_rc_schema_errors_are_explicit(
         assert rc_error["error_layer"] == "schema"
         assert rc_error["invalid_arg"].startswith("args.output")
         assert "correct_example" in rc_error
-        assert rc_error["schema_path"].endswith(
-            "nwave.rc.generate.request.schema.json"
-        )
+        assert "schema_path" not in rc_error
     finally:
         cli_runner.run(
             {
@@ -2403,8 +2385,6 @@ def test_ai_usability_high_risk_request_shapes_are_strict(
         "api_version": "xdebug.v1",
         "ok": True,
         "action": "apb.config.load",
-        "tool": {"name": "xdebug", "version": "test"},
-        "session": None,
         "summary": {"name": "apb0", "status": "loaded"},
         "data": {
             "config": {
@@ -2431,7 +2411,6 @@ def test_ai_usability_high_risk_request_shapes_are_strict(
                 {"action": "apb.transfer_window", "purpose": "实验性 APB 窗口分析。"},
             ],
         },
-        "error": None,
     })
 
     axi_load = jsonschema.Draft202012Validator(schema_for("axi.config.load"))

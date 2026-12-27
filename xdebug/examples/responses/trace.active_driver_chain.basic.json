@@ -2,11 +2,6 @@
   "api_version": "xdebug.v1",
   "ok": true,
   "action": "trace.active_driver_chain",
-  "tool": {
-    "name": "xdebug",
-    "version": "1.0.2"
-  },
-  "session": null,
   "summary": {
     "signal": "top.u.out",
     "time": "26ns",
@@ -17,7 +12,9 @@
     "response_truncated": false,
     "total_count": 2,
     "returned_count": 2,
-    "truncation_scopes": ["analysis_trace"]
+    "truncation_scopes": [
+      "analysis_trace"
+    ]
   },
   "data": {
     "hops": [
@@ -32,11 +29,31 @@
         "file": "rtl/top.sv",
         "line": 88,
         "source_context": [
-          {"line": 85, "text": "logic mid;", "active": false},
-          {"line": 86, "text": "", "active": false},
-          {"line": 87, "text": "always_comb begin", "active": false},
-          {"line": 88, "text": "  out = mid;", "active": true},
-          {"line": 89, "text": "end", "active": false}
+          {
+            "line": 85,
+            "text": "logic mid;",
+            "active": false
+          },
+          {
+            "line": 86,
+            "text": "",
+            "active": false
+          },
+          {
+            "line": 87,
+            "text": "always_comb begin",
+            "active": false
+          },
+          {
+            "line": 88,
+            "text": "  out = mid;",
+            "active": true
+          },
+          {
+            "line": 89,
+            "text": "end",
+            "active": false
+          }
         ],
         "signal_path": [
           "top.u.mid",
@@ -54,11 +71,31 @@
         "file": "rtl/top.sv",
         "line": 73,
         "source_context": [
-          {"line": 70, "text": "assign src = in;", "active": false},
-          {"line": 71, "text": "", "active": false},
-          {"line": 72, "text": "always_ff @(posedge clk) begin", "active": false},
-          {"line": 73, "text": "  mid <= src;", "active": true},
-          {"line": 74, "text": "end", "active": false}
+          {
+            "line": 70,
+            "text": "assign src = in;",
+            "active": false
+          },
+          {
+            "line": 71,
+            "text": "",
+            "active": false
+          },
+          {
+            "line": 72,
+            "text": "always_ff @(posedge clk) begin",
+            "active": false
+          },
+          {
+            "line": 73,
+            "text": "  mid <= src;",
+            "active": true
+          },
+          {
+            "line": 74,
+            "text": "end",
+            "active": false
+          }
         ],
         "signal_path": [
           "top.u.src",
@@ -80,16 +117,25 @@
         "action": "trace.active_driver_chain",
         "reason": "continue_from_depth_frontier",
         "chain_id": "c0",
-        "args": {"signal": "top.u.src", "time": "20ns"},
-        "limits": {"max_depth": 1}
+        "args": {
+          "signal": "top.u.src",
+          "time": "20ns"
+        },
+        "limits": {
+          "max_depth": 1
+        }
       },
       {
         "action": "trace.active_driver_chain",
         "reason": "rerun_from_root_with_higher_depth",
-        "args": {"signal": "top.u.out", "time": "26ns"},
-        "limits": {"max_depth": 2}
+        "args": {
+          "signal": "top.u.out",
+          "time": "26ns"
+        },
+        "limits": {
+          "max_depth": 2
+        }
       }
     ]
-  },
-  "error": null
+  }
 }

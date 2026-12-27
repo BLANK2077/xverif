@@ -79,32 +79,11 @@ std::string direct_session_mode(const xdebug_engine::SessionInfo& s) {
     return "";
 }
 
-Json direct_session_to_json(const xdebug_engine::SessionInfo& s) {
-    Json item = {
+Json direct_session_ref_json(const xdebug_engine::SessionInfo& s) {
+    return {
         {"session_id", s.session_id},
         {"mode", direct_session_mode(s)},
-        {"transport", s.transport},
     };
-    if (!s.dbdir_path.empty()) item["daidir"] = s.dbdir_path;
-    if (!s.fsdb_file.empty()) item["fsdb"] = s.fsdb_file;
-    if (s.server_pid > 0) item["server_pid"] = s.server_pid;
-    if (!s.socket_path.empty()) item["socket_path"] = s.socket_path;
-    if (!s.file_dir.empty()) item["file_dir"] = s.file_dir;
-    if (!s.host.empty()) item["host"] = s.host;
-    if (!s.bind_host.empty()) item["bind_host"] = s.bind_host;
-    if (s.port > 0) item["port"] = s.port;
-    if (!s.server_host.empty()) item["server_host"] = s.server_host;
-    if (s.created_at > 0) item["created_at"] = static_cast<long long>(s.created_at);
-    if (s.last_active > 0) item["last_active"] = static_cast<long long>(s.last_active);
-    if (s.dbdir_mtime_ns) item["daidir_mtime_ns"] = s.dbdir_mtime_ns;
-    if (s.dbdir_size) item["daidir_size"] = s.dbdir_size;
-    if (s.dbdir_dev) item["daidir_dev"] = s.dbdir_dev;
-    if (s.dbdir_inode) item["daidir_inode"] = s.dbdir_inode;
-    if (s.fsdb_mtime_ns) item["fsdb_mtime_ns"] = s.fsdb_mtime_ns;
-    if (s.fsdb_size) item["fsdb_size"] = s.fsdb_size;
-    if (s.fsdb_dev) item["fsdb_dev"] = s.fsdb_dev;
-    if (s.fsdb_inode) item["fsdb_inode"] = s.fsdb_inode;
-    return item;
 }
 
 Json direct_scalar_summary(const Json& data) {
@@ -153,14 +132,13 @@ bool invoke_direct_session_rpc(const Json& internal_request,
             request_id =
                 internal_request["observability"]["request_id"].get<std::string>();
         }
-        out["request_id"] = request_id;
+        if (!request_id.empty()) out["request_id"] = request_id;
         out["ok"] = ok;
         out["action"] = action;
-        out["tool"] = xdebug::tool_metadata();
-        out["session"] = nullptr;
-        out["summary"] = Json::object();
-        out["data"] = Json::object();
-        out["error"] = nullptr;
+        if (ok) {
+            out["summary"] = Json::object();
+            out["data"] = Json::object();
+        }
         return out;
     };
 
@@ -214,11 +192,6 @@ bool invoke_direct_session_rpc(const Json& internal_request,
             err_obj = xdebug_core::normalize_diagnostic_error(evidence, "transport");
         }
         Json raw = make_internal_resp(false);
-        raw["summary"] = {
-            {"status", "error"},
-            {"error_code", err_obj.value("code", std::string("ACTION_FAILED"))},
-        };
-        raw["data"] = nullptr;
         raw["error"] = err_obj;
         response = normalize_engine_response(std::move(raw));
         return true;
@@ -226,7 +199,7 @@ bool invoke_direct_session_rpc(const Json& internal_request,
 
     Json ordered_data = xdebug_core::plain_to_ordered_json(data);
     Json raw = make_internal_resp(true);
-    if (have_session_info) raw["session"] = direct_session_to_json(session_info);
+    if (have_session_info) raw["session"] = direct_session_ref_json(session_info);
     if (ordered_data.is_object() && ordered_data.contains("__xout") &&
         ordered_data["__xout"].is_string()) {
         raw["__xout"] = ordered_data["__xout"];

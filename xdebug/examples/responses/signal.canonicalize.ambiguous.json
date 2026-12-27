@@ -2,16 +2,6 @@
   "api_version": "xdebug.v1",
   "ok": false,
   "action": "signal.canonicalize",
-  "tool": {
-    "name": "xdebug",
-    "version": "1.0.2"
-  },
-  "session": null,
-  "summary": {
-    "status": "error",
-    "error_code": "AMBIGUOUS_SIGNAL"
-  },
-  "data": null,
   "error": {
     "code": "AMBIGUOUS_SIGNAL",
     "message": "args.signal resolves to multiple design objects; provide one exact path",

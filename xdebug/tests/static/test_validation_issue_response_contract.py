@@ -59,13 +59,6 @@ def _error_response(
         "api_version": "xdebug.v1",
         "ok": False,
         "action": action,
-        "tool": {"name": "xdebug", "version": "test"},
-        "session": None,
-        "summary": {
-            "status": "error",
-            "error_code": "INVALID_REQUEST",
-        },
-        "data": None,
         "error": error,
     }
 

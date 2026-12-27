@@ -145,7 +145,9 @@ void render_generic(TextResponseBuilder& out, const Json& response) {
     const Json& data = (response.contains("data") && response["data"].is_object())
         ? response["data"] : kEmptyObj;
     const bool is_batch_results =
-        data.is_object() && data.contains("results") && data["results"].is_array();
+        data.is_object() && data.contains("results") && data["results"].is_array() &&
+        !data["results"].empty() && data["results"][0].is_object() &&
+        data["results"][0].contains("action");
     bool has_result_error = false;
     if (is_batch_results) {
         for (const auto& item : data["results"]) {

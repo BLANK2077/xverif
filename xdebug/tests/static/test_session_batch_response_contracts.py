@@ -371,13 +371,6 @@ def _action_response_schema(
             {"payload": {"$ref": "#/$defs/payload"}},
             ("payload",),
         ),
-        "errorSummary": _closed(
-            {
-                "status": {"const": "error"},
-                "error_code": {"type": "string"},
-            },
-            ("status", "error_code"),
-        ),
         "error": _closed(
             {
                 "code": {"type": "string"},
@@ -392,49 +385,33 @@ def _action_response_schema(
         "api_version": {"const": "xdebug.v1"},
         "ok": {"type": "boolean"},
         "action": {"const": action},
-        "tool": {"$ref": "#/$defs/tool"},
-        "session": {
-            "anyOf": [
-                {"type": "null"},
-                {"$ref": "#/$defs/session"},
-            ]
-        },
-        "summary": {
-            "oneOf": [
-                {"$ref": "#/$defs/successSummary"},
-                {"$ref": "#/$defs/errorSummary"},
-            ]
-        },
-        "data": {
-            "oneOf": [
-                {"$ref": "#/$defs/successData"},
-                {"type": "null"},
-            ]
-        },
-        "error": {
-            "oneOf": [
-                {"type": "null"},
-                {"$ref": "#/$defs/error"},
-            ]
-        },
+        "session": {"$ref": "#/$defs/session"},
+        "summary": {"$ref": "#/$defs/successSummary"},
+        "data": {"$ref": "#/$defs/successData"},
+        "error": {"$ref": "#/$defs/error"},
     }
     success = {
         "properties": {
             "ok": {"const": True},
             "summary": {"$ref": "#/$defs/successSummary"},
             "data": {"$ref": "#/$defs/successData"},
-            "error": {"type": "null"},
         },
         "required": ["ok", "summary", "data"],
+        "not": {"required": ["error"]},
     }
     error = {
         "properties": {
             "ok": {"const": False},
-            "summary": {"$ref": "#/$defs/errorSummary"},
-            "data": {"type": "null"},
             "error": {"$ref": "#/$defs/error"},
         },
-        "required": ["ok", "summary", "data", "error"],
+        "required": ["ok", "error"],
+        "not": {
+            "anyOf": [
+                {"required": ["summary"]},
+                {"required": ["data"]},
+                {"required": ["session"]},
+            ]
+        },
     }
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -446,8 +423,6 @@ def _action_response_schema(
             "api_version",
             "ok",
             "action",
-            "summary",
-            "data",
         ],
         "oneOf": [success, error],
         "additionalProperties": False,
@@ -462,11 +437,9 @@ def _action_success(
         "api_version": "xdebug.v1",
         "ok": True,
         "action": action,
-        "tool": _tool(),
         "session": _session(),
         "summary": {"status": "ok"},
         "data": {"payload": payload},
-        "error": None,
     }
 
 
@@ -475,13 +448,6 @@ def _action_error(action: str) -> dict[str, Any]:
         "api_version": "xdebug.v1",
         "ok": False,
         "action": action,
-        "tool": _tool(),
-        "session": None,
-        "summary": {
-            "status": "error",
-            "error_code": "INVALID_REQUEST",
-        },
-        "data": None,
         "error": _error("INVALID_REQUEST", layer="schema"),
     }
 
@@ -491,13 +457,6 @@ def _unknown_action_error(action: str = "unknown.action") -> dict[str, Any]:
         "api_version": "xdebug.v1",
         "ok": False,
         "action": action,
-        "tool": _tool(),
-        "session": None,
-        "summary": {
-            "status": "error",
-            "error_code": "UNKNOWN_ACTION",
-        },
-        "data": None,
         "error": _error("UNKNOWN_ACTION", layer="handler"),
     }
 
@@ -519,11 +478,8 @@ def _batch_success(results: list[dict[str, Any]]) -> dict[str, Any]:
         "api_version": "xdebug.v1",
         "ok": True,
         "action": "batch",
-        "tool": _tool(),
-        "session": None,
         "summary": _batch_summary(len(results), failed),
         "data": {"results": results},
-        "error": None,
     }
 
 
@@ -572,16 +528,8 @@ def _batch_root_schema(
         "api_version": {"const": "xdebug.v1"},
         "ok": {"type": "boolean"},
         "action": {"const": "batch"},
-        "tool": {"$ref": "#/$defs/tool"},
-        "session": {
-            "oneOf": [
-                {"type": "null"},
-                {"$ref": "#/$defs/session"},
-            ]
-        },
         "summary": summary,
         "data": data,
-        "error": {"type": "null"},
     }
     schema = _closed(
         properties,
@@ -707,9 +655,10 @@ def test_batch_nested_mutation_matrix_rejects_unknown_fields() -> None:
     unknown_error_summary = _batch_success(
         [_unknown_action_error()]
     )
-    unknown_error_summary["data"]["results"][0]["summary"][
-        "unknown"
-    ] = True
+    unknown_error_summary["data"]["results"][0]["summary"] = {
+        "status": "error",
+        "error_code": "UNKNOWN_ACTION",
+    }
     mutations.append(unknown_error_summary)
 
     unknown_error_session = _batch_success(

@@ -2,19 +2,14 @@
   "api_version": "xdebug.v1",
   "ok": true,
   "action": "axi.config.load",
-  "tool": {
-    "name": "xdebug",
-    "version": "1.0.2"
-  },
   "session": {
     "session_id": "case_a",
-    "mode": "waveform",
-    "fsdb": "waves.fsdb",
-    "socket_path": "session-endpoints/case_a.sock",
-    "transport": "uds",
-    "server_host": "localhost"
+    "mode": "waveform"
   },
-  "summary": {"name": "if0", "status": "loaded"},
+  "summary": {
+    "name": "if0",
+    "status": "loaded"
+  },
   "data": {
     "config": {
       "name": "if0",
@@ -70,7 +65,11 @@
     },
     "validation": {
       "status": "ok",
-      "clock": {"status": "ok", "edge": "posedge", "first_edge": 5000},
+      "clock": {
+        "status": "ok",
+        "edge": "posedge",
+        "first_edge": 5000
+      },
       "signals": [
         {
           "field": "clock",
@@ -333,6 +332,5 @@
         "purpose": "实验性 AXI 请求响应配对。"
       }
     ]
-  },
-  "error": null
+  }
 }

@@ -15,18 +15,9 @@
     "request_id": "scope-roots-basic",
     "ok": true,
     "action": "scope.roots",
-    "tool": {
-      "name": "xdebug",
-      "version": "1.0.2"
-    },
     "session": {
       "session_id": "example",
-      "mode": "combined",
-      "daidir": "simv.daidir",
-      "fsdb": "waves.fsdb",
-      "socket_path": "session-endpoints/example.sock",
-      "transport": "uds",
-      "server_host": "localhost"
+      "mode": "combined"
     },
     "summary": {
       "source": "auto",
@@ -95,8 +86,7 @@
           "traceable": true
         }
       ]
-    },
-    "error": null
+    }
   },
   "stderr": ""
 }

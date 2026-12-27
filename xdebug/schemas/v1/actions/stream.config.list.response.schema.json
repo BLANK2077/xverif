@@ -65,22 +65,6 @@
         }
       ]
     },
-    "errorSummary": {
-      "type": "object",
-      "properties": {
-        "status": {
-          "const": "error"
-        },
-        "error_code": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "error_code",
-        "status"
-      ]
-    },
     "validationIssue": {
       "type": "object",
       "properties": {
@@ -203,9 +187,6 @@
             "type": "string",
             "minLength": 1
           }
-        },
-        "example_note": {
-          "type": "string"
         },
         "correct_example": {
           "$ref": "#/$defs/jsonValue"
@@ -617,32 +598,7 @@
         }
       ]
     },
-    "tool": {
-      "type": "object",
-      "properties": {
-        "name": {
-          "type": "string"
-        },
-        "version": {
-          "type": "string"
-        },
-        "build_id": {
-          "type": "string"
-        },
-        "git_revision": {
-          "type": "string"
-        },
-        "schema_revision": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "name",
-        "version"
-      ]
-    },
-    "sessionRecord": {
+    "sessionRef": {
       "type": "object",
       "properties": {
         "session_id": {
@@ -655,299 +611,12 @@
             "waveform",
             "combined"
           ]
-        },
-        "daidir": {
-          "type": "string",
-          "minLength": 1
-        },
-        "fsdb": {
-          "type": "string",
-          "minLength": 1
-        },
-        "socket_path": {
-          "type": "string",
-          "minLength": 1
-        },
-        "transport": {
-          "enum": [
-            "uds",
-            "tcp",
-            "file"
-          ]
-        },
-        "file_dir": {
-          "type": "string",
-          "minLength": 1
-        },
-        "host": {
-          "type": "string",
-          "minLength": 1
-        },
-        "bind_host": {
-          "type": "string",
-          "minLength": 1
-        },
-        "server_host": {
-          "type": "string",
-          "minLength": 1
-        },
-        "port": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 65535
-        },
-        "server_pid": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "created_at": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "last_active": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "daidir_mtime_ns": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "daidir_size": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "daidir_dev": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "daidir_inode": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "fsdb_mtime_ns": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "fsdb_size": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "fsdb_dev": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "fsdb_inode": {
-          "type": "integer",
-          "minimum": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "session_id",
         "mode",
-        "transport"
-      ],
-      "allOf": [
-        {
-          "oneOf": [
-            {
-              "properties": {
-                "mode": {
-                  "const": "design"
-                }
-              },
-              "required": [
-                "mode",
-                "daidir"
-              ],
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "fsdb"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "fsdb_mtime_ns"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "fsdb_size"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "fsdb_dev"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "fsdb_inode"
-                    ]
-                  }
-                ]
-              }
-            },
-            {
-              "properties": {
-                "mode": {
-                  "const": "waveform"
-                }
-              },
-              "required": [
-                "mode",
-                "fsdb"
-              ],
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "daidir"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "daidir_mtime_ns"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "daidir_size"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "daidir_dev"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "daidir_inode"
-                    ]
-                  }
-                ]
-              }
-            },
-            {
-              "properties": {
-                "mode": {
-                  "const": "combined"
-                }
-              },
-              "required": [
-                "mode",
-                "daidir",
-                "fsdb"
-              ]
-            }
-          ]
-        },
-        {
-          "oneOf": [
-            {
-              "properties": {
-                "transport": {
-                  "const": "uds"
-                }
-              },
-              "required": [
-                "transport",
-                "socket_path",
-                "server_host"
-              ],
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "file_dir"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "host"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "bind_host"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "port"
-                    ]
-                  }
-                ]
-              }
-            },
-            {
-              "properties": {
-                "transport": {
-                  "const": "tcp"
-                }
-              },
-              "required": [
-                "transport",
-                "host",
-                "bind_host",
-                "port",
-                "server_host"
-              ],
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "socket_path"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "file_dir"
-                    ]
-                  }
-                ]
-              }
-            },
-            {
-              "properties": {
-                "transport": {
-                  "const": "file"
-                }
-              },
-              "required": [
-                "transport",
-                "file_dir",
-                "server_host"
-              ],
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "socket_path"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "host"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "bind_host"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "port"
-                    ]
-                  }
-                ]
-              }
-            }
-          ]
-        }
+        "session_id"
       ]
     },
     "suggestedNextAction": {
@@ -1494,18 +1163,8 @@
     "action": {
       "const": "stream.config.list"
     },
-    "tool": {
-      "$ref": "#/$defs/tool"
-    },
     "session": {
-      "anyOf": [
-        {
-          "type": "null"
-        },
-        {
-          "$ref": "#/$defs/sessionRecord"
-        }
-      ]
+      "$ref": "#/$defs/sessionRef"
     },
     "schema_version": {
       "type": "string"
@@ -1517,24 +1176,10 @@
       }
     },
     "summary": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/successSummary"
-        },
-        {
-          "$ref": "#/$defs/errorSummary"
-        }
-      ]
+      "$ref": "#/$defs/successSummary"
     },
     "data": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/successData"
-        },
-        {
-          "type": "null"
-        }
-      ]
+      "$ref": "#/$defs/successData"
     },
     "findings": {
       "type": "array",
@@ -1549,46 +1194,33 @@
       }
     },
     "error": {
-      "anyOf": [
-        {
-          "type": "null"
-        },
-        {
-          "$ref": "#/$defs/error"
-        }
-      ]
+      "$ref": "#/$defs/error"
     }
   },
   "required": [
     "api_version",
     "ok",
-    "action",
-    "tool",
-    "session",
-    "summary",
-    "data",
-    "error"
+    "action"
   ],
   "oneOf": [
     {
       "properties": {
         "ok": {
           "const": true
-        },
-        "error": {
-          "type": "null"
         }
       },
       "required": [
         "api_version",
         "ok",
         "action",
-        "tool",
-        "session",
         "summary",
-        "data",
-        "error"
+        "data"
       ],
+      "not": {
+        "required": [
+          "error"
+        ]
+      },
       "oneOf": [
         {
           "properties": {
@@ -1639,15 +1271,6 @@
         "ok": {
           "const": false
         },
-        "session": {
-          "type": "null"
-        },
-        "summary": {
-          "$ref": "#/$defs/errorSummary"
-        },
-        "data": {
-          "type": "null"
-        },
         "error": {
           "$ref": "#/$defs/error"
         }
@@ -1656,12 +1279,27 @@
         "api_version",
         "ok",
         "action",
-        "tool",
-        "session",
-        "summary",
-        "data",
         "error"
-      ]
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "summary"
+            ]
+          },
+          {
+            "required": [
+              "data"
+            ]
+          },
+          {
+            "required": [
+              "session"
+            ]
+          }
+        ]
+      }
     }
   ],
   "additionalProperties": false

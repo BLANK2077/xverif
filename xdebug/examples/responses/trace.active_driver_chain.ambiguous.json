@@ -2,11 +2,6 @@
   "api_version": "xdebug.v1",
   "ok": true,
   "action": "trace.active_driver_chain",
-  "tool": {
-    "name": "xdebug",
-    "version": "1.0.2"
-  },
-  "session": null,
   "summary": {
     "signal": "top.u.result",
     "time": "50ns",
@@ -32,9 +27,15 @@
         "file": "rtl/top.sv",
         "line": 88,
         "source_context": [
-          {"line": 88, "text": "assign result = lhs ^ rhs;", "active": true}
+          {
+            "line": 88,
+            "text": "assign result = lhs ^ rhs;",
+            "active": true
+          }
         ],
-        "signal_path": ["top.u.result"]
+        "signal_path": [
+          "top.u.result"
+        ]
       }
     ],
     "ambiguity_evidence": {
@@ -60,20 +61,39 @@
           "rhs_samples": [
             {
               "signal": "top.u.lhs",
-              "before": {"status": "ok", "value": "0000", "known": true, "value_time": "35ns"},
-              "after": {"status": "ok", "value": "0001", "known": true, "value_time": "45ns"},
+              "before": {
+                "status": "ok",
+                "value": "0000",
+                "known": true,
+                "value_time": "35ns"
+              },
+              "after": {
+                "status": "ok",
+                "value": "0001",
+                "known": true,
+                "value_time": "45ns"
+              },
               "changed": true
             },
             {
               "signal": "top.u.rhs",
-              "before": {"status": "ok", "value": "0010", "known": true, "value_time": "35ns"},
-              "after": {"status": "ok", "value": "0011", "known": true, "value_time": "45ns"},
+              "before": {
+                "status": "ok",
+                "value": "0010",
+                "known": true,
+                "value_time": "35ns"
+              },
+              "after": {
+                "status": "ok",
+                "value": "0011",
+                "known": true,
+                "value_time": "45ns"
+              },
               "changed": true
             }
           ]
         }
       ]
     }
-  },
-  "error": null
+  }
 }

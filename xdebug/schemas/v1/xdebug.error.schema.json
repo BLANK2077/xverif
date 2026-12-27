@@ -37,22 +37,6 @@
       "x-dynamic-map": true,
       "description": "显式动态键 JSON 对象；每个 value 仍受 jsonValue 递归合同约束。"
     },
-    "errorSummary": {
-      "type": "object",
-      "properties": {
-        "status": {
-          "const": "error"
-        },
-        "error_code": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "error_code",
-        "status"
-      ]
-    },
     "validationIssue": {
       "type": "object",
       "properties": {
@@ -175,9 +159,6 @@
             "type": "string",
             "minLength": 1
           }
-        },
-        "example_note": {
-          "type": "string"
         },
         "correct_example": {
           "$ref": "#/$defs/jsonValue"
@@ -589,31 +570,6 @@
         }
       ]
     },
-    "tool": {
-      "type": "object",
-      "properties": {
-        "name": {
-          "type": "string"
-        },
-        "version": {
-          "type": "string"
-        },
-        "build_id": {
-          "type": "string"
-        },
-        "git_revision": {
-          "type": "string"
-        },
-        "schema_revision": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "name",
-        "version"
-      ]
-    },
     "warning": {
       "anyOf": [
         {
@@ -667,20 +623,8 @@
     "action": {
       "type": "string"
     },
-    "tool": {
-      "$ref": "#/$defs/tool"
-    },
-    "session": {
-      "type": "null"
-    },
     "schema_version": {
       "const": "xdebug.error.v1"
-    },
-    "summary": {
-      "$ref": "#/$defs/errorSummary"
-    },
-    "data": {
-      "type": "null"
     },
     "warnings": {
       "type": "array",
@@ -696,10 +640,6 @@
     "api_version",
     "ok",
     "action",
-    "tool",
-    "session",
-    "summary",
-    "data",
     "error"
   ],
   "additionalProperties": false

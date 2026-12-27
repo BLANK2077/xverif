@@ -13,17 +13,9 @@
     "api_version": "xdebug.v1",
     "ok": true,
     "action": "stream.describe",
-    "tool": {
-      "name": "xdebug",
-      "version": "1.0.2"
-    },
     "session": {
       "session_id": "wave0",
-      "mode": "waveform",
-      "fsdb": "waves.fsdb",
-      "socket_path": "session-endpoints/wave0.sock",
-      "transport": "uds",
-      "server_host": "localhost"
+      "mode": "waveform"
     },
     "summary": {
       "stream": "req_stream",
@@ -146,8 +138,7 @@
         "transfer": "vld/rdy",
         "stall": "enabled"
       }
-    },
-    "error": null
+    }
   },
   "stderr": ""
 }

@@ -18,17 +18,9 @@
     "api_version": "xdebug.v1",
     "ok": true,
     "action": "signal.statistics",
-    "tool": {
-      "name": "xdebug",
-      "version": "1.0.2"
-    },
     "session": {
       "session_id": "case_a",
-      "mode": "waveform",
-      "fsdb": "waves.fsdb",
-      "socket_path": "session-endpoints/case_a.sock",
-      "transport": "uds",
-      "server_host": "localhost"
+      "mode": "waveform"
     },
     "summary": {
       "signal": "top.u.count",
@@ -119,8 +111,7 @@
         "sample_point_applied": false,
         "sample_point_ignored_for_negedge": false
       }
-    },
-    "error": null
+    }
   },
   "stderr": ""
 }

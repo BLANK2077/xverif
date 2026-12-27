@@ -88,6 +88,7 @@
       "items": {
         "type": "string"
       },
+      "minItems": 1,
       "type": "array"
     }
   },
@@ -97,8 +98,7 @@
     "request_id",
     "action",
     "summary",
-    "data",
-    "warnings"
+    "data"
   ],
   "type": "object",
   "x-error-schema": "internal/error.response.schema.json"

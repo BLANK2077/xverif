@@ -80,7 +80,7 @@ class XcovSession:
             top_scopes = [s["full_name"] for s in self.backend.top_scopes()]
         except Exception:
             top_scopes = []
-        return {
+        out: Json = {
             "session_id": self.session_id,
             "state": self.state,
             "vdb": self.vdb,
@@ -89,11 +89,11 @@ class XcovSession:
             "top_scopes": top_scopes,
             "worker": self.worker,
             "exclusion_policy": self.exclusion_policy,
-            "npi_initialized": bool(
-                getattr(self.backend, "npi_initialized", False)
-            ),
-            "observability": observability_status(self.session_id),
         }
+        obs = observability_status(self.session_id)
+        if not obs.get("ok", True):
+            out["observability"] = obs
+        return out
 
     def cache_status(self) -> Json:
         info = self.backend.cache_info

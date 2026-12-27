@@ -2,12 +2,10 @@
   "api_version": "xdebug.v1",
   "ok": true,
   "action": "session.close",
-  "tool": {
-    "name": "xdebug",
-    "version": "1.0.2"
+  "summary": {
+    "removed": true,
+    "retired_unreachable": true
   },
-  "session": null,
-  "summary": {"removed": true, "retired_unreachable": true},
   "data": {
     "removed_session": {
       "session_id": "case_a",
@@ -18,6 +16,5 @@
       "server_host": "compute-node-01",
       "transport": "file"
     }
-  },
-  "error": null
+  }
 }

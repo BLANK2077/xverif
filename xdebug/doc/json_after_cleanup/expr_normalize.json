@@ -10,11 +10,6 @@
     "api_version": "xdebug.v1",
     "ok": true,
     "action": "expr.normalize",
-    "tool": {
-      "name": "xdebug",
-      "version": "1.0.2"
-    },
-    "session": null,
     "summary": {
       "status": "parsed",
       "source": "deterministic_syntax_parser",
@@ -41,8 +36,7 @@
       },
       "parsed": true,
       "confidence_reason": "expression syntax was validated and parsed without design-resource semantics"
-    },
-    "error": null
+    }
   },
   "stderr": ""
 }

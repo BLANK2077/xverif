@@ -188,7 +188,8 @@ int stdio_loop(xcov::Dispatcher& dispatcher) {
                                        xcov::Error("INTERNAL_ERROR", exc.what()));
         }
         const bool ok = rsp.value("ok", false);
-        const bool wants_xout = (payload_format != "json");
+        const bool wants_xout = (ok && payload_format != "json") ||
+                                (!ok && payload_format == "envelope");
         const bool wants_json = (!ok || payload_format != "xout");
         nlohmann::json envelope = {
             {"request_id", request_id},
@@ -225,7 +226,6 @@ void print_usage() {
 
 int main(int argc, char** argv) {
     bool loop = false;
-    bool once = false;
     bool json_output = false;
     std::string input_arg;
     for (int index = 1; index < argc; ++index) {
@@ -233,7 +233,7 @@ int main(int argc, char** argv) {
         if (arg == "--stdio-loop") {
             loop = true;
         } else if (arg == "--once") {
-            once = true;
+            // Default mode is one-shot; accepted for CLI symmetry.
         } else if (arg == "--json") {
             json_output = true;
         } else if (arg == "--request") {

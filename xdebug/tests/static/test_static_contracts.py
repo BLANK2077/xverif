@@ -368,24 +368,22 @@ def test_all_response_schemas_are_generated_and_synced() -> None:
 
 def test_public_response_envelope_requires_runtime_owned_fields() -> None:
     generator = _module("sync_response_schemas")
-    required = {
-        "api_version",
-        "ok",
-        "action",
-        "tool",
-        "session",
-        "summary",
-        "data",
-        "error",
-    }
+    core_required = {"api_version", "ok", "action"}
+    success_required = core_required | {"summary", "data"}
+    error_required = core_required | {"error"}
     for entry in generator.load_action_entries():
         schema = generator.response_schema(entry)
-        assert required <= set(schema["required"]), entry["name"]
-        for branch in schema["oneOf"]:
-            assert required <= set(branch["required"]), entry["name"]
+        assert core_required <= set(schema["required"]), entry["name"]
+        assert "tool" not in schema["properties"], entry["name"]
+        success_branch, error_branch = schema["oneOf"]
+        assert success_required <= set(success_branch["required"]), entry["name"]
+        assert error_required <= set(error_branch["required"]), entry["name"]
 
     generic = generator.generic_error_response_schema()
-    assert required <= set(generic["required"])
+    assert error_required <= set(generic["required"])
+    assert "tool" not in generic["properties"]
+    assert "summary" not in generic["properties"]
+    assert "data" not in generic["properties"]
 
 
 def test_response_schema_generator_has_no_duplicate_literal_dict_keys() -> None:
@@ -1754,7 +1752,7 @@ def test_session_success_responses_have_one_canonical_fact_owner() -> None:
             missing_live_context["session"] = None
             assert not validator.is_valid(missing_live_context)
         else:
-            assert response["session"] is None
+            assert "session" not in response
             false_live_context = json.loads(json.dumps(response))
             if action == "session.list":
                 record = response["data"]["sessions"][0]

@@ -7,11 +7,6 @@
     "api_version": {
       "const": "xcov.v1"
     },
-    "data": {
-      "additionalProperties": false,
-      "properties": {},
-      "type": "object"
-    },
     "error": {
       "additionalProperties": false,
       "properties": {
@@ -62,12 +57,6 @@
           "minLength": 1,
           "type": "string"
         },
-        "detail.available_values": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
         "detail.backend_type": {
           "minLength": 1,
           "type": "string"
@@ -77,10 +66,6 @@
           "type": "integer"
         },
         "detail.cause": {
-          "type": "string"
-        },
-        "detail.cause_code": {
-          "minLength": 1,
           "type": "string"
         },
         "detail.cause_message": {
@@ -97,9 +82,6 @@
         "detail.column": {
           "minimum": 0,
           "type": "integer"
-        },
-        "detail.correct_example": {
-          "x-json-value": true
         },
         "detail.coverable": {
           "minimum": 0,
@@ -125,19 +107,11 @@
           "minimum": 0,
           "type": "integer"
         },
-        "detail.did_you_mean": {
-          "minLength": 1,
-          "type": "string"
-        },
         "detail.empty": {
           "items": {
             "type": "string"
           },
           "type": "array"
-        },
-        "detail.error_layer": {
-          "minLength": 1,
-          "type": "string"
         },
         "detail.errors": {
           "items": {
@@ -169,10 +143,6 @@
           "type": "array"
         },
         "detail.existing_reason": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "detail.expected": {
           "minLength": 1,
           "type": "string"
         },
@@ -267,10 +237,6 @@
           "minLength": 1,
           "type": "string"
         },
-        "detail.invalid_arg": {
-          "minLength": 1,
-          "type": "string"
-        },
         "detail.item": {
           "minLength": 1,
           "type": "string"
@@ -321,26 +287,6 @@
           },
           "type": "array"
         },
-        "detail.missing_name": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "detail.missing_resource": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "detail.mutually_exclusive": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "detail.next_actions": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
         "detail.object_type": {
           "minLength": 1,
           "type": "string"
@@ -376,21 +322,6 @@
           "minLength": 1,
           "type": "string"
         },
-        "detail.received": {
-          "type": [
-            "string",
-            "number",
-            "boolean",
-            "null"
-          ]
-        },
-        "detail.received_type": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "detail.recoverable": {
-          "type": "boolean"
-        },
         "detail.registry_action": {
           "minLength": 1,
           "type": "string"
@@ -422,33 +353,6 @@
           "minLength": 1,
           "type": "string"
         },
-        "detail.required_any_of": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "detail.requires": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "then": {
-                "minLength": 1,
-                "type": "string"
-              },
-              "when": {
-                "minLength": 1,
-                "type": "string"
-              }
-            },
-            "required": [
-              "when",
-              "then"
-            ],
-            "type": "object"
-          },
-          "type": "array"
-        },
         "detail.resolved_path": {
           "minLength": 1,
           "type": "string"
@@ -478,9 +382,6 @@
         "detail.row_index": {
           "minimum": 0,
           "type": "integer"
-        },
-        "detail.schema_path": {
-          "type": "string"
         },
         "detail.scope": {
           "minLength": 1,
@@ -808,49 +709,6 @@
     "request_id": {
       "minLength": 1,
       "type": "string"
-    },
-    "summary": {
-      "additionalProperties": false,
-      "properties": {
-        "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
-          "type": "boolean"
-        },
-        "returned_count": {
-          "minimum": 0,
-          "type": "integer"
-        },
-        "scan_complete": {
-          "type": "boolean"
-        },
-        "total_count": {
-          "minimum": 0,
-          "type": "integer"
-        },
-        "truncation_scopes": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "total_count",
-        "returned_count",
-        "response_truncated",
-        "scan_complete",
-        "analysis_complete",
-        "truncation_scopes"
-      ],
-      "type": "object"
-    },
-    "warnings": {
-      "items": {
-        "type": "string"
-      },
-      "type": "array"
     }
   },
   "required": [
@@ -858,9 +716,6 @@
     "api_version",
     "request_id",
     "action",
-    "summary",
-    "data",
-    "warnings",
     "error"
   ],
   "type": "object"

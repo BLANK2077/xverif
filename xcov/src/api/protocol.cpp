@@ -186,6 +186,11 @@ std::string render_human_xout(const nlohmann::json& rsp,
             rsp.contains("data") ? rsp.at("data") : nlohmann::json::object();
         if (data.is_object() && data.contains("session") && data.at("session").is_object()) {
             append_kv_section(lines, "session", data.at("session"), {"observability"});
+        } else if (data.is_object() && data.contains("session_id")) {
+            nlohmann::json closed = nlohmann::json::object();
+            closed["session_id"] = data.at("session_id");
+            if (data.contains("state")) closed["state"] = data.at("state");
+            append_kv_section(lines, "session", closed);
         }
         if (data.is_object() && data.contains("resource_snapshot") &&
             data.at("resource_snapshot").is_object()) {
@@ -464,7 +469,9 @@ nlohmann::json ok_response(const nlohmann::json& req,
     rsp["action"] = req.value("action", std::string());
     rsp["summary"] = summary;
     rsp["data"] = data;
-    rsp["warnings"] = warnings;
+    if (!warnings.empty()) {
+        rsp["warnings"] = warnings;
+    }
     return rsp;
 }
 

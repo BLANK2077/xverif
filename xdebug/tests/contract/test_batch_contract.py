@@ -32,7 +32,8 @@ def test_batch_continue_on_error_keeps_later_requests(
     assert result.returncode == 0
     response = result.response
     assert response["ok"] is True
-    assert response["error"] is None
+    assert "error" not in response
+    assert "tool" not in response
     assert response["summary"] == {
         "count": 3,
         "all_ok": False,
@@ -55,7 +56,8 @@ def test_batch_stop_on_error_stops_after_first_failure(
     assert result.returncode == 0
     response = result.response
     assert response["ok"] is True
-    assert response["error"] is None
+    assert "error" not in response
+    assert "tool" not in response
     assert response["summary"] == {
         "count": 2,
         "all_ok": False,
@@ -125,7 +127,8 @@ def test_batch_does_not_default_child_api_version(
     assert result.returncode == 0
     response = result.response
     assert response["ok"] is True
-    assert response["error"] is None
+    assert "error" not in response
+    assert "tool" not in response
     assert response["summary"] == {
         "count": 3,
         "all_ok": False,
@@ -137,8 +140,7 @@ def test_batch_does_not_default_child_api_version(
     child = response["data"]["results"][1]
     assert child["ok"] is False
     assert child["error"]["code"] == "INVALID_REQUEST"
-    assert child["summary"] == {
-        "status": "error",
-        "error_code": "INVALID_REQUEST",
-    }
-    assert child["data"] is None
+    assert "summary" not in child
+    assert "data" not in child
+    assert "session" not in child
+    assert "tool" not in child

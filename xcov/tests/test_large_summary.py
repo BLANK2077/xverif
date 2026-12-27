@@ -75,7 +75,8 @@ def test_large_summary_fixture_is_typed_read_only_and_cache_stable(
         assert 0.0 <= root_score <= 100.0
         assert functional
         assert assertions
-        assert first.public_json()["npi_initialized"] is False
+        assert "npi_initialized" not in first.public_json()
+        assert first.backend.npi_initialized is False
         cold = first.cache_status()
         assert cold["state"] == "ready"
         assert cold["hit"] is False
@@ -94,7 +95,8 @@ def test_large_summary_fixture_is_typed_read_only_and_cache_stable(
         assert len(second.backend.scopes()) == 3001
         assert second.backend.scope_functional_from_urg()
         assert second.backend.scope_assert_from_urg()
-        assert second.public_json()["npi_initialized"] is False
+        assert "npi_initialized" not in second.public_json()
+        assert second.backend.npi_initialized is False
         warm = second.cache_status()
         assert warm["state"] == "ready"
         assert warm["hit"] is True

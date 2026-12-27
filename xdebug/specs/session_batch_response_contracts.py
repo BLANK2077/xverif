@@ -40,10 +40,11 @@ _CORE_RESPONSE_FIELDS = (
     "api_version",
     "ok",
     "action",
-    "tool",
-    "session",
-    "summary",
-    "data",
+)
+_ERROR_RESPONSE_FIELDS = (
+    "api_version",
+    "ok",
+    "action",
     "error",
 )
 _DATA_POINTER = "/data"
@@ -552,9 +553,10 @@ def _namespace_public_response_schema(
 def _unknown_child_error_schema(
     known_actions: Iterable[str],
     *,
-    tool_ref: str,
+    tool_ref: str = "#/$defs/tool",
     generic_error_ref: str,
 ) -> Schema:
+    del tool_ref
     actions = sorted(set(known_actions))
     action_schema: Schema = {"type": "string"}
     if actions:
@@ -565,15 +567,9 @@ def _unknown_child_error_schema(
             "request_id": {"type": "string", "minLength": 1},
             "ok": {"const": False},
             "action": action_schema,
-            "tool": {"$ref": tool_ref},
-            # Dispatcher envelope/schema/unknown-action failures are created
-            # before a child session can be attached.
-            "session": {"type": "null"},
-            "summary": _error_summary_schema(),
-            "data": {"type": "null"},
             "error": {"$ref": generic_error_ref},
         },
-        (*_CORE_RESPONSE_FIELDS, "error"),
+        _ERROR_RESPONSE_FIELDS,
     )
 
 

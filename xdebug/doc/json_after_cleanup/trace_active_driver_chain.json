@@ -16,11 +16,6 @@
     "api_version": "xdebug.v1",
     "ok": true,
     "action": "trace.active_driver_chain",
-    "tool": {
-      "name": "xdebug",
-      "version": "1.0.2"
-    },
-    "session": null,
     "summary": {
       "signal": "top.u.out",
       "time": "26ns",
@@ -156,8 +151,7 @@
           }
         }
       ]
-    },
-    "error": null
+    }
   },
   "stderr": ""
 }

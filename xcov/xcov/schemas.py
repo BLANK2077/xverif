@@ -411,27 +411,9 @@ def _completeness_summary(extra: Json | None = None) -> Json:
 
 def _error_schema(action: str | None = None) -> Json:
     error_details: Json = {
-        "detail.recoverable": _bool(),
-        "detail.invalid_arg": _string(min_length=1),
-        "detail.received": SCALAR,
-        "detail.received_type": _string(min_length=1),
-        "detail.available_values": _string_array(),
-        "detail.did_you_mean": _string(min_length=1),
-        "detail.required_any_of": _string_array(),
-        "detail.mutually_exclusive": _string_array(),
-        "detail.requires": _array(_object({
-            "when": _string(min_length=1),
-            "then": _string(min_length=1),
-        }, required=["when", "then"])),
-        "detail.missing_name": _string(min_length=1),
-        "detail.missing_resource": _string(min_length=1),
-        "detail.next_actions": _string_array(),
-        "detail.cause_code": _string(min_length=1),
-        "detail.schema_path": _string(),
         "detail.column": _integer(0),
         "detail.resolved_path": _string(min_length=1),
         "detail.owned_count": _integer(0),
-        "detail.correct_example": {"x-json-value": True},
         "detail.failed_ref": _string(min_length=1),
         "detail.attempted_entries": _integer(0),
         "detail.covergroup": _string(min_length=1),
@@ -481,8 +463,6 @@ def _error_schema(action: str | None = None) -> Json:
         "detail.coverable": _integer(0),
         "detail.coverage_type": _string(min_length=1),
         "detail.covered": _integer(0),
-        "detail.error_layer": _string(min_length=1),
-        "detail.expected": _string(min_length=1),
         "detail.expected_signature": _string(min_length=1),
         "detail.field": _string(min_length=1),
         "detail.failed_count": _integer(0),
@@ -599,13 +579,9 @@ def _error_schema(action: str | None = None) -> Json:
         "api_version": {"const": "xcov.v1"},
         "request_id": _string(min_length=1),
         "action": {"const": action} if action is not None else _string(),
-        "summary": _completeness_summary(),
-        "data": _object(),
-        "warnings": _string_array(),
         "error": error,
     }, required=[
-        "ok", "api_version", "request_id", "action", "summary", "data",
-        "warnings", "error",
+        "ok", "api_version", "request_id", "action", "error",
     ])
 
 
@@ -617,9 +593,9 @@ def _response(action: str, summary: Json, data: Json) -> Json:
         "action": {"const": action},
         "summary": summary,
         "data": data,
-        "warnings": _string_array(),
+        "warnings": _string_array(min_items=1),
     }, required=[
-        "ok", "api_version", "request_id", "action", "summary", "data", "warnings",
+        "ok", "api_version", "request_id", "action", "summary", "data",
     ])
     success["x-error-schema"] = "internal/error.response.schema.json"
     return success
@@ -659,7 +635,6 @@ SESSION = _object({
     "top_scopes": _string_array(),
     "worker": _string(min_length=1),
     "exclusion_policy": _string(enum=["default", "strict"]),
-    "npi_initialized": _bool(),
     "observability": _object({
         "ok": _bool(),
         "failure_count": _integer(0),
@@ -670,8 +645,7 @@ SESSION = _object({
     ]),
 }, required=[
     "session_id", "state", "vdb", "test_count", "top_scope_count",
-    "top_scopes", "worker", "exclusion_policy", "npi_initialized",
-    "observability",
+    "top_scopes", "worker", "exclusion_policy",
 ])
 
 RUN_MANIFEST_RESOURCE = _object({
@@ -714,9 +688,8 @@ RUN_MANIFEST["required"] = [
 ]
 
 RESOURCE_SNAPSHOT = _object({
-    "vdb": _string(min_length=1),
-    "run_manifest": _nullable(RUN_MANIFEST),
-}, required=["vdb", "run_manifest"])
+    "run_manifest": RUN_MANIFEST,
+}, required=["run_manifest"])
 
 ACTION_ITEM = _object({
     "name": _string(min_length=1),
@@ -1089,7 +1062,7 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
         _object({
             "session": SESSION,
             "resource_snapshot": RESOURCE_SNAPSHOT,
-        }, required=["session", "resource_snapshot"]),
+        }, required=["session"]),
     ),
     "session.status": _schema_entry(
         "session.status",
@@ -1118,7 +1091,7 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
                     {"type": "null"},
                 ]},
             }, required=["state", "key", "hit", "urg_execution"]),
-        }, required=["session", "cached_indexes"]),
+        }, required=["session"]),
     ),
     "session.close": _schema_entry(
         "session.close",
@@ -1132,7 +1105,10 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
             "reasons_discarded": _bool(),
             "discarded_reason_count": _integer(0),
         }),
-        _object({"session": SESSION}, required=["session"]),
+        _object({
+            "session_id": _string(min_length=1),
+            "state": {"const": "closed"},
+        }, required=["session_id", "state"]),
     ),
     "tests.list": _schema_entry(
         "tests.list",
@@ -2085,6 +2061,9 @@ def validate_response(action: str, rsp: Json) -> None:
 
 
 def _validate_response_semantics(rsp: Json) -> None:
+    if not rsp["ok"]:
+        return
+
     summary = rsp["summary"]
     total_count = summary["total_count"]
     returned_count = summary["returned_count"]
@@ -2113,18 +2092,6 @@ def _validate_response_semantics(rsp: Json) -> None:
         )
 
     data = rsp["data"]
-    if not rsp["ok"]:
-        if total_count != 0 or returned_count != 0:
-            raise SchemaValidationError(
-                "$.summary",
-                "error responses must report total_count=returned_count=0",
-            )
-        if data:
-            raise SchemaValidationError(
-                "$.data",
-                "error responses must not publish success data",
-            )
-        return
 
     action = rsp["action"]
     if "items" in data:

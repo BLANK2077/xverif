@@ -2,10 +2,6 @@
   "api_version": "xdebug.v1",
   "ok": true,
   "action": "session.open",
-  "tool": {
-    "name": "xdebug",
-    "version": "1.0.2"
-  },
   "session": {
     "session_id": "case_b",
     "mode": "combined",
@@ -15,7 +11,9 @@
     "server_host": "localhost",
     "transport": "uds"
   },
-  "summary": {"status": "opened"},
+  "summary": {
+    "status": "opened"
+  },
   "data": {
     "run_manifest": null
   },
@@ -28,6 +26,5 @@
       "existing_mode": "combined",
       "message": "same resource already has an alive session; consider closing one to save resources"
     }
-  ],
-  "error": null
+  ]
 }

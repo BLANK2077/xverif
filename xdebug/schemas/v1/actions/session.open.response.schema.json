@@ -70,22 +70,6 @@
         "run_manifest"
       ]
     },
-    "errorSummary": {
-      "type": "object",
-      "properties": {
-        "status": {
-          "const": "error"
-        },
-        "error_code": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "error_code",
-        "status"
-      ]
-    },
     "validationIssue": {
       "type": "object",
       "properties": {
@@ -208,9 +192,6 @@
             "type": "string",
             "minLength": 1
           }
-        },
-        "example_note": {
-          "type": "string"
         },
         "correct_example": {
           "$ref": "#/$defs/jsonValue"
@@ -623,31 +604,6 @@
             ]
           }
         }
-      ]
-    },
-    "tool": {
-      "type": "object",
-      "properties": {
-        "name": {
-          "type": "string"
-        },
-        "version": {
-          "type": "string"
-        },
-        "build_id": {
-          "type": "string"
-        },
-        "git_revision": {
-          "type": "string"
-        },
-        "schema_revision": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "name",
-        "version"
       ]
     },
     "sessionRecord": {
@@ -1226,18 +1182,8 @@
     "action": {
       "const": "session.open"
     },
-    "tool": {
-      "$ref": "#/$defs/tool"
-    },
     "session": {
-      "anyOf": [
-        {
-          "type": "null"
-        },
-        {
-          "$ref": "#/$defs/sessionRecord"
-        }
-      ]
+      "$ref": "#/$defs/sessionRecord"
     },
     "schema_version": {
       "type": "string"
@@ -1249,24 +1195,10 @@
       }
     },
     "summary": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/successSummary"
-        },
-        {
-          "$ref": "#/$defs/errorSummary"
-        }
-      ]
+      "$ref": "#/$defs/successSummary"
     },
     "data": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/successData"
-        },
-        {
-          "type": "null"
-        }
-      ]
+      "$ref": "#/$defs/successData"
     },
     "findings": {
       "type": "array",
@@ -1281,14 +1213,7 @@
       }
     },
     "error": {
-      "anyOf": [
-        {
-          "type": "null"
-        },
-        {
-          "$ref": "#/$defs/error"
-        }
-      ]
+      "$ref": "#/$defs/error"
     },
     "advisories": {
       "type": "array",
@@ -1300,21 +1225,13 @@
   "required": [
     "api_version",
     "ok",
-    "action",
-    "tool",
-    "session",
-    "summary",
-    "data",
-    "error"
+    "action"
   ],
   "oneOf": [
     {
       "properties": {
         "ok": {
           "const": true
-        },
-        "error": {
-          "type": "null"
         },
         "session": {
           "$ref": "#/$defs/sessionRecord"
@@ -1330,12 +1247,15 @@
         "api_version",
         "ok",
         "action",
-        "tool",
-        "session",
         "summary",
         "data",
-        "error"
+        "session"
       ],
+      "not": {
+        "required": [
+          "error"
+        ]
+      },
       "allOf": [
         {
           "if": {
@@ -1522,15 +1442,6 @@
         "ok": {
           "const": false
         },
-        "session": {
-          "type": "null"
-        },
-        "summary": {
-          "$ref": "#/$defs/errorSummary"
-        },
-        "data": {
-          "type": "null"
-        },
         "error": {
           "$ref": "#/$defs/error"
         }
@@ -1539,12 +1450,27 @@
         "api_version",
         "ok",
         "action",
-        "tool",
-        "session",
-        "summary",
-        "data",
         "error"
-      ]
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "summary"
+            ]
+          },
+          {
+            "required": [
+              "data"
+            ]
+          },
+          {
+            "required": [
+              "session"
+            ]
+          }
+        ]
+      }
     }
   ],
   "additionalProperties": false

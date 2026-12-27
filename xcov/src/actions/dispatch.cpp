@@ -162,8 +162,13 @@ nlohmann::json Dispatcher::dispatch(const nlohmann::json& req) {
                                     : "req-unknown";
         nlohmann::json detail = exc.detail().is_object()
             ? exc.detail() : nlohmann::json::object();
-        if (!detail.contains("correct_example") && !action.empty() &&
-            SchemaCatalog::instance().has_action(action)) {
+        const bool is_syntax_error =
+            exc.code() == "SCHEMA_INVALID" ||
+            exc.code() == "INVALID_JSON" ||
+            exc.code() == "API_VERSION_UNSUPPORTED" ||
+            exc.code() == "UNKNOWN_ACTION";
+        if (is_syntax_error && !detail.contains("correct_example") &&
+            !action.empty() && SchemaCatalog::instance().has_action(action)) {
             const auto& request_schema =
                 SchemaCatalog::instance().request_schema(action);
             if (request_schema.is_object() &&
@@ -327,19 +332,12 @@ nlohmann::json Dispatcher::action_session_open(const nlohmann::json& req) {
         {"top_scopes", sess.backend->top_scopes()},
         {"worker", sess.worker},
         {"exclusion_policy", sess.exclusion_policy},
-        {"npi_initialized", false},
-        {"observability",
-         {{"ok", true},
-          {"failure_count", 0},
-          {"last_failure_operation", nullptr},
-          {"last_failure_type", nullptr}}},
     };
-    nlohmann::json snapshot = {
-        {"vdb", sess.vdb},
-        {"run_manifest", manifest_details},
-    };
-    return ok_response(req, completeness_summary(1, 1),
-                       {{"session", session_json}, {"resource_snapshot", snapshot}});
+    nlohmann::json data_json = {{"session", session_json}};
+    if (!manifest_details.is_null()) {
+        data_json["resource_snapshot"] = {{"run_manifest", manifest_details}};
+    }
+    return ok_response(req, completeness_summary(1, 1), data_json);
 }
 
 nlohmann::json Dispatcher::action_session_status(const nlohmann::json& req) {
@@ -353,21 +351,9 @@ nlohmann::json Dispatcher::action_session_status(const nlohmann::json& req) {
         {"top_scopes", sess.backend->top_scopes()},
         {"worker", sess.worker},
         {"exclusion_policy", sess.exclusion_policy},
-        {"npi_initialized", false},
-        {"observability",
-         {{"ok", true},
-          {"failure_count", 0},
-          {"last_failure_operation", nullptr},
-          {"last_failure_type", nullptr}}},
-    };
-    nlohmann::json cached = {
-        {"state", "ready"},
-        {"key", nullptr},
-        {"hit", nullptr},
-        {"urg_execution", nullptr},
     };
     return ok_response(req, completeness_summary(1, 1),
-                       {{"session", session_json}, {"cached_indexes", cached}});
+                       {{"session", session_json}});
 }
 
 nlohmann::json Dispatcher::action_session_close(const nlohmann::json& req) {
@@ -383,27 +369,12 @@ nlohmann::json Dispatcher::action_session_close(const nlohmann::json& req) {
     const std::size_t discarded =
         sess.reason_dirty() ? sess.exclusion_records.size() : 0;
     const std::string sid = sess.session_id;
-    nlohmann::json session_json = {
-        {"session_id", sid},
-        {"state", "closed"},
-        {"vdb", sess.vdb},
-        {"test_count", sess.backend->test_names().size()},
-        {"top_scope_count", sess.backend->top_scopes().size()},
-        {"top_scopes", sess.backend->top_scopes()},
-        {"worker", sess.worker},
-        {"exclusion_policy", sess.exclusion_policy},
-        {"npi_initialized", false},
-        {"observability",
-         {{"ok", true},
-          {"failure_count", 0},
-          {"last_failure_operation", nullptr},
-          {"last_failure_type", nullptr}}},
-    };
     sessions_.close(sid);
     nlohmann::json summary_json = completeness_summary(1, 1);
     summary_json["reasons_discarded"] = discarded > 0;
     summary_json["discarded_reason_count"] = discarded;
-    return ok_response(req, summary_json, {{"session", session_json}});
+    return ok_response(req, summary_json,
+                       {{"session_id", sid}, {"state", "closed"}});
 }
 
 

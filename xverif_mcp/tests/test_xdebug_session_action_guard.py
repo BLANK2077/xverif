@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from xverif_loop.wrapper import LoopWrapperService
@@ -107,8 +109,8 @@ def test_cov_query_rejects_native_session_action_with_cov_guidance(action: str) 
         "session.close": "xverif_cov_session_close",
     }
     assert error["correct_example"]["tool"] == expected[action]
-    assert "xverif_cov_query" in error["example_note"]
-    assert "xverif_debug_query" not in error["example_note"]
+    assert "example_note" not in error
+    assert "xverif_debug_query" not in json.dumps(error)
 
 
 def test_loop_wrapper_cov_query_rejects_native_session_action() -> None:

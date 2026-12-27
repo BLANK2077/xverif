@@ -14,103 +14,91 @@
           "additionalProperties": false,
           "properties": {
             "run_manifest": {
-              "anyOf": [
-                {
+              "additionalProperties": false,
+              "properties": {
+                "manifest_path": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "resources": {
                   "additionalProperties": false,
                   "properties": {
-                    "manifest_path": {
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "resources": {
+                    "vdb": {
                       "additionalProperties": false,
                       "properties": {
-                        "vdb": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "directory_count": {
-                              "minimum": 0,
-                              "type": "integer"
-                            },
-                            "file_count": {
-                              "minimum": 0,
-                              "type": "integer"
-                            },
-                            "hash_version": {
-                              "const": "sha256-entry-tree-v2"
-                            },
-                            "kind": {
-                              "enum": [
-                                "file",
-                                "directory"
-                              ],
-                              "type": "string"
-                            },
-                            "path": {
-                              "minLength": 1,
-                              "pattern": "^(?!/)(?!\\.\\.(?:/|$))(?!.*\\/\\.\\.(?:\\/|$)).+$",
-                              "type": "string"
-                            },
-                            "sha256": {
-                              "maxLength": 64,
-                              "minLength": 64,
-                              "pattern": "^[0-9a-f]{64}$",
-                              "type": "string"
-                            },
-                            "size_bytes": {
-                              "minimum": 0,
-                              "type": "integer"
-                            },
-                            "symlink_count": {
-                              "minimum": 0,
-                              "type": "integer"
-                            }
-                          },
-                          "required": [
-                            "path",
-                            "kind",
-                            "hash_version",
-                            "size_bytes",
-                            "file_count",
-                            "directory_count",
-                            "symlink_count",
-                            "sha256"
+                        "directory_count": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "file_count": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "hash_version": {
+                          "const": "sha256-entry-tree-v2"
+                        },
+                        "kind": {
+                          "enum": [
+                            "file",
+                            "directory"
                           ],
-                          "type": "object"
+                          "type": "string"
+                        },
+                        "path": {
+                          "minLength": 1,
+                          "pattern": "^(?!/)(?!\\.\\.(?:/|$))(?!.*\\/\\.\\.(?:\\/|$)).+$",
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "maxLength": 64,
+                          "minLength": 64,
+                          "pattern": "^[0-9a-f]{64}$",
+                          "type": "string"
+                        },
+                        "size_bytes": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "symlink_count": {
+                          "minimum": 0,
+                          "type": "integer"
                         }
                       },
                       "required": [
-                        "vdb"
+                        "path",
+                        "kind",
+                        "hash_version",
+                        "size_bytes",
+                        "file_count",
+                        "directory_count",
+                        "symlink_count",
+                        "sha256"
                       ],
                       "type": "object"
-                    },
-                    "schema_version": {
-                      "const": "xcov.run-manifest.v2"
-                    },
-                    "state": {
-                      "const": "published"
                     }
                   },
                   "required": [
-                    "schema_version",
-                    "state",
-                    "resources",
-                    "manifest_path"
+                    "vdb"
                   ],
                   "type": "object"
                 },
-                {
-                  "type": "null"
+                "schema_version": {
+                  "const": "xcov.run-manifest.v2"
+                },
+                "state": {
+                  "const": "published"
                 }
-              ]
-            },
-            "vdb": {
-              "minLength": 1,
-              "type": "string"
+              },
+              "required": [
+                "schema_version",
+                "state",
+                "resources",
+                "manifest_path"
+              ],
+              "type": "object"
             }
           },
           "required": [
-            "vdb",
             "run_manifest"
           ],
           "type": "object"
@@ -124,9 +112,6 @@
                 "strict"
               ],
               "type": "string"
-            },
-            "npi_initialized": {
-              "type": "boolean"
             },
             "observability": {
               "additionalProperties": false,
@@ -213,16 +198,13 @@
             "top_scope_count",
             "top_scopes",
             "worker",
-            "exclusion_policy",
-            "npi_initialized",
-            "observability"
+            "exclusion_policy"
           ],
           "type": "object"
         }
       },
       "required": [
-        "session",
-        "resource_snapshot"
+        "session"
       ],
       "type": "object"
     },
@@ -274,6 +256,7 @@
       "items": {
         "type": "string"
       },
+      "minItems": 1,
       "type": "array"
     }
   },
@@ -283,8 +266,7 @@
     "request_id",
     "action",
     "summary",
-    "data",
-    "warnings"
+    "data"
   ],
   "type": "object",
   "x-error-schema": "internal/error.response.schema.json"

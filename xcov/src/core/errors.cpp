@@ -36,6 +36,13 @@ nlohmann::json Error::to_json() const {
         "mutually_exclusive", "requires", "correct_example",
         "missing_name", "missing_resource", "next_actions",
         "cause_code", "schema_path"};
+    auto is_promoted = [&](const std::string& key) {
+        if (key == "error_layer" || key == "recoverable") return true;
+        for (const char* k : structured) {
+            if (key == k) return true;
+        }
+        return false;
+    };
     if (detail_.is_object()) {
         for (const char* key : structured) {
             if (detail_.contains(key) && !detail_[key].is_null()) {
@@ -52,6 +59,7 @@ nlohmann::json Error::to_json() const {
             }
         }
         for (auto it = detail_.begin(); it != detail_.end(); ++it) {
+            if (is_promoted(it.key())) continue;
             err["detail." + it.key()] = it.value();
         }
     }
@@ -66,17 +74,7 @@ nlohmann::json error_response(const std::string& action,
     rsp["api_version"] = "xcov.v1";
     rsp["request_id"] = request_id;
     rsp["action"] = action.empty() ? "error" : action;
-    rsp["summary"] = {
-        {"total_count", 0},
-        {"returned_count", 0},
-        {"response_truncated", false},
-        {"scan_complete", false},
-        {"analysis_complete", false},
-        {"truncation_scopes", nlohmann::json::array()},
-    };
-    rsp["data"] = nlohmann::json::object();
     rsp["error"] = error.to_json();
-    rsp["warnings"] = nlohmann::json::array();
     return rsp;
 }
 

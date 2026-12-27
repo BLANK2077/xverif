@@ -28,13 +28,14 @@ def forbidden_native_session_error(action: str | None, backend: str = "debug") -
         tool, args = f"{prefix}_session_gc", {}
     else:
         tool, args = f"{prefix}_session_list", {}
-    return {"ok": False, "error": {"code": "NATIVE_SESSION_ACTION_FORBIDDEN", "message": f"MCP {backend} query does not allow native lifecycle action {action or 'session.*'}; use {prefix}_session_* tools for managed session lifecycle", "recoverable": True, "error_layer": "wrapper", "example_note": f"不要在 {prefix}_query 中调用 native session.* action。", "correct_example": {"tool": tool, "args": args}}}
+    return {"ok": False, "error": {"code": "NATIVE_SESSION_ACTION_FORBIDDEN", "message": f"MCP {backend} query does not allow native lifecycle action {action or 'session.*'}; use {prefix}_session_* tools for managed session lifecycle", "recoverable": True, "error_layer": "wrapper", "correct_example": {"tool": tool, "args": args}}}
 
 
 def translate_native_example_for_query(
     response: Json,
     *,
     session_id: Optional[str],
+    tool_name: str = "xverif_debug_query",
 ) -> Json:
     out = dict(response)
     error = out.get("error")
@@ -53,11 +54,12 @@ def translate_native_example_for_query(
     }
     if session_id is not None:
         args["session_id"] = session_id
-    for key in ("limits",):
-        if isinstance(example.get(key), dict):
-            args[key] = example[key]
+    if tool_name == "xverif_debug_query":
+        for key in ("limits",):
+            if isinstance(example.get(key), dict):
+                args[key] = example[key]
     error = dict(error)
-    error["correct_example"] = {"tool": "xverif_debug_query", "args": args}
-    error["example_note"] = "示例仅说明 xverif_debug_query 的 MCP 参数形态；不要把 api_version/target 写进 MCP args。"
+    error["correct_example"] = {"tool": tool_name, "args": args}
+    error.pop("example_note", None)
     out["error"] = error
     return out

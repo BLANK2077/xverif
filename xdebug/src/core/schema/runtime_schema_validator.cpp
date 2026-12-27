@@ -310,34 +310,59 @@ bool top_response_branch_possible(
         branch["properties"]["ok"], response["ok"]);
 }
 
-bool summary_variant_possible(
-    const PlainJson& variant,
+bool object_matches_branch_shape(
+    const PlainJson& field_schema_ref,
     const PlainJson& definitions,
-    const OrderedJson& summary) {
-    if (!variant.is_object() || !variant.contains("properties") ||
-        !variant["properties"].is_object() ||
-        !variant["properties"].contains("summary")) {
-        return true;
-    }
-    const PlainJson* summary_schema = resolve_local_schema(
-        variant["properties"]["summary"], definitions);
-    if (!summary_schema || !summary_schema->is_object() ||
-        !summary_schema->contains("properties") ||
-        !(*summary_schema)["properties"].is_object()) {
+    const OrderedJson& obj) {
+    if (!obj.is_object()) return true;
+    const PlainJson* schema = resolve_local_schema(field_schema_ref, definitions);
+    if (!schema || !schema->is_object() ||
+        !schema->contains("properties") ||
+        !(*schema)["properties"].is_object()) {
         return true;
     }
 
-    // Generated response variants currently use these stable summary fields
-    // as their mutually exclusive discriminator.  Other fields remain under
-    // the selected projected schema and are still validated in full.
-    for (const char* field : {"query_mode", "found"}) {
-        const PlainJson& properties = (*summary_schema)["properties"];
-        if (!properties.contains(field)) continue;
-        if (!summary.contains(field)) continue;
-        if (!discriminator_allows_value(
-                properties[field], summary[field])) {
+    if (schema->contains("required") && (*schema)["required"].is_array()) {
+        for (const PlainJson& req : (*schema)["required"]) {
+            if (req.is_string() && !obj.contains(req.get<std::string>())) {
+                return false;
+            }
+        }
+    }
+
+    const PlainJson& properties = (*schema)["properties"];
+    const bool closed_obj =
+        schema->contains("additionalProperties") &&
+        (*schema)["additionalProperties"].is_boolean() &&
+        !(*schema)["additionalProperties"].get<bool>();
+    for (OrderedJson::const_iterator it = obj.begin(); it != obj.end(); ++it) {
+        if (!properties.contains(it.key())) {
+            if (closed_obj) return false;
+            continue;
+        }
+        if (!discriminator_allows_value(properties[it.key()], it.value())) {
             return false;
         }
+    }
+    return true;
+}
+
+bool summary_variant_possible(
+    const PlainJson& variant,
+    const PlainJson& definitions,
+    const OrderedJson& response) {
+    if (!variant.is_object() || !variant.contains("properties") ||
+        !variant["properties"].is_object()) {
+        return true;
+    }
+    const PlainJson& props = variant["properties"];
+    if (props.contains("summary") && response.contains("summary") &&
+        !object_matches_branch_shape(props["summary"], definitions, response["summary"])) {
+        return false;
+    }
+    if (props.contains("data") && response.contains("data") &&
+        !object_matches_branch_shape(props["data"], definitions, response["data"])) {
+        return false;
     }
     return true;
 }
@@ -377,7 +402,7 @@ bool select_unique_response_branch(
         if (summary_variant_possible(
                 top["oneOf"][index],
                 source["$defs"],
-                response["summary"])) {
+                response)) {
             nested_candidates.push_back(index);
         }
     }
@@ -2365,8 +2390,7 @@ RuntimeSchemaValidationResult make_diagnostic_error(
     DiagnosticErrorBuilder builder =
         DiagnosticErrorBuilder::schema(result.code, message)
             .invalid_arg(primary.invalid_arg)
-            .expected(primary.expected)
-            .schema_path(cached.schema_path);
+            .expected(primary.expected);
     if (primary.has_received) builder.received(primary.received);
     if (!primary.received_type.empty()) builder.received_type(primary.received_type);
     if (primary.has_available_values && !primary.available_values.is_null())
@@ -2440,7 +2464,6 @@ RuntimeSchemaValidationResult validate_with_cached_schema(
         result.error =
             DiagnosticErrorBuilder::schema(result.code, result.message)
                 .invalid_arg("$")
-                .schema_path(cached.schema_path)
                 .to_json();
         return result;
     }
@@ -2454,8 +2477,7 @@ RuntimeSchemaValidationResult validate_with_cached_schema(
         result.message = e.what();
         DiagnosticErrorBuilder builder =
             DiagnosticErrorBuilder::schema(result.code, result.message)
-                .invalid_arg("$")
-                .schema_path(cached.schema_path);
+                .invalid_arg("$");
         OrderedJson example = compact_correct_example(cached.example);
         if (!example.is_null()) builder.correct_example(example);
         result.error = builder.to_json();

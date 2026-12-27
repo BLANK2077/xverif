@@ -271,7 +271,13 @@ def _safe_error_response(req: Json, exc: XcovError) -> Json:
             response_action = validate_action_token(action)
         except XcovError:
             response_action = ""
-    if response_action and "correct_example" not in detail:
+    is_syntax_error = exc.code in {
+        "SCHEMA_INVALID",
+        "INVALID_JSON",
+        "API_VERSION_UNSUPPORTED",
+        "UNKNOWN_ACTION",
+    }
+    if is_syntax_error and response_action and "correct_example" not in detail:
         try:
             example = schema_for_action(response_action, "request").get(
                 "x-correct-example"
@@ -436,16 +442,15 @@ class Dispatcher:
         )
         session_json = sess.public_json()
         update_session_manifest(sess.session_id, session_json)
+        data_payload: Json = {"session": session_json}
+        if manifest_details is not None:
+            data_payload["resource_snapshot"] = {
+                "run_manifest": manifest_details,
+            }
         return ok_response(
             req,
             completeness_summary(1, 1),
-            {
-                "session": session_json,
-                "resource_snapshot": {
-                    "vdb": sess.vdb,
-                    "run_manifest": manifest_details,
-                },
-            },
+            data_payload,
         )
 
     def _session_status(self, req: Json) -> Json:
@@ -474,7 +479,7 @@ class Dispatcher:
                 "reasons_discarded": sess.last_discarded_reason_count > 0,
                 "discarded_reason_count": sess.last_discarded_reason_count,
             },
-            {"session": session_json},
+            {"session_id": sess.session_id, "state": "closed"},
         )
 
     def _tests_list(self, req: Json, sess) -> Json:

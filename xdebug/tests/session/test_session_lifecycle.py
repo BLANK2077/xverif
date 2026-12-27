@@ -496,10 +496,8 @@ def test_session_duplicate_stale_and_advisory_contract(
         )
         assert not duplicate.ok
         assert duplicate.response["error"]["code"] == "SESSION_ID_EXISTS"
-        assert duplicate.response["summary"] == {
-            "status": "error",
-            "error_code": "SESSION_ID_EXISTS",
-        }
+        assert "summary" not in duplicate.response
+        assert "data" not in duplicate.response
         assert duplicate.response["error"]["health_status"] == "healthy"
 
         old_reuse = cli_runner.run(
@@ -544,10 +542,8 @@ def test_session_duplicate_stale_and_advisory_contract(
         )
         assert not stale.ok
         assert stale.response["error"]["code"] == "SESSION_STALE"
-        assert stale.response["summary"] == {
-            "status": "error",
-            "error_code": "SESSION_STALE",
-        }
+        assert "summary" not in stale.response
+        assert "data" not in stale.response
         assert stale.response["error"]["health_status"] != "error"
     finally:
         _kill_all(cli_runner)
@@ -788,10 +784,8 @@ def test_session_doctor_reports_resource_changed_for_stale_fsdb(
         doctor = cli_runner.run(_request("session.doctor", target={"session_id": name}))
         assert not doctor.ok
         assert doctor.response["error"]["code"] == "RESOURCE_CHANGED"
-        assert doctor.response["summary"] == {
-            "status": "error",
-            "error_code": "RESOURCE_CHANGED",
-        }
+        assert "summary" not in doctor.response
+        assert "data" not in doctor.response
         assert doctor.response["error"]["health_status"] == "resource_changed"
     finally:
         _kill_all(cli_runner)
@@ -899,7 +893,10 @@ def test_session_file_transport_open_query_doctor_and_close(
             )
         )
         assert queried.ok
-        assert queried.response["session"]["transport"] == "file"
+        assert queried.response["session"] == {
+            "session_id": name,
+            "mode": "waveform",
+        }
         assert queried.response["data"]["entries"][0]["key"] == (
             _wave_value_at_args()["signal"]
         )
@@ -1029,10 +1026,8 @@ def test_session_tcp_auth_secure_random_failure_fails_closed(
 
     assert not opened.ok, opened.response
     assert opened.response["error"]["code"] == "SECURE_RANDOM_UNAVAILABLE"
-    assert opened.response["summary"] == {
-        "status": "error",
-        "error_code": "SECURE_RANDOM_UNAVAILABLE",
-    }
+    assert "summary" not in opened.response
+    assert "data" not in opened.response
     assert not any(
         item["session_id"] == name
         for item in _registry(isolated_home).get("sessions", [])
@@ -1056,7 +1051,7 @@ def test_direct_resource_query_closes_ephemeral_engine(
     )
 
     assert result.ok, result.stdout_raw + result.stderr_raw
-    assert result.response["session"] is None
+    assert "session" not in result.response
     _assert_no_active_direct_resource_artifacts(isolated_home)
     spawned = _direct_spawned_pids(isolated_home)
     assert spawned
@@ -1090,11 +1085,8 @@ def test_direct_resource_timeout_cleans_process_and_registry(
     assert result.response["ok"] is False
     assert result.response["error"]["code"] == "ENGINE_TIMEOUT"
     assert result.response["error"]["timeout_ms"] == 10_000
-    assert result.response["summary"] == {
-        "status": "error",
-        "error_code": "ENGINE_TIMEOUT",
-    }
-    assert result.response["data"] is None
+    assert "summary" not in result.response
+    assert "data" not in result.response
     assert elapsed < 18
 
     phases = []
@@ -1224,11 +1216,8 @@ def test_session_uds_query_timeout_uses_single_engine_invocation(
         )
         assert result.response["error"]["cleanup_succeeded"] is True
         assert result.response["error"]["termination_confirmed"] is True
-        assert result.response["summary"] == {
-            "status": "error",
-            "error_code": "ENGINE_TIMEOUT",
-        }
-        assert result.response["data"] is None
+        assert "summary" not in result.response
+        assert "data" not in result.response
         assert elapsed < 2.0
 
         events = _engine_transport_events(isolated_home, "hung_uds")

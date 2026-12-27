@@ -2,17 +2,9 @@
   "api_version": "xdebug.v1",
   "ok": true,
   "action": "counter.statistics",
-  "tool": {
-    "name": "xdebug",
-    "version": "1.0.2"
-  },
   "session": {
     "session_id": "wave0",
-    "mode": "waveform",
-    "fsdb": "waves.fsdb",
-    "socket_path": "session-endpoints/wave0.sock",
-    "transport": "uds",
-    "server_host": "localhost"
+    "mode": "waveform"
   },
   "summary": {
     "sample_count": 10,
@@ -24,8 +16,18 @@
     "end": "200ns",
     "valid_false_count": 3,
     "unknown_count": 1,
-    "min_value": {"value": "8'h03", "known": true, "width": 8, "bits": "00000011"},
-    "max_value": {"value": "8'h09", "known": true, "width": 8, "bits": "00001001"},
+    "min_value": {
+      "value": "8'h03",
+      "known": true,
+      "width": 8,
+      "bits": "00000011"
+    },
+    "max_value": {
+      "value": "8'h09",
+      "known": true,
+      "width": 8,
+      "bits": "00001001"
+    },
     "average_value": "5.5",
     "scan_complete": true,
     "analysis_complete": true,
@@ -44,9 +46,36 @@
       }
     },
     "evidence": [
-      {"time": "100ns", "kind": "initial", "value": {"value": "8'h03", "known": true, "width": 8, "bits": "00000011"}},
-      {"time": "140ns", "kind": "value_change", "value": {"value": "8'h05", "known": true, "width": 8, "bits": "00000101"}},
-      {"time": "180ns", "kind": "value_change", "value": {"value": "8'h09", "known": true, "width": 8, "bits": "00001001"}}
+      {
+        "time": "100ns",
+        "kind": "initial",
+        "value": {
+          "value": "8'h03",
+          "known": true,
+          "width": 8,
+          "bits": "00000011"
+        }
+      },
+      {
+        "time": "140ns",
+        "kind": "value_change",
+        "value": {
+          "value": "8'h05",
+          "known": true,
+          "width": 8,
+          "bits": "00000101"
+        }
+      },
+      {
+        "time": "180ns",
+        "kind": "value_change",
+        "value": {
+          "value": "8'h09",
+          "known": true,
+          "width": 8,
+          "bits": "00001001"
+        }
+      }
     ],
     "min_count": 2,
     "max_count": 1,
@@ -64,6 +93,5 @@
       "sample_point_applied": true,
       "sample_point_ignored_for_negedge": false
     }
-  },
-  "error": null
+  }
 }

@@ -283,7 +283,7 @@ def _audit_session_success(
             errors.append(
                 f"{path}: {action} success requires one live top-level session"
             )
-    elif session is not None:
+    elif "session" in response:
         errors.append(
             f"{path}: {action} success must not publish a live top-level session"
         )
@@ -530,6 +530,21 @@ def audit_response(path: Path, response: dict[str, Any]) -> list[str]:
             f"{path}: public response.meta is retired; publish action facts in "
             "summary/data"
         )
+    if "tool" in response:
+        errors.append(
+            f"{path}: public response.tool is retired from response envelopes"
+        )
+    if response.get("ok") is True:
+        if "error" in response:
+            errors.append(f"{path}: success response must omit error field")
+        if "session" in response and response["session"] is None:
+            errors.append(f"{path}: success response must omit null session field")
+    elif response.get("ok") is False:
+        for forbidden in ("summary", "data", "session"):
+            if forbidden in response:
+                errors.append(
+                    f"{path}: error response must omit {forbidden}"
+                )
 
     if isinstance(summary, dict):
         present = COMPLETENESS_FIELDS.intersection(summary)

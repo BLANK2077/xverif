@@ -14,18 +14,9 @@
     "api_version": "xdebug.v1",
     "ok": true,
     "action": "trace.active_driver",
-    "tool": {
-      "name": "xdebug",
-      "version": "1.0.2"
-    },
     "session": {
       "session_id": "my_debug_session",
-      "mode": "combined",
-      "daidir": "simv.daidir",
-      "fsdb": "waves.fsdb",
-      "socket_path": "session-endpoints/my_debug_session.sock",
-      "transport": "uds",
-      "server_host": "localhost"
+      "mode": "combined"
     },
     "summary": {
       "signal": "top.u.ready",
@@ -83,8 +74,7 @@
           ]
         }
       ]
-    },
-    "error": null
+    }
   },
   "stderr": ""
 }

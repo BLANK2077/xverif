@@ -29,6 +29,7 @@ RETIRED_RESPONSE_FIELDS = {
 RETIRED_ERROR_SUGGESTION_FIELDS = {
     "allowed_values",
     "candidates",
+    "example_note",
     "suggested_actions",
     "suggestions",
 }
@@ -162,7 +163,7 @@ def check_action_response_schema(schema: dict[str, Any], path: str) -> None:
     if schema.get("additionalProperties") is not False:
         fail(f"{path}: action response envelope must close unknown fields")
     required = set(schema.get("required", []))
-    missing = {"api_version", "ok", "action", "summary", "data"} - required
+    missing = {"api_version", "ok", "action"} - required
     if missing:
         fail(f"{path}: response envelope missing required fields {sorted(missing)}")
     if len(schema.get("oneOf", [])) != 2:
@@ -181,16 +182,16 @@ def check_generic_error_response_schema(schema: dict[str, Any], path: str) -> No
         "api_version",
         "ok",
         "action",
-        "summary",
-        "data",
         "error",
     } - required
     if missing:
         fail(f"{path}: generic error envelope missing fields {sorted(missing)}")
-    if schema.get("properties", {}).get("ok", {}).get("const") is not False:
+    props = schema.get("properties", {})
+    if props.get("ok", {}).get("const") is not False:
         fail(f"{path}: generic error envelope must require ok=false")
-    if schema.get("properties", {}).get("data", {}).get("type") != "null":
-        fail(f"{path}: generic error envelope must require data=null")
+    for forbidden in ("tool", "session", "summary", "data"):
+        if forbidden in props:
+            fail(f"{path}: generic error envelope must not declare {forbidden}")
     check_strict_response_node(schema, path)
 
 

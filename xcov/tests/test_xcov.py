@@ -294,15 +294,9 @@ def test_invalid_json_uses_the_strict_public_error_envelope(tmp_path):
     assert proc.returncode == 1
     rsp = json.loads(proc.stdout)
     assert rsp["error"]["code"] == "INVALID_JSON"
-    assert rsp["data"] == {}
-    assert set(rsp["summary"]) == {
-        "total_count",
-        "returned_count",
-        "response_truncated",
-        "scan_complete",
-        "analysis_complete",
-        "truncation_scopes",
-    }
+    assert "data" not in rsp
+    assert "summary" not in rsp
+    assert "warnings" not in rsp
 
 
 @pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
@@ -955,7 +949,7 @@ def test_session_close_uses_pre_close_snapshot_without_backend_read():
         "action": "session.close", "target": {"session_id": "cov0"},
     })
     assert closed["ok"] is True
-    assert closed["data"]["session"]["state"] == "closed"
+    assert closed["data"] == {"session_id": "cov0", "state": "closed"}
 
 
 def test_schema_registry_covers_all_p0_actions():
@@ -1018,8 +1012,8 @@ def test_response_schemas_have_strict_success_and_error_envelopes():
 
     assert ERROR_RESPONSE["additionalProperties"] is False
     assert ERROR_RESPONSE["properties"]["ok"]["const"] is False
-    assert ERROR_RESPONSE["properties"]["summary"]["additionalProperties"] is False
-    assert ERROR_RESPONSE["properties"]["data"]["additionalProperties"] is False
+    assert "summary" not in ERROR_RESPONSE["properties"]
+    assert "data" not in ERROR_RESPONSE["properties"]
     assert ERROR_RESPONSE["properties"]["error"]["additionalProperties"] is False
     for action in schema_actions():
         success = schema_for_action(action, "response")
@@ -1832,7 +1826,7 @@ def test_session_public_json_does_not_scan_scopes():
     backend = CountingBackend()
     session = XcovSession("cov0", "unit-test.vdb", backend, "custom")
     assert session.public_json()["top_scope_count"] == 1
-    assert session.public_json()["npi_initialized"] is False
+    assert "npi_initialized" not in session.public_json()
     assert backend.scopes_called == 0
 
 
@@ -2228,9 +2222,8 @@ def test_injected_backend_semantic_corruption_is_typed_and_incomplete(
     assert rsp["error"]["code"] == "BACKEND_CONTRACT_VIOLATION"
     assert rsp["error"]["detail.operation"] == "scope_metrics.canonicalize"
     assert rsp["error"]["detail.field"] == field
-    assert rsp["summary"]["scan_complete"] is False
-    assert rsp["summary"]["analysis_complete"] is False
-    assert rsp["data"] == {}
+    assert "summary" not in rsp
+    assert "data" not in rsp
 
 
 def test_urg_scope_metric_with_invalid_percentage_is_typed_backend_failure():
@@ -2249,8 +2242,8 @@ def test_urg_scope_metric_with_invalid_percentage_is_typed_backend_failure():
     assert rsp["error"]["code"] == "BACKEND_CONTRACT_VIOLATION"
     assert rsp["error"]["detail.operation"] == "scope_metrics.canonicalize"
     assert rsp["error"]["detail.field"] == "pct"
-    assert rsp["summary"]["scan_complete"] is False
-    assert rsp["summary"]["analysis_complete"] is False
+    assert "summary" not in rsp
+    assert "data" not in rsp
 
 
 

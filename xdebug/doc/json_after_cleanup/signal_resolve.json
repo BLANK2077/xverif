@@ -13,11 +13,6 @@
     "api_version": "xdebug.v1",
     "ok": true,
     "action": "signal.resolve",
-    "tool": {
-      "name": "xdebug",
-      "version": "1.0.2"
-    },
-    "session": null,
     "summary": {
       "status": "found",
       "query": "top.u.ready",
@@ -37,8 +32,7 @@
           "line": 42
         }
       ]
-    },
-    "error": null
+    }
   },
   "stderr": ""
 }

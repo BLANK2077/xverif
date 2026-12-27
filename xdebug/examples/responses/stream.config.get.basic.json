@@ -2,17 +2,9 @@
   "api_version": "xdebug.v1",
   "ok": true,
   "action": "stream.config.get",
-  "tool": {
-    "name": "xdebug",
-    "version": "1.0.2"
-  },
   "session": {
     "session_id": "wave0",
-    "mode": "waveform",
-    "fsdb": "waves.fsdb",
-    "socket_path": "session-endpoints/wave0.sock",
-    "transport": "uds",
-    "server_host": "localhost"
+    "mode": "waveform"
   },
   "summary": {
     "name": "req_stream"
@@ -34,7 +26,10 @@
       "clock": "clk",
       "edge": "posedge",
       "sample_point": "before",
-      "reset": {"signal": "top.rst_n", "polarity": "active_low"},
+      "reset": {
+        "signal": "top.rst_n",
+        "polarity": "active_low"
+      },
       "vld": "req_vld",
       "rdy": "req_rdy",
       "sop": "req_sop",
@@ -47,6 +42,5 @@
       "channel_id_valid": "every_beat",
       "allow_interleaving": false
     }
-  },
-  "error": null
+  }
 }

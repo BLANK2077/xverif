@@ -2,16 +2,6 @@
   "api_version": "xdebug.v1",
   "ok": false,
   "action": "no.such.action",
-  "tool": {
-    "name": "xdebug",
-    "version": "1.0.2"
-  },
-  "session": null,
-  "summary": {
-    "status": "error",
-    "error_code": "UNKNOWN_ACTION"
-  },
-  "data": null,
   "error": {
     "code": "UNKNOWN_ACTION",
     "message": "unknown action: no.such.action",
@@ -19,6 +9,10 @@
     "error_layer": "handler",
     "invalid_arg": "action",
     "received": "no.such.action",
-    "available_values": ["actions", "schema", "batch"]
+    "available_values": [
+      "actions",
+      "schema",
+      "batch"
+    ]
   }
 }

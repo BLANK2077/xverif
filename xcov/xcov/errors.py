@@ -39,7 +39,10 @@ class XcovError(Exception):
                 err["invalid_arg"] = arg
         if isinstance(self.detail.get("expected"), str):
             err["expected"] = self.detail["expected"]
+        promoted = set(structured) | {"error_layer", "recoverable"}
         for key, value in self.detail.items():
+            if key in promoted:
+                continue
             err[f"detail.{key}"] = value
         return err
 
@@ -53,15 +56,5 @@ def error_response(action: str, request_id: str, code: str, message: str,
         "api_version": "xcov.v1",
         "request_id": request_id,
         "action": response_action,
-        "summary": {
-            "total_count": 0,
-            "returned_count": 0,
-            "response_truncated": False,
-            "scan_complete": False,
-            "analysis_complete": False,
-            "truncation_scopes": [],
-        },
-        "data": {},
         "error": err.to_json(),
-        "warnings": [],
     }
