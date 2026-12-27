@@ -177,3 +177,42 @@ def suggest_query_action(action: str) -> str | None:
             best_dist = dist
             best_name = name
     return best_name
+
+
+def xcov_query_actions() -> set[str] | None:
+    """Return canonical non-session xcov action names, or None if unavailable."""
+    from xverif_loop.xdebug_errors import is_forbidden_native_session_action
+
+    path = Path(repo_root()) / "xcov" / "xcov" / "schemas_data" / "v1" / "actions.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    actions = payload.get("actions") if isinstance(payload, dict) else None
+    if not isinstance(actions, list):
+        return None
+    names: set[str] = set()
+    for item in actions:
+        if not isinstance(item, dict):
+            continue
+        name = item.get("name")
+        if isinstance(name, str) and name and not is_forbidden_native_session_action(name):
+            names.add(name)
+    return names
+
+
+def suggest_xcov_query_action(action: str) -> str | None:
+    """Return the closest non-session xcov action name within edit distance <= 4."""
+    if not isinstance(action, str) or not action:
+        return None
+    names = xcov_query_actions()
+    if not names:
+        return None
+    best_name: str | None = None
+    best_dist = 5
+    for name in sorted(names):
+        dist = _edit_distance(action, name)
+        if dist < best_dist:
+            best_dist = dist
+            best_name = name
+    return best_name

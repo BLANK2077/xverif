@@ -507,3 +507,40 @@ def test_cov_adapter_request_translates_correct_example(monkeypatch):
         "tool": "xverif_cov_query",
         "args": {"action": "actions", "args": {}},
     }
+
+
+def test_cov_query_unknown_action_returns_mcp_recovery_fields():
+    from xverif_mcp.server import xverif_cov_query
+
+    raw = xverif_cov_query(session_id="s1", action="scope.summar", args={})
+    payload = json.loads(raw) if isinstance(raw, str) else raw
+    assert payload["ok"] is False
+    err = payload["error"]
+    assert err["code"] == "UNKNOWN_ACTION"
+    assert err["invalid_arg"] == "action"
+    assert err["received"] == "scope.summar"
+    assert err["did_you_mean"] == "scope.summary"
+    assert err["next_actions"] == [
+        "Call xverif_cov_list_actions to list available xcov actions."
+    ]
+    assert err["correct_example"] == {
+        "tool": "xverif_cov_list_actions",
+        "args": {},
+    }
+
+
+def test_debug_query_invalid_resource_variant_returns_recovery_fields():
+    from xverif_mcp.server import xverif_debug_query
+
+    raw = xverif_debug_query(action="expr.normalize", args={"bogus": 1})
+    payload = json.loads(raw) if isinstance(raw, str) else raw
+    assert payload["ok"] is False
+    err = payload["error"]
+    assert err["code"] == "INVALID_RESOURCE_VARIANT"
+    assert err["action"] == "expr.normalize"
+    assert err["invalid_arg"] == "args"
+    assert err["next_actions"]
+    assert err["correct_example"] == {
+        "tool": "xverif_debug_get_schema",
+        "args": {"action": "expr.normalize", "kind": "request"},
+    }

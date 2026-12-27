@@ -168,9 +168,12 @@ class XverifCoverageAdapter:
         if output_format == "xout":
             result = runner.run_xout("xcov", ["-"], input_text)
             if isinstance(result, dict) and not result.get("ok", True):
+                err_obj = dict(result["error"]) if isinstance(result.get("error"), dict) else result.get("error")
+                if isinstance(err_obj, dict) and isinstance(action_name, str) and err_obj.get("action") == action_name:
+                    err_obj.pop("action", None)
                 clean: Json = {
                     "ok": False,
-                    "error": dict(result["error"]) if isinstance(result.get("error"), dict) else result.get("error"),
+                    "error": err_obj,
                 }
                 if isinstance(action_name, str) and action_name:
                     clean["action"] = action_name

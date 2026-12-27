@@ -41,6 +41,8 @@ from xverif_mcp.xdebug_contracts import (
     XdebugContractError,
     query_session_requirement,
     suggest_query_action,
+    suggest_xcov_query_action,
+    xcov_query_actions,
 )
 
 # ---------------------------------------------------------------------------
@@ -1079,6 +1081,10 @@ def xverif_debug_query(
             "next_actions": [
                 "Call xverif_debug_list_actions to list available xdebug actions."
             ],
+            "correct_example": {
+                "tool": "xverif_debug_list_actions",
+                "args": {},
+            },
         }
         suggestion = suggest_query_action(action)
         if suggestion:
@@ -1093,7 +1099,17 @@ def xverif_debug_query(
                 f"{action} arguments do not match exactly one canonical resource variant",
                 recoverable=True,
                 error_layer="wrapper",
+                action=action,
+                invalid_arg="args",
                 variants=contract["variants"],
+                next_actions=[
+                    f"Call xverif_debug_get_schema(action='{action}', kind='request') "
+                    "to inspect valid argument variants."
+                ],
+                correct_example={
+                    "tool": "xverif_debug_get_schema",
+                    "args": {"action": action, "kind": "request"},
+                },
             )
         session_state = variant["session_id"]
         requires = variant["requires"]
@@ -1242,6 +1258,27 @@ def xverif_cov_query(
                            "output_format must be 'xout', 'json', or 'envelope'")
     if is_forbidden_native_session_action(action):
         return forbidden_native_session_error(action, backend="cov")
+    valid_cov_actions = xcov_query_actions()
+    if valid_cov_actions is not None and action not in valid_cov_actions:
+        extra: dict[str, Any] = {
+            "recoverable": True,
+            "error_layer": "wrapper",
+            "invalid_arg": "action",
+            "received": action,
+            "next_actions": [
+                "Call xverif_cov_list_actions to list available xcov actions."
+            ],
+            "correct_example": {
+                "tool": "xverif_cov_list_actions",
+                "args": {},
+            },
+        }
+        suggestion = suggest_xcov_query_action(action)
+        if suggestion:
+            extra["did_you_mean"] = suggestion
+        return _tool_error(
+            "UNKNOWN_ACTION", f"unknown xcov action: {action}", **extra
+        )
     action_args = args or {}
     return cov.query(
         action=action,

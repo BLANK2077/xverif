@@ -123,10 +123,13 @@ class XverifDebugAdapter:
         if output_format == "xout":
             result = runner.run_xout("xdebug", ["-"], input_text)
             if isinstance(result, dict) and not result.get("ok", True):
+                err_obj = dict(result["error"]) if isinstance(result.get("error"), dict) else result.get("error")
+                if isinstance(err_obj, dict) and err_obj.get("action") == action:
+                    err_obj.pop("action", None)
                 clean: Json = {
                     "ok": False,
                     "action": action,
-                    "error": dict(result["error"]) if isinstance(result.get("error"), dict) else result.get("error"),
+                    "error": err_obj,
                 }
                 return translate_native_example_for_query(clean, session_id=None)
             return result
