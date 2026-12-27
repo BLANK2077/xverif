@@ -581,8 +581,14 @@ def test_tool_help_has_only_resource_policy(monkeypatch):
                            {"name": "xverif_sva_explain_property"})
     payload = json.loads(content[0].text)
     assert payload["ok"] is True
-    assert set(payload["policy"]) == {"batch_limits"}
+    assert "policy" not in payload
     assert {"group", "mutation", "artifact_write"} <= payload["tool"].keys()
+
+    batch_content, _ = _call_tool(monkeypatch, "xverif_tool_help",
+                                  {"name": "xverif_batch"})
+    batch_payload = json.loads(batch_content[0].text)
+    assert batch_payload["ok"] is True
+    assert set(batch_payload["policy"]) == {"batch_limits"}
 
 
 def test_output_path_in_tool_schema(monkeypatch: pytest.MonkeyPatch):

@@ -43,6 +43,9 @@ def build_files() -> dict[Path, str]:
     files[SCHEMA_ROOT / "internal" / "stdio_quit.request.schema.json"] = _dump(
         schemas.BUILT_STDIO_QUIT_REQUEST
     )
+    files[SCHEMA_ROOT / "internal" / "error.response.schema.json"] = _dump(
+        schemas.BUILT_ERROR_RESPONSE
+    )
     manifest = {
         "schema_version": SCHEMA_VERSION,
         "generated_by": "xcov/tools/export_schemas.py",
@@ -59,6 +62,9 @@ def build_files() -> dict[Path, str]:
             ),
             "stdio_quit": _digest(
                 files[SCHEMA_ROOT / "internal" / "stdio_quit.request.schema.json"]
+            ),
+            "error_response": _digest(
+                files[SCHEMA_ROOT / "internal" / "error.response.schema.json"]
             ),
         },
     }

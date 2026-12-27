@@ -1,5 +1,6 @@
 {
   "additionalProperties": false,
+  "description": "Validate, resolve, apply, and atomically publish native EL files from CSV exclusions.",
   "properties": {
     "action": {
       "const": "exclude.csv.compile"
@@ -14,12 +15,10 @@
           "type": "boolean"
         },
         "directory": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         },
         "output_directory": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         },
@@ -33,7 +32,6 @@
       "type": "object"
     },
     "request_id": {
-      "maxLength": 65536,
       "minLength": 1,
       "type": "string"
     },
@@ -41,7 +39,6 @@
       "additionalProperties": false,
       "properties": {
         "session_id": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         }

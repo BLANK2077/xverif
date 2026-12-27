@@ -310,14 +310,13 @@ class XdebugLoopSession:
         cleanup: Json = {
             "source": source,
             "subprocess": "not_started",
-            "scheduler_job": "not_applicable",
-            "lsf_job": "not_applicable",
-            "backend_cleanup": (
-                "unconfirmed"
-                if capability.backend_survives_loop
-                else "not_applicable"
-            ),
         }
+        if self.launcher.scheduled:
+            cleanup["scheduler_job"] = "not_applicable"
+            if self.launcher.mode == "lsf":
+                cleanup["lsf_job"] = "not_applicable"
+        if capability.backend_survives_loop:
+            cleanup["backend_cleanup"] = "unconfirmed"
         with self._lifecycle_lock:
             if (
                 expected_generation is not None
@@ -828,9 +827,11 @@ class XdebugLoopSession:
             "backend_close": "skipped",
             "stdio_quit": "skipped",
             "terminate": "skipped",
-            "scheduler_job": "not_applicable",
-            "lsf_job": "not_applicable",
         }
+        if self.launcher.scheduled:
+            cleanup["scheduler_job"] = "not_applicable"
+            if self.launcher.mode == "lsf":
+                cleanup["lsf_job"] = "not_applicable"
         errors: Json = {}
         self.refresh_state()
         if self.state == "dead" and not force:
@@ -1053,15 +1054,9 @@ class XdebugLoopSession:
         ) or (
             self.state != "closed" and capability.backend_survives_loop and not backend_ok
         )
-        return {
+        result: Json = {
             "ok": True,
             "summary": {
-                "session_id": self.session_id,
-                "management_key": self.alias,
-                "ownership": "managed",
-                "ownership_confirmed": self.session_id is not None,
-                "backend": self.backend,
-                "state": self.state,
                 "transport_alive": transport_alive,
                 "backend_health_known": backend_response is not None,
                 "backend_healthy": backend_ok,
@@ -1070,9 +1065,13 @@ class XdebugLoopSession:
                 "read_only": True,
             },
             "session": self.public_json(verbose=verbose),
-            "backend_response": backend_response if verbose else None,
-            "observability": self.logger.observability_status(),
         }
+        if verbose:
+            result["backend_response"] = backend_response
+        obs = self.logger.observability_status()
+        if verbose or not obs.get("ok", True):
+            result["observability"] = obs
+        return result
 
     @_redacted_operation
     def kill(self) -> Json:
@@ -1094,9 +1093,11 @@ class XdebugLoopSession:
                 else "pending"
             ),
             "loop_terminate": "not_started",
-            "scheduler_job": "not_applicable",
-            "lsf_job": "not_applicable",
         }
+        if self.launcher.scheduled:
+            stages["scheduler_job"] = "not_applicable"
+            if self.launcher.mode == "lsf":
+                stages["lsf_job"] = "not_applicable"
         errors: Json = {}
         response: Optional[Json] = None
         self.refresh_state()
@@ -1683,7 +1684,9 @@ class XdebugLoopSession:
             h = self.handle
             session_id = self.session_id
             state = self.state
-            resource_path = self.fsdb or self.daidir
+            fsdb_path = self.fsdb
+            daidir_path = self.daidir
+            resource_path = fsdb_path or daidir_path
             run_manifest = self.run_manifest
             queue = self.queue
             resource = self.resource
@@ -1691,28 +1694,35 @@ class XdebugLoopSession:
             pid = self.pid
             last_cleanup = dict(self.last_cleanup)
             last_error = self.last_error
-            scheduler = self.scheduler_json()
+            scheduled = self.launcher.scheduled
+            scheduler = self.scheduler_json() if (scheduled or verbose) else None
             out: Json = {
                 "session_id": session_id,
-                "management_key": self.alias,
-                "ownership": "managed",
-                "ownership_confirmed": session_id is not None,
                 "state": state,
-                "launcher": self.launcher.mode,
                 "backend": self.backend,
-                "scheduler": scheduler,
             }
+            if verbose or self.alias != session_id:
+                out["management_key"] = self.alias
+            if verbose or scheduled:
+                out["launcher"] = self.launcher.mode
+            if scheduler is not None:
+                out["scheduler"] = scheduler
+        if fsdb_path:
+            out[self.target_key] = os.path.basename(fsdb_path)
+        if daidir_path:
+            out["daidir"] = os.path.basename(daidir_path)
         if resource_path:
-            out[self.target_key if self.fsdb else "daidir"] = os.path.basename(resource_path)
             path_hash = hashlib.sha256(
                 os.path.abspath(resource_path).encode("utf-8")).hexdigest()[:12]
-            identity: Json = {"path_hash": path_hash, "content_identity": "stat_snapshot"}
-            try:
-                stat = os.stat(resource_path)
-                identity["stat"] = {"mtime_ns": stat.st_mtime_ns, "size_bytes": stat.st_size,
-                                    "dev": stat.st_dev, "inode": stat.st_ino}
-            except OSError:
-                identity["stat"] = None
+            identity: Json = {"path_hash": path_hash}
+            if verbose:
+                identity["content_identity"] = "stat_snapshot"
+                try:
+                    stat = os.stat(resource_path)
+                    identity["stat"] = {"mtime_ns": stat.st_mtime_ns, "size_bytes": stat.st_size,
+                                        "dev": stat.st_dev, "inode": stat.st_ino}
+                except OSError:
+                    identity["stat"] = None
             if run_manifest:
                 try:
                     identity["manifest_sha256"] = hashlib.sha256(
@@ -1726,6 +1736,8 @@ class XdebugLoopSession:
             out["resource_identity"] = identity
         if verbose:
             out["resource_path"] = resource_path
+            if fsdb_path and daidir_path:
+                out["daidir_path"] = daidir_path
             if run_manifest: out["run_manifest"] = run_manifest
             if queue: out["queue"] = queue
             if resource: out["lsf_resource"] = resource

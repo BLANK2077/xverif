@@ -1,5 +1,6 @@
 {
   "additionalProperties": false,
+  "description": "Read the strict request or response contract for one canonical action.",
   "properties": {
     "action": {
       "const": "schema"
@@ -11,7 +12,6 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         },
@@ -20,7 +20,6 @@
             "request",
             "response"
           ],
-          "maxLength": 65536,
           "type": "string"
         }
       },
@@ -30,7 +29,6 @@
       "type": "object"
     },
     "request_id": {
-      "maxLength": 65536,
       "minLength": 1,
       "type": "string"
     },

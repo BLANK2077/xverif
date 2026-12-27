@@ -103,7 +103,9 @@ def test_cov_list_actions(monkeypatch):
     actions = payload["data"]["items"]
     assert len(actions) >= 20
     names = {a["name"] for a in actions}
-    assert "session.open" in names
+    assert "session.open" not in names
+    assert "session.status" not in names
+    assert "session.close" not in names
     assert "code_coverage.summary" in names
     assert "scope.summary" in names
 

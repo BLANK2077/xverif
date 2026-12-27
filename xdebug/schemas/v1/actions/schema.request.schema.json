@@ -61,8 +61,8 @@
             "child",
             "full"
           ],
-          "default": "full",
-          "description": "Response-schema expansion for action=batch and kind=response. summary returns a compact outer-envelope/selector contract, child returns exactly one child action response schema, and full returns the complete checked-in batch schema."
+          "default": "summary",
+          "description": "Response-schema expansion for action=batch and kind=response. summary (default) returns a compact outer-envelope/selector contract, child returns exactly one child action response schema, and full returns the complete checked-in batch schema."
         }
       },
       "additionalProperties": false,

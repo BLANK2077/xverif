@@ -1,5 +1,6 @@
 {
   "additionalProperties": false,
+  "description": "List coverage tests present in the opened VDB.",
   "properties": {
     "action": {
       "const": "tests.list"
@@ -31,7 +32,6 @@
                 "error",
                 "summary_only"
               ],
-              "maxLength": 65536,
               "type": "string"
             }
           },
@@ -45,7 +45,6 @@
             },
             "exclude_patterns": {
               "items": {
-                "maxLength": 65536,
                 "type": "string"
               },
               "maxItems": 64,
@@ -53,7 +52,6 @@
             },
             "include_patterns": {
               "items": {
-                "maxLength": 65536,
                 "type": "string"
               },
               "maxItems": 64,
@@ -63,7 +61,6 @@
               "enum": [
                 "name"
               ],
-              "maxLength": 65536,
               "type": "string"
             },
             "pattern_mode": {
@@ -76,7 +73,6 @@
       "type": "object"
     },
     "request_id": {
-      "maxLength": 65536,
       "minLength": 1,
       "type": "string"
     },
@@ -84,7 +80,6 @@
       "additionalProperties": false,
       "properties": {
         "session_id": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         }

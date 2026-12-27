@@ -1739,7 +1739,10 @@ def xverif_tool_help(name: str) -> dict:
     """
     for t in TOOL_CATALOG:
         if t["name"] == name:
-            return {"ok": True, "tool": t, "policy": MCP_TOOL_POLICY.summary()}
+            out: dict[str, Any] = {"ok": True, "tool": t}
+            if name == "xverif_batch":
+                out["policy"] = MCP_TOOL_POLICY.summary()
+            return out
     return _tool_error("TOOL_NOT_FOUND", f"tool not found: {name}")
 
 

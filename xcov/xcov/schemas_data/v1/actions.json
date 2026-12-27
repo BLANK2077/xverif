@@ -47,7 +47,7 @@
       "handler": "_metrics_list",
       "name": "metrics.list",
       "needs_session": true,
-      "use_when": "Summarize merged coverage metrics for a scope from the URG summary index."
+      "use_when": "Summarize merged coverage metrics for a scope."
     },
     {
       "do_not_use_when": "Do not use to enumerate child scopes or detailed uncovered objects.",
@@ -71,7 +71,7 @@
       "use_when": "Find hierarchy scopes using query glob filters."
     },
     {
-      "do_not_use_when": "Do not use for hierarchy-level holes or detailed Markdown evidence.",
+      "do_not_use_when": "Do not use for per-instance uncovered holes or exported evidence artifacts.",
       "handler": "_code_coverage",
       "name": "code_coverage.summary",
       "needs_session": true,
@@ -85,7 +85,7 @@
       "use_when": "Aggregate functional coverage at covergroup, coverpoint, cross, or bin level."
     },
     {
-      "do_not_use_when": "Do not use for the detailed assertion Markdown report.",
+      "do_not_use_when": "Do not use for exported per-assertion evidence artifacts.",
       "handler": "_assert_report",
       "name": "assert.summary",
       "needs_session": true,
@@ -96,21 +96,21 @@
       "handler": "_export",
       "name": "export.code_coverage",
       "needs_session": true,
-      "use_when": "Write strict per-instance code-coverage JSON, XOUT, and raw URG artifacts."
+      "use_when": "Write strict per-instance code-coverage JSON and XOUT artifacts."
     },
     {
       "do_not_use_when": "Do not use for inline functional coverage rows.",
       "handler": "_export",
       "name": "export.functional_coverage",
       "needs_session": true,
-      "use_when": "Write detailed functional-coverage holes to a Markdown artifact."
+      "use_when": "Write uncovered functional-coverage holes to JSON and XOUT artifacts."
     },
     {
       "do_not_use_when": "Do not use for the compact assertion summary.",
       "handler": "_export",
       "name": "export.assert",
       "needs_session": true,
-      "use_when": "Write detailed assertion coverage evidence to a Markdown artifact."
+      "use_when": "Write assertion coverage evidence to JSON and XOUT artifacts."
     },
     {
       "do_not_use_when": "Do not concatenate or parse native EL text.",
@@ -180,7 +180,7 @@
       "handler": "_exclude_csv_validate",
       "name": "exclude.csv.validate",
       "needs_session": true,
-      "use_when": "逐行校验 CSV 格式、selector 语句格式、VDB object 存在性。最多返回前 10 条错误。"
+      "use_when": "Validate CSV syntax, selector grammar, and VDB object existence row by row (up to 10 errors)."
     },
     {
       "do_not_use_when": "Do not publish native EL artifacts.",

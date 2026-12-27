@@ -416,7 +416,8 @@ def test_output_notes_only_name_fields_declared_by_success_schema() -> None:
         declared = {
             location: set(
                 generator.schema_object_fields(
-                    schema["$defs"][definition]
+                    schema["$defs"][definition],
+                    schema["$defs"],
                 )
             )
             for location, definition in (
@@ -626,17 +627,31 @@ def test_sampling_response_contracts_are_shared_closed_and_conditional() -> None
         for entry in catalog["actions"]
     }
 
-    def contains_ref(node: object, reference: str) -> bool:
+    def contains_ref(
+        node: object,
+        reference: str,
+        defs: dict[str, object],
+        seen: set[str] | None = None,
+    ) -> bool:
+        if seen is None:
+            seen = set()
         if isinstance(node, dict):
-            if node.get("$ref") == reference:
+            ref = node.get("$ref")
+            if ref == reference:
                 return True
+            if isinstance(ref, str) and ref.startswith("#/$defs/"):
+                key = ref[len("#/$defs/"):]
+                if key not in seen and key in defs:
+                    seen.add(key)
+                    if contains_ref(defs[key], reference, defs, seen):
+                        return True
             return any(
-                contains_ref(value, reference)
+                contains_ref(value, reference, defs, seen)
                 for value in node.values()
             )
         if isinstance(node, list):
             return any(
-                contains_ref(value, reference)
+                contains_ref(value, reference, defs, seen)
                 for value in node
             )
         return False
@@ -647,6 +662,7 @@ def test_sampling_response_contracts_are_shared_closed_and_conditional() -> None
         if contains_ref(
             schema["$defs"]["successData"],
             "#/$defs/clockContext",
+            schema["$defs"],
         )
     }
     actual_sampling_contract_actions = {
@@ -655,6 +671,7 @@ def test_sampling_response_contracts_are_shared_closed_and_conditional() -> None
         if contains_ref(
             schema["$defs"]["successData"],
             "#/$defs/samplingContract",
+            schema["$defs"],
         )
     }
     assert actual_clock_context_actions == generator.CLOCK_CONTEXT_ACTIONS
@@ -667,22 +684,20 @@ def test_sampling_response_contracts_are_shared_closed_and_conditional() -> None
         generator.CLOCK_CONTEXT_ACTIONS
         | generator.SAMPLING_CONTRACT_ACTIONS
     )
-    canonical_definitions = None
+    canonical_definitions: dict[str, dict[str, object]] = {}
     for action in sorted(applicable):
         definitions = schemas[action]["$defs"]
-        sampling_definitions = {
-            name: definitions[name]
-            for name in (
-                "samplingSelection",
-                "samplingContract",
-                "clockContext",
-            )
-        }
-        if canonical_definitions is None:
-            canonical_definitions = sampling_definitions
-        else:
-            assert sampling_definitions == canonical_definitions
-        for name, definition in sampling_definitions.items():
+        expected_names = ["samplingSelection"]
+        if action in generator.SAMPLING_CONTRACT_ACTIONS:
+            expected_names.append("samplingContract")
+        if action in generator.CLOCK_CONTEXT_ACTIONS:
+            expected_names.append("clockContext")
+        for name in expected_names:
+            definition = definitions[name]
+            if name not in canonical_definitions:
+                canonical_definitions[name] = definition
+            else:
+                assert definition == canonical_definitions[name], (action, name)
             assert definition["type"] == "object", (action, name)
             assert definition["additionalProperties"] is False, (
                 action,
@@ -1554,10 +1569,10 @@ def test_event_config_response_schema_preserves_negedge_sample_point() -> None:
     }
     load_definition = validators[
         "event.config.load"
-    ].schema["$defs"]["eventConfig"]
+    ].schema["$defs"]["nonSamplingEventConfig"]
     list_definition = validators[
         "event.config.list"
-    ].schema["$defs"]["eventConfig"]
+    ].schema["$defs"]["nonSamplingEventConfig"]
     assert load_definition == list_definition
     assert load_definition["additionalProperties"] is False
     explicit_negedge = json.loads(
@@ -1989,7 +2004,12 @@ def test_trace_common_blocks_are_exposed_by_their_public_schemas() -> None:
         schema = json.loads(
             (XDEBUG / action["schemas"]["response"]).read_text(encoding="utf-8")
         )
-        if exposes_common_blocks(schema["$defs"]["successData"]):
+        defs = schema.get("$defs", {})
+        targets = [schema["$defs"]["successData"]]
+        for key, value in defs.items():
+            if key.startswith("successData"):
+                targets.append(value)
+        if any(exposes_common_blocks(target) for target in targets):
             actual.add(action["name"])
     assert actual == expected
 
@@ -2114,7 +2134,7 @@ def test_schema_batch_response_detail_contract_is_strict_and_token_aware() -> No
 
 def test_native_schema_batch_projection_keeps_full_expansion_explicit() -> None:
     source = (XDEBUG / "src/api/action_catalog.cpp").read_text(encoding="utf-8")
-    assert 'args.value("response_detail", std::string("full"))' in source
+    assert '(action == "batch" && kind == "response") ? "summary" : "full"' in source
     assert 'response_detail == "summary"' in source
     assert 'response_detail == "child"' in source
     assert "compact_batch_response_schema" in source
@@ -3025,8 +3045,9 @@ def test_stream_query_xout_restores_compact_domain_projection() -> None:
     assert 'it.key() == "first_fields"' in source
     assert 'it.key() == "last_fields"' in source
     assert 'it.key() == "packet_stable_fields"' in source
-    assert '"beat_fields_preview.total_beats"' in source
-    assert '"beat_fields_preview.truncated"' in source
+    assert 'preview.contains("head")' in source
+    assert 'preview.contains("tail")' in source
+    assert '"beats_truncated"' in source
 
 
 def test_xdebug_state_root_is_consolidated_under_xverif() -> None:

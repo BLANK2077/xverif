@@ -1,5 +1,6 @@
 {
   "additionalProperties": false,
+  "description": "Set report-time exclusion state for exact coverage references or exported gap IDs.",
   "properties": {
     "action": {
       "const": "exclude.add"
@@ -15,12 +16,10 @@
             "additionalProperties": false,
             "properties": {
               "coverage_ref": {
-                "maxLength": 65536,
                 "minLength": 1,
                 "type": "string"
               },
               "reason": {
-                "maxLength": 65536,
                 "minLength": 1,
                 "type": "string"
               }
@@ -44,12 +43,10 @@
                   "additionalProperties": false,
                   "properties": {
                     "gap_id": {
-                      "maxLength": 65536,
                       "minLength": 1,
                       "type": "string"
                     },
                     "reason": {
-                      "maxLength": 65536,
                       "minLength": 1,
                       "type": "string"
                     }
@@ -65,7 +62,6 @@
                 "type": "array"
               },
               "path": {
-                "maxLength": 65536,
                 "minLength": 1,
                 "type": "string"
               }
@@ -87,7 +83,6 @@
       "type": "object"
     },
     "request_id": {
-      "maxLength": 65536,
       "minLength": 1,
       "type": "string"
     },
@@ -95,7 +90,6 @@
       "additionalProperties": false,
       "properties": {
         "session_id": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         }

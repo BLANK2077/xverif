@@ -1,5 +1,6 @@
 {
   "additionalProperties": false,
+  "description": "Aggregate functional coverage at covergroup, coverpoint, cross, or bin level.",
   "properties": {
     "action": {
       "const": "functional_coverage.summary"
@@ -16,7 +17,6 @@
             "coverpoint",
             "cross"
           ],
-          "maxLength": 65536,
           "type": "string"
         },
         "limits": {
@@ -40,7 +40,6 @@
                 "error",
                 "summary_only"
               ],
-              "maxLength": 65536,
               "type": "string"
             }
           },
@@ -54,7 +53,6 @@
             },
             "exclude_patterns": {
               "items": {
-                "maxLength": 65536,
                 "type": "string"
               },
               "maxItems": 64,
@@ -62,7 +60,6 @@
             },
             "include_patterns": {
               "items": {
-                "maxLength": 65536,
                 "type": "string"
               },
               "maxItems": 64,
@@ -76,7 +73,6 @@
                 "coverpoint",
                 "cross"
               ],
-              "maxLength": 65536,
               "type": "string"
             },
             "pattern_mode": {
@@ -86,7 +82,6 @@
           "type": "object"
         },
         "scope": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         },
@@ -103,7 +98,6 @@
                 "missing",
                 "coverage_pct"
               ],
-              "maxLength": 65536,
               "type": "string"
             },
             "order": {
@@ -111,7 +105,6 @@
                 "asc",
                 "desc"
               ],
-              "maxLength": 65536,
               "type": "string"
             }
           },
@@ -124,7 +117,6 @@
       "type": "object"
     },
     "request_id": {
-      "maxLength": 65536,
       "minLength": 1,
       "type": "string"
     },
@@ -132,7 +124,6 @@
       "additionalProperties": false,
       "properties": {
         "session_id": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         }

@@ -74,8 +74,6 @@ def _cleanup_success(operation: str, session: XdebugLoopSession,
     summary: Json = {
         "status": "closed",
         "operation": operation,
-        "ownership": "managed",
-        "backend": session.backend,
         "session_id": session.session_id,
         "cleanup_complete": True,
     }
@@ -665,18 +663,15 @@ class McpSessionManager:
             launcher=self.mode,
             session_count=len(rows),
         )
-        return self._attach_observability(
-            {
-                "ok": True,
-                "summary": {
-                    "active_count": len(rows),
-                    "tombstone_count": len(tombstones),
-                },
-                "sessions": rows,
-                "tombstones": tombstones,
-            },
-            observability_cursor,
-        )
+        result: Json = {
+            "ok": True,
+            "summary": {"active_count": len(rows)},
+            "sessions": rows,
+        }
+        if include_tombstones:
+            result["summary"]["tombstone_count"] = len(tombstones)
+            result["tombstones"] = tombstones
+        return self._attach_observability(result, observability_cursor)
 
     def _evict_session(self, s: XdebugLoopSession,
                        tombstone_state: Optional[str] = None) -> None:
@@ -790,9 +785,10 @@ class McpSessionManager:
                         **s.public_json(verbose=verbose),
                         "retired_outcome": outcome,
                     }
-                    removed.append(record)
                     if outcome == "retired_unreachable":
                         retired.append(record)
+                    else:
+                        removed.append(record)
                     continue
             unresolved.append(s.public_json(verbose=verbose))
         for s in session_snapshot:
@@ -813,7 +809,6 @@ class McpSessionManager:
             "summary": {
                 "status": "gc_completed",
                 "operation": "gc",
-                "ownership": "managed",
                 "backend": self.backend,
                 "cleanup_complete": not unresolved,
                 "removed_count": len(removed),

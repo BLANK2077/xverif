@@ -8,7 +8,6 @@
       "const": "xcov.v1"
     },
     "request_id": {
-      "maxLength": 65536,
       "minLength": 1,
       "type": "string"
     }

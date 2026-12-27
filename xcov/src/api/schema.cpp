@@ -452,6 +452,8 @@ SchemaCatalog::SchemaCatalog() {
             read_file(schema_path("internal/run_manifest.input.schema.json")));
         stdio_quit_ = nlohmann::json::parse(
             read_file(schema_path("internal/stdio_quit.request.schema.json")));
+        error_response_ = nlohmann::json::parse(
+            read_file(schema_path("internal/error.response.schema.json")));
     } catch (const Error&) {
         throw;
     } catch (const std::exception& exc) {
@@ -550,31 +552,20 @@ void SchemaCatalog::validate_stdio_request(const nlohmann::json& req) const {
 
 void SchemaCatalog::validate_response(const std::string& action,
                                       const nlohmann::json& rsp) const {
-    const nlohmann::json* schema = nullptr;
-    if (has_action(action)) {
-        schema = &response_schema(action);
-    }
-    if (schema == nullptr) {
-        // Fall back to the canonical error envelope shape.
-        static const nlohmann::json error_schema = nlohmann::json::parse(R"({
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["ok","api_version","request_id","action","summary","data","error","warnings"],
-          "properties": {
-            "ok": {"const": false},
-            "api_version": {"const": "xcov.v1"},
-            "request_id": {"type": "string"},
-            "action": {"type": "string"},
-            "summary": {"type": "object"},
-            "data": {"type": "object"},
-            "error": {"type": "object"},
-            "warnings": {"type": "array"}
-          }
-        })");
-        validate_node_as(rsp, error_schema, "$", "RESPONSE_SCHEMA_INVALID");
+    const bool is_error = rsp.is_object() && rsp.contains("ok") &&
+                          rsp.at("ok").is_boolean() &&
+                          !rsp.at("ok").get<bool>();
+    if (is_error || !has_action(action)) {
+        validate_node_as(rsp, error_response_, "$", "RESPONSE_SCHEMA_INVALID");
+        if (is_error && has_action(action) &&
+            rsp.value("action", std::string()) != action) {
+            throw Error("RESPONSE_SCHEMA_INVALID",
+                        "must be \"" + action + "\"",
+                        {{"path", "$.action"}});
+        }
         return;
     }
-    validate_node_as(rsp, *schema, "$", "RESPONSE_SCHEMA_INVALID");
+    validate_node_as(rsp, response_schema(action), "$", "RESPONSE_SCHEMA_INVALID");
 }
 
 void SchemaCatalog::validate_run_manifest(const nlohmann::json& doc) const {

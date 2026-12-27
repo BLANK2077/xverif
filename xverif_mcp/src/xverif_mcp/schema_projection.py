@@ -171,7 +171,6 @@ def _skill_guidance(action: str) -> Json:
     guidance: Json = {
         "skill": "$xverif",
         "reference": "references/capabilities/xdebug.md",
-        "instruction": "构造请求前读取 $xverif 的 xdebug workflow、action 路由和完整性合同；不要仅凭本 schema 猜跨 action 语义。",
     }
     routing = {
         "apb.export": "标准 APB completed transfer 的有界预览或完整 artifact 使用 apb.export；交互式行查询使用 apb.query，聚合计数使用 apb.statistics。",
@@ -183,6 +182,8 @@ def _skill_guidance(action: str) -> Json:
     }
     if action in routing:
         guidance["routing_hint"] = routing[action]
+    else:
+        guidance["instruction"] = "构造请求前读取 $xverif 的 xdebug workflow、action 路由和完整性合同。"
     return guidance
 
 
@@ -211,6 +212,15 @@ def _canonical_discoverability(action: str, schema: Json) -> Json:
     }
 
 
+def _compact_session_contract(contract: Json) -> Json:
+    if contract.get("mode") == "conditional":
+        return {"mode": "conditional", "variants": contract["variants"]}
+    return {
+        "session_id": contract["session_id"],
+        "requires": contract["requires"],
+    }
+
+
 def _session_projection(action: str, discoverability: Json, include_examples: bool) -> Json:
     contract = _SESSION_TOOL_CONTRACTS[action]
     args_schema: Json = {"type": "object", "properties": contract["properties"], "additionalProperties": False}
@@ -218,16 +228,19 @@ def _session_projection(action: str, discoverability: Json, include_examples: bo
         args_schema["required"] = contract["required"]
     minimal = {name: f"<{name}>" for name in contract.get("required", [])}
     payload: Json = {
-        "action": action, "kind": "request", "view": "mcp",
         "call_with": contract["tool"], **discoverability,
         "skill_guidance": _skill_guidance(action),
-        "session_contract": {"parameter": "session_id", "mode": "dedicated_tool"},
-        "fixed_arguments": {}, "args_schema": args_schema,
-        "limits_schema": {"type": "object", "properties": {}, "additionalProperties": False},
-        "constraints": _constraints(action, args_schema), "minimal_call": minimal,
+        "session_contract": {"mode": "dedicated_tool"},
+        "args_schema": args_schema,
+        "minimal_call": minimal,
     }
+    constraints = _constraints(action, args_schema)
+    if constraints:
+        payload["constraints"] = constraints
     if include_examples:
-        payload["invalid_examples"] = _required_invalid_examples(minimal, args_schema)
+        invalid = _required_invalid_examples(minimal, args_schema)
+        if invalid:
+            payload["invalid_examples"] = invalid
     return payload
 
 
@@ -248,21 +261,21 @@ def project(
     if view == "response":
         if kind != "response":
             return {"ok": False, "error": {"code": "INVALID_ARGUMENT", "message": "view=response requires kind=response"}}
+        summary_out: Json = {"action": action, "kind": kind, "view": view}
+        if action == "batch":
+            summary_out["response_detail"] = response_detail
+            if child_action is not None:
+                summary_out["selected_child"] = child_action
+        data_out: Json = {"schema": schema}
+        if data.get("schema_path"):
+            data_out["schema_path"] = data.get("schema_path")
+        if data.get("relation") is not None:
+            data_out["relation"] = data.get("relation")
         return {
             "ok": True,
             "action": "schema",
-            "summary": {
-                "action": action,
-                "kind": kind,
-                "view": view,
-                "response_detail": response_detail,
-                "selected_child": child_action,
-            },
-            "data": {
-                "schema": schema,
-                "schema_path": data.get("schema_path"),
-                "relation": data.get("relation"),
-            },
+            "summary": summary_out,
+            "data": data_out,
         }
     if kind != "request":
         return {"ok": False, "error": {"code": "INVALID_ARGUMENT", "message": "request MCP projections require kind=request; use view=response"}}
@@ -281,16 +294,19 @@ def project(
     except XdebugContractError as exc:
         return {"ok": False, "error": {"code": "CONTRACT_UNAVAILABLE", "message": str(exc), "recoverable": False, "error_layer": "projection"}}
     payload: Json = {
-        "action": action, "kind": kind, "view": view,
         "call_with": "xverif_debug_query", **discoverability,
         "skill_guidance": _skill_guidance(action),
-        "session_contract": resource_contract,
-        "fixed_arguments": {"action": action},
-        "args_schema": args_schema, "limits_schema": limits_schema,
-        "constraints": _constraints(action, args_schema), "minimal_call": minimal,
+        "session_contract": _compact_session_contract(resource_contract),
+        "args_schema": args_schema,
+        "minimal_call": minimal,
     }
+    if isinstance(limits_schema, dict) and limits_schema.get("properties"):
+        payload["limits_schema"] = limits_schema
+    constraints = _constraints(action, args_schema)
+    if constraints:
+        payload["constraints"] = constraints
     if include_examples:
-        payload["invalid_examples"] = _invalid_examples(
-            action, minimal, args_schema,
-        )
+        invalid = _invalid_examples(action, minimal, args_schema)
+        if invalid:
+            payload["invalid_examples"] = invalid
     return {"ok": True, "action": "schema", "summary": {"action": action, "kind": kind, "view": view}, "data": payload}

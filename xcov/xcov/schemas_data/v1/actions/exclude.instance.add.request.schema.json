@@ -1,5 +1,6 @@
 {
   "additionalProperties": false,
+  "description": "Atomically exclude exact or expanded instance targets.",
   "properties": {
     "action": {
       "const": "exclude.instance.add"
@@ -15,7 +16,6 @@
             "additionalProperties": false,
             "properties": {
               "reason": {
-                "maxLength": 65536,
                 "minLength": 1,
                 "type": "string"
               },
@@ -23,7 +23,6 @@
                 "type": "boolean"
               },
               "scope": {
-                "maxLength": 65536,
                 "minLength": 1,
                 "type": "string"
               }
@@ -48,7 +47,6 @@
       "type": "object"
     },
     "request_id": {
-      "maxLength": 65536,
       "minLength": 1,
       "type": "string"
     },
@@ -56,7 +54,6 @@
       "additionalProperties": false,
       "properties": {
         "session_id": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         }

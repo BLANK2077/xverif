@@ -1,5 +1,6 @@
 {
   "additionalProperties": false,
+  "description": "Atomically exclude exact covergroup, coverpoint, or cross containers.",
   "properties": {
     "action": {
       "const": "exclude.functional.add"
@@ -15,21 +16,17 @@
             "additionalProperties": false,
             "properties": {
               "covergroup": {
-                "maxLength": 65536,
                 "minLength": 1,
                 "type": "string"
               },
               "item": {
-                "maxLength": 65536,
                 "type": "string"
               },
               "reason": {
-                "maxLength": 65536,
                 "minLength": 1,
                 "type": "string"
               },
               "scope": {
-                "maxLength": 65536,
                 "minLength": 1,
                 "type": "string"
               },
@@ -39,7 +36,6 @@
                   "coverpoint",
                   "cross"
                 ],
-                "maxLength": 65536,
                 "type": "string"
               }
             },
@@ -65,7 +61,6 @@
       "type": "object"
     },
     "request_id": {
-      "maxLength": 65536,
       "minLength": 1,
       "type": "string"
     },
@@ -73,7 +68,6 @@
       "additionalProperties": false,
       "properties": {
         "session_id": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         }

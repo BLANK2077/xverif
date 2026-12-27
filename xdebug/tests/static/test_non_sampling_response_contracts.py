@@ -365,12 +365,22 @@ def test_response_generator_uses_the_strict_correlated_variants() -> None:
         generated = GENERATOR.response_schema(entries[action])
         variants = non_sampling_success_response_variants(action)
         for index, variant in enumerate(variants):
-            assert generated["$defs"][f"successSummary{index}"] == (
+            summary_key = (
+                "successSummary"
+                if len(variants) == 1
+                else f"successSummary{index}"
+            )
+            data_key = (
+                "successData"
+                if len(variants) == 1
+                else f"successData{index}"
+            )
+            assert generated["$defs"][summary_key] == (
                 GENERATOR.add_shared_success_fields(
                     action, variant.summary
                 )
             )
-            assert generated["$defs"][f"successData{index}"] == (
+            assert generated["$defs"][data_key] == (
                 variant.data
             )
 

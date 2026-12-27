@@ -1,5 +1,6 @@
 {
   "additionalProperties": false,
+  "description": "Clear all report-time exclusions after explicit confirmation.",
   "properties": {
     "action": {
       "const": "exclude.unload_all"
@@ -23,7 +24,6 @@
       "type": "object"
     },
     "request_id": {
-      "maxLength": 65536,
       "minLength": 1,
       "type": "string"
     },
@@ -31,7 +31,6 @@
       "additionalProperties": false,
       "properties": {
         "session_id": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         }

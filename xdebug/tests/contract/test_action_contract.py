@@ -1984,11 +1984,14 @@ def test_runtime_schema_action_returns_exact_checked_in_schema(
     catalog = catalog_result.response
     for descriptor in catalog["data"]["actions"]:
         for kind in ("request", "response"):
+            schema_args = {"action": descriptor["name"], "kind": kind}
+            if descriptor["name"] == "batch" and kind == "response":
+                schema_args["response_detail"] = "full"
             result = stateless_stdio_loop.request(
                 {
                     "api_version": "xdebug.v1",
                     "action": "schema",
-                    "args": {"action": descriptor["name"], "kind": kind},
+                    "args": schema_args,
                 }
             )
             assert result.ok, (descriptor["name"], kind, result.response)

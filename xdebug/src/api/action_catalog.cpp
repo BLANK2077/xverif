@@ -505,8 +505,10 @@ Json catalog_schema_response(const Json& request) {
     if (kind.empty()) kind = "request";
     const bool has_response_detail = args.contains("response_detail");
     const bool has_child_action = args.contains("child_action");
+    const std::string default_detail =
+        (action == "batch" && kind == "response") ? "summary" : "full";
     const std::string response_detail =
-        args.value("response_detail", std::string("full"));
+        args.value("response_detail", default_detail);
     const std::string child_action =
         args.value("child_action", std::string());
     const ActionSpec* spec = default_action_registry().find_spec(action);
@@ -645,16 +647,20 @@ Json catalog_schema_response(const Json& request) {
         }
     }
     Json constraints = schema.value("x-agent", Json::object()).value("constraints", Json::array());
-    response["summary"] = {{"action", action}, {"kind", kind},
-                           {"response_detail", response_detail},
-                           {"selected_child", has_child_action
-                                ? Json(child_action) : Json(nullptr)}};
-    response["data"] = {{"schema", schema},
-                        {"schema_path", selected_schema_path},
-                        {"examples", examples}, {"constraints", constraints},
-                        {"relation", nullptr}};
+    Json summary_obj = {{"action", action}, {"kind", kind}};
     if (action == "batch" && kind == "response") {
-        response["data"]["relation"] = {
+        summary_obj["response_detail"] = response_detail;
+        if (has_child_action) {
+            summary_obj["selected_child"] = child_action;
+        }
+    }
+    response["summary"] = std::move(summary_obj);
+    Json data_obj = {{"schema", schema},
+                     {"schema_path", selected_schema_path},
+                     {"examples", examples},
+                     {"constraints", constraints}};
+    if (action == "batch" && kind == "response") {
+        data_obj["relation"] = {
             {"full_schema_path", spec->response_schema},
             {"completeness", response_detail == "full"
                 ? "complete-recursive-union"
@@ -664,6 +670,7 @@ Json catalog_schema_response(const Json& request) {
             {"child_selector", "args.child_action"},
         };
     }
+    response["data"] = std::move(data_obj);
     response["__xout"] = render_catalog_schema_xout(response);
     return response;
 }

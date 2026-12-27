@@ -1,5 +1,6 @@
 {
   "additionalProperties": false,
+  "description": "Load one or more native EL files in order using union semantics.",
   "properties": {
     "action": {
       "const": "exclude.load"
@@ -15,7 +16,6 @@
         },
         "paths": {
           "items": {
-            "maxLength": 65536,
             "minLength": 1,
             "type": "string"
           },
@@ -33,7 +33,6 @@
       "type": "object"
     },
     "request_id": {
-      "maxLength": 65536,
       "minLength": 1,
       "type": "string"
     },
@@ -41,7 +40,6 @@
       "additionalProperties": false,
       "properties": {
         "session_id": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         }

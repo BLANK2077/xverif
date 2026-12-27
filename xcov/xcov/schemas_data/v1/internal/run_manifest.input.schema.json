@@ -23,7 +23,6 @@
                 "file",
                 "directory"
               ],
-              "maxLength": 65536,
               "type": "string"
             },
             "path": {

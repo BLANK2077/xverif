@@ -1,5 +1,6 @@
 {
   "additionalProperties": false,
+  "description": "Discover every canonical xcov.v1 action and its selection boundary.",
   "properties": {
     "action": {
       "const": "actions"
@@ -13,7 +14,6 @@
       "type": "object"
     },
     "request_id": {
-      "maxLength": 65536,
       "minLength": 1,
       "type": "string"
     },

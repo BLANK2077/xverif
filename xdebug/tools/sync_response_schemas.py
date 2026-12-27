@@ -2836,31 +2836,27 @@ def explicit_schema(action: str, pointer: str) -> dict[str, Any] | None:
                 "kind": {"enum": ["request", "response"]},
                 "response_detail": {"enum": ["summary", "child", "full"]},
                 "selected_child": {
-                    "type": ["string", "null"],
+                    "type": "string",
+                    "minLength": 1,
                 },
             },
-            ("action", "kind", "response_detail", "selected_child"),
+            ("action", "kind"),
         )
     if action == "schema" and pointer == DATA_POINTER + "/relation":
-        return {
-            "anyOf": [
-                {"type": "null"},
-                closed(
-                    {
-                        "full_schema_path": {"type": "string", "minLength": 1},
-                        "completeness": {
-                            "enum": [
-                                "outer-envelope-only",
-                                "selected-child-response",
-                                "complete-recursive-union",
-                            ]
-                        },
-                        "child_selector": {"const": "args.child_action"},
-                    },
-                    ("full_schema_path", "completeness", "child_selector"),
-                ),
-            ]
-        }
+        return closed(
+            {
+                "full_schema_path": {"type": "string", "minLength": 1},
+                "completeness": {
+                    "enum": [
+                        "outer-envelope-only",
+                        "selected-child-response",
+                        "complete-recursive-union",
+                    ]
+                },
+                "child_selector": {"const": "args.child_action"},
+            },
+            ("full_schema_path", "completeness", "child_selector"),
+        )
     if action == "apb.config.load" and pointer == DATA_POINTER + "/config":
         return apb_config_response_schema()
     if action == "apb.config.list" and pointer in {
@@ -3890,17 +3886,70 @@ def add_shared_success_fields(
     return add_offset_summary_fields(action, result)
 
 
-def schema_object_fields(schema: dict[str, Any]) -> list[str]:
+def schema_object_fields(
+    schema: dict[str, Any],
+    definitions: dict[str, Any] | None = None,
+    _seen: set[str] | None = None,
+) -> list[str]:
+    if _seen is None:
+        _seen = set()
+    ref = schema.get("$ref")
+    if isinstance(ref, str) and ref.startswith("#/$defs/") and definitions:
+        key = ref[len("#/$defs/"):]
+        if key not in _seen and isinstance(definitions.get(key), dict):
+            _seen.add(key)
+            return schema_object_fields(definitions[key], definitions, _seen)
     names = set(schema.get("properties", {}))
     for keyword in ("anyOf", "oneOf", "allOf"):
         for branch in schema.get(keyword, []):
             if isinstance(branch, dict):
-                names.update(schema_object_fields(branch))
+                names.update(schema_object_fields(branch, definitions, _seen))
     for keyword in ("if", "then", "else"):
         branch = schema.get(keyword)
         if isinstance(branch, dict):
-            names.update(schema_object_fields(branch))
+            names.update(schema_object_fields(branch, definitions, _seen))
     return sorted(names)
+
+
+def prune_unreachable_definitions(schema: dict[str, Any]) -> dict[str, Any]:
+    """Remove $defs entries unreachable from outside $defs."""
+    definitions = schema.get("$defs")
+    if not isinstance(definitions, dict) or not definitions:
+        return schema
+
+    def collect_refs(node: Any, out: set[str]) -> None:
+        if isinstance(node, dict):
+            ref = node.get("$ref")
+            if isinstance(ref, str) and ref.startswith("#/$defs/"):
+                tail = ref[len("#/$defs/"):]
+                name = tail.split("/", 1)[0].replace("~1", "/").replace("~0", "~")
+                out.add(name)
+            for value in node.values():
+                collect_refs(value, out)
+        elif isinstance(node, list):
+            for item in node:
+                collect_refs(item, out)
+
+    roots: set[str] = set()
+    for key, value in schema.items():
+        if key != "$defs":
+            collect_refs(value, roots)
+
+    reachable: set[str] = set()
+    queue = list(roots)
+    while queue:
+        name = queue.pop()
+        if name in reachable or name not in definitions:
+            continue
+        reachable.add(name)
+        nested: set[str] = set()
+        collect_refs(definitions[name], nested)
+        queue.extend(nested - reachable)
+
+    schema["$defs"] = {
+        key: value for key, value in definitions.items() if key in reachable
+    }
+    return schema
 
 
 def output_notes(action: str, summary: dict[str, Any], data: dict[str, Any]) -> str:
@@ -4118,12 +4167,25 @@ def response_schema(
 
     if len(success_variants) == 1:
         success_summary, success_data = success_variants[0]
+        raw_success_summary, raw_success_data = success_summary, success_data
     else:
-        success_summary = {
+        raw_success_summary = {
             "anyOf": [shape for shape, _ in success_variants]
         }
-        success_data = {
+        raw_success_data = {
             "anyOf": [shape for _, shape in success_variants]
+        }
+        success_summary = {
+            "anyOf": [
+                {"$ref": f"#/$defs/successSummary{index}"}
+                for index in range(len(success_variants))
+            ]
+        }
+        success_data = {
+            "anyOf": [
+                {"$ref": f"#/$defs/successData{index}"}
+                for index in range(len(success_variants))
+            ]
         }
     error_summary = closed(
         {
@@ -4217,8 +4279,6 @@ def response_schema(
                 "clockContext": clock_context_schema(),
             }
         )
-    if action in {"event.config.load", "event.config.list"}:
-        definitions["eventConfig"] = event_config_response_schema()
     if action == "session.open":
         definitions.update(
             {
@@ -4279,9 +4339,10 @@ def response_schema(
                 "windowFinding": window_finding_schema(),
             }
         )
-    for index, (summary_shape, data_shape) in enumerate(success_variants):
-        definitions[f"successSummary{index}"] = summary_shape
-        definitions[f"successData{index}"] = data_shape
+    if len(success_variants) > 1:
+        for index, (summary_shape, data_shape) in enumerate(success_variants):
+            definitions[f"successSummary{index}"] = summary_shape
+            definitions[f"successData{index}"] = data_shape
 
     if action in NON_SAMPLING_RESPONSE_ACTIONS | SESSION_RESPONSE_ACTIONS:
         pairing_schema = {
@@ -4382,8 +4443,8 @@ def response_schema(
     if len(success_variants) == 1:
         success_branch["properties"].update(
             {
-                "summary": {"$ref": "#/$defs/successSummary0"},
-                "data": {"$ref": "#/$defs/successData0"},
+                "summary": {"$ref": "#/$defs/successSummary"},
+                "data": {"$ref": "#/$defs/successData"},
             }
         )
     else:
@@ -4412,20 +4473,20 @@ def response_schema(
         },
         "required": list(required),
     }
-    return {
+    return prune_unreachable_definitions({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": f"xdebug.{action}.response.v1",
         "title": f"{action} response",
         "description": entry["description_en"],
         "x-description-zh": entry["description_zh"],
-        "x-output_notes": output_notes(action, success_summary, success_data),
+        "x-output_notes": output_notes(action, raw_success_summary, raw_success_data),
         "$defs": definitions,
         "type": "object",
         "properties": properties,
         "required": list(required),
         "oneOf": [success_branch, error_branch],
         "additionalProperties": False,
-    }
+    })
 
 
 def generic_error_response_schema() -> dict[str, Any]:
@@ -4446,7 +4507,7 @@ def generic_error_response_schema() -> dict[str, Any]:
             "warning": warning_schema(),
         }
     )
-    return {
+    return prune_unreachable_definitions({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": "xdebug.error.v1",
         "title": "xdebug error response",
@@ -4480,7 +4541,7 @@ def generic_error_response_schema() -> dict[str, Any]:
             "error",
         ],
         "additionalProperties": False,
-    }
+    })
 
 
 def render(entry: dict[str, Any]) -> str:

@@ -150,7 +150,7 @@ def _string(
     *,
     enum: Iterable[str] | None = None,
     min_length: int | None = None,
-    max_length: int | None = MAX_SCHEMA_STRING_CHARS,
+    max_length: int | None = None,
 ) -> Json:
     out: Json = {"type": "string"}
     if enum is not None:
@@ -195,7 +195,7 @@ def _array(
     items: Json,
     *,
     min_items: int | None = None,
-    max_items: int | None = MAX_SCHEMA_ARRAY_ITEMS,
+    max_items: int | None = None,
 ) -> Json:
     out: Json = {"type": "array", "items": items}
     if min_items is not None:
@@ -221,7 +221,7 @@ def _string_array(
     values: Iterable[str] | None = None,
     *,
     min_items: int | None = None,
-    max_items: int | None = MAX_SCHEMA_ARRAY_ITEMS,
+    max_items: int | None = None,
 ) -> Json:
     return _array(
         _string(enum=values), min_items=min_items, max_items=max_items,
@@ -319,6 +319,40 @@ def _coverage_query_props(
     }
 
 
+ACTION_REQUEST_DESCRIPTIONS: Dict[str, str] = {
+    "actions": "Discover every canonical xcov.v1 action and its selection boundary.",
+    "schema": "Read the strict request or response contract for one canonical action.",
+    "session.open": "Open exactly one requested VDB in a new named coverage session.",
+    "session.status": "Inspect one live coverage session without scanning coverage objects.",
+    "session.close": "Close one live coverage session and release its backend.",
+    "tests.list": "List coverage tests present in the opened VDB.",
+    "metrics.list": "Summarize merged coverage metrics for a scope.",
+    "scope.summary": "Get the aggregate coverage score for one scope or top-level scopes.",
+    "scope.children": "Enumerate direct or recursive descendants of one hierarchy scope.",
+    "scope.search": "Find hierarchy scopes using query glob filters.",
+    "code_coverage.summary": "Aggregate code-coverage scores by a declared grouping field.",
+    "functional_coverage.summary": "Aggregate functional coverage at covergroup, coverpoint, cross, or bin level.",
+    "assert.summary": "Summarize assertion attempts, successes, and basic coverage.",
+    "export.code_coverage": "Write strict per-instance code-coverage JSON and XOUT artifacts.",
+    "export.functional_coverage": "Write uncovered functional-coverage holes to JSON and XOUT artifacts.",
+    "export.assert": "Write assertion coverage evidence to JSON and XOUT artifacts.",
+    "exclude.load": "Load one or more native EL files in order using union semantics.",
+    "exclude.add": "Set report-time exclusion state for exact coverage references or exported gap IDs.",
+    "exclude.remove": "Clear report-time exclusion state for exact coverage references.",
+    "exclude.instance.add": "Atomically exclude exact or expanded instance targets.",
+    "exclude.instance.remove": "Atomically remove owned exact instance exclusions.",
+    "exclude.functional.add": "Atomically exclude exact covergroup, coverpoint, or cross containers.",
+    "exclude.functional.remove": "Atomically remove owned covergroup, coverpoint, or cross exclusions.",
+    "export.exclude": "Export current merged-test exclusions to a native EL file.",
+    "exclude.unload_all": "Clear all report-time exclusions after explicit confirmation.",
+    "exclude.csv.validate": "Validate CSV syntax, selector grammar, and VDB object existence row by row (up to 10 errors).",
+    "exclude.csv.apply": "Resolve and apply all exactly matched CSV exclusions to the current session.",
+    "exclude.csv.compile": "Validate, resolve, apply, and atomically publish native EL files from CSV exclusions.",
+    "exclude.csv.format": "Check stable grouped CSV ordering, or write it in place when write=true.",
+    "exclude.csv.export": "Atomically merge reason-bearing session exclusions into portable CSV files.",
+}
+
+
 def _request(
     action: str,
     *,
@@ -332,13 +366,16 @@ def _request(
         required.append("target")
     if require_args:
         required.append("args")
-    return _object({
+    schema = _object({
         "api_version": {"const": "xcov.v1"},
         "request_id": _string(min_length=1),
         "action": {"const": action},
         "target": target or _target(),
         "args": args or _args(),
     }, required=required)
+    if action in ACTION_REQUEST_DESCRIPTIONS:
+        schema["description"] = ACTION_REQUEST_DESCRIPTIONS[action]
+    return schema
 
 
 STDIO_QUIT_REQUEST = _object({
@@ -584,7 +621,8 @@ def _response(action: str, summary: Json, data: Json) -> Json:
     }, required=[
         "ok", "api_version", "request_id", "action", "summary", "data", "warnings",
     ])
-    return {"oneOf": [success, _error_schema(action)]}
+    success["x-error-schema"] = "internal/error.response.schema.json"
+    return success
 
 
 def _schema_entry(action: str, request: Json, summary: Json, data: Json) -> Json:
@@ -682,11 +720,9 @@ RESOURCE_SNAPSHOT = _object({
 
 ACTION_ITEM = _object({
     "name": _string(min_length=1),
-    "status": {"const": "p0"},
-    "api_version": {"const": "xcov.v1"},
     "use_when": _string(min_length=1),
     "do_not_use_when": _string(min_length=1),
-}, required=["name", "status", "api_version", "use_when", "do_not_use_when"])
+}, required=["name", "use_when", "do_not_use_when"])
 
 TEST_ITEM = _object({"name": _string(min_length=1)}, required=["name"])
 
@@ -1629,6 +1665,7 @@ _SCHEMA_NODE_KEYWORDS = {
     "type",
     "const",
     "enum",
+    "description",
     "minimum",
     "maximum",
     "minLength",
@@ -1645,6 +1682,7 @@ _SCHEMA_NODE_KEYWORDS = {
     "x-schema-node",
     "x-json-value",
     "x-correct-example",
+    "x-error-schema",
 }
 _SCHEMA_NODE_TYPES = {
     "object",
@@ -2025,10 +2063,22 @@ def validate_stdio_request(req: Json) -> None:
 
 
 def validate_response(action: str, rsp: Json) -> None:
-    entry = SCHEMAS.get(action)
-    schema = entry["response"] if entry is not None else _error_schema()
+    is_error = isinstance(rsp, dict) and rsp.get("ok") is False
+    if is_error:
+        schema = ERROR_RESPONSE
+    else:
+        entry = SCHEMAS.get(action)
+        schema = entry["response"] if entry is not None else ERROR_RESPONSE
     try:
         _validate(rsp, schema)
+        if is_error and action in SCHEMAS and rsp.get("action") != action:
+            raise SchemaValidationError(
+                "$.action",
+                f"must be {_json_compact(action)}",
+                expected=f"equal to {_json_compact(action)}",
+                received_type=_value_type(rsp.get("action")),
+                received=rsp.get("action"),
+            )
         _validate_response_semantics(rsp)
     except SchemaValidationError as exc:
         raise XcovError("RESPONSE_SCHEMA_INVALID", exc.message, path=exc.path) from exc
@@ -2202,7 +2252,9 @@ def _load_schemas_from_disk() -> Dict[str, Json]:
 BUILT_SCHEMAS = _BUILT_SCHEMAS
 BUILT_RUN_MANIFEST_INPUT = RUN_MANIFEST_INPUT
 BUILT_STDIO_QUIT_REQUEST = STDIO_QUIT_REQUEST
+BUILT_ERROR_RESPONSE = _error_schema()
 
 SCHEMAS = _load_schemas_from_disk()
 RUN_MANIFEST_INPUT = _read_schema_file("internal/run_manifest.input.schema.json")
 STDIO_QUIT_REQUEST = _read_schema_file("internal/stdio_quit.request.schema.json")
+ERROR_RESPONSE = _read_schema_file("internal/error.response.schema.json")

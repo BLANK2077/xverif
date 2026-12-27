@@ -27,6 +27,7 @@ def test_exported_schema_matches_programmatic_builders():
     assert schemas.SCHEMAS == schemas.BUILT_SCHEMAS
     assert schemas.RUN_MANIFEST_INPUT == schemas.BUILT_RUN_MANIFEST_INPUT
     assert schemas.STDIO_QUIT_REQUEST == schemas.BUILT_STDIO_QUIT_REQUEST
+    assert schemas.ERROR_RESPONSE == schemas.BUILT_ERROR_RESPONSE
 
 
 def test_export_check_passes():
@@ -58,6 +59,7 @@ def test_manifest_digests_match_files():
     for name, relative in (
         ("run_manifest", "internal/run_manifest.input.schema.json"),
         ("stdio_quit", "internal/stdio_quit.request.schema.json"),
+        ("error_response", "internal/error.response.schema.json"),
     ):
         path = SCHEMA_ROOT / relative
         assert hashlib.sha256(path.read_bytes()).hexdigest() == manifest["internal"][name]

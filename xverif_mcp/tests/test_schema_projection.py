@@ -43,19 +43,15 @@ def test_mcp_projection_exposes_compact_schema_without_native_envelope() -> None
     assert payload["minimal_call"]["action"] == "value.at"
     assert payload["minimal_call"]["session_id"] == "<session_id>"
     assert payload["session_contract"] == {
-        "parameter": "session_id",
-        "mode": "required",
         "requires": "waveform",
         "session_id": "required",
     }
     assert payload["skill_guidance"] == {
         "skill": "$xverif",
         "reference": "references/capabilities/xdebug.md",
-        "instruction": (
-            "构造请求前读取 $xverif 的 xdebug workflow、action 路由和"
-            "完整性合同；不要仅凭本 schema 猜跨 action 语义。"
-        ),
+        "instruction": "构造请求前读取 $xverif 的 xdebug workflow、action 路由和完整性合同。",
     }
+    assert {"action", "kind", "view", "fixed_arguments", "limits_schema", "constraints"}.isdisjoint(payload)
     assert {"purpose", "parameter_guide", "common_examples", "corrected_examples"}.isdisjoint(payload)
 
 
@@ -93,7 +89,6 @@ def test_batch_response_projection_reports_compact_selector_relation() -> None:
         "kind": "response",
         "view": "response",
         "response_detail": "summary",
-        "selected_child": None,
     }
     assert result["data"]["schema"]["x-contract-completeness"] == (
         "outer-envelope-only"
@@ -122,7 +117,6 @@ def test_session_actions_use_the_dedicated_mcp_tool() -> None:
     payload = result["data"]
     assert payload["call_with"] == "xverif_debug_session_open"
     assert payload["session_contract"] == {
-        "parameter": "session_id",
         "mode": "dedicated_tool",
     }
     assert payload["args_schema"]["required"] == ["name"]
@@ -201,10 +195,10 @@ def test_all_action_projections_have_one_field_contract_and_one_success_example(
         assert "args_schema" in payload and "minimal_call" in payload, action["name"]
         assert not _contains_key(payload["args_schema"], "x-description-zh"), action["name"]
         assert not any(item.startswith(("必须提供：", "还必须满足以下一组参数：", "当 "))
-                       for item in payload["constraints"]), action["name"]
+                       for item in payload.get("constraints", [])), action["name"]
         args_schema = schema["properties"].get("args", {})
         if args_schema.get("required") or args_schema.get("anyOf"):
-            assert payload["invalid_examples"], action["name"]
+            assert payload.get("invalid_examples"), action["name"]
 
 
 def test_required_invalid_examples_are_draft7_rejected() -> None:
@@ -231,7 +225,7 @@ def test_required_invalid_examples_are_draft7_rejected() -> None:
             action["name"], "request", "mcp",
             {"ok": True, "data": {"schema": schema}},
         )["data"]
-        for example in payload["invalid_examples"]:
+        for example in payload.get("invalid_examples", []):
             if action["name"] in canonical_actions | session_actions:
                 continue
             call = example["call"]
@@ -285,7 +279,6 @@ def test_expr_normalize_projection_exposes_both_resource_variants() -> None:
     )["data"]
 
     assert payload["session_contract"] == {
-        "parameter": "session_id",
         "mode": "conditional",
         "variants": [
             {
@@ -323,7 +316,7 @@ def test_builtin_projection_forbids_session_id() -> None:
         {"ok": True, "data": {"schema": schema}},
     )["data"]
 
-    assert payload["session_contract"]["mode"] == "forbidden"
+    assert payload["session_contract"]["session_id"] == "forbidden"
     assert "session_id" not in payload["minimal_call"]
 
 

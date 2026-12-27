@@ -1,5 +1,6 @@
 {
   "additionalProperties": false,
+  "description": "Get the aggregate coverage score for one scope or top-level scopes.",
   "properties": {
     "action": {
       "const": "scope.summary"
@@ -31,7 +32,6 @@
                 "error",
                 "summary_only"
               ],
-              "maxLength": 65536,
               "type": "string"
             }
           },
@@ -48,10 +48,8 @@
               "assert",
               "functional"
             ],
-            "maxLength": 65536,
             "type": "string"
           },
-          "maxItems": 100000,
           "minItems": 1,
           "type": "array"
         },
@@ -63,7 +61,6 @@
             },
             "exclude_patterns": {
               "items": {
-                "maxLength": 65536,
                 "type": "string"
               },
               "maxItems": 64,
@@ -71,7 +68,6 @@
             },
             "include_patterns": {
               "items": {
-                "maxLength": 65536,
                 "type": "string"
               },
               "maxItems": 64,
@@ -82,7 +78,6 @@
                 "name",
                 "full_name"
               ],
-              "maxLength": 65536,
               "type": "string"
             },
             "pattern_mode": {
@@ -92,7 +87,6 @@
           "type": "object"
         },
         "scope": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         },
@@ -115,7 +109,6 @@
                 "assert_pct",
                 "functional_pct"
               ],
-              "maxLength": 65536,
               "type": "string"
             },
             "order": {
@@ -123,7 +116,6 @@
                 "asc",
                 "desc"
               ],
-              "maxLength": 65536,
               "type": "string"
             }
           },
@@ -136,7 +128,6 @@
       "type": "object"
     },
     "request_id": {
-      "maxLength": 65536,
       "minLength": 1,
       "type": "string"
     },
@@ -144,7 +135,6 @@
       "additionalProperties": false,
       "properties": {
         "session_id": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         }

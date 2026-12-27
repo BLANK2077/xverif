@@ -1,5 +1,6 @@
 {
   "additionalProperties": false,
+  "description": "Summarize merged coverage metrics for a scope.",
   "properties": {
     "action": {
       "const": "metrics.list"
@@ -31,14 +32,12 @@
                 "error",
                 "summary_only"
               ],
-              "maxLength": 65536,
               "type": "string"
             }
           },
           "type": "object"
         },
         "scope": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         }
@@ -46,7 +45,6 @@
       "type": "object"
     },
     "request_id": {
-      "maxLength": 65536,
       "minLength": 1,
       "type": "string"
     },
@@ -54,7 +52,6 @@
       "additionalProperties": false,
       "properties": {
         "session_id": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         }

@@ -1,5 +1,6 @@
 {
   "additionalProperties": false,
+  "description": "Open exactly one requested VDB in a new named coverage session.",
   "properties": {
     "action": {
       "const": "session.open"
@@ -11,7 +12,6 @@
       "additionalProperties": false,
       "properties": {
         "cache_dir": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         },
@@ -20,11 +20,9 @@
             "default",
             "strict"
           ],
-          "maxLength": 65536,
           "type": "string"
         },
         "name": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         }
@@ -35,7 +33,6 @@
       "type": "object"
     },
     "request_id": {
-      "maxLength": 65536,
       "minLength": 1,
       "type": "string"
     },
@@ -43,12 +40,10 @@
       "additionalProperties": false,
       "properties": {
         "run_manifest": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         },
         "vdb": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         }

@@ -957,7 +957,6 @@ const CachedBatchValidators* get_cached_batch_validators(
     }
     if (!source.contains("$defs") || !source["$defs"].is_object() ||
         !source["$defs"].contains("successData") ||
-        !source["$defs"].contains("successData0") ||
         !source["$defs"].contains("batchChild__unknown_child_error")) {
         result.ok = false;
         result.code = "SCHEMA_VALIDATION_CONFIG_ERROR";
@@ -974,8 +973,13 @@ const CachedBatchValidators* get_cached_batch_validators(
     try {
         definitions["successData"]["properties"]["results"]["items"] =
             PlainJson::object();
-        definitions["successData0"]["properties"]["results"]["items"] =
-            PlainJson::object();
+        if (definitions.contains("successData0") &&
+            definitions["successData0"].is_object() &&
+            definitions["successData0"].contains("properties") &&
+            definitions["successData0"]["properties"].contains("results")) {
+            definitions["successData0"]["properties"]["results"]["items"] =
+                PlainJson::object();
+        }
     } catch (const std::exception& e) {
         result.ok = false;
         result.code = "SCHEMA_VALIDATION_CONFIG_ERROR";

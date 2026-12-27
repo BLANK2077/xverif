@@ -40,116 +40,23 @@
       "description": "显式动态键 JSON 对象；每个 value 仍受 jsonValue 递归合同约束。"
     },
     "successSummary": {
-      "type": "object",
-      "properties": {
-        "action": {
-          "type": "string",
-          "minLength": 1
+      "anyOf": [
+        {
+          "$ref": "#/$defs/successSummary0"
         },
-        "kind": {
-          "enum": [
-            "request",
-            "response"
-          ]
-        },
-        "response_detail": {
-          "enum": [
-            "summary",
-            "child",
-            "full"
-          ]
-        },
-        "selected_child": {
-          "type": [
-            "string",
-            "null"
-          ]
+        {
+          "$ref": "#/$defs/successSummary1"
         }
-      },
-      "additionalProperties": false,
-      "required": [
-        "action",
-        "kind",
-        "response_detail",
-        "selected_child"
       ]
     },
     "successData": {
-      "type": "object",
-      "properties": {
-        "constraints": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+      "anyOf": [
+        {
+          "$ref": "#/$defs/successData0"
         },
-        "examples": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string"
-              },
-              "path": {
-                "type": "string"
-              },
-              "description": {
-                "type": "string"
-              },
-              "value": {
-                "$ref": "#/$defs/jsonValue"
-              }
-            },
-            "additionalProperties": false
-          }
-        },
-        "relation": {
-          "anyOf": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "object",
-              "properties": {
-                "full_schema_path": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "completeness": {
-                  "enum": [
-                    "outer-envelope-only",
-                    "selected-child-response",
-                    "complete-recursive-union"
-                  ]
-                },
-                "child_selector": {
-                  "const": "args.child_action"
-                }
-              },
-              "additionalProperties": false,
-              "required": [
-                "child_selector",
-                "completeness",
-                "full_schema_path"
-              ]
-            }
-          ]
-        },
-        "schema": {
-          "$ref": "#/$defs/jsonValue"
-        },
-        "schema_path": {
-          "type": "string"
+        {
+          "$ref": "#/$defs/successData1"
         }
-      },
-      "additionalProperties": false,
-      "required": [
-        "constraints",
-        "examples",
-        "relation",
-        "schema",
-        "schema_path"
       ]
     },
     "errorSummary": {
@@ -1186,408 +1093,6 @@
         }
       ]
     },
-    "logicValue": {
-      "type": "object",
-      "properties": {
-        "value": {
-          "type": "string",
-          "minLength": 1
-        },
-        "known": {
-          "type": "boolean"
-        },
-        "width": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "bits": {
-          "type": "string",
-          "minLength": 1
-        },
-        "has_x": {
-          "type": "boolean"
-        },
-        "has_z": {
-          "type": "boolean"
-        },
-        "valid": {
-          "type": "boolean"
-        },
-        "error": {
-          "type": "string",
-          "minLength": 1
-        },
-        "requested_value_format": {
-          "const": "dec"
-        },
-        "effective_value_format": {
-          "const": "bin"
-        },
-        "value_format_reason": {
-          "const": "decimal cannot preserve per-bit X/Z"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "known",
-        "value"
-      ],
-      "allOf": [
-        {
-          "oneOf": [
-            {
-              "required": [
-                "width",
-                "bits"
-              ]
-            },
-            {
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "width"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "bits"
-                    ]
-                  }
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "oneOf": [
-            {
-              "properties": {
-                "known": {
-                  "const": true
-                },
-                "valid": {
-                  "const": true
-                }
-              },
-              "required": [
-                "known"
-              ],
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "has_x"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "has_z"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "error"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "requested_value_format"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "effective_value_format"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "value_format_reason"
-                    ]
-                  }
-                ]
-              }
-            },
-            {
-              "properties": {
-                "known": {
-                  "const": false
-                },
-                "has_x": {
-                  "type": "boolean"
-                },
-                "has_z": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "known",
-                "has_x",
-                "has_z"
-              ],
-              "anyOf": [
-                {
-                  "properties": {
-                    "has_x": {
-                      "const": true
-                    }
-                  }
-                },
-                {
-                  "properties": {
-                    "has_z": {
-                      "const": true
-                    }
-                  }
-                }
-              ],
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "requested_value_format"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "effective_value_format"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "value_format_reason"
-                    ]
-                  },
-                  {
-                    "properties": {
-                      "valid": {
-                        "const": false
-                      }
-                    },
-                    "required": [
-                      "valid"
-                    ]
-                  }
-                ]
-              }
-            },
-            {
-              "properties": {
-                "known": {
-                  "const": false
-                },
-                "has_x": {
-                  "type": "boolean"
-                },
-                "has_z": {
-                  "type": "boolean"
-                },
-                "requested_value_format": {
-                  "const": "dec"
-                },
-                "effective_value_format": {
-                  "const": "bin"
-                },
-                "value_format_reason": {
-                  "const": "decimal cannot preserve per-bit X/Z"
-                }
-              },
-              "required": [
-                "known",
-                "has_x",
-                "has_z",
-                "requested_value_format",
-                "effective_value_format",
-                "value_format_reason"
-              ],
-              "anyOf": [
-                {
-                  "properties": {
-                    "has_x": {
-                      "const": true
-                    }
-                  }
-                },
-                {
-                  "properties": {
-                    "has_z": {
-                      "const": true
-                    }
-                  }
-                }
-              ],
-              "not": {
-                "properties": {
-                  "valid": {
-                    "const": false
-                  }
-                },
-                "required": [
-                  "valid"
-                ]
-              }
-            },
-            {
-              "properties": {
-                "known": {
-                  "const": false
-                },
-                "valid": {
-                  "const": false
-                },
-                "error": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "has_x": {
-                  "const": false
-                },
-                "has_z": {
-                  "const": false
-                }
-              },
-              "required": [
-                "known",
-                "valid",
-                "error"
-              ],
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "requested_value_format"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "effective_value_format"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "value_format_reason"
-                    ]
-                  }
-                ]
-              }
-            }
-          ]
-        }
-      ]
-    },
-    "sessionHealthFailureEvidence": {
-      "type": "object",
-      "properties": {
-        "code": {
-          "type": "string",
-          "minLength": 1
-        },
-        "message": {
-          "type": "string",
-          "minLength": 1
-        },
-        "health_status": {
-          "enum": [
-            "healthy",
-            "registry_missing",
-            "process_exited",
-            "socket_missing",
-            "connect_failed",
-            "ping_failed",
-            "dbdir_missing",
-            "dbdir_changed",
-            "fsdb_missing",
-            "fsdb_changed"
-          ]
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "code",
-        "message"
-      ]
-    },
-    "sessionCleanupItem": {
-      "type": "object",
-      "properties": {
-        "removed_session": {
-          "$ref": "#/$defs/sessionRecord"
-        },
-        "reason": {
-          "enum": [
-            "idle_timeout",
-            "unhealthy"
-          ]
-        },
-        "health_evidence": {
-          "$ref": "#/$defs/sessionHealthFailureEvidence"
-        },
-        "idle_sec": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "idle_timeout_sec": {
-          "type": "integer",
-          "minimum": 0
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "reason",
-        "removed_session"
-      ],
-      "allOf": [
-        {
-          "oneOf": [
-            {
-              "properties": {
-                "reason": {
-                  "const": "idle_timeout"
-                }
-              },
-              "required": [
-                "reason",
-                "idle_sec",
-                "idle_timeout_sec"
-              ],
-              "not": {
-                "required": [
-                  "health_evidence"
-                ]
-              }
-            },
-            {
-              "properties": {
-                "reason": {
-                  "const": "unhealthy"
-                },
-                "health_evidence": {
-                  "$ref": "#/$defs/sessionHealthFailureEvidence"
-                }
-              },
-              "required": [
-                "reason",
-                "health_evidence"
-              ],
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "idle_sec"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "idle_timeout_sec"
-                    ]
-                  }
-                ]
-              }
-            }
-          ]
-        }
-      ]
-    },
     "successSummary0": {
       "type": "object",
       "properties": {
@@ -1609,18 +1114,14 @@
           ]
         },
         "selected_child": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": false,
       "required": [
         "action",
-        "kind",
-        "response_detail",
-        "selected_child"
+        "kind"
       ]
     },
     "successData0": {
@@ -1653,36 +1154,105 @@
             "additionalProperties": false
           }
         },
-        "relation": {
-          "anyOf": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "object",
-              "properties": {
-                "full_schema_path": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "completeness": {
-                  "enum": [
-                    "outer-envelope-only",
-                    "selected-child-response",
-                    "complete-recursive-union"
-                  ]
-                },
-                "child_selector": {
-                  "const": "args.child_action"
-                }
+        "schema": {
+          "$ref": "#/$defs/jsonValue"
+        },
+        "schema_path": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "constraints",
+        "examples",
+        "schema",
+        "schema_path"
+      ]
+    },
+    "successSummary1": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "request",
+            "response"
+          ]
+        },
+        "response_detail": {
+          "enum": [
+            "summary",
+            "child",
+            "full"
+          ]
+        },
+        "selected_child": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "kind"
+      ]
+    },
+    "successData1": {
+      "type": "object",
+      "properties": {
+        "constraints": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "examples": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
               },
-              "additionalProperties": false,
-              "required": [
-                "child_selector",
-                "completeness",
-                "full_schema_path"
+              "path": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "value": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "relation": {
+          "type": "object",
+          "properties": {
+            "full_schema_path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "completeness": {
+              "enum": [
+                "outer-envelope-only",
+                "selected-child-response",
+                "complete-recursive-union"
               ]
+            },
+            "child_selector": {
+              "const": "args.child_action"
             }
+          },
+          "additionalProperties": false,
+          "required": [
+            "child_selector",
+            "completeness",
+            "full_schema_path"
           ]
         },
         "schema": {
@@ -1799,12 +1369,6 @@
         },
         "error": {
           "type": "null"
-        },
-        "summary": {
-          "$ref": "#/$defs/successSummary0"
-        },
-        "data": {
-          "$ref": "#/$defs/successData0"
         }
       },
       "required": [
@@ -1816,6 +1380,36 @@
         "summary",
         "data",
         "error"
+      ],
+      "oneOf": [
+        {
+          "properties": {
+            "summary": {
+              "$ref": "#/$defs/successSummary0"
+            },
+            "data": {
+              "$ref": "#/$defs/successData0"
+            }
+          },
+          "required": [
+            "summary",
+            "data"
+          ]
+        },
+        {
+          "properties": {
+            "summary": {
+              "$ref": "#/$defs/successSummary1"
+            },
+            "data": {
+              "$ref": "#/$defs/successData1"
+            }
+          },
+          "required": [
+            "summary",
+            "data"
+          ]
+        }
       ]
     },
     {

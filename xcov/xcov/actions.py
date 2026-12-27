@@ -118,7 +118,7 @@ ACTION_REGISTRY: Dict[str, ActionContract] = {
     ),
     "metrics.list": ActionContract(
         "metrics.list", "_metrics_list", True,
-        "Summarize merged coverage metrics for a scope from the URG summary index.",
+        "Summarize merged coverage metrics for a scope.",
         "Do not use when hierarchy holes or individual source evidence are required.",
     ),
     "scope.summary": ActionContract(
@@ -139,7 +139,7 @@ ACTION_REGISTRY: Dict[str, ActionContract] = {
     "code_coverage.summary": ActionContract(
         "code_coverage.summary", "_code_coverage", True,
         "Aggregate code-coverage scores by a declared grouping field.",
-        "Do not use for hierarchy-level holes or detailed Markdown evidence.",
+        "Do not use for per-instance uncovered holes or exported evidence artifacts.",
     ),
     "functional_coverage.summary": ActionContract(
         "functional_coverage.summary", "_functional", True,
@@ -149,21 +149,21 @@ ACTION_REGISTRY: Dict[str, ActionContract] = {
     "assert.summary": ActionContract(
         "assert.summary", "_assert_report", True,
         "Summarize assertion attempts, successes, and basic coverage.",
-        "Do not use for the detailed assertion Markdown report.",
+        "Do not use for exported per-assertion evidence artifacts.",
     ),
     "export.code_coverage": ActionContract(
         "export.code_coverage", "_export", True,
-        "Write strict per-instance code-coverage JSON, XOUT, and raw URG artifacts.",
+        "Write strict per-instance code-coverage JSON and XOUT artifacts.",
         "Do not use for inline hierarchy summaries.",
     ),
     "export.functional_coverage": ActionContract(
         "export.functional_coverage", "_export", True,
-        "Write detailed functional-coverage holes to a Markdown artifact.",
+        "Write uncovered functional-coverage holes to JSON and XOUT artifacts.",
         "Do not use for inline functional coverage rows.",
     ),
     "export.assert": ActionContract(
         "export.assert", "_export", True,
-        "Write detailed assertion coverage evidence to a Markdown artifact.",
+        "Write assertion coverage evidence to JSON and XOUT artifacts.",
         "Do not use for the compact assertion summary.",
     ),
     "exclude.load": ActionContract(
@@ -213,7 +213,7 @@ ACTION_REGISTRY: Dict[str, ActionContract] = {
     ),
     "exclude.csv.validate": ActionContract(
         "exclude.csv.validate", "_exclude_csv_validate", True,
-        "逐行校验 CSV 格式、selector 语句格式、VDB object 存在性。最多返回前 10 条错误。",
+        "Validate CSV syntax, selector grammar, and VDB object existence row by row (up to 10 errors).",
         "Do not use to apply or compile exclusions.",
     ),
     "exclude.csv.apply": ActionContract(
@@ -382,8 +382,6 @@ class Dispatcher:
         rows = [
             {
                 "name": action,
-                "status": "p0",
-                "api_version": "xcov.v1",
                 "use_when": contract.use_when,
                 "do_not_use_when": contract.do_not_use_when,
             }

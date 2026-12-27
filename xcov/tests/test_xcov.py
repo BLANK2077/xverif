@@ -1014,17 +1014,20 @@ def test_request_schemas_close_every_declared_object():
 
 
 def test_response_schemas_have_strict_success_and_error_envelopes():
+    from xcov.schemas import ERROR_RESPONSE
+
+    assert ERROR_RESPONSE["additionalProperties"] is False
+    assert ERROR_RESPONSE["properties"]["ok"]["const"] is False
+    assert ERROR_RESPONSE["properties"]["summary"]["additionalProperties"] is False
+    assert ERROR_RESPONSE["properties"]["data"]["additionalProperties"] is False
+    assert ERROR_RESPONSE["properties"]["error"]["additionalProperties"] is False
     for action in schema_actions():
-        schema = schema_for_action(action, "response")
-        assert len(schema["oneOf"]) == 2
-        success, error = schema["oneOf"]
-        for variant in (success, error):
-            assert variant["additionalProperties"] is False
-            assert variant["properties"]["summary"]["additionalProperties"] is False
-            assert variant["properties"]["data"]["additionalProperties"] is False
+        success = schema_for_action(action, "response")
+        assert success["additionalProperties"] is False
+        assert success["properties"]["summary"]["additionalProperties"] is False
+        assert success["properties"]["data"]["additionalProperties"] is False
         assert success["properties"]["ok"]["const"] is True
-        assert error["properties"]["ok"]["const"] is False
-        assert error["properties"]["error"]["additionalProperties"] is False
+        assert success["x-error-schema"] == "internal/error.response.schema.json"
 
 
 def test_response_schemas_are_recursively_closed_without_empty_nodes():
@@ -1104,25 +1107,25 @@ def test_schema_action_rejects_open_empty_and_unknown_schema_nodes():
 
     mutations = []
     open_object = deepcopy(rsp)
-    open_object["data"]["schema"]["oneOf"][0]["additionalProperties"] = True
+    open_object["data"]["schema"]["additionalProperties"] = True
     mutations.append(open_object)
     empty_property = deepcopy(rsp)
-    empty_property["data"]["schema"]["oneOf"][0]["properties"]["ok"] = {}
+    empty_property["data"]["schema"]["properties"]["ok"] = {}
     mutations.append(empty_property)
     unknown_keyword = deepcopy(rsp)
     unknown_keyword["data"]["schema"]["x-implicit-contract"] = True
     mutations.append(unknown_keyword)
     nullable_open_object = deepcopy(rsp)
-    nullable_open_object["data"]["schema"]["oneOf"][0]["type"] = [
+    nullable_open_object["data"]["schema"]["type"] = [
         "object",
         "null",
     ]
-    nullable_open_object["data"]["schema"]["oneOf"][0][
+    nullable_open_object["data"]["schema"][
         "additionalProperties"
     ] = True
     mutations.append(nullable_open_object)
     itemless_array = deepcopy(rsp)
-    itemless_array["data"]["schema"]["oneOf"][0]["properties"]["warnings"] = {
+    itemless_array["data"]["schema"]["properties"]["warnings"] = {
         "type": "array"
     }
     mutations.append(itemless_array)

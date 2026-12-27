@@ -1,5 +1,6 @@
 {
   "additionalProperties": false,
+  "description": "Summarize assertion attempts, successes, and basic coverage.",
   "properties": {
     "action": {
       "const": "assert.summary"
@@ -31,7 +32,6 @@
                 "error",
                 "summary_only"
               ],
-              "maxLength": 65536,
               "type": "string"
             }
           },
@@ -45,7 +45,6 @@
             },
             "exclude_patterns": {
               "items": {
-                "maxLength": 65536,
                 "type": "string"
               },
               "maxItems": 64,
@@ -53,7 +52,6 @@
             },
             "include_patterns": {
               "items": {
-                "maxLength": 65536,
                 "type": "string"
               },
               "maxItems": 64,
@@ -67,7 +65,6 @@
                 "category",
                 "severity"
               ],
-              "maxLength": 65536,
               "type": "string"
             },
             "pattern_mode": {
@@ -77,7 +74,6 @@
           "type": "object"
         },
         "scope": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         },
@@ -97,7 +93,6 @@
                 "real_successes",
                 "without_attempts"
               ],
-              "maxLength": 65536,
               "type": "string"
             },
             "order": {
@@ -105,7 +100,6 @@
                 "asc",
                 "desc"
               ],
-              "maxLength": 65536,
               "type": "string"
             }
           },
@@ -118,7 +112,6 @@
       "type": "object"
     },
     "request_id": {
-      "maxLength": 65536,
       "minLength": 1,
       "type": "string"
     },
@@ -126,7 +119,6 @@
       "additionalProperties": false,
       "properties": {
         "session_id": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         }

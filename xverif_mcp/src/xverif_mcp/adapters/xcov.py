@@ -11,6 +11,37 @@ from xverif_loop.sessions.session_manager import McpSessionManager
 Json = Dict[str, Any]
 
 
+_XCOV_SESSION_TOOLS: Dict[str, Json] = {
+    "session.open": {
+        "tool": "xverif_cov_session_open",
+        "required": ["name", "vdb"],
+        "properties": {
+            "name": {"type": "string", "description": "Stable name for the new managed coverage session."},
+            "vdb": {"type": "string", "description": "VDB path to open."},
+            "run_manifest": {"type": "string", "description": "Optional published run-manifest path to verify before opening."},
+            "queue": {"type": "string", "description": "Optional LSF queue or Slurm partition."},
+            "resource": {"type": "string", "description": "Optional LSF resource request (-R)."},
+        },
+    },
+    "session.status": {
+        "tool": "xverif_cov_session_doctor",
+        "required": ["session_id"],
+        "properties": {
+            "session_id": {"type": "string", "description": "Managed session identifier."},
+            "verbose": {"type": "boolean", "default": False, "description": "Include native session.status response."},
+        },
+    },
+    "session.close": {
+        "tool": "xverif_cov_session_close",
+        "required": ["session_id"],
+        "properties": {
+            "session_id": {"type": "string", "description": "Managed session identifier to close."},
+            "confirm_discard_reasons": {"type": "boolean", "default": False, "description": "Explicitly confirm discarding unpersisted exclusion reasons."},
+        },
+    },
+}
+
+
 class XverifCoverageAdapter:
     def __init__(
         self,
@@ -43,13 +74,87 @@ class XverifCoverageAdapter:
             )
 
     def actions(self) -> Json:
-        return self._one_shot({"api_version": "xcov.v1", "action": "actions"})
+        native = self._one_shot({"api_version": "xcov.v1", "action": "actions"})
+        if not isinstance(native, dict) or native.get("ok") is not True:
+            return native
+        data = native.get("data")
+        items = data.get("items") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            return native
+        filtered = [
+            item for item in items
+            if not (isinstance(item, dict) and item.get("name") in _XCOV_SESSION_TOOLS)
+        ]
+        summary = dict(native.get("summary") or {})
+        summary["total_count"] = len(filtered)
+        summary["returned_count"] = len(filtered)
+        return {
+            "ok": True,
+            "action": "actions",
+            "summary": summary,
+            "data": {"items": filtered},
+        }
 
     def schema(self, action: str, kind: str = "request") -> Json:
-        return self._one_shot({
+        native = self._one_shot({
             "api_version": "xcov.v1", "action": "schema",
             "args": {"action": action, "kind": kind},
         })
+        if not isinstance(native, dict) or native.get("ok") is not True:
+            return native
+        data = native.get("data")
+        schema = data.get("schema") if isinstance(data, dict) else None
+        if not isinstance(schema, dict):
+            return native
+        if kind == "response":
+            return {
+                "ok": True,
+                "action": "schema",
+                "summary": {"action": action, "kind": "response", "view": "response"},
+                "data": {"schema": schema},
+            }
+        if action in _XCOV_SESSION_TOOLS:
+            spec = _XCOV_SESSION_TOOLS[action]
+            args_schema: Json = {
+                "type": "object",
+                "properties": spec["properties"],
+                "additionalProperties": False,
+            }
+            if spec.get("required"):
+                args_schema["required"] = spec["required"]
+            minimal = {name: f"<{name}>" for name in spec.get("required", [])}
+            return {
+                "ok": True,
+                "action": "schema",
+                "summary": {"action": action, "kind": "request", "view": "mcp"},
+                "data": {
+                    "call_with": spec["tool"],
+                    "description": schema.get("description", ""),
+                    "session_contract": {"mode": "dedicated_tool"},
+                    "args_schema": args_schema,
+                    "minimal_call": minimal,
+                },
+            }
+        props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+        args_schema = props.get("args", {"type": "object", "properties": {}, "additionalProperties": False})
+        minimal_call: Json = {"session_id": "<session_id>", "action": action}
+        example = schema.get("x-correct-example")
+        if isinstance(example, dict) and isinstance(example.get("args"), dict) and example["args"]:
+            minimal_call["args"] = example["args"]
+        projected: Json = {
+            "call_with": "xverif_cov_query",
+            "session_contract": {"session_id": "required"},
+            "args_schema": args_schema,
+            "minimal_call": minimal_call,
+        }
+        if isinstance(schema.get("description"), str) and schema["description"]:
+            projected["description"] = schema["description"]
+        return {
+            "ok": True,
+            "action": "schema",
+            "summary": {"action": action, "kind": "request", "view": "mcp"},
+            "data": projected,
+        }
 
     def request(self, request: Json, output_format: str = "xout") -> Any:
         from xverif_mcp.runner import StatelessCliRunner

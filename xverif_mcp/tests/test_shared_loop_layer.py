@@ -1297,8 +1297,9 @@ def test_gc_retries_kill_for_dead_loop_tombstone(tmp_path: Path) -> None:
 
     assert retired.kill_calls == 1
     assert gc["summary"]["retired_count"] == 1
-    assert gc["summary"]["removed_count"] == 1
+    assert gc["summary"]["removed_count"] == 0
     assert gc["summary"]["unresolved_count"] == 0
+    assert gc["data"]["removed"] == []
     assert gc["data"]["retired"][0]["retired_outcome"] == "retired_unreachable"
     assert "retire_case" not in manager.tombstones
 

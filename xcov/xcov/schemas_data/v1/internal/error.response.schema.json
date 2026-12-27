@@ -1,0 +1,867 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "action": {
+      "type": "string"
+    },
+    "api_version": {
+      "const": "xcov.v1"
+    },
+    "data": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "error": {
+      "additionalProperties": false,
+      "properties": {
+        "available_values": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "cause_code": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "code": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "correct_example": {
+          "x-json-value": true
+        },
+        "detail.actual_type": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.applied_gap_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.applied_target_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.atomic": {
+          "type": "boolean"
+        },
+        "detail.atomic_result": {
+          "enum": [
+            "none_applied",
+            "none_published"
+          ],
+          "type": "string"
+        },
+        "detail.attempted_entries": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.attribute": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.available_values": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "detail.backend_type": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.capacity": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "detail.cause": {
+          "type": "string"
+        },
+        "detail.cause_code": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.cause_message": {
+          "type": "string"
+        },
+        "detail.cause_type": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.cleanup_state": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.column": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.correct_example": {
+          "x-json-value": true
+        },
+        "detail.coverable": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.coverage_kind": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.coverage_type": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.covered": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.covergroup": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.declared": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.did_you_mean": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.empty": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "detail.error_layer": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.errors": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "gap_id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "message": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "path": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "scope": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "detail.existing_reason": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.expected": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.expected_signature": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.failed_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.failed_item": {
+          "additionalProperties": false,
+          "properties": {
+            "coverage_ref": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "gap_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "metric": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "status": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "target_count": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "detail.failed_ref": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.failure": {
+          "additionalProperties": false,
+          "properties": {
+            "after": {
+              "type": "boolean"
+            },
+            "before": {
+              "type": "boolean"
+            },
+            "coverage_ref": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "match_count": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "message": {
+              "type": "string"
+            },
+            "reason": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "status": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "detail.field": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.full_name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.group_by": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.invalid_arg": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.item": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.kind": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.line": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.live_session_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.match_field": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.max_items": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.max_request_bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.max_resource_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.max_response_bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.method": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.metric": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.missing": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "detail.missing_name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.missing_resource": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.mutually_exclusive": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "detail.next_actions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "detail.object_type": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.operation": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.overflow": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.owned_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.parse_error": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.parsed": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.path": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.pattern": {
+          "type": "string"
+        },
+        "detail.pattern_mode": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.received": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "detail.received_type": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.recoverable": {
+          "type": "boolean"
+        },
+        "detail.registry_action": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.report_dir": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.request_bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.requested_action": {
+          "type": "string"
+        },
+        "detail.requested_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.requested_gap_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.requested_reason": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.requested_session_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.required_any_of": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "detail.requires": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "then": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "when": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "when",
+              "then"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "detail.resolved_path": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.resource_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.resource_kind": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.response_bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.returncode": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.rollback_error": {
+          "type": "string"
+        },
+        "detail.rollback_performed": {
+          "type": "boolean"
+        },
+        "detail.row_index": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.schema_path": {
+          "type": "string"
+        },
+        "detail.scope": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.scope_name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.scope_type": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.scopes": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "detail.session_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.source_file": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.stderr": {
+          "type": "string"
+        },
+        "detail.stderr_tail": {
+          "type": "string"
+        },
+        "detail.strict_covered_target": {
+          "type": "boolean"
+        },
+        "detail.successful_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.successful_gap_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.supported": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.target_kind": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.test": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.total_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.transaction_committed": {
+          "type": "boolean"
+        },
+        "detail.unknown_fields": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "detail.unknown_status": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "detail.unpersisted_reason_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.urg_execution": {
+          "additionalProperties": false,
+          "properties": {
+            "backend": {
+              "enum": [
+                "direct",
+                "lsf",
+                "slurm"
+              ],
+              "type": "string"
+            },
+            "cleanup": {
+              "additionalProperties": false,
+              "properties": {
+                "bkill_error_type": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "bkill_ok": {
+                  "type": "boolean"
+                },
+                "bkill_returncode": {
+                  "type": "integer"
+                },
+                "complete": {
+                  "type": "boolean"
+                },
+                "process": {
+                  "enum": [
+                    "terminated",
+                    "killed",
+                    "unresolved",
+                    "already_exited"
+                  ],
+                  "type": "string"
+                },
+                "scancel_error_type": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "scancel_ok": {
+                  "type": "boolean"
+                },
+                "scancel_returncode": {
+                  "type": "integer"
+                },
+                "squeue_error_type": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "target": {
+                  "enum": [
+                    "job_id",
+                    "job_name"
+                  ],
+                  "type": "string"
+                },
+                "verified_gone": {
+                  "oneOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "type": "object"
+            },
+            "error_type": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "exit_status": {
+              "oneOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "job_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "job_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "queue": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "resource": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "submitted": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "backend",
+            "submitted",
+            "status",
+            "queue",
+            "resource",
+            "job_name",
+            "job_id",
+            "exit_status"
+          ],
+          "type": "object"
+        },
+        "detail.value": {
+          "type": "string"
+        },
+        "detail.vdb": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "did_you_mean": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "error_layer": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "expected": {
+          "type": "string"
+        },
+        "invalid_arg": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "missing_name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "missing_resource": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "mutually_exclusive": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "next_actions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "received": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "received_type": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "recoverable": {
+          "type": "boolean"
+        },
+        "required_any_of": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "requires": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "then": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "when": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "when",
+              "then"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "schema_path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "type": "object"
+    },
+    "ok": {
+      "const": false
+    },
+    "request_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "summary": {
+      "additionalProperties": false,
+      "properties": {
+        "analysis_complete": {
+          "type": "boolean"
+        },
+        "response_truncated": {
+          "type": "boolean"
+        },
+        "returned_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scan_complete": {
+          "type": "boolean"
+        },
+        "total_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "truncation_scopes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "total_count",
+        "returned_count",
+        "response_truncated",
+        "scan_complete",
+        "analysis_complete",
+        "truncation_scopes"
+      ],
+      "type": "object"
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "ok",
+    "api_version",
+    "request_id",
+    "action",
+    "summary",
+    "data",
+    "warnings",
+    "error"
+  ],
+  "type": "object"
+}

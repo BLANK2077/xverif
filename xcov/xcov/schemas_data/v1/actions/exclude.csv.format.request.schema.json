@@ -1,5 +1,6 @@
 {
   "additionalProperties": false,
+  "description": "Check stable grouped CSV ordering, or write it in place when write=true.",
   "properties": {
     "action": {
       "const": "exclude.csv.format"
@@ -14,7 +15,6 @@
           "type": "boolean"
         },
         "directory": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         },
@@ -28,7 +28,6 @@
       "type": "object"
     },
     "request_id": {
-      "maxLength": 65536,
       "minLength": 1,
       "type": "string"
     },

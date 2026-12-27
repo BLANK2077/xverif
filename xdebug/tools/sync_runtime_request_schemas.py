@@ -1432,10 +1432,22 @@ def known_unsigned_literal_schema(*, max_bits: int | None = None) -> dict[str, A
         "type": "string",
         "minLength": 1,
         "oneOf": [
-            {"pattern": "^[0-9]+$"},
-            {"pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"},
-            {"pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"},
-            {"pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"},
+            {
+                "pattern": "^[0-9]+$",
+                "description": "Unsigned decimal integer string.",
+            },
+            {
+                "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                "description": "Binary SystemVerilog literal (e.g. 4'b1010).",
+            },
+            {
+                "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                "description": "Decimal SystemVerilog literal (e.g. 8'd255).",
+            },
+            {
+                "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000).",
+            },
         ],
         "description": (
             f"Known unsigned decimal or b/d/h SystemVerilog literal{width_note}; "
@@ -1466,14 +1478,20 @@ def protocol_statistics_filter_schema(allow_ids: bool,
         },
         "additionalProperties": False,
     }
+    range_begin = copy.deepcopy(literal)
+    range_begin["description"] = "Inclusive range lower bound literal (required)."
+    range_begin["x-description-zh"] = "闭区间下界字面量（必填）。"
+    range_end = copy.deepcopy(literal)
+    range_end["description"] = "Inclusive range upper bound literal (required)."
+    range_end["x-description-zh"] = "闭区间上界字面量（必填）。"
     range_filter = {
         "type": "object",
         "description": "Inclusive-range branch: the sampled field value must lie between begin and end.",
         "required": ["mode", "begin", "end"],
         "properties": {
             "mode": {"const": "range"},
-            "begin": copy.deepcopy(literal),
-            "end": copy.deepcopy(literal),
+            "begin": range_begin,
+            "end": range_end,
         },
         "additionalProperties": False,
     }
@@ -1553,14 +1571,20 @@ def stream_query_filter_schema() -> dict[str, Any]:
         },
         "additionalProperties": False,
     }
+    range_begin = copy.deepcopy(literal)
+    range_begin["description"] = "Inclusive range lower bound literal for this stream field (required)."
+    range_begin["x-description-zh"] = "该 stream 字段闭区间下界字面量（必填）。"
+    range_end = copy.deepcopy(literal)
+    range_end["description"] = "Inclusive range upper bound literal for this stream field (required)."
+    range_end["x-description-zh"] = "该 stream 字段闭区间上界字面量（必填）。"
     range_filter = {
         "type": "object",
         "description": "Inclusive-range branch: the sampled stream field must lie between begin and end.",
         "required": ["mode", "begin", "end"],
         "properties": {
             "mode": {"const": "range"},
-            "begin": copy.deepcopy(literal),
-            "end": copy.deepcopy(literal),
+            "begin": range_begin,
+            "end": range_end,
         },
         "additionalProperties": False,
     }
@@ -2046,10 +2070,10 @@ def sync_schema(schema: dict[str, Any], spec: dict[str, Any], arg_schemas: dict[
         selected_props["response_detail"] = {
             "type": "string",
             "enum": ["summary", "child", "full"],
-            "default": "full",
+            "default": "summary",
             "description": (
                 "Response-schema expansion for action=batch and kind=response. "
-                "summary returns a compact outer-envelope/selector contract, "
+                "summary (default) returns a compact outer-envelope/selector contract, "
                 "child returns exactly one child action response schema, and "
                 "full returns the complete checked-in batch schema."
             ),

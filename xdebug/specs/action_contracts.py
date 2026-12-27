@@ -62,7 +62,6 @@ FIELD_DESCRIPTIONS = {
     "bready": "AXI BREADY 信号路径。",
     "bresp": "AXI BRESP 写响应状态信号路径。",
     "bvalid": "AXI BVALID 信号路径。",
-    "begin": "闭区间起点；省略时使用可用波形窗口起点。",
     "cache_scope": "Stream 基础分析缓存范围；full 为默认并缓存完整 FSDB，range 只缓存显式 time_range 规范化后的闭区间。range 必须同时提供非空 time_range。",
     "category": "Action catalog 分类过滤值；用于筛选 action 所属的 builtin、design、waveform、protocol 或 combined 业务域。",
     "bind_host": "TCP session server 的监听主机地址。",
@@ -79,7 +78,6 @@ FIELD_DESCRIPTIONS = {
     "direction": "协议 transaction 的方向过滤；read/write/all 的可用性以本 action enum 为准。",
     "description": "该保存对象的人类可读说明；不参与信号解析、匹配或采样语义。",
     "dynamic": "为 true 时允许本 action 已声明的运行时动态检查；不开放未声明字段。",
-    "end": "闭区间终点；省略时使用可用波形窗口终点。",
     "events": "事件表达式或已保存事件名称；与 aggregate/group_by 一起决定返回粒度。",
     "expr": "在指定采样语义下求值或匹配的表达式。",
     "file": "输入配置或源码文件路径；不会隐式推断其它输入来源。",
@@ -400,6 +398,11 @@ def complete_descriptions(schema: Json, path: str) -> Json:
     result.pop("x-description-zh", None)
     field = path.rsplit(".", 1)[-1].replace("[]", "")
     semantic = FIELD_DESCRIPTIONS.get(field)
+    if semantic is None and ".time_range." in f"{path}.":
+        if field == "begin":
+            semantic = "闭区间起点；省略时使用可用波形窗口起点。"
+        elif field == "end":
+            semantic = "闭区间终点；省略时使用可用波形窗口终点。"
     english_common = COMMON_DESCRIPTIONS.get(field)
     generated_placeholder = (
         isinstance(result.get("description"), str)

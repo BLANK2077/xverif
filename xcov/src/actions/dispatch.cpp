@@ -243,8 +243,6 @@ nlohmann::json Dispatcher::action_actions(const nlohmann::json& req) {
     for (const auto& contract : ActionCatalog::instance().all()) {
         items.push_back({
             {"name", contract.name},
-            {"status", "p0"},
-            {"api_version", kApiVersion},
             {"use_when", contract.use_when},
             {"do_not_use_when", contract.do_not_use_when},
         });

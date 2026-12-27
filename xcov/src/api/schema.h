@@ -24,6 +24,7 @@ public:
     const nlohmann::json& response_schema(const std::string& action) const;
     const nlohmann::json& run_manifest_schema() const { return run_manifest_; }
     const nlohmann::json& stdio_quit_schema() const { return stdio_quit_; }
+    const nlohmann::json& error_response_schema() const { return error_response_; }
 
     void validate_request(const nlohmann::json& req) const;
     void validate_stdio_request(const nlohmann::json& req) const;
@@ -39,6 +40,7 @@ private:
     std::map<std::string, std::pair<nlohmann::json, nlohmann::json>> schemas_;
     nlohmann::json run_manifest_;
     nlohmann::json stdio_quit_;
+    nlohmann::json error_response_;
 };
 
 /// Validate one JSON value against one schema node; throws Error(SCHEMA_INVALID).

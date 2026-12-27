@@ -1,5 +1,6 @@
 {
   "additionalProperties": false,
+  "description": "Write strict per-instance code-coverage JSON and XOUT artifacts.",
   "properties": {
     "action": {
       "const": "export.code_coverage"
@@ -19,7 +20,6 @@
               "toggle",
               "fsm"
             ],
-            "maxLength": 65536,
             "type": "string"
           },
           "maxItems": 5,
@@ -33,7 +33,6 @@
               "type": "boolean"
             },
             "path": {
-              "maxLength": 65536,
               "minLength": 1,
               "type": "string"
             }
@@ -45,7 +44,6 @@
         },
         "scopes": {
           "items": {
-            "maxLength": 65536,
             "minLength": 1,
             "type": "string"
           },
@@ -61,7 +59,6 @@
       "type": "object"
     },
     "request_id": {
-      "maxLength": 65536,
       "minLength": 1,
       "type": "string"
     },
@@ -69,7 +66,6 @@
       "additionalProperties": false,
       "properties": {
         "session_id": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         }

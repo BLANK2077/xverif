@@ -712,19 +712,19 @@
                         "oneOf": [
                           {
                             "pattern": "^[0-9]+$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Unsigned decimal integer string."
                           },
                           {
                             "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                           },
                           {
                             "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                           },
                           {
                             "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                           }
                         ],
                         "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -753,22 +753,22 @@
                       "oneOf": [
                         {
                           "pattern": "^[0-9]+$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Unsigned decimal integer string."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
-                      "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                      "description": "Inclusive range lower bound literal (required)."
                     },
                     "end": {
                       "type": "string",
@@ -776,22 +776,22 @@
                       "oneOf": [
                         {
                           "pattern": "^[0-9]+$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Unsigned decimal integer string."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
-                      "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                      "description": "Inclusive range upper bound literal (required)."
                     }
                   },
                   "additionalProperties": false
@@ -814,16 +814,20 @@
                       "minLength": 1,
                       "oneOf": [
                         {
-                          "pattern": "^[0-9]+$"
+                          "pattern": "^[0-9]+$",
+                          "description": "Unsigned decimal integer string."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
                       "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -833,16 +837,20 @@
                       "minLength": 1,
                       "oneOf": [
                         {
-                          "pattern": "^[0-9]+$"
+                          "pattern": "^[0-9]+$",
+                          "description": "Unsigned decimal integer string."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
                       "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -1150,19 +1158,19 @@
                         "oneOf": [
                           {
                             "pattern": "^[0-9]+$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Unsigned decimal integer string."
                           },
                           {
                             "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                           },
                           {
                             "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                           },
                           {
                             "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                           }
                         ],
                         "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -1191,22 +1199,22 @@
                       "oneOf": [
                         {
                           "pattern": "^[0-9]+$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Unsigned decimal integer string."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
-                      "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                      "description": "Inclusive range lower bound literal (required)."
                     },
                     "end": {
                       "type": "string",
@@ -1214,22 +1222,22 @@
                       "oneOf": [
                         {
                           "pattern": "^[0-9]+$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Unsigned decimal integer string."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
-                      "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                      "description": "Inclusive range upper bound literal (required)."
                     }
                   },
                   "additionalProperties": false
@@ -1252,16 +1260,20 @@
                       "minLength": 1,
                       "oneOf": [
                         {
-                          "pattern": "^[0-9]+$"
+                          "pattern": "^[0-9]+$",
+                          "description": "Unsigned decimal integer string."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
                       "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -1271,16 +1283,20 @@
                       "minLength": 1,
                       "oneOf": [
                         {
-                          "pattern": "^[0-9]+$"
+                          "pattern": "^[0-9]+$",
+                          "description": "Unsigned decimal integer string."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
                       "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -1555,19 +1571,19 @@
                             "oneOf": [
                               {
                                 "pattern": "^[0-9]+$",
-                                "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                                "description": "Unsigned decimal integer string."
                               },
                               {
                                 "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                                "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                                "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                               },
                               {
                                 "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                                "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                                "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                               },
                               {
                                 "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                                "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                                "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                               }
                             ],
                             "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -1596,22 +1612,22 @@
                           "oneOf": [
                             {
                               "pattern": "^[0-9]+$",
-                              "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                              "description": "Unsigned decimal integer string."
                             },
                             {
                               "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                              "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                              "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                             },
                             {
                               "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                              "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                              "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                             },
                             {
                               "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                              "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                              "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                             }
                           ],
-                          "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                          "description": "Inclusive range lower bound literal (required)."
                         },
                         "end": {
                           "type": "string",
@@ -1619,22 +1635,22 @@
                           "oneOf": [
                             {
                               "pattern": "^[0-9]+$",
-                              "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                              "description": "Unsigned decimal integer string."
                             },
                             {
                               "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                              "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                              "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                             },
                             {
                               "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                              "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                              "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                             },
                             {
                               "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                              "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                              "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                             }
                           ],
-                          "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                          "description": "Inclusive range upper bound literal (required)."
                         }
                       },
                       "additionalProperties": false
@@ -1657,16 +1673,20 @@
                           "minLength": 1,
                           "oneOf": [
                             {
-                              "pattern": "^[0-9]+$"
+                              "pattern": "^[0-9]+$",
+                              "description": "Unsigned decimal integer string."
                             },
                             {
-                              "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                              "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                              "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                             },
                             {
-                              "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                              "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                              "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                             },
                             {
-                              "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                              "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                              "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                             }
                           ],
                           "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -1676,16 +1696,20 @@
                           "minLength": 1,
                           "oneOf": [
                             {
-                              "pattern": "^[0-9]+$"
+                              "pattern": "^[0-9]+$",
+                              "description": "Unsigned decimal integer string."
                             },
                             {
-                              "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                              "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                              "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                             },
                             {
-                              "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                              "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                              "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                             },
                             {
-                              "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                              "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                              "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                             }
                           ],
                           "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -2903,19 +2927,19 @@
                         "oneOf": [
                           {
                             "pattern": "^[0-9]+$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Unsigned decimal integer string."
                           },
                           {
                             "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                           },
                           {
                             "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                           },
                           {
                             "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                           }
                         ],
                         "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -2944,22 +2968,22 @@
                       "oneOf": [
                         {
                           "pattern": "^[0-9]+$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Unsigned decimal integer string."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
-                      "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                      "description": "Inclusive range lower bound literal (required)."
                     },
                     "end": {
                       "type": "string",
@@ -2967,22 +2991,22 @@
                       "oneOf": [
                         {
                           "pattern": "^[0-9]+$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Unsigned decimal integer string."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
-                      "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                      "description": "Inclusive range upper bound literal (required)."
                     }
                   },
                   "additionalProperties": false
@@ -3005,16 +3029,20 @@
                       "minLength": 1,
                       "oneOf": [
                         {
-                          "pattern": "^[0-9]+$"
+                          "pattern": "^[0-9]+$",
+                          "description": "Unsigned decimal integer string."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
                       "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -3024,16 +3052,20 @@
                       "minLength": 1,
                       "oneOf": [
                         {
-                          "pattern": "^[0-9]+$"
+                          "pattern": "^[0-9]+$",
+                          "description": "Unsigned decimal integer string."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
                       "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -3341,19 +3373,19 @@
                         "oneOf": [
                           {
                             "pattern": "^[0-9]+$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Unsigned decimal integer string."
                           },
                           {
                             "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                           },
                           {
                             "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                           },
                           {
                             "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                           }
                         ],
                         "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -3382,22 +3414,22 @@
                       "oneOf": [
                         {
                           "pattern": "^[0-9]+$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Unsigned decimal integer string."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
-                      "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                      "description": "Inclusive range lower bound literal (required)."
                     },
                     "end": {
                       "type": "string",
@@ -3405,22 +3437,22 @@
                       "oneOf": [
                         {
                           "pattern": "^[0-9]+$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Unsigned decimal integer string."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
-                      "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                      "description": "Inclusive range upper bound literal (required)."
                     }
                   },
                   "additionalProperties": false
@@ -3443,16 +3475,20 @@
                       "minLength": 1,
                       "oneOf": [
                         {
-                          "pattern": "^[0-9]+$"
+                          "pattern": "^[0-9]+$",
+                          "description": "Unsigned decimal integer string."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
                       "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -3462,16 +3498,20 @@
                       "minLength": 1,
                       "oneOf": [
                         {
-                          "pattern": "^[0-9]+$"
+                          "pattern": "^[0-9]+$",
+                          "description": "Unsigned decimal integer string."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
                       "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -3746,19 +3786,19 @@
                             "oneOf": [
                               {
                                 "pattern": "^[0-9]+$",
-                                "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                                "description": "Unsigned decimal integer string."
                               },
                               {
                                 "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                                "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                                "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                               },
                               {
                                 "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                                "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                                "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                               },
                               {
                                 "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                                "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                                "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                               }
                             ],
                             "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -3787,22 +3827,22 @@
                           "oneOf": [
                             {
                               "pattern": "^[0-9]+$",
-                              "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                              "description": "Unsigned decimal integer string."
                             },
                             {
                               "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                              "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                              "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                             },
                             {
                               "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                              "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                              "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                             },
                             {
                               "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                              "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                              "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                             }
                           ],
-                          "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                          "description": "Inclusive range lower bound literal (required)."
                         },
                         "end": {
                           "type": "string",
@@ -3810,22 +3850,22 @@
                           "oneOf": [
                             {
                               "pattern": "^[0-9]+$",
-                              "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                              "description": "Unsigned decimal integer string."
                             },
                             {
                               "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                              "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                              "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                             },
                             {
                               "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                              "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                              "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                             },
                             {
                               "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                              "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                              "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                             }
                           ],
-                          "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                          "description": "Inclusive range upper bound literal (required)."
                         }
                       },
                       "additionalProperties": false
@@ -3848,16 +3888,20 @@
                           "minLength": 1,
                           "oneOf": [
                             {
-                              "pattern": "^[0-9]+$"
+                              "pattern": "^[0-9]+$",
+                              "description": "Unsigned decimal integer string."
                             },
                             {
-                              "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                              "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                              "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                             },
                             {
-                              "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                              "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                              "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                             },
                             {
-                              "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                              "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                              "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                             }
                           ],
                           "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -3867,16 +3911,20 @@
                           "minLength": 1,
                           "oneOf": [
                             {
-                              "pattern": "^[0-9]+$"
+                              "pattern": "^[0-9]+$",
+                              "description": "Unsigned decimal integer string."
                             },
                             {
-                              "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                              "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                              "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                             },
                             {
-                              "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                              "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                              "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                             },
                             {
-                              "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                              "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                              "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                             }
                           ],
                           "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -6533,19 +6581,19 @@
                         "oneOf": [
                           {
                             "pattern": "^[0-9]+$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Unsigned decimal integer string."
                           },
                           {
                             "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                           },
                           {
                             "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                           },
                           {
                             "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                           }
                         ],
                         "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -6574,22 +6622,22 @@
                       "oneOf": [
                         {
                           "pattern": "^[0-9]+$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Unsigned decimal integer string."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
-                      "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                      "description": "Inclusive range lower bound literal (required)."
                     },
                     "end": {
                       "type": "string",
@@ -6597,22 +6645,22 @@
                       "oneOf": [
                         {
                           "pattern": "^[0-9]+$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Unsigned decimal integer string."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
-                      "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                      "description": "Inclusive range upper bound literal (required)."
                     }
                   },
                   "additionalProperties": false
@@ -6635,16 +6683,20 @@
                       "minLength": 1,
                       "oneOf": [
                         {
-                          "pattern": "^[0-9]+$"
+                          "pattern": "^[0-9]+$",
+                          "description": "Unsigned decimal integer string."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
                       "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -6654,16 +6706,20 @@
                       "minLength": 1,
                       "oneOf": [
                         {
-                          "pattern": "^[0-9]+$"
+                          "pattern": "^[0-9]+$",
+                          "description": "Unsigned decimal integer string."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
-                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                          "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
                       "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -6706,19 +6762,19 @@
                         "oneOf": [
                           {
                             "pattern": "^[0-9]+$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Unsigned decimal integer string."
                           },
                           {
                             "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                           },
                           {
                             "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                           },
                           {
                             "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                            "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                            "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                           }
                         ],
                         "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -6747,22 +6803,22 @@
                       "oneOf": [
                         {
                           "pattern": "^[0-9]+$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Unsigned decimal integer string."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                          "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
-                      "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                      "description": "Inclusive range lower bound literal (required)."
                     },
                     "end": {
                       "type": "string",
@@ -6770,22 +6826,22 @@
                       "oneOf": [
                         {
                           "pattern": "^[0-9]+$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Unsigned decimal integer string."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                         },
                         {
                           "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                          "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                          "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                         }
                       ],
-                      "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                      "description": "Inclusive range upper bound literal (required)."
                     }
                   },
                   "additionalProperties": false
@@ -7421,19 +7477,19 @@
                             "oneOf": [
                               {
                                 "pattern": "^[0-9]+$",
-                                "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                                "description": "Unsigned decimal integer string."
                               },
                               {
                                 "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                                "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                                "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                               },
                               {
                                 "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                                "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                                "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                               },
                               {
                                 "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                                "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                                "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                               }
                             ],
                             "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -7462,22 +7518,22 @@
                           "oneOf": [
                             {
                               "pattern": "^[0-9]+$",
-                              "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                              "description": "Unsigned decimal integer string."
                             },
                             {
                               "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                              "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                              "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                             },
                             {
                               "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                              "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                              "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                             },
                             {
                               "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                              "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                              "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                             }
                           ],
-                          "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                          "description": "Inclusive range lower bound literal (required)."
                         },
                         "end": {
                           "type": "string",
@@ -7485,22 +7541,22 @@
                           "oneOf": [
                             {
                               "pattern": "^[0-9]+$",
-                              "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                              "description": "Unsigned decimal integer string."
                             },
                             {
                               "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                              "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                              "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                             },
                             {
                               "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                              "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                              "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                             },
                             {
                               "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                              "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                              "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                             }
                           ],
-                          "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
+                          "description": "Inclusive range upper bound literal (required)."
                         }
                       },
                       "additionalProperties": false
@@ -7523,16 +7579,20 @@
                           "minLength": 1,
                           "oneOf": [
                             {
-                              "pattern": "^[0-9]+$"
+                              "pattern": "^[0-9]+$",
+                              "description": "Unsigned decimal integer string."
                             },
                             {
-                              "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                              "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                              "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                             },
                             {
-                              "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                              "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                              "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                             },
                             {
-                              "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                              "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                              "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                             }
                           ],
                           "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -7542,16 +7602,20 @@
                           "minLength": 1,
                           "oneOf": [
                             {
-                              "pattern": "^[0-9]+$"
+                              "pattern": "^[0-9]+$",
+                              "description": "Unsigned decimal integer string."
                             },
                             {
-                              "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                              "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                              "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                             },
                             {
-                              "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                              "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                              "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                             },
                             {
-                              "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                              "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                              "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                             }
                           ],
                           "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -7601,16 +7665,20 @@
                     "minLength": 1,
                     "oneOf": [
                       {
-                        "pattern": "^[0-9]+$"
+                        "pattern": "^[0-9]+$",
+                        "description": "Unsigned decimal integer string."
                       },
                       {
-                        "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                        "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                        "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                       },
                       {
-                        "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                        "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                        "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                       },
                       {
-                        "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                        "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                        "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                       }
                     ],
                     "description": "Known unsigned decimal or b/d/h SystemVerilog literal up to 64 bits; X/Z and C-style 0x are rejected."
@@ -17203,19 +17271,19 @@
                               "oneOf": [
                                 {
                                   "pattern": "^[0-9]+$",
-                                  "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                                  "description": "Unsigned decimal integer string."
                                 },
                                 {
                                   "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                                  "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                                  "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                                 },
                                 {
                                   "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                                  "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                                  "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                                 },
                                 {
                                   "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                                  "description": "地址或字段过滤的候选值列表；候选之间按 OR 匹配，空列表不合法。"
+                                  "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                                 }
                               ],
                               "description": "Known unsigned decimal or b/d/h SystemVerilog literal; X/Z and C-style 0x are rejected."
@@ -17244,22 +17312,22 @@
                             "oneOf": [
                               {
                                 "pattern": "^[0-9]+$",
-                                "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                                "description": "Unsigned decimal integer string."
                               },
                               {
                                 "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                                "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                                "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                               },
                               {
                                 "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                                "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                                "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                               },
                               {
                                 "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                                "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                                "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                               }
                             ],
-                            "description": "Known unsigned decimal or b/d/h SystemVerilog literal; X/Z and C-style 0x are rejected."
+                            "description": "Inclusive range lower bound literal for this stream field (required)."
                           },
                           "end": {
                             "type": "string",
@@ -17267,22 +17335,22 @@
                             "oneOf": [
                               {
                                 "pattern": "^[0-9]+$",
-                                "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                                "description": "Unsigned decimal integer string."
                               },
                               {
                                 "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
-                                "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                                "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                               },
                               {
                                 "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
-                                "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                                "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                               },
                               {
                                 "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
-                                "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                                "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                               }
                             ],
-                            "description": "Known unsigned decimal or b/d/h SystemVerilog literal; X/Z and C-style 0x are rejected."
+                            "description": "Inclusive range upper bound literal for this stream field (required)."
                           }
                         },
                         "additionalProperties": false
@@ -17305,16 +17373,20 @@
                             "minLength": 1,
                             "oneOf": [
                               {
-                                "pattern": "^[0-9]+$"
+                                "pattern": "^[0-9]+$",
+                                "description": "Unsigned decimal integer string."
                               },
                               {
-                                "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                                "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                                "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                               },
                               {
-                                "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                                "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                                "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                               },
                               {
-                                "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                                "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                                "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                               }
                             ],
                             "description": "Known unsigned decimal or b/d/h SystemVerilog literal; X/Z and C-style 0x are rejected."
@@ -17324,16 +17396,20 @@
                             "minLength": 1,
                             "oneOf": [
                               {
-                                "pattern": "^[0-9]+$"
+                                "pattern": "^[0-9]+$",
+                                "description": "Unsigned decimal integer string."
                               },
                               {
-                                "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$"
+                                "pattern": "^(?:[1-9][0-9]*)?'[bB][01](?:_?[01])*$",
+                                "description": "Binary SystemVerilog literal (e.g. 4'b1010)."
                               },
                               {
-                                "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$"
+                                "pattern": "^(?:[1-9][0-9]*)?'[dD][0-9](?:_?[0-9])*$",
+                                "description": "Decimal SystemVerilog literal (e.g. 8'd255)."
                               },
                               {
-                                "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$"
+                                "pattern": "^(?:[1-9][0-9]*)?'[hH][0-9a-fA-F](?:_?[0-9a-fA-F])*$",
+                                "description": "Hexadecimal SystemVerilog literal (e.g. 32'h0000_1000)."
                               }
                             ],
                             "description": "Known unsigned decimal or b/d/h SystemVerilog literal; X/Z and C-style 0x are rejected."
@@ -17391,8 +17467,8 @@
             },
             "stream": {
               "type": "string",
-              "description": "已加载的 stream 配置名称。",
-              "minLength": 1
+              "minLength": 1,
+              "description": "已加载的 stream 配置名称。"
             },
             "time_range": {
               "type": "object",

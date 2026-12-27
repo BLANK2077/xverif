@@ -1,5 +1,6 @@
 {
   "additionalProperties": false,
+  "description": "Validate CSV syntax, selector grammar, and VDB object existence row by row (up to 10 errors).",
   "properties": {
     "action": {
       "const": "exclude.csv.validate"
@@ -11,7 +12,6 @@
       "additionalProperties": false,
       "properties": {
         "directory": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         },
@@ -25,7 +25,6 @@
       "type": "object"
     },
     "request_id": {
-      "maxLength": 65536,
       "minLength": 1,
       "type": "string"
     },
@@ -33,7 +32,6 @@
       "additionalProperties": false,
       "properties": {
         "session_id": {
-          "maxLength": 65536,
           "minLength": 1,
           "type": "string"
         }
