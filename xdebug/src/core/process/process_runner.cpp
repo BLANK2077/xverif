@@ -125,8 +125,8 @@ ProcessResult ProcessRunner::run(const ProcessRequest& request) const {
         if (request.timeout_ms > 0 &&
             std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count() >=
                 request.timeout_ms) {
-            result.timed_out = true;
             if (!child_exited) {
+                result.timed_out = true;
                 if (!sent_sigterm) {
                     kill(-pid, SIGTERM);
                     sent_sigterm = true;
@@ -140,9 +140,13 @@ ProcessResult ProcessRunner::run(const ProcessRequest& request) const {
                     kill(-pid, SIGKILL);
                 }
             } else {
-                // The direct child already exited, but a detached grandchild
-                // still holds stdout/stderr open.  Stop draining once the
-                // timeout has elapsed instead of blocking indefinitely.
+                // Drain any bytes already buffered by the exited direct child
+                // before closing pipes that a detached grandchild may hold open.
+                drain_fd(stdout_pipe.read_end, result.stdout_text);
+                drain_fd(stderr_pipe.read_end, result.stderr_text);
+                if (stdout_pipe.read_end.valid() || stderr_pipe.read_end.valid()) {
+                    result.timed_out = true;
+                }
                 stdin_pipe.write_end.reset();
                 stdout_pipe.read_end.reset();
                 stderr_pipe.read_end.reset();

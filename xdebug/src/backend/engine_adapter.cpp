@@ -160,6 +160,12 @@ bool EngineAdapter::invoke(const Json& public_request,
             Json parsed = Json::parse(result.stdout_text);
             if (parsed.is_object()) {
                 response = normalize_engine_response(std::move(parsed));
+                Json ctx = {{"action", public_request.value("action", std::string())},
+                            {"ok", response.value("ok", false)},
+                            {"exit_status", result.exit_code}};
+                if (!observability.empty()) ctx["observability"] = observability;
+                xdebug_core::log_lifecycle_event(component, log_sid, "engine.completed",
+                                                 response.value("ok", true), ctx);
                 return true;
             }
         } catch (const std::exception&) {

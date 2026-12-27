@@ -4,6 +4,7 @@
 #include "api/request_parser.h"
 #include "api/response.h"
 #include "api/xout_renderer.h"
+#include "core/common/env_config.h"
 #include "core/diagnostic_error.h"
 #include "core/session/transport_common.h"
 #include "logging/action_log.h"
@@ -151,10 +152,16 @@ Json stdio_context(const Json& req,
                    const Json& observability,
                    const std::string& id,
                    int seq) {
+    Json req_summary = Json::object();
+    try {
+        req_summary = xdebug_core::request_summary_for_log(req);
+    } catch (...) {
+        req_summary = {{"action", request_action_name(req)}};
+    }
     Json ctx = {
         {"request_id", id},
         {"seq", seq},
-        {"request", xdebug_core::request_summary_for_log(req)}
+        {"request", req_summary}
     };
     std::string action =
         req.is_object() && req.contains("action") &&
@@ -245,14 +252,17 @@ Json make_envelope(const std::string& id, const Json& req, const Json& rsp,
 }
 
 bool read_bounded_stdin_line(std::istream& input, std::string& line,
-                             std::size_t max_bytes, bool& too_large) {
+                             std::size_t max_bytes, bool& too_large,
+                             std::size_t& received_bytes) {
     line.clear();
     too_large = false;
+    received_bytes = 0;
     char ch = '\0';
     bool saw_any = false;
     while (input.get(ch)) {
         saw_any = true;
         if (ch == '\n') break;
+        ++received_bytes;
         if (too_large) continue;
         if (line.size() >= max_bytes) {
             too_large = true;
@@ -284,31 +294,38 @@ int run_stdio_loop(const std::string& executable_dir, bool default_json) {
                                  {{"pid", static_cast<int>(getpid())}});
     if (!ready_written) {
         log_stdout_write_failed("adhoc", {{"phase", "loop.ready"}});
+        return 1;
     }
 
     std::string line;
     int seq = 0;
     bool line_too_large = false;
+    std::size_t line_received_bytes = 0;
 
     while (read_bounded_stdin_line(std::cin, line,
                                    xdebug_core::kMaxSessionJsonBytes,
-                                   line_too_large)) {
+                                   line_too_large,
+                                   line_received_bytes)) {
         ++seq;
         if (line_too_large) {
             const std::string id = "req-" + std::to_string(seq);
             Json ctx = {{"request_id", id},
                         {"seq", seq},
+                        {"received_bytes", line_received_bytes},
                         {"max_bytes", xdebug_core::kMaxSessionJsonBytes}};
-            const Json structured =
-                xdebug_core::DiagnosticErrorBuilder::schema(
-                    "REQUEST_TOO_LARGE",
-                    "stdio request line exceeds maximum allowed size")
-                    .to_json();
+            const Json structured = xdebug_core::make_request_too_large_error(
+                line_received_bytes,
+                xdebug_core::kMaxSessionJsonBytes,
+                "stdio",
+                "stdio request line exceeds maximum allowed size");
             Json err = loop_error(id, Json::object(), structured, default_json);
             bool written = write_jsonl(err);
             xdebug_core::log_stdio_event("adhoc", "loop.request_too_large",
                                          false, ctx);
-            if (!written) log_stdout_write_failed("adhoc", ctx);
+            if (!written) {
+                log_stdout_write_failed("adhoc", ctx);
+                return 1;
+            }
             continue;
         }
         if (line.empty()) continue;
@@ -326,7 +343,10 @@ int run_stdio_loop(const std::string& executable_dir, bool default_json) {
             Json err = loop_error(id, Json::object(), structured, default_json);
             bool written = write_jsonl(err);
             xdebug_core::log_stdio_event("adhoc", "loop.invalid_json", false, ctx);
-            if (!written) log_stdout_write_failed("adhoc", ctx);
+            if (!written) {
+                log_stdout_write_failed("adhoc", ctx);
+                return 1;
+            }
             continue;
         }
 
@@ -346,7 +366,10 @@ int run_stdio_loop(const std::string& executable_dir, bool default_json) {
                 {"error", error},
             };
             xdebug_core::log_stdio_event("adhoc", "loop.metadata_invalid", false, ctx);
-            if (!written) log_stdout_write_failed("adhoc", ctx);
+            if (!written) {
+                log_stdout_write_failed("adhoc", ctx);
+                return 1;
+            }
             continue;
         }
         const std::string& id = metadata.id;
@@ -371,7 +394,10 @@ int run_stdio_loop(const std::string& executable_dir, bool default_json) {
                 Json ctx = base_ctx;
                 ctx["error"] = {{"code", "INVALID_REQUEST"}, {"message", error}};
                 xdebug_core::log_stdio_event(sid, "loop.validate_failed", false, ctx);
-                if (!written) log_stdout_write_failed(sid, ctx);
+                if (!written) {
+                    log_stdout_write_failed(sid, ctx);
+                    return 1;
+                }
                 continue;
             }
             Json rsp = quit_envelope(id);
@@ -381,7 +407,20 @@ int run_stdio_loop(const std::string& executable_dir, bool default_json) {
                                          {{"request_id", id}, {"seq", seq}, {"action", action},
                                           {"response", {{"ok", true}, {"action", action}}}});
             if (!written) log_stdout_write_failed(sid, base_ctx);
-            return 0;
+            return written ? 0 : 1;
+        }
+
+        // Validate log configuration before dispatching
+        xdebug_core::LogEnvConfig log_config;
+        std::string log_config_error;
+        if (!xdebug_core::xdebug_log_env_config(log_config, log_config_error)) {
+            const Json structured = xdebug_core::make_invalid_config_error(
+                xdebug_core::extract_env_config_key(log_config_error, "XDEBUG_LOG_PATH_MODE"),
+                log_config_error);
+            Json err = loop_error(id, req, structured, wants_json);
+            bool written = write_jsonl(err);
+            if (!written) return 1;
+            continue;
         }
 
         // Validate
@@ -399,7 +438,10 @@ int run_stdio_loop(const std::string& executable_dir, bool default_json) {
             xdebug_core::log_stdio_event(sid, "request.end", false,
                                          {{"request_id", id}, {"seq", seq}, {"action", action},
                                           {"response", xdebug_core::response_summary_for_log(rsp)}});
-            if (!written) log_stdout_write_failed(sid, ctx);
+            if (!written) {
+                log_stdout_write_failed(sid, ctx);
+                return 1;
+            }
             continue;
         }
 
@@ -409,24 +451,39 @@ int run_stdio_loop(const std::string& executable_dir, bool default_json) {
             Json envelope = make_envelope(
                 id, req, rsp, wants_json, dispatcher.last_xout());
             bool written = write_jsonl(envelope);
+            Json rsp_summary = Json::object();
+            try {
+                rsp_summary = xdebug_core::response_summary_for_log(rsp);
+            } catch (...) {
+                rsp_summary = {{"ok", rsp.value("ok", false)}, {"action", action}};
+            }
             xdebug_core::log_stdio_event(log_session_id(req), "request.end",
                                          written && rsp.value("ok", false),
                                          {{"request_id", id}, {"seq", seq}, {"action", action},
-                                          {"response", xdebug_core::response_summary_for_log(rsp)}});
-            if (!written) log_stdout_write_failed(sid, base_ctx);
+                                          {"response", rsp_summary}});
+            if (!written) {
+                log_stdout_write_failed(sid, base_ctx);
+                return 1;
+            }
         } catch (const std::exception&) {
             const Json structured =
-                xdebug_core::DiagnosticErrorBuilder::schema(
-                    "INVALID_REQUEST", "request could not be processed")
-                    .expected("valid JSON request object")
+                xdebug_core::DiagnosticErrorBuilder::internal(
+                    "INTERNAL_ERROR", "request could not be processed")
                     .to_json();
             Json rsp = make_error(req, action, structured);
             Json envelope = make_envelope(id, req, rsp, wants_json, std::string());
             bool written = write_jsonl(envelope);
+            Json rsp_summary = {{"ok", false}, {"action", action}};
+            try {
+                rsp_summary = xdebug_core::response_summary_for_log(rsp);
+            } catch (...) {}
             xdebug_core::log_stdio_event(sid, "request.end", false,
                                          {{"request_id", id}, {"seq", seq}, {"action", action},
-                                          {"response", xdebug_core::response_summary_for_log(rsp)}});
-            if (!written) log_stdout_write_failed(sid, base_ctx);
+                                          {"response", rsp_summary}});
+            if (!written) {
+                log_stdout_write_failed(sid, base_ctx);
+                return 1;
+            }
         }
     }
 

@@ -257,4 +257,63 @@ inline DiagnosticJson request_consumption_violation(
         .to_json();
 }
 
+inline std::string extract_env_config_key(
+    const std::string& message,
+    const std::string& fallback_key = "XDEBUG_CONFIG") {
+    size_t pos = message.find("XDEBUG_");
+    if (pos == std::string::npos) pos = message.find("XVERIF_");
+    if (pos == std::string::npos) return fallback_key;
+    size_t end = pos;
+    while (end < message.size() &&
+           (std::isalnum(static_cast<unsigned char>(message[end])) ||
+            message[end] == '_')) {
+        ++end;
+    }
+    return end > pos ? message.substr(pos, end - pos) : fallback_key;
+}
+
+inline DiagnosticJson make_invalid_config_error(
+    const std::string& config_key,
+    const std::string& message,
+    const std::string& expected = "valid value in the supported range",
+    const std::string& layer = "handler") {
+    const std::string resolved_key =
+        config_key.empty() ? extract_env_config_key(message) : config_key;
+    DiagnosticJson error = DiagnosticErrorBuilder(
+                               "INVALID_CONFIG",
+                               message.empty() ? ("invalid configuration: " + resolved_key) : message,
+                               layer)
+                               .recoverable(false)
+                               .expected(expected)
+                               .next_actions(DiagnosticJson::array({
+                                   "Set " + resolved_key + " to a valid value and start a new xdebug process."
+                               }))
+                               .to_json();
+    error["config_key"] = resolved_key;
+    error["config_source"] = "environment";
+    error["received_redacted"] = true;
+    return error;
+}
+
+inline DiagnosticJson make_request_too_large_error(
+    std::size_t received_bytes,
+    std::size_t max_bytes,
+    const std::string& transport,
+    const std::string& message = "JSON request exceeds the session transport limit") {
+    DiagnosticJson error = DiagnosticErrorBuilder::transport(
+                               "REQUEST_TOO_LARGE",
+                               message)
+                               .recoverable(false)
+                               .next_actions(DiagnosticJson::array({
+                                   "Split the batch into smaller requests or use a bounded export action."
+                               }))
+                               .to_json();
+    error["limit_name"] = "request_bytes";
+    error["received_bytes"] = received_bytes;
+    error["max_bytes"] = max_bytes;
+    error["transport"] = transport;
+    error["phase"] = "transport_request";
+    return error;
+}
+
 } // namespace xdebug_core

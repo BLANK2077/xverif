@@ -17,6 +17,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <vector>
 
 namespace xdebug_core {
@@ -111,6 +112,23 @@ std::string response_schema_ref_for_action(
     return "schemas/v1/actions/" + action + ".response.schema.json";
 }
 
+std::string executable_dir_self() {
+    char buf[4096];
+    const ssize_t len = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    if (len <= 0) return "";
+    buf[len] = '\0';
+    std::string full(buf);
+    const size_t slash = full.rfind('/');
+    return slash == std::string::npos ? "" : full.substr(0, slash);
+}
+
+std::string parent_dir_of(const std::string& dir) {
+    if (dir.empty() || dir == "/") return "";
+    const size_t slash = dir.rfind('/');
+    if (slash == std::string::npos) return "";
+    return slash == 0 ? "/" : dir.substr(0, slash);
+}
+
 std::string repo_file_path(const std::string& rel) {
     std::string home = env_raw_string("XVERIF_HOME");
     if (!home.empty()) {
@@ -120,6 +138,23 @@ std::string repo_file_path(const std::string& rel) {
     std::string p = "xdebug/" + rel;
     if (file_exists(p)) return p;
     if (file_exists(rel)) return rel;
+    const std::string exe_dir = executable_dir_self();
+    if (!exe_dir.empty()) {
+        std::string direct = exe_dir + "/" + rel;
+        if (file_exists(direct)) return direct;
+        const std::string parent = parent_dir_of(exe_dir);
+        if (!parent.empty()) {
+            std::string from_parent = parent + "/" + rel;
+            if (file_exists(from_parent)) return from_parent;
+            std::string from_parent_xdebug = parent + "/xdebug/" + rel;
+            if (file_exists(from_parent_xdebug)) return from_parent_xdebug;
+            const std::string grandparent = parent_dir_of(parent);
+            if (!grandparent.empty()) {
+                std::string from_gp = grandparent + "/xdebug/" + rel;
+                if (file_exists(from_gp)) return from_gp;
+            }
+        }
+    }
     return p;
 }
 

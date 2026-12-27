@@ -191,8 +191,7 @@ std::string strip_ndjson_suffix(const std::string& name) {
     return name;
 }
 
-bool write_file_atomic_append(const std::string& path, const std::string& payload, int mode = 0600) {
-    std::lock_guard<std::mutex> guard(g_log_append_mutex);
+bool write_file_atomic_append_unlocked(const std::string& path, const std::string& payload, int mode = 0600) {
     int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, mode);
     if (fd < 0) return false;
     const char* data = payload.data();
@@ -210,6 +209,11 @@ bool write_file_atomic_append(const std::string& path, const std::string& payloa
     }
     if (close(fd) != 0) ok = false;
     return ok;
+}
+
+bool write_file_atomic_append(const std::string& path, const std::string& payload, int mode = 0600) {
+    std::lock_guard<std::mutex> guard(g_log_append_mutex);
+    return write_file_atomic_append_unlocked(path, payload, mode);
 }
 
 std::string owner_instance_id() {
@@ -338,40 +342,36 @@ void spill_large_context_to_sidecars(const std::string& path, Json& event) {
     }
 }
 
-void rotate_if_needed(const std::string& path, size_t incoming_bytes) {
+bool rotate_if_needed_unlocked(const std::string& path,
+                               size_t incoming_bytes,
+                               int& rotation_errno) {
+    rotation_errno = 0;
     LogEnvConfig config;
     std::string config_error;
     if (!xdebug_log_env_config(config, config_error))
         throw std::invalid_argument(config_error);
     const long long max_bytes = config.max_bytes;
-    if (max_bytes <= 0) return;
+    if (max_bytes <= 0) return true;
     const long long max_files = config.max_files;
     struct stat st;
-    if (stat(path.c_str(), &st) != 0) return;
-    if (st.st_size + static_cast<long long>(incoming_bytes) <= max_bytes) return;
+    if (stat(path.c_str(), &st) != 0) return true;
+    if (st.st_size + static_cast<long long>(incoming_bytes) <= max_bytes) return true;
+    bool ok = true;
     for (long long i = max_files - 1; i >= 1; --i) {
         std::string from = path + "." + std::to_string(i);
         std::string to = path + "." + std::to_string(i + 1);
         struct stat rotated;
         if (stat(from.c_str(), &rotated) == 0 &&
             rename(from.c_str(), to.c_str()) != 0) {
-            const int rotation_errno = errno;
-            mark_logging_degraded(LogDegradedCode::RotationFailed,
-                                  LogDegradedOperation::AppendEvent);
-            append_health_event(
-                path, "ROTATION_FAILED", "failed to rotate log file",
-                {{"errno", rotation_errno},
-                 {"message", strerror(rotation_errno)}});
+            if (ok) rotation_errno = errno;
+            ok = false;
         }
     }
     if (rename(path.c_str(), (path + ".1").c_str()) != 0) {
-        const int rotation_errno = errno;
-        mark_logging_degraded(LogDegradedCode::RotationFailed,
-                              LogDegradedOperation::AppendEvent);
-        append_health_event(path, "ROTATION_FAILED", "failed to rotate log file",
-                            {{"errno", rotation_errno},
-                             {"message", strerror(rotation_errno)}});
+        if (ok) rotation_errno = errno;
+        ok = false;
     }
+    return ok;
 }
 
 bool heavy_key(const std::string& key) {
@@ -541,12 +541,28 @@ void append_event(const std::string& path, Json event) {
                                 {{"line_bytes", line.size()}});
         }
         line.push_back('\n');
-        rotate_if_needed(path, line.size());
-        if (!write_file_atomic_append(path, line)) {
+        bool rotated_ok = true;
+        int rotation_errno = 0;
+        bool written = false;
+        int write_errno = 0;
+        {
+            std::lock_guard<std::mutex> guard(g_log_append_mutex);
+            rotated_ok = rotate_if_needed_unlocked(path, line.size(), rotation_errno);
+            written = write_file_atomic_append_unlocked(path, line);
+            if (!written) write_errno = errno;
+        }
+        if (!rotated_ok) {
+            mark_logging_degraded(LogDegradedCode::RotationFailed,
+                                  LogDegradedOperation::AppendEvent);
+            append_health_event(path, "ROTATION_FAILED", "failed to rotate log file",
+                                {{"errno", rotation_errno},
+                                 {"message", strerror(rotation_errno)}});
+        }
+        if (!written) {
             mark_logging_degraded(LogDegradedCode::EventWriteFailed,
                                   LogDegradedOperation::AppendEvent);
             append_health_event(path, "WRITE_FAILED", "failed to append log event",
-                                {{"errno", errno}, {"message", strerror(errno)}});
+                                {{"errno", write_errno}, {"message", strerror(write_errno)}});
         }
     } catch (...) {
         mark_logging_degraded(LogDegradedCode::LogException,
@@ -813,7 +829,9 @@ bool update_public_session_manifest(const std::string& session_id,
         logs["public_actions"] = public_action_log_path(session_id);
         logs["public_stdio"] = public_stdio_log_path(session_id);
         manifest["logs"] = logs;
-        std::ofstream out(path.c_str(), std::ios::trunc);
+        const std::string tmp_path =
+            path + ".tmp." + std::to_string(getpid()) + "." + event_id();
+        std::ofstream out(tmp_path.c_str(), std::ios::trunc);
         if (!out) {
             mark_logging_degraded(LogDegradedCode::ManifestWriteFailed,
                                   LogDegradedOperation::UpdateManifest);
@@ -822,12 +840,15 @@ bool update_public_session_manifest(const std::string& session_id,
         out << manifest.dump(2) << "\n";
         out.flush();
         if (!out.good()) {
+            out.close();
+            unlink(tmp_path.c_str());
             mark_logging_degraded(LogDegradedCode::ManifestWriteFailed,
                                   LogDegradedOperation::UpdateManifest);
             return false;
         }
         out.close();
-        if (!out.good()) {
+        if (!out.good() || rename(tmp_path.c_str(), path.c_str()) != 0) {
+            unlink(tmp_path.c_str());
             mark_logging_degraded(LogDegradedCode::ManifestWriteFailed,
                                   LogDegradedOperation::UpdateManifest);
             return false;

@@ -1085,11 +1085,13 @@ bool Dispatcher::cleanup_expired_sessions(const Json& request,
     int idle_timeout_sec = 0;
     std::string timeout_error;
     if (!xdebug_core::session_idle_timeout_sec(idle_timeout_sec, timeout_error)) {
-        error_response = make_error(request,
-                                    request.value("action", std::string()),
-                                    "INVALID_CONFIG",
-                                    timeout_error,
-                                    false);
+        error_response = make_error(
+            request,
+            request.value("action", std::string()),
+            xdebug_core::make_invalid_config_error(
+                "XDEBUG_SESSION_IDLE_TIMEOUT_SEC",
+                timeout_error,
+                "integer in range [1, 2147483647]"));
         return false;
     }
 
@@ -1159,7 +1161,13 @@ Json Dispatcher::handle_engine_forward(const Json& request,
         int idle_timeout_sec = 0;
         std::string timeout_error;
         if (!xdebug_core::session_idle_timeout_sec(idle_timeout_sec, timeout_error)) {
-            return make_error(request, spec.name, "INVALID_CONFIG", timeout_error, false);
+            return make_error(
+                request,
+                spec.name,
+                xdebug_core::make_invalid_config_error(
+                    "XDEBUG_SESSION_IDLE_TIMEOUT_SEC",
+                    timeout_error,
+                    "integer in range [1, 2147483647]"));
         }
         long long idle_sec = 0;
         if (session_idle_expired(record, idle_timeout_sec, time(nullptr), idle_sec)) {
@@ -1206,6 +1214,12 @@ Json Dispatcher::handle_engine_forward(const Json& request,
         } else if (spec.resource == ResourceRequirement::Combined) {
             required_modes = {"combined"};
             required_label = "combined";
+        } else if (spec.name == "expr.normalize") {
+            const Json req_args = request.value("args", Json::object());
+            if (req_args.is_object() && has_string(req_args, "signal")) {
+                required_modes = {"design", "combined"};
+                required_label = "design";
+            }
         }
         if (!required_modes.empty() &&
             std::find(required_modes.begin(), required_modes.end(), record.mode) ==
@@ -1218,7 +1232,9 @@ Json Dispatcher::handle_engine_forward(const Json& request,
                 available.push_back(mode_name);
             Json example = xdebug_core::valid_request_example(spec.name);
             if (example.is_object()) {
-                example["target"] = {{"session_id", record.id}};
+                const std::string example_sid =
+                    record.id == "case_a" ? "case_b" : "case_a";
+                example["target"] = {{"session_id", example_sid}};
             }
             Json error = DiagnosticErrorBuilder::handler(
                 "SESSION_MODE_MISMATCH",
@@ -1395,9 +1411,10 @@ Json Dispatcher::handle_session(
             return make_error(
                 request,
                 action,
-                "INVALID_CONFIG",
-                timeout_error,
-                false);
+                xdebug_core::make_invalid_config_error(
+                    "XDEBUG_SESSION_IDLE_TIMEOUT_SEC",
+                    timeout_error,
+                    "integer in range [1, 2147483647]"));
         }
         const Json output = args.value("output", Json::object());
         const bool verbose = output.value("verbose", false);
@@ -1545,7 +1562,11 @@ Json Dispatcher::handle_session(
                 return example;
             };
             if (has_string(target, "daidir")) {
-                const std::string daidir = target["daidir"].get<std::string>();
+                std::string daidir = target["daidir"].get<std::string>();
+                while (daidir.size() > 1 && daidir.back() == '/') {
+                    daidir.pop_back();
+                }
+                target["daidir"] = daidir;
                 const std::string suffix = ".daidir";
                 if (daidir.size() < suffix.size() ||
                     daidir.compare(daidir.size() - suffix.size(), suffix.size(), suffix) != 0) {
@@ -1838,7 +1859,21 @@ Json Dispatcher::handle_session(
         return response;
     }
     std::string id = target.value("session_id", std::string());
-    if (id == "all") {
+    if (id == "all" && action != "session.close") {
+        Json error = DiagnosticErrorBuilder::handler(
+            "INVALID_ARGUMENT",
+            action + " requires one exact target.session_id and does not accept 'all'")
+            .invalid_arg("target.session_id")
+            .expected("one exact session_id")
+            .received("all")
+            .received_type("string")
+            .next_actions(Json::array({
+                "Call session.list to inspect active session_id values.",
+                "Call " + action + " with one exact target.session_id."}))
+            .to_json();
+        return make_error(request, action, error);
+    }
+    if (action == "session.close" && id == "all") {
         Json removed_sessions = Json::array();
         Json failed_session_ids = Json::array();
         int removed_count = 0;
@@ -2176,8 +2211,25 @@ Json Dispatcher::dispatch(const Json& request,
     const auto begin = clock::now();
     const std::string action = request_action(request);
     const std::string begin_session = request_log_session_id(request);
+    xdebug_core::LogEnvConfig log_config;
+    std::string log_config_error;
+    if (!xdebug_core::xdebug_log_env_config(log_config, log_config_error)) {
+        last_xout_.clear();
+        return make_error(
+            request,
+            action,
+            xdebug_core::make_invalid_config_error(
+                xdebug_core::extract_env_config_key(log_config_error, "XDEBUG_LOG_PATH_MODE"),
+                log_config_error));
+    }
+    Json begin_request_summary = Json::object();
+    try {
+        begin_request_summary = xdebug_core::request_summary_for_log(request);
+    } catch (...) {
+        begin_request_summary = {{"action", action}};
+    }
     Json begin_context = {
-        {"request", xdebug_core::request_summary_for_log(request)}
+        {"request", begin_request_summary}
     };
     xdebug_core::log_action_event("public", "xdebug", begin_session, action, "begin", true, 0, begin_context);
 
@@ -2334,16 +2386,20 @@ Json Dispatcher::dispatch(const Json& request,
     long long elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(end - begin).count();
     const bool ok = response.value("ok", false);
     const std::string session_id = request_log_session_id(request, response);
-    Json context = {
-        {"request", xdebug_core::request_summary_for_log(request)},
-        {"response", xdebug_core::response_summary_for_log(response)},
-        {"mode", target_mode_for_log(request, response)}
-    };
-    if (!ok) {
-        context["request_compact"] = xdebug_core::sanitize_for_log(request);
-        context["response_compact"] = xdebug_core::sanitize_for_log(response);
+    try {
+        Json context = {
+            {"request", xdebug_core::request_summary_for_log(request)},
+            {"response", xdebug_core::response_summary_for_log(response)},
+            {"mode", target_mode_for_log(request, response)}
+        };
+        if (!ok) {
+            context["request_compact"] = xdebug_core::sanitize_for_log(request);
+            context["response_compact"] = xdebug_core::sanitize_for_log(response);
+        }
+        xdebug_core::log_action_event("public", "xdebug", session_id, action, "end", ok, elapsed_ms, context);
+    } catch (...) {
+        // Never fail or abort a completed response due to logging exceptions.
     }
-    xdebug_core::log_action_event("public", "xdebug", session_id, action, "end", ok, elapsed_ms, context);
     return response;
 }
 

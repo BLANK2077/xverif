@@ -10,6 +10,7 @@
 
 #include "session/client.h"
 #include "session/session_manager.h"
+#include "../design/common/xdebug_design_paths.h"
 #include "../design/protocol/protocol.h"
 #include "../design/service/action_support.h"
 #include "service/contract_bound_request.h"
@@ -54,6 +55,7 @@ std::chrono::steady_clock::time_point g_query_started_at;
 
 void query_sigterm_handler(int) {
     g_query_termination_requested = 1;
+    xdebug_engine::request_session_wait_stop();
 }
 
 bool install_query_sigterm_handler() {
@@ -414,6 +416,17 @@ OrderedJson session_open_failure_details(const SessionEnsureResult& result) {
         details["lifecycle_state"] =
             "cleanup_failed";
     }
+    if (ensure_error_code(result) == "INVALID_CONFIG") {
+        const std::string config_key =
+            xdebug_core::extract_env_config_key(result.message, "XDEBUG_SESSION_START_TIMEOUT_SEC");
+        details["config_key"] = config_key;
+        details["config_source"] = "environment";
+        details["expected"] = "valid value in the supported range";
+        details["received_redacted"] = true;
+        details["next_actions"] = OrderedJson::array({
+            "Set " + config_key + " to a valid value and start a new xdebug process."
+        });
+    }
     if (result.status == "npi_init_failed" &&
         xdebug_core::env_raw_string("SNPSLMD_LICENSE_FILE").empty() &&
         xdebug_core::env_raw_string("LM_LICENSE_FILE").empty()) {
@@ -533,8 +546,12 @@ OrderedJson handle_session_action(
             name,
             request_transport_options(bound_request),
             ownership_token_hash);
-        if (!result.ok) return make_error(request, action, ensure_error_code(result), result.message,
-                                          true, session_open_failure_details(result));
+        if (!result.ok) {
+            const std::string err_code = ensure_error_code(result);
+            return make_error(request, action, err_code, result.message,
+                              err_code != "INVALID_CONFIG",
+                              session_open_failure_details(result));
+        }
         OrderedJson response = make_response(request, action);
         response["session"] = session_to_json(result.info);
         response["session"]["lifecycle_state"] =
@@ -790,9 +807,10 @@ OrderedJson handle_engine_forward(
             return make_error(
                 request,
                 action,
-                "INVALID_CONFIG",
-                test_pause_error,
-                false);
+                xdebug_core::make_invalid_config_error(
+                    "XDEBUG_ENGINE_TEST_DIRECT_RESOURCE_PAUSE_MS",
+                    test_pause_error,
+                    "integer in range [0, 2147483647]"));
         }
         const std::vector<std::string> resources =
             target_resource_args(request);
@@ -829,12 +847,13 @@ OrderedJson handle_engine_forward(
                 {{"action", action},
                  {"status", opened.status},
                  {"message", opened.message}});
+            const std::string err_code = ensure_error_code(opened);
             return make_error(
                 request,
                 action,
-                ensure_error_code(opened),
+                err_code,
                 opened.message,
-                true,
+                err_code != "INVALID_CONFIG",
                 evidence);
         }
         sid = opened.session_id;
@@ -1013,6 +1032,7 @@ OrderedJson handle_engine_forward(
                 true,
                 evidence);
         }
+        unlink(xdebug_design::xdebug_design_session_lifecycle_lock_path(sid).c_str());
     }
     if (used_forward_envelope && !sent && engine_error.is_null()) {
         // The persistent server did not observe this request.  Re-establish
@@ -1120,6 +1140,7 @@ int engine_query_main(int argc, char** argv) {
         return print_json_and_return(make_error(req, "", "UNKNOWN_ACTION", "unknown ai subcommand: " + subcmd));
     }
     g_query_termination_requested = 0;
+    xdebug_engine::clear_session_wait_stop();
     g_query_started_at = std::chrono::steady_clock::now();
     if (!install_query_sigterm_handler()) {
         OrderedJson req = {

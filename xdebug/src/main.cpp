@@ -7,6 +7,7 @@
 #include "common/env_config.h"
 #include "common/path_utils.h"
 #include "core/diagnostic_error.h"
+#include "core/session/transport_common.h"
 #include "logging/action_log.h"
 #include "process/process_runner.h"
 
@@ -26,10 +27,64 @@
 
 namespace {
 
-std::string read_stream(std::istream& input) {
-    std::ostringstream text;
-    text << input.rdbuf();
-    return text.str();
+bool read_bounded_stream(std::istream& input,
+                         std::string& out,
+                         std::size_t max_bytes,
+                         std::size_t& received_bytes,
+                         bool& too_large) {
+    out.clear();
+    received_bytes = 0;
+    too_large = false;
+    char buf[8192];
+    while (input.read(buf, sizeof(buf)) || input.gcount() > 0) {
+        const std::size_t n = static_cast<std::size_t>(input.gcount());
+        received_bytes += n;
+        if (too_large) continue;
+        if (out.size() + n > max_bytes) {
+            too_large = true;
+            out.clear();
+            continue;
+        }
+        out.append(buf, n);
+    }
+    return !too_large;
+}
+
+std::string redact_plain_text_line(const std::string& line) {
+    std::string out;
+    out.reserve(line.size());
+    size_t i = 0;
+    while (i < line.size()) {
+        const bool at_path_start =
+            line[i] == '/' &&
+            (i == 0 ||
+             std::isspace(static_cast<unsigned char>(line[i - 1])) ||
+             line[i - 1] == '=' || line[i - 1] == ':' ||
+             line[i - 1] == '"' || line[i - 1] == '\'' ||
+             line[i - 1] == '(' || line[i - 1] == '[' ||
+             line[i - 1] == ',');
+        if (at_path_start && i + 1 < line.size() &&
+            !std::isspace(static_cast<unsigned char>(line[i + 1])) &&
+            line[i + 1] != '/') {
+            size_t end = i + 1;
+            while (end < line.size() &&
+                   !std::isspace(static_cast<unsigned char>(line[end])) &&
+                   line[end] != '"' && line[end] != '\'' &&
+                   line[end] != ')' && line[end] != ']' &&
+                   line[end] != ',' && line[end] != ';') {
+                ++end;
+            }
+            const std::string token = line.substr(i, end - i);
+            xdebug_core::Json wrapped = {{"path", token}};
+            const xdebug_core::Json redacted = xdebug_core::sanitize_for_log(wrapped);
+            out += redacted.value("path", std::string("<path:redacted>"));
+            i = end;
+            continue;
+        }
+        out.push_back(line[i]);
+        ++i;
+    }
+    return out;
 }
 
 enum class OutputFormat { Xout, Json };
@@ -264,7 +319,7 @@ bool write_redacted_log_copy(const std::string& source, const std::string& dest)
             xdebug_core::Json j = xdebug_core::Json::parse(line);
             out << xdebug_core::sanitize_for_log(j).dump() << "\n";
         } catch (...) {
-            out << line << "\n";
+            out << redact_plain_text_line(line) << "\n";
         }
     }
     return true;
@@ -293,8 +348,22 @@ void remove_dir_recursive(const std::string& root) {
 }
 
 int run_redacted_log_bundle(const std::string& session_id, const std::string& out_path) {
-    std::string old_mode = xdebug_core::xdebug_log_path_mode();
+    const char* old_mode_env = std::getenv("XDEBUG_LOG_PATH_MODE");
+    const bool had_old_mode = old_mode_env != nullptr;
+    const std::string old_mode = had_old_mode ? std::string(old_mode_env) : std::string();
+    const char* old_redact_env = std::getenv("XDEBUG_LOG_REDACT");
+    const bool had_old_redact = old_redact_env != nullptr;
+    const std::string old_redact = had_old_redact ? std::string(old_redact_env) : std::string();
+    const char* old_max_bytes_env = std::getenv("XDEBUG_LOG_MAX_BYTES");
+    const bool had_old_max_bytes = old_max_bytes_env != nullptr;
+    const std::string old_max_bytes = had_old_max_bytes ? std::string(old_max_bytes_env) : std::string();
+    const char* old_max_files_env = std::getenv("XDEBUG_LOG_MAX_FILES");
+    const bool had_old_max_files = old_max_files_env != nullptr;
+    const std::string old_max_files = had_old_max_files ? std::string(old_max_files_env) : std::string();
     setenv("XDEBUG_LOG_PATH_MODE", "hash", 1);
+    setenv("XDEBUG_LOG_REDACT", "1", 1);
+    unsetenv("XDEBUG_LOG_MAX_BYTES");
+    unsetenv("XDEBUG_LOG_MAX_FILES");
     std::string tmp = xdebug_core::temporary_dir() + "/xdebug-log-bundle-" + std::to_string(getpid());
     ensure_dir_recursive(tmp);
     xdebug::Json paths = log_paths_for_session(session_id);
@@ -303,8 +372,14 @@ int run_redacted_log_bundle(const std::string& session_id, const std::string& ou
         if (source.compare(0, home.size() + 1, home + "/") != 0) continue;
         write_redacted_log_copy(source, tmp + "/" + source.substr(home.size() + 1));
     }
-    if (!old_mode.empty()) setenv("XDEBUG_LOG_PATH_MODE", old_mode.c_str(), 1);
+    if (had_old_mode) setenv("XDEBUG_LOG_PATH_MODE", old_mode.c_str(), 1);
     else unsetenv("XDEBUG_LOG_PATH_MODE");
+    if (had_old_redact) setenv("XDEBUG_LOG_REDACT", old_redact.c_str(), 1);
+    else unsetenv("XDEBUG_LOG_REDACT");
+    if (had_old_max_bytes) setenv("XDEBUG_LOG_MAX_BYTES", old_max_bytes.c_str(), 1);
+    else unsetenv("XDEBUG_LOG_MAX_BYTES");
+    if (had_old_max_files) setenv("XDEBUG_LOG_MAX_FILES", old_max_files.c_str(), 1);
+    else unsetenv("XDEBUG_LOG_MAX_FILES");
 
     xdebug::ProcessRequest req;
     req.executable = "tar";
@@ -373,7 +448,7 @@ int main(int argc, char** argv) {
     std::signal(SIGPIPE, SIG_IGN);
     if (argc == 2) {
         std::string arg(argv[1]);
-        if (arg == "-h" || arg == "-help") {
+        if (arg == "-h" || arg == "-help" || arg == "--help") {
             std::cout << xdebug::help_text();
             return 0;
         }
@@ -410,8 +485,12 @@ int main(int argc, char** argv) {
     }
 
     std::string input;
+    std::size_t received_bytes = 0;
+    bool input_too_large = false;
     if (options.input_arg.empty() || options.input_arg == "-") {
-        input = read_stream(std::cin);
+        read_bounded_stream(
+            std::cin, input, xdebug_core::kMaxSessionJsonBytes,
+            received_bytes, input_too_large);
     } else {
         std::ifstream file(options.input_arg);
         if (!file) {
@@ -421,7 +500,30 @@ int main(int argc, char** argv) {
             print_response(response, options.format);
             return 1;
         }
-        input = read_stream(file);
+        read_bounded_stream(
+            file, input, xdebug_core::kMaxSessionJsonBytes,
+            received_bytes, input_too_large);
+    }
+    if (input_too_large) {
+        const xdebug::Json structured = xdebug_core::make_request_too_large_error(
+            received_bytes,
+            xdebug_core::kMaxSessionJsonBytes,
+            "stdio",
+            "CLI request payload exceeds maximum allowed size");
+        xdebug::Json response = xdebug::make_error(xdebug::Json::object(), "", structured);
+        print_response(response, options.format);
+        return 1;
+    }
+
+    xdebug_core::LogEnvConfig log_config;
+    std::string log_config_error;
+    if (!xdebug_core::xdebug_log_env_config(log_config, log_config_error)) {
+        const xdebug::Json structured = xdebug_core::make_invalid_config_error(
+            xdebug_core::extract_env_config_key(log_config_error, "XDEBUG_LOG_PATH_MODE"),
+            log_config_error);
+        xdebug::Json response = xdebug::make_error(xdebug::Json::object(), "", structured);
+        print_response(response, options.format);
+        return 1;
     }
 
     try {
@@ -453,20 +555,18 @@ int main(int argc, char** argv) {
         xdebug::Json response = dispatcher.dispatch(request);
         print_response(response, options.format, dispatcher.last_xout());
         return response.value("ok", false) ? 0 : 1;
-    } catch (const nlohmann::json::exception& e) {
+    } catch (const nlohmann::json::exception&) {
         const xdebug::Json structured =
-            xdebug_core::DiagnosticErrorBuilder::schema(
-                "INVALID_REQUEST", "request could not be processed")
-                .expected("valid JSON request object")
+            xdebug_core::DiagnosticErrorBuilder::internal(
+                "INTERNAL_ERROR", "request could not be processed")
                 .to_json();
         xdebug::Json response = xdebug::make_error(xdebug::Json::object(), "", structured);
         print_response(response, options.format);
         return 1;
-    } catch (const std::exception& e) {
+    } catch (const std::exception&) {
         const xdebug::Json structured =
-            xdebug_core::DiagnosticErrorBuilder::schema(
-                "INVALID_REQUEST", "request could not be processed")
-                .expected("valid JSON request object")
+            xdebug_core::DiagnosticErrorBuilder::internal(
+                "INTERNAL_ERROR", "request could not be processed")
                 .to_json();
         xdebug::Json response = xdebug::make_error(xdebug::Json::object(), "", structured);
         print_response(response, options.format);

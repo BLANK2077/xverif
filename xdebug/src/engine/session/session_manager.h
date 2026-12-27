@@ -257,4 +257,8 @@ private:
         const SessionInfo& session);
 };
 
+void request_session_wait_stop() noexcept;
+void clear_session_wait_stop() noexcept;
+bool session_wait_stop_requested() noexcept;
+
 } // namespace xdebug_engine

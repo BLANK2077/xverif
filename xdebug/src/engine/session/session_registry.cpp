@@ -346,6 +346,7 @@ SessionRegistryResult SessionRegistry::remove_if_generation(
         return {SessionRegistryStatus::IoError,
                 "failed to prepare session history"};
     json closed = xdebug_core::session_registry_record_to_json(current);
+    closed.erase("auth_token");
     closed["closed_at"] = static_cast<long long>(time(nullptr));
     closed["final_state"] = "closed";
     if (!write_atomic_file(history + "/" + expected_generation + ".json",

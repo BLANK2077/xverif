@@ -26,6 +26,8 @@
 #include <fcntl.h>
 #include <cerrno>
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <fstream>
 
 namespace xdebug_engine {
@@ -33,6 +35,8 @@ namespace xdebug_engine {
 using namespace xdebug_design;
 
 namespace {
+
+volatile sig_atomic_t g_session_wait_stop = 0;
 
 long long stat_mtime_ns(const struct stat& st) {
     return static_cast<long long>(st.st_mtim.tv_sec) * 1000000000LL +
@@ -486,15 +490,44 @@ WaitForServerResult SessionManager::wait_for_server(const std::string& session_i
                                          {{"message", timeout_error}});
         return result;
     }
-    const long long loops = static_cast<long long>(timeout_sec) * 10LL;
+    const auto wait_start = std::chrono::steady_clock::now();
+    const auto wait_deadline =
+        wait_start + std::chrono::seconds(timeout_sec);
     debug_log("wait_for_server: session=%s pid=%d timeout_sec=%d",
               session_id.c_str(), pid, timeout_sec);
     xdebug_core::log_lifecycle_event("engine", session_id, "wait_for_server.begin", true,
                                      {{"pid", static_cast<int>(pid)}, {"timeout_sec", timeout_sec}});
 
-    for (long long i = 0; i < loops; ++i) {
-        usleep(100000);  // 100ms
-        result.elapsed_ms = static_cast<long>((i + 1) * 100LL);
+    while (true) {
+        if (session_wait_stop_requested()) {
+            result.elapsed_ms = static_cast<long>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - wait_start)
+                    .count());
+            result.reason = "termination_requested";
+            xdebug_core::log_lifecycle_event("engine", session_id, "wait_for_server.interrupted", false,
+                                             {{"elapsed_ms", result.elapsed_ms}});
+            return result;
+        }
+        const auto now_before_sleep = std::chrono::steady_clock::now();
+        if (now_before_sleep >= wait_deadline) break;
+        const auto remaining_ms =
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                wait_deadline - now_before_sleep)
+                .count();
+        const useconds_t sleep_us = static_cast<useconds_t>(
+            std::min<long long>(remaining_ms, 100) * 1000LL);
+        if (sleep_us > 0) usleep(sleep_us);
+        result.elapsed_ms = static_cast<long>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - wait_start)
+                .count());
+        if (session_wait_stop_requested()) {
+            result.reason = "termination_requested";
+            xdebug_core::log_lifecycle_event("engine", session_id, "wait_for_server.interrupted", false,
+                                             {{"elapsed_ms", result.elapsed_ms}});
+            return result;
+        }
 
         SessionInfo endpoint;
         bool endpoint_ready = read_endpoint_file(session_id, endpoint);
@@ -1510,6 +1543,18 @@ void SessionManager::cleanup() {
         "adhoc",
         "cleanup.end",
         all_ok);
+}
+
+void request_session_wait_stop() noexcept {
+    g_session_wait_stop = 1;
+}
+
+void clear_session_wait_stop() noexcept {
+    g_session_wait_stop = 0;
+}
+
+bool session_wait_stop_requested() noexcept {
+    return g_session_wait_stop != 0;
 }
 
 } // namespace xdebug_engine

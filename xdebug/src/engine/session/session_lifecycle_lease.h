@@ -2,6 +2,7 @@
 
 #include "../../design/common/xdebug_design_paths.h"
 
+#include <cerrno>
 #include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
@@ -23,7 +24,11 @@ public:
                 session_id);
         fd_ = open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
         if (fd_ < 0) return;
-        if (flock(fd_, LOCK_EX) != 0) {
+        int rc = -1;
+        do {
+            rc = flock(fd_, LOCK_EX);
+        } while (rc != 0 && errno == EINTR);
+        if (rc != 0) {
             close(fd_);
             fd_ = -1;
             return;
