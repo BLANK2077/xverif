@@ -1243,9 +1243,9 @@ int string_edit_distance(const std::string& a, const std::string& b) {
 }
 
 int max_suggestion_distance(const std::string& value) {
-    if (value.size() <= 1) return 1;
-    const int half = static_cast<int>(value.size() / 2);
-    return std::min<int>(3, std::max<int>(1, half));
+    if (value.size() <= 2) return 1;
+    if (value.size() <= 5) return 2;
+    return 3;
 }
 
 // Collect property names allowed on THIS object level (including allOf/anyOf/oneOf
@@ -1317,6 +1317,15 @@ std::string closest_nested_property_path(const std::string& value,
 
 std::string closest_name(const std::string& value,
                          const std::vector<std::string>& names) {
+    const char* legacy_target = nullptr;
+    if (value == "clk") legacy_target = "clock";
+    else if (value == "clock_edge" || value == "posedge") legacy_target = "edge";
+    else if (value == "sampling") legacy_target = "sample_point";
+    if (legacy_target) {
+        for (const std::string& name : names) {
+            if (name == legacy_target) return name;
+        }
+    }
     std::string best;
     const int limit = max_suggestion_distance(value);
     int best_distance = limit + 1;

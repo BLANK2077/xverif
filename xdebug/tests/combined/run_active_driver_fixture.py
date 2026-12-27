@@ -585,9 +585,19 @@ def main():
           ad_sid, "active_driver_tb.u_dut.comb_q", "50ns",
           checks=[check_comb_q_x])
 
-    # ── Test 5: if_sink_observed_q_30ns (interface alias join) ──
-    check("if_sink_observed_q_30ns: alias resolution to line 23",
+    # ── Test 5: if_sink_observed_q_30ns & 40ns (cross-FF pre-edge + interface alias join) ──
+    # At 25ns posedge, u_sink captures pre-edge link.data (8'hA5 from line 21 at 15ns);
+    # at 35ns posedge, u_sink captures pre-edge link.data (8'h5A from line 23 at 25ns).
+    check("if_sink_observed_q_30ns: pre-edge alias resolution to line 21",
           if_sid, "if_root_tb.u_sink.observed_q", "30ns",
+          extra_args={},
+          checks=[
+              path_line(21),
+              signal_path_contains("if_root_tb.u_sink.observed_q"),
+              no_legacy_active_fields(),
+          ])
+    check("if_sink_observed_q_40ns: pre-edge alias resolution to line 23",
+          if_sid, "if_root_tb.u_sink.observed_q", "40ns",
           extra_args={},
           checks=[
               path_line(23),
