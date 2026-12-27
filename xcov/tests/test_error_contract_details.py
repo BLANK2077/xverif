@@ -96,3 +96,74 @@ def test_session_open_requires_name_in_schema() -> None:
     error = response["error"]
     assert error["code"] == "SCHEMA_INVALID"
     assert error["detail.path"] == "$.args.name"
+
+
+def test_stdio_loop_schema_error_includes_correct_example_and_xout(monkeypatch) -> None:
+    import io
+    import json
+    from xcov import cli
+
+    requests = [
+        {
+            "api_version": "xcov.v1",
+            "request_id": "req-bad-arg",
+            "action": "scope.summary",
+            "target": {"session_id": "cov0"},
+            "args": {"bogus": 1},
+            "payload_format": "xout",
+        },
+        {
+            "api_version": "xcov.v1",
+            "request_id": "req-unknown-act",
+            "action": "actons",
+            "payload_format": "xout",
+        },
+    ]
+    out_buf = io.StringIO()
+    monkeypatch.setattr(
+        "sys.stdin",
+        io.StringIO("\n".join(json.dumps(r) for r in requests) + "\n"),
+    )
+    monkeypatch.setattr(cli, "_PROTOCOL_OUT", out_buf)
+    rc = cli.stdio_loop(Dispatcher())
+    assert rc == 0
+    frames = [json.loads(line) for line in out_buf.getvalue().splitlines() if line.strip()]
+    assert frames[0]["type"] == "ready"
+
+    bad_arg = frames[1]
+    assert bad_arg["ok"] is False
+    assert bad_arg["json"]["error"]["code"] == "SCHEMA_INVALID"
+    assert bad_arg["json"]["error"]["correct_example"]["action"] == "scope.summary"
+    assert isinstance(bad_arg.get("xout"), str)
+    assert bad_arg["xout"].startswith("@xcov.error.v1\n")
+
+    unknown = frames[2]
+    assert unknown["ok"] is False
+    assert unknown["json"]["error"]["code"] == "UNKNOWN_ACTION"
+    assert unknown["json"]["error"]["detail.requested_action"] == "actons"
+    assert isinstance(unknown.get("xout"), str)
+    assert unknown["xout"].startswith("@xcov.error.v1\n")
+
+
+def test_error_schema_accepts_operational_detail_keys() -> None:
+    from xcov.schemas import validate_response
+
+    rsp = error_response(
+        "export.code_coverage",
+        "req-details",
+        "EXPORT_GAP_RESOLVE_AMBIGUOUS",
+        "mismatch",
+        gap_id="L0001",
+        cache_dir="/tmp/cache",
+        gap_units=3,
+        npi_units=4,
+        timeout_sec=300,
+        exit_code=1,
+        diagnostic="stderr",
+        entry_count=10,
+        max_entries=10,
+        size_bytes=1024,
+        max_bytes=1024,
+        key="k1",
+    )
+    validate_response("export.code_coverage", rsp)

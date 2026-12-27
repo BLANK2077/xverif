@@ -6,7 +6,7 @@ import os
 import sys
 from typing import Any, Dict
 
-from .actions import Dispatcher
+from .actions import Dispatcher, _safe_error_response
 from .errors import XcovError, error_response
 from .logging import (log_action_event, log_transport_event,
                       request_summary_for_log, response_summary_for_log)
@@ -64,8 +64,8 @@ def run_once(text: str, dispatcher: Dispatcher, *, json_output: bool = False) ->
     except XcovError as exc:
         rid, action = _peek_request_fields(text)
         req = {"request_id": rid, "action": action}
-        rsp = error_response(action, rid, exc.code, exc.message, **exc.detail)
-        validate_response(action, rsp)
+        rsp = _safe_error_response(req, exc)
+        validate_response(rsp.get("action", ""), rsp)
         log_action_event("public", "adhoc", "", "parse_failed", False, 0,
                          {"error": rsp.get("error")})
         _emit(rsp, json_output=json_output)
@@ -171,13 +171,11 @@ def stdio_loop(dispatcher: Dispatcher) -> int:
                     rid = peek_rid
                 action = peek_action
             req = {"request_id": rid, "action": action}
-            rsp = error_response(action, rid, exc.code, exc.message, **exc.detail)
-            validate_response(action, rsp)
+            rsp = _safe_error_response(req, exc)
+            validate_response(rsp.get("action", ""), rsp)
             log_transport_event("adhoc", "parse_failed", False, {"error": rsp.get("error")})
         ok = bool(rsp.get("ok"))
-        wants_xout = (ok and payload_format != "json") or (
-            (not ok) and payload_format == "envelope"
-        )
+        wants_xout = payload_format != "json"
         wants_json = (not ok) or payload_format != "xout"
         envelope: Json = {
             "request_id": req["request_id"],

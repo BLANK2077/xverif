@@ -162,6 +162,10 @@ nlohmann::json Dispatcher::dispatch(const nlohmann::json& req) {
                                     : "req-unknown";
         nlohmann::json detail = exc.detail().is_object()
             ? exc.detail() : nlohmann::json::object();
+        if (detail.contains("action")) {
+            detail["requested_action"] = detail["action"];
+            detail.erase("action");
+        }
         const bool is_syntax_error =
             exc.code() == "SCHEMA_INVALID" ||
             exc.code() == "INVALID_JSON" ||
@@ -864,7 +868,11 @@ nlohmann::json Dispatcher::action_scope(const nlohmann::json& req) {
             const ScopeInfo* found = sess.backend->find_scope(scope);
             if (found == nullptr) {
                 throw Error("SCOPE_NOT_FOUND", "coverage scope not found",
-                            {{"scope", scope}});
+                            {{"scope", scope},
+                             {"next_actions",
+                              nlohmann::json::array({
+                                  "Call scope.summary without args.scope to list available top scopes."
+                              })}});
             }
             selected.push_back(found);
         } else {
@@ -888,7 +896,12 @@ nlohmann::json Dispatcher::action_scope(const nlohmann::json& req) {
                 }
             } else {
                 throw Error("SCOPE_NOT_FOUND", "coverage scope not found",
-                            {{"scope", scope}, {"path", "$.args.scope"}});
+                            {{"scope", scope},
+                             {"path", "$.args.scope"},
+                             {"next_actions",
+                              nlohmann::json::array({
+                                  "Call scope.summary without args.scope to list available top scopes."
+                              })}});
             }
         } else {
             for (const auto& name : sess.backend->top_scopes()) {
@@ -2000,6 +2013,12 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                         for (const auto& dp : grp.at("decision_path")) {
                             mx << "  path " << dp.value("at", std::string()) << " "
                                << dp.value("expression", std::string()) << "\n";
+                        }
+                        if (grp.contains("terms") && grp.at("terms").is_array()) {
+                            for (const auto& t : grp.at("terms")) {
+                                mx << "  term " << t.value("marker", std::string()) << ": "
+                                   << t.value("expression", std::string()) << "\n";
+                            }
                         }
                         for (const auto& u : grp.at("uncovered")) {
                             mx << "  " << u.value("gap_id", std::string()) << "  "

@@ -841,7 +841,21 @@ class XdebugLoopSession:
         self.refresh_state()
         if self.state == "dead" and not force:
             # Graceful close cannot reach a loop that already exited; route the
-            # caller to the force lane instead of silently upgrading.
+            # caller to the force/kill lane instead of silently upgrading.
+            reclaim_action: Json = (
+                {
+                    "tool": "xverif_cov_session_kill",
+                    "session_id": self.session_id,
+                    "reason": "kill retires the unusable generation",
+                }
+                if self.backend == "xcov"
+                else {
+                    "tool": "xverif_debug_session_close",
+                    "session_id": self.session_id,
+                    "mode": "force",
+                    "reason": "force close retires the unusable generation",
+                }
+            )
             result = _error(
                 "SESSION_LOST",
                 "session loop is no longer running; graceful close cannot "
@@ -850,14 +864,7 @@ class XdebugLoopSession:
                 mode=self.launcher.mode,
                 terminal_source=self.terminal_source or "loop_exit",
                 cleanup=self.last_cleanup,
-                next_actions=[
-                    {
-                        "tool": "xverif_debug_session_close",
-                        "session_id": self.session_id,
-                        "mode": "force",
-                        "reason": "force close retires the unusable generation",
-                    },
-                ],
+                next_actions=[reclaim_action],
             )
             self.logger.try_session(
                 self.alias,
@@ -1073,6 +1080,11 @@ class XdebugLoopSession:
         }
         if verbose:
             result["backend_response"] = backend_response
+        elif unresolved or (backend_response is not None and not backend_ok):
+            result["hint"] = (
+                "Call session doctor with verbose=true for backend_response "
+                "and detailed cleanup diagnostics."
+            )
         obs = self.logger.observability_status()
         if verbose or not obs.get("ok", True):
             result["observability"] = obs
@@ -1370,7 +1382,10 @@ class XdebugLoopSession:
         trace_id = _attach_trace_id(req, self.backend, self.alias)
         if args is not None:
             req["args"] = args
-        req["target"] = {"session_id": session_id}
+        if not (self.backend == "xcov" and action in {
+            "actions", "schema", "exclude.csv.format",
+        }):
+            req["target"] = {"session_id": session_id}
         if limits is not None:
             req["limits"] = limits
         if self.backend == "xcov":

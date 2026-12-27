@@ -1331,3 +1331,100 @@ def test_gc_does_not_retire_without_loop_exit_evidence(tmp_path: Path) -> None:
     assert unknown.kill_calls == 0
     assert gc["summary"]["unresolved_count"] == 1
     assert "unknown_case" in manager.tombstones
+
+
+def test_xcov_tombstone_reclaim_points_to_cov_session_kill(tmp_path: Path) -> None:
+    manager = _retire_manager(tmp_path)
+    manager.backend = "xcov"
+    manager.tombstones["cov_locked"] = _RetireDouble(
+        "cov_locked", state="orphan_suspected"
+    )
+
+    blocked = manager.open_session("cov_locked", fsdb="merged.vdb")
+
+    assert blocked["ok"] is False
+    assert blocked["error"]["code"] == "SESSION_TOMBSTONE_EXISTS"
+    reclaim = blocked["error"]["next_actions"][0]
+    assert reclaim["tool"] == "xverif_cov_session_kill"
+    assert reclaim["session_id"] == "cov_locked"
+    assert "mode" not in reclaim
+
+
+def test_parse_native_error_xout_preserves_issues_details_and_list_next_actions() -> None:
+    from xverif_mcp.runner import _parse_native_error_xout
+
+    xout = "\n".join([
+        "@xdebug.error.v1",
+        "error:",
+        "  code: SCHEMA_INVALID",
+        "  message: request validation failed",
+        "  limit_name: max_request_bytes",
+        "  max_bytes: 1024",
+        "  received_bytes: 2048",
+        "  detail.path: $.args.bogus",
+        "  next_actions: Call schema to inspect valid args.",
+        "",
+        "validation_issues:",
+        "  path  code  message",
+        "  $.args.bogus  UNKNOWN_PROPERTY  unknown field",
+        "",
+        "advisories:",
+        "  check request budget",
+        "",
+        "failure_summary:",
+        "  code: SHOULD_NOT_OVERWRITE",
+        "  message: should not overwrite top-level",
+    ])
+    parsed = _parse_native_error_xout(xout)
+    assert parsed is not None
+    assert parsed["code"] == "SCHEMA_INVALID"
+    assert parsed["message"] == "request validation failed"
+    assert parsed["limit_name"] == "max_request_bytes"
+    assert parsed["max_bytes"] == 1024
+    assert parsed["received_bytes"] == 2048
+    assert parsed["detail.path"] == "$.args.bogus"
+    assert parsed["next_actions"] == ["Call schema to inspect valid args."]
+    assert parsed["validation_issues"] == [
+        {"path": "$.args.bogus", "code": "UNKNOWN_PROPERTY", "message": "unknown field"}
+    ]
+    assert parsed["advisories"] == ["check request budget"]
+
+
+def test_xcov_stateless_query_omits_target_session_id(tmp_path: Path) -> None:
+    from xverif_loop.sessions.loop_session import XdebugLoopSession
+
+    captured: list[dict] = []
+    manager = _retire_manager(tmp_path)
+    session = XdebugLoopSession(
+        alias="cov_stateless",
+        fsdb="merged.vdb",
+        daidir=None,
+        runtime=manager.runtime,
+        launcher=manager.launcher,
+        xdebug_bin="xcov",
+        backend="xcov",
+        api_version="xcov.v1",
+        ready_protocol="xcov-stdio-loop",
+        target_key="vdb",
+        recovery_tool="xverif_cov_session_open",
+        logger=manager.logger,
+    )
+    session.state = "alive"
+    session.session_id = "cov_stateless"
+    session._call_raw = lambda req, timeout=None: (  # type: ignore[method-assign]
+        captured.append(req)
+        or {
+            "ok": True,
+            "payload_format": "json",
+            "json": {"ok": True, "summary": {}, "data": {"items": []}},
+        }
+    )
+
+    rsp = session.query(
+        action="exclude.csv.format",
+        args={"directory": "csv", "write": False},
+        output_format="json",
+    )
+    assert rsp["ok"] is True
+    assert len(captured) == 1
+    assert "target" not in captured[0]

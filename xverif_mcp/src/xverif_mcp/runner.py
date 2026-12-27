@@ -41,6 +41,35 @@ def _parse_native_error_xout(text: str) -> Optional[Json]:
     fields: Dict[str, Any] = {}
     in_error = is_direct_error
     current_section: Optional[str] = None
+    validation_headers: Optional[List[str]] = None
+    bool_keys = {
+        "recoverable", "issues_truncated", "unreachable", "cleanup_succeeded",
+        "termination_confirmed", "scan_complete", "analysis_complete",
+    }
+    int_keys = {
+        "issue_count", "max_bytes", "received_bytes", "max_request_bytes",
+        "max_response_bytes", "expected_size_bytes", "actual_size_bytes",
+        "total_count", "returned_count", "timeout_ms", "requested_count",
+        "removed_count", "retained_count",
+    }
+    list_keys = {
+        "available_values", "required_any_of", "mutually_exclusive",
+        "truncation_scopes", "failed_session_ids",
+    }
+    scalar_keys = {
+        "error_layer", "invalid_arg", "expected",
+        "received_type", "received", "did_you_mean", "missing_name",
+        "missing_resource", "example_note", "cause_code",
+        "schema_path", "health_status", "session_id",
+        "limit_name", "manifest_path", "manifest_field", "startup_reason",
+        "diagnostic_log", "transport", "phase", "resource",
+        "session_mode", "session_transport", "session_state",
+        "backend_error_code", "expected_path", "actual_path",
+        "expected_sha256", "actual_sha256", "change_kind", "resource_path",
+        "idle_sec", "idle_timeout_sec", "exit_status", "compensation_status",
+        "cancel_state", "signal", "time", "query", "stream", "entry",
+        "expression", "cause", "action",
+    }
     for line in lines[1:]:
         if not line.strip():
             continue
@@ -48,10 +77,15 @@ def _parse_native_error_xout(text: str) -> Optional[Json]:
         if stripped == "error:":
             in_error = True
             current_section = "error"
+            validation_headers = None
             continue
         if stripped.endswith(":") and not line.startswith((" ", "\t")):
             section = stripped[:-1].strip()
-            if section in {"correct_example", "next_actions", "candidates", "validation_issues", "advisories"}:
+            validation_headers = None
+            if section in {
+                "correct_example", "next_actions", "candidates",
+                "validation_issues", "advisories",
+            }:
                 current_section = section
                 in_error = True
                 continue
@@ -65,7 +99,26 @@ def _parse_native_error_xout(text: str) -> Optional[Json]:
         if current_section == "candidates":
             fields.setdefault("candidates", []).append(stripped)
             continue
-        if current_section in {"validation_issues", "advisories"}:
+        if current_section == "advisories":
+            fields.setdefault("advisories", []).append(stripped)
+            continue
+        if current_section == "validation_issues":
+            parts = [part.strip() for part in re.split(r"\s{2,}", stripped) if part.strip()]
+            if (
+                validation_headers is None
+                and len(parts) >= 2
+                and parts[0] in {"path", "code", "field"}
+            ):
+                validation_headers = parts
+                continue
+            if validation_headers and len(parts) >= 2:
+                issue: Dict[str, Any] = {}
+                for idx, col in enumerate(validation_headers):
+                    if idx < len(parts):
+                        issue[col] = parts[idx]
+                fields.setdefault("validation_issues", []).append(issue)
+            else:
+                fields.setdefault("validation_issues", []).append(stripped)
             continue
         match = re.match(r"^([A-Za-z0-9_.-]+)\s*:\s?(.*)$", stripped)
         if not match:
@@ -77,14 +130,39 @@ def _parse_native_error_xout(text: str) -> Optional[Json]:
             except (json.JSONDecodeError, ValueError):
                 pass
             continue
-        if key in {"recoverable", "issues_truncated"}:
+        if key == "next_actions":
+            try:
+                parsed = strict_json_loads(value)
+                if isinstance(parsed, list):
+                    fields["next_actions"] = parsed
+                    continue
+            except (json.JSONDecodeError, ValueError):
+                pass
+            if value:
+                fields.setdefault("next_actions", []).append(value)
+            continue
+        if key == "requires":
+            try:
+                parsed = strict_json_loads(value)
+                if isinstance(parsed, list):
+                    fields["requires"] = parsed
+                    continue
+            except (json.JSONDecodeError, ValueError):
+                pass
+            fields["requires"] = value
+            continue
+        if key in {"code", "message"}:
+            if current_section in {None, "error"} or key not in fields:
+                fields[key] = value
+            continue
+        if key in bool_keys:
             fields[key] = value == "true"
-        elif key in {"issue_count"}:
+        elif key in int_keys:
             try:
                 fields[key] = int(value)
             except ValueError:
                 pass
-        elif key in {"available_values", "required_any_of", "mutually_exclusive"}:
+        elif key in list_keys:
             try:
                 parsed = strict_json_loads(value)
                 if isinstance(parsed, list):
@@ -93,13 +171,13 @@ def _parse_native_error_xout(text: str) -> Optional[Json]:
             except (json.JSONDecodeError, ValueError):
                 pass
             fields[key] = [item.strip() for item in value.split(",") if item.strip()]
-        elif key in {
-            "code", "message", "error_layer", "invalid_arg", "expected",
-            "received_type", "received", "did_you_mean", "missing_name",
-            "missing_resource", "next_actions", "example_note", "cause_code",
-            "schema_path", "health_status", "session_id",
-        }:
+        elif key in scalar_keys:
             fields[key] = value
+        elif key.startswith("detail."):
+            try:
+                fields[key] = strict_json_loads(value)
+            except (json.JSONDecodeError, ValueError):
+                fields[key] = value
     if "code" not in fields and "message" not in fields:
         return None
     fields.setdefault("code", "TOOL_ERROR")

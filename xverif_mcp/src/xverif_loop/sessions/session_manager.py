@@ -52,9 +52,18 @@ def _management_key(session: XdebugLoopSession) -> str:
     return session.session_id or session.alias
 
 
-def _reopen_next_action(session_id: str) -> Json:
+def _reopen_next_action(session_id: str, backend: str = "xdebug") -> Json:
     """Point one blocked name at the exact reclaim call."""
 
+    if backend == "xcov":
+        return {
+            "tool": "xverif_cov_session_kill",
+            "session_id": session_id,
+            "reason": (
+                "kill terminates the loop and retires an unreachable "
+                "backend record so the name can be opened again"
+            ),
+        }
     return {
         "tool": "xverif_debug_session_close",
         "session_id": session_id,
@@ -228,7 +237,7 @@ class McpSessionManager:
                     "session id exists but is stale: "
                     f"{name}; close it explicitly before opening again",
                     session_state=existing.state,
-                    next_actions=[_reopen_next_action(name)],
+                    next_actions=[_reopen_next_action(name, self.backend)],
                 )
             if name in self.tombstones:
                 retired = self.tombstones[name]
@@ -250,7 +259,7 @@ class McpSessionManager:
                         f"session tombstone exists: {name}; inspect doctor and "
                         "run kill or gc explicitly",
                         tombstone_state=retired.state,
-                        next_actions=[_reopen_next_action(name)],
+                        next_actions=[_reopen_next_action(name, self.backend)],
                     )
             self._opening.add(name)
         job_name = None

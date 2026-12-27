@@ -66,6 +66,35 @@ bool read_line_bounded(std::istream& in, std::string& line, bool& too_large) {
     return saw_any;
 }
 
+xcov::Error enrich_cli_error(const std::string& action, const xcov::Error& exc) {
+    nlohmann::json detail = exc.detail().is_object()
+        ? exc.detail() : nlohmann::json::object();
+    if (detail.contains("action")) {
+        detail["requested_action"] = detail["action"];
+        detail.erase("action");
+    }
+    const bool is_syntax_error =
+        exc.code() == "SCHEMA_INVALID" ||
+        exc.code() == "INVALID_JSON" ||
+        exc.code() == "API_VERSION_UNSUPPORTED" ||
+        exc.code() == "UNKNOWN_ACTION";
+    if (is_syntax_error && !detail.contains("correct_example") &&
+        !action.empty()) {
+        try {
+            const auto& catalog = xcov::SchemaCatalog::instance();
+            if (catalog.has_action(action)) {
+                const auto& request_schema = catalog.request_schema(action);
+                if (request_schema.is_object() &&
+                    request_schema.contains("x-correct-example")) {
+                    detail["correct_example"] = request_schema["x-correct-example"];
+                }
+            }
+        } catch (const std::exception&) {
+        }
+    }
+    return xcov::Error(exc.code(), exc.message(), detail);
+}
+
 int run_once(xcov::Dispatcher& dispatcher, const std::string& text, bool json_output) {
     std::string request_id = "req-unknown";
     std::string action;
@@ -79,7 +108,7 @@ int run_once(xcov::Dispatcher& dispatcher, const std::string& text, bool json_ou
             ? req["action"].get<std::string>() : std::string();
         rsp = dispatcher.dispatch(req);
     } catch (const xcov::Error& exc) {
-        rsp = xcov::error_response(action, request_id, exc);
+        rsp = xcov::error_response(action, request_id, enrich_cli_error(action, exc));
     } catch (const std::exception& exc) {
         rsp = xcov::error_response(action, request_id,
                                    xcov::Error("INTERNAL_ERROR", exc.what()));
@@ -182,14 +211,13 @@ int stdio_loop(xcov::Dispatcher& dispatcher) {
             }
             rsp = dispatcher.dispatch(req);
         } catch (const xcov::Error& exc) {
-            rsp = xcov::error_response(action, request_id, exc);
+            rsp = xcov::error_response(action, request_id, enrich_cli_error(action, exc));
         } catch (const std::exception& exc) {
             rsp = xcov::error_response(action, request_id,
                                        xcov::Error("INTERNAL_ERROR", exc.what()));
         }
         const bool ok = rsp.value("ok", false);
-        const bool wants_xout = (ok && payload_format != "json") ||
-                                (!ok && payload_format == "envelope");
+        const bool wants_xout = (payload_format != "json");
         const bool wants_json = (!ok || payload_format != "xout");
         nlohmann::json envelope = {
             {"request_id", request_id},

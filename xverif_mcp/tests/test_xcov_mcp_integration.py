@@ -344,7 +344,7 @@ def test_cov_scope_children(monkeypatch, test_vdb, xverif_home):
     assert payload["ok"] is True
 
     items = payload["data"]["items"]
-    child_names = {c["name"] for c in items}
+    child_names = {c["full_name"].rsplit(".", 1)[-1] for c in items}
     # comprehensive fixture has u_core0 and u_core1 under top
     assert "u_core0" in child_names or "u_core1" in child_names, \
         f"expected u_core0/u_core1 under top, got: {child_names}"
@@ -377,7 +377,7 @@ def test_cov_export_code_coverage(monkeypatch, test_vdb, xverif_home, tmp_path):
     })
     denied_payload = json.loads(denied[0].text)
     assert denied_payload["ok"] is False
-    assert denied_payload["json"]["error"]["code"] == "OUTPUT_PATH_UNSAFE"
+    assert denied_payload["error"]["code"] == "OUTPUT_PATH_UNSAFE"
     assert not Path(output_dir).exists()
 
     content, _ = _call_tool(server, "xverif_cov_query", {
@@ -399,11 +399,8 @@ def test_cov_export_code_coverage(monkeypatch, test_vdb, xverif_home, tmp_path):
         assert (instance_dir / "navigation.xout").is_file()
         assert (instance_dir / "line.json").is_file()
         assert (instance_dir / "line.xout").is_file()
-        line_entry = next(
-            metric for metric in item["metrics"] if metric["metric"] == "line"
-        )
-        assert line_entry["raw"] == "../raw/modinfo.urg.txt"
-        assert (instance_dir / line_entry["raw"]).resolve().is_file()
+        assert "line" in item["metrics"]
+        assert (instance_dir / "../raw/modinfo.urg.txt").resolve().is_file()
     run_dir = Path(payload["summary"]["output_dir"])
     assert [path.name for path in (run_dir / "raw").iterdir()] == ["modinfo.urg.txt"]
 
@@ -658,7 +655,7 @@ def test_cov_exclude_add_with_export_gap(monkeypatch, test_vdb, xverif_home, tmp
         "session_id": "mcp_excl_add", "verbose": True,
     })
     preserved = json.loads(content[0].text)
-    assert preserved["summary"]["state"] == "alive"
+    assert preserved["session"]["state"] == "alive"
 
     content, _ = _call_tool(server, "xverif_cov_session_close", {
         "session_id": "mcp_excl_add",

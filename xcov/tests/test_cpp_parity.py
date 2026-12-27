@@ -191,3 +191,65 @@ def test_default_backend_is_ucapi(xverif_fixture, tmp_path):
     finally:
         proc.kill()
         proc.wait(timeout=10)
+
+
+def test_cpp_unknown_action_and_stdio_schema_error_parity(tmp_path):
+    """C++ binary must emit schema-valid UNKNOWN_ACTION and stdio correct_example + xout."""
+    if not CPP_BINARY.is_file():
+        pytest.skip(f"C++ binary not built: {CPP_BINARY}; run `make -C xcov`")
+    from xcov.schemas import validate_response
+
+    env = os.environ.copy()
+    env["XVERIF_XCOV_LOG_DIR"] = str(tmp_path / "logs-err-parity")
+    proc = subprocess.Popen(
+        [str(CPP_BINARY), "--stdio-loop"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+        bufsize=1,
+    )
+    try:
+        ready = json.loads(proc.stdout.readline())
+        assert ready["type"] == "ready"
+
+        for req in (
+            {
+                "api_version": "xcov.v1",
+                "request_id": "cpp-unknown",
+                "action": "not.a.real.action",
+                "payload_format": "xout",
+            },
+            {
+                "api_version": "xcov.v1",
+                "request_id": "cpp-bad-arg",
+                "action": "scope.summary",
+                "target": {"session_id": "cov0"},
+                "args": {"bogus": 1},
+                "payload_format": "xout",
+            },
+        ):
+            proc.stdin.write(json.dumps(req) + "\n")
+        proc.stdin.flush()
+
+        unknown_frame = json.loads(proc.stdout.readline())
+        assert unknown_frame["ok"] is False
+        unknown_rsp = unknown_frame["json"]
+        assert unknown_rsp["error"]["code"] == "UNKNOWN_ACTION", unknown_rsp
+        assert unknown_rsp["error"]["detail.requested_action"] == "not.a.real.action"
+        validate_response("not.a.real.action", unknown_rsp)
+        assert isinstance(unknown_frame.get("xout"), str)
+        assert unknown_frame["xout"].startswith("@xcov.error.v1\n")
+
+        bad_arg_frame = json.loads(proc.stdout.readline())
+        assert bad_arg_frame["ok"] is False
+        bad_arg_rsp = bad_arg_frame["json"]
+        assert bad_arg_rsp["error"]["code"] == "SCHEMA_INVALID", bad_arg_rsp
+        assert bad_arg_rsp["error"]["correct_example"]["action"] == "scope.summary"
+        validate_response("scope.summary", bad_arg_rsp)
+        assert isinstance(bad_arg_frame.get("xout"), str)
+        assert bad_arg_frame["xout"].startswith("@xcov.error.v1\n")
+    finally:
+        proc.kill()
+        proc.wait(timeout=10)

@@ -2235,7 +2235,14 @@ def _scope_summary_rows(scopes: Dict[str, Json], coverage: Dict[str, Json], args
     if root:
         full = str(root)
         if full not in scopes:
-            raise XcovError("SCOPE_NOT_FOUND", "coverage scope not found", scope=full)
+            raise XcovError(
+                "SCOPE_NOT_FOUND",
+                "coverage scope not found",
+                scope=full,
+                next_actions=[
+                    "Call scope.summary without args.scope to list available top scopes.",
+                ],
+            )
         return [_merge_scope_coverage(scopes[full], coverage.get(full))]
     top_names = [name for name, row in scopes.items() if row["depth"] == 0]
     return [_merge_scope_coverage(scopes[name], coverage.get(name)) for name in top_names]

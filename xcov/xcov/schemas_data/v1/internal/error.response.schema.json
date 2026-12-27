@@ -27,6 +27,13 @@
         "correct_example": {
           "x-json-value": true
         },
+        "detail.action": {
+          "type": "string"
+        },
+        "detail.actual_signature": {
+          "minLength": 1,
+          "type": "string"
+        },
         "detail.actual_type": {
           "minLength": 1,
           "type": "string"
@@ -58,6 +65,10 @@
           "type": "string"
         },
         "detail.backend_type": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.cache_dir": {
           "minLength": 1,
           "type": "string"
         },
@@ -107,11 +118,21 @@
           "minimum": 0,
           "type": "integer"
         },
+        "detail.diagnostic": {
+          "type": "string"
+        },
         "detail.empty": {
           "items": {
             "type": "string"
           },
           "type": "array"
+        },
+        "detail.entry_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.error": {
+          "type": "string"
         },
         "detail.errors": {
           "items": {
@@ -145,6 +166,9 @@
         "detail.existing_reason": {
           "minLength": 1,
           "type": "string"
+        },
+        "detail.exit_code": {
+          "type": "integer"
         },
         "detail.expected_signature": {
           "minLength": 1,
@@ -233,6 +257,14 @@
           "minLength": 1,
           "type": "string"
         },
+        "detail.gap_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.gap_units": {
+          "minimum": 0,
+          "type": "integer"
+        },
         "detail.group_by": {
           "minLength": 1,
           "type": "string"
@@ -241,7 +273,15 @@
           "minLength": 1,
           "type": "string"
         },
+        "detail.key": {
+          "minLength": 1,
+          "type": "string"
+        },
         "detail.kind": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail.library": {
           "minLength": 1,
           "type": "string"
         },
@@ -256,6 +296,14 @@
         "detail.match_field": {
           "minLength": 1,
           "type": "string"
+        },
+        "detail.max_bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "detail.max_entries": {
+          "minimum": 0,
+          "type": "integer"
         },
         "detail.max_items": {
           "minimum": 0,
@@ -286,6 +334,10 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "detail.npi_units": {
+          "minimum": 0,
+          "type": "integer"
         },
         "detail.object_type": {
           "minLength": 1,
@@ -379,6 +431,10 @@
         "detail.rollback_performed": {
           "type": "boolean"
         },
+        "detail.root": {
+          "minLength": 1,
+          "type": "string"
+        },
         "detail.row_index": {
           "minimum": 0,
           "type": "integer"
@@ -406,6 +462,10 @@
           "minLength": 1,
           "type": "string"
         },
+        "detail.size_bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
         "detail.source_file": {
           "minLength": 1,
           "type": "string"
@@ -431,6 +491,17 @@
           "minLength": 1,
           "type": "string"
         },
+        "detail.supported_signatures": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "detail.symbol": {
+          "minLength": 1,
+          "type": "string"
+        },
         "detail.target_kind": {
           "minLength": 1,
           "type": "string"
@@ -438,6 +509,10 @@
         "detail.test": {
           "minLength": 1,
           "type": "string"
+        },
+        "detail.timeout_sec": {
+          "minimum": 0,
+          "type": "number"
         },
         "detail.total_count": {
           "minimum": 0,
