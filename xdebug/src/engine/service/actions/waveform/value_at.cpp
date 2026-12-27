@@ -957,7 +957,7 @@ public:
                 if (cc.value("sample_point_ignored_for_negedge", false)) {
                     notes.push_back("time " + t + ": sample_point ignored for negedge");
                 }
-                if (sample_has_miss) {
+                if (sample_has_miss || !cc.value("requested_target_edge_hit", true)) {
                     std::string ctx_summary;
                     for (auto it = cc.begin(); it != cc.end(); ++it) {
                         if (!xdebug::is_xout_scalar_json(it.value())) continue;

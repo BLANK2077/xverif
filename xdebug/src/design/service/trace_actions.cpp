@@ -58,10 +58,11 @@ bool is_op_part_of_longer_op(const std::string& s, size_t pos, const std::string
 }
 
 int find_top_level_op(const std::string& s, const std::string& op) {
+    if (op.empty() || s.size() < op.size()) return -1;
     int paren = 0;
     int bracket = 0;
     int brace = 0;
-    for (int i = static_cast<int>(s.size()) - static_cast<int>(op.size()); i >= 0; --i) {
+    for (int i = static_cast<int>(s.size()) - 1; i >= 0; --i) {
         const char c = s[i];
         if (c == ')') paren++;
         else if (c == '(') paren--;
@@ -70,6 +71,7 @@ int find_top_level_op(const std::string& s, const std::string& op) {
         else if (c == '}') brace++;
         else if (c == '{') brace--;
         if (paren == 0 && bracket == 0 && brace == 0 &&
+            i + static_cast<int>(op.size()) <= static_cast<int>(s.size()) &&
             s.compare(static_cast<size_t>(i), op.size(), op) == 0 &&
             !is_op_part_of_longer_op(s, static_cast<size_t>(i), op)) {
             return i;

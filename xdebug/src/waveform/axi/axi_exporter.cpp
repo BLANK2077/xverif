@@ -110,15 +110,15 @@ void write_txn(std::ostream& out, char sep, const AxiExportTransaction& txn,
     out << "\n";
 }
 
-Json map_to_json(const std::map<std::string, int>& values) {
+Json map_to_json(const std::map<std::string, int>& values, int width) {
     Json out = Json::object();
-    for (const auto& item : values) out[sv_hex(item.first)] = item.second;
+    for (const auto& item : values) out[sv_sized(item.first, width)] = item.second;
     return out;
 }
 
-Json ids_json(const std::map<std::string, int>& counts) {
+Json ids_json(const std::map<std::string, int>& counts, int width) {
     Json out = Json::array();
-    for (const auto& item : counts) out.push_back(sv_hex(item.first));
+    for (const auto& item : counts) out.push_back(sv_sized(item.first, width));
     return out;
 }
 
@@ -202,14 +202,71 @@ void AxiExporter::build(const AxiResult& canonical,
     result.orphan_w_beat_count = canonical.diagnostics.orphan_w_beat_count;
     result.response_dependency_violation_count =
         canonical.diagnostics.response_dependency_violation_count;
-    result.max_total_write_outstanding =
-        canonical.diagnostics.max_total_write_outstanding;
-    result.max_total_read_outstanding =
-        canonical.diagnostics.max_total_read_outstanding;
-    result.max_write_outstanding_by_id =
-        canonical.diagnostics.max_write_outstanding_by_id;
-    result.max_read_outstanding_by_id =
-        canonical.diagnostics.max_read_outstanding_by_id;
+
+    auto capture_widths = [&](const std::vector<AxiTransaction>& txns) {
+        for (const auto& txn : txns) {
+            if (result.id_width <= 0 && txn.id_width > 0) result.id_width = txn.id_width;
+            if (result.burst_width <= 0 && txn.burst_width > 0) result.burst_width = txn.burst_width;
+            if (result.id_width > 0 && result.burst_width > 0) return;
+        }
+    };
+    capture_widths(canonical.writes);
+    capture_widths(canonical.reads);
+    capture_widths(canonical.pending_writes);
+    capture_widths(canonical.pending_reads);
+
+    if (!canonical.outstanding_samples.empty()) {
+        const AxiOutstandingSample* carry_in = nullptr;
+        auto observe = [&](const AxiOutstandingSample& s) {
+            if (s.write > result.max_total_write_outstanding) {
+                result.max_total_write_outstanding = s.write;
+            }
+            if (s.read > result.max_total_read_outstanding) {
+                result.max_total_read_outstanding = s.read;
+            }
+            if (s.write_by_id) {
+                for (const auto& kv : *s.write_by_id) {
+                    if (kv.second > 0) {
+                        int& slot = result.max_write_outstanding_by_id[kv.first];
+                        if (kv.second > slot) slot = kv.second;
+                    }
+                }
+            }
+            if (s.read_by_id) {
+                for (const auto& kv : *s.read_by_id) {
+                    if (kv.second > 0) {
+                        int& slot = result.max_read_outstanding_by_id[kv.first];
+                        if (kv.second > slot) slot = kv.second;
+                    }
+                }
+            }
+        };
+        for (const auto& s : canonical.outstanding_samples) {
+            if (s.time <= begin) {
+                carry_in = &s;
+            } else if (s.time <= end) {
+                if (carry_in != nullptr) {
+                    observe(*carry_in);
+                    carry_in = nullptr;
+                }
+                observe(s);
+            } else {
+                break;
+            }
+        }
+        if (carry_in != nullptr) {
+            observe(*carry_in);
+        }
+    } else {
+        result.max_total_write_outstanding =
+            canonical.diagnostics.max_total_write_outstanding;
+        result.max_total_read_outstanding =
+            canonical.diagnostics.max_total_read_outstanding;
+        result.max_write_outstanding_by_id =
+            canonical.diagnostics.max_write_outstanding_by_id;
+        result.max_read_outstanding_by_id =
+            canonical.diagnostics.max_read_outstanding_by_id;
+    }
 
     for (const auto& txn : canonical.writes) {
         if (!in_window(txn.resp_time, begin, end)) continue;
@@ -280,15 +337,17 @@ Json axi_export_meta_json(const AxiExportResult& result,
     meta["write_count"] = result.writes.size();
     meta["read_count"] = result.reads.size();
     meta["total_count"] = result.writes.size() + result.reads.size();
-    meta["unique_write_ids"] = ids_json(result.write_count_by_id);
-    meta["unique_read_ids"] = ids_json(result.read_count_by_id);
-    meta["write_count_by_id"] = map_to_json(result.write_count_by_id);
-    meta["read_count_by_id"] = map_to_json(result.read_count_by_id);
-    meta["max_write_outstanding_by_id"] = map_to_json(result.max_write_outstanding_by_id);
-    meta["max_read_outstanding_by_id"] = map_to_json(result.max_read_outstanding_by_id);
+    meta["unique_write_ids"] = ids_json(result.write_count_by_id, result.id_width);
+    meta["unique_read_ids"] = ids_json(result.read_count_by_id, result.id_width);
+    meta["write_count_by_id"] = map_to_json(result.write_count_by_id, result.id_width);
+    meta["read_count_by_id"] = map_to_json(result.read_count_by_id, result.id_width);
+    meta["max_write_outstanding_by_id"] =
+        map_to_json(result.max_write_outstanding_by_id, result.id_width);
+    meta["max_read_outstanding_by_id"] =
+        map_to_json(result.max_read_outstanding_by_id, result.id_width);
     meta["max_total_write_outstanding"] = result.max_total_write_outstanding;
     meta["max_total_read_outstanding"] = result.max_total_read_outstanding;
-    meta["burst_histogram"] = map_to_json(result.burst_histogram);
+    meta["burst_histogram"] = map_to_json(result.burst_histogram, result.burst_width);
     meta["beat_count_mismatch_count"] = result.beat_count_mismatch_count;
     meta["incomplete_write_count"] = result.incomplete_write_count;
     meta["incomplete_read_count"] = result.incomplete_read_count;

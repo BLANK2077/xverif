@@ -77,6 +77,9 @@ query_any '{"api_version":"xdebug.v1","action":"source.context","args":{"file":"
 query '{"api_version":"xdebug.v1","action":"expr.normalize","args":{"expr":"valid && !ready"}}' \
   | check_json 'd["ok"] and d["summary"]["source"] == "deterministic_syntax_parser" and d["summary"]["confidence"] == "syntax_validated"'
 
+query '{"api_version":"xdebug.v1","action":"expr.normalize","args":{"expr":"((a == 8'\''h01) && (b != 8'\''h00)) || (c == 1'\''b1)"}}' \
+  | check_json 'd["ok"] and d["data"]["expr"]["op"] == "or" and d["data"]["expr"]["args"][0]["op"] == "and" and d["data"]["expr"]["args"][0]["args"][0]["args"][0]["name"] == "a" and d["data"]["expr"]["args"][0]["args"][1]["args"][0]["name"] == "b" and d["data"]["expr"]["args"][1]["args"][0]["name"] == "c"'
+
 query_any '{"api_version":"xdebug.v1","action":"expr.normalize","args":{"expr":"valid &&"}}' \
   | check_json 'not d["ok"] and d["error"]["code"] == "EXPR_SYNTAX_INVALID" and d["error"]["error_layer"] == "handler" and d["error"]["invalid_arg"] == "args.expr"'
 

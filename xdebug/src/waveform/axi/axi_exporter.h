@@ -76,6 +76,8 @@ struct AxiExportResult {
     std::map<std::string, int> max_read_outstanding_by_id;
     int max_total_write_outstanding = 0;
     int max_total_read_outstanding = 0;
+    int id_width = 0;
+    int burst_width = 0;
     std::map<std::string, int> burst_histogram;
     int beat_count_mismatch_count = 0;
     int incomplete_write_count = 0;

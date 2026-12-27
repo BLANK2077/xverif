@@ -313,11 +313,15 @@ void emit_derived_finding_summary(xdebug::TextResponseBuilder& out,
     }
     const Json& findings = *findings_it;
     if (!summary.contains("finding_count")) {
+        auto is_nonneg_int = [](const Json& v) {
+            return v.is_number_unsigned() ||
+                   (v.is_number_integer() && v.get<long long>() >= 0);
+        };
         Json effective_count(findings.size());
         if (summary.contains("total_count") &&
-            summary["total_count"].is_number_unsigned() &&
+            is_nonneg_int(summary["total_count"]) &&
             summary.contains("returned_count") &&
-            summary["returned_count"].is_number_unsigned() &&
+            is_nonneg_int(summary["returned_count"]) &&
             summary["returned_count"].get<std::size_t>() == findings.size()) {
             effective_count = summary["total_count"];
         }

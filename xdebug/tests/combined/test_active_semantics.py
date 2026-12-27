@@ -458,15 +458,18 @@ def test_active_trace_semantic_branches_and_gates(
         assert "pointer\tkind\tvalue" not in ambiguous_xout
         ambiguity_pos = ambiguous_xout.index("\nambiguous_rhs_samples:\n")
         ambiguity_section = ambiguous_xout[ambiguity_pos:]
-        assert "signal                            time  before" in ambiguity_section
         assert re.search(
-            r"active_semantics_tb\.u_dut\.data_a\s+22ns\s+8'ha0\s+8'ha1",
+            r"signal\s+before_time\s+time\s+before\s+after\s+changed",
             ambiguity_section,
-        )
+        ), ambiguity_section
         assert re.search(
-            r"active_semantics_tb\.u_dut\.data_b\s+22ns\s+8'hb0\s+8'hb2",
+            r"active_semantics_tb\.u_dut\.data_a\s+0ns\s+22ns\s+8'ha0\s+8'ha1",
             ambiguity_section,
-        )
+        ), ambiguity_section
+        assert re.search(
+            r"active_semantics_tb\.u_dut\.data_b\s+0ns\s+22ns\s+8'hb0\s+8'hb2",
+            ambiguity_section,
+        ), ambiguity_section
         assert "\nambiguity:\n" not in ambiguous_xout
         assert "changed" in ambiguity_section
         for removed_column in ("statement", "status"):

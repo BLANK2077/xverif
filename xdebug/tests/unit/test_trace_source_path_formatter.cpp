@@ -256,6 +256,36 @@ int main() {
     assert(ambiguous_text.find("statement", ambiguity_pos) == std::string::npos);
     assert(ambiguous_text.find("status", ambiguity_pos) == std::string::npos);
 
+    // Regression R2-P1-7: before.value_time / after.value_time render before_time column.
+    Json vt_response = {
+        {"summary", Json{{"signal", "top.out"}, {"time", "26ns"},
+            {"termination", "ambiguous"}, {"termination_detail", "multiple_rhs_sources"}}},
+        {"data", Json{{"ambiguity_evidence", Json{
+            {"kind", "multiple_rhs_sources"},
+            {"signal", "top.out"},
+            {"active_time", "22ns"},
+            {"statements", Json::array({Json{
+                {"driver", "assign"}, {"file", file}, {"line", 5},
+                {"rhs_samples", Json::array({Json{
+                    {"signal", "top.data_a"},
+                    {"before", Json{{"status", "ok"}, {"value_time", "0ns"}, {"value", "8'ha0"}}},
+                    {"after", Json{{"status", "ok"}, {"value_time", "22ns"}, {"value", "8'ha1"}}},
+                    {"changed", true}
+                }})}
+            }})}
+        }}, {"hops", Json::array({
+            Json{{"index", 0}, {"file", file}, {"line", 5},
+                 {"signal_path", Json::array({"top.out"})}}
+        })}}}
+    };
+    std::string vt_text = xdebug_design::render_source_path_xout(
+        "trace.active_driver_chain", vt_response);
+    size_t vt_pos = vt_text.find("\nambiguous_rhs_samples:\n");
+    assert(vt_pos != std::string::npos);
+    assert(vt_text.find("before_time  time  before", vt_pos) != std::string::npos);
+    assert(vt_text.find("top.data_a  0ns          22ns  8'ha0   8'ha1", vt_pos) !=
+           std::string::npos);
+
     Json canonical_raw = {
         {"summary", Json{{"termination", "control_only"},
             {"termination_detail", "control_only"},

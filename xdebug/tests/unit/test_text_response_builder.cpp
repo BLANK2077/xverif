@@ -706,10 +706,13 @@ int main() {
         }},
     };
     text = render_xout_response(check_rsp);
-    assert(text.find("finding_count      : 5") != std::string::npos ||
-           text.find("finding_count : 5") != std::string::npos ||
-           text.find("finding_count") != std::string::npos);
-    assert(text.find("finding_count      : 1\n") == std::string::npos);
+    {
+        size_t pos = text.find("finding_count");
+        assert(pos != std::string::npos);
+        size_t eol = text.find('\n', pos);
+        std::string line = text.substr(pos, eol == std::string::npos ? std::string::npos : eol - pos);
+        assert(line.size() >= 3 && line.substr(line.size() - 3) == ": 5");
+    }
     assert(text.find("checks") != std::string::npos);
     assert(text.find("name=c0") != std::string::npos);
 

@@ -175,7 +175,10 @@ std::string render_stream_query_xout(const Json& response) {
     const std::string query = summary.value("query", std::string());
     if (query == "summary") {
         for (const char* key : {
+                 "handshake", "clock_edges", "vld_cycles",
                  "transfer_count", "stall_cycles", "stall_windows",
+                 "first_transfer_time", "last_transfer_time",
+                 "first_stall_time", "last_stall_time",
                  "complete_packet_count", "partial_packet_count",
                  "packet_count_status", "control_xz_count", "data_xz_count",
                  "ready_bp_conflict_count", "packet_stable_mismatch_count"}) {
@@ -187,6 +190,7 @@ std::string render_stream_query_xout(const Json& response) {
             copy_summary("packet_count_status");
         }
         for (const char* key : {
+                 "partial_packet_count",
                  "control_xz_count", "data_xz_count",
                  "ready_bp_conflict_count", "packet_stable_mismatch_count"}) {
             if (summary.contains(key) && summary[key].is_number() &&

@@ -73,16 +73,25 @@ std::string render_ambiguous_rhs_xout(const Json& ambiguity) {
     const std::string active_time = ambiguity.value("active_time", std::string());
     const Json statements = ambiguity.value("statements", Json::array());
     const bool multi_statement = statements.is_array() && statements.size() > 1;
+    auto sample_time_of = [](const Json& obj) -> std::string {
+        if (!obj.is_object()) return std::string();
+        if (obj.contains("value_time") && obj["value_time"].is_string() &&
+            !obj["value_time"].get<std::string>().empty()) {
+            return obj["value_time"].get<std::string>();
+        }
+        if (obj.contains("time") && obj["time"].is_string() &&
+            !obj["time"].get<std::string>().empty()) {
+            return obj["time"].get<std::string>();
+        }
+        return std::string();
+    };
     bool has_before_time = false;
     if (statements.is_array()) {
         for (const auto& statement : statements) {
             const Json samples = statement.value("rhs_samples", Json::array());
             if (!samples.is_array()) continue;
             for (const auto& sample : samples) {
-                const Json before = sample.value("before", Json::object());
-                if (before.is_object() && before.contains("time") &&
-                    before["time"].is_string() &&
-                    !before["time"].get<std::string>().empty()) {
+                if (!sample_time_of(sample.value("before", Json::object())).empty()) {
                     has_before_time = true;
                     break;
                 }
@@ -111,12 +120,9 @@ std::string render_ambiguous_rhs_xout(const Json& ambiguity) {
             for (const auto& sample : samples) {
                 const Json before = sample.value("before", Json::object());
                 const Json after = sample.value("after", Json::object());
-                const std::string before_time =
-                    before.is_object() ? before.value("time", std::string()) : std::string();
-                const std::string after_time =
-                    (after.is_object() && after.contains("time") && after["time"].is_string())
-                        ? after["time"].get<std::string>()
-                        : active_time;
+                const std::string before_time = sample_time_of(before);
+                const std::string after_raw = sample_time_of(after);
+                const std::string after_time = after_raw.empty() ? active_time : after_raw;
                 std::string changed_text = "unknown";
                 if (sample.contains("changed") && sample["changed"].is_boolean()) {
                     changed_text = sample["changed"].get<bool>() ? "true" : "false";
