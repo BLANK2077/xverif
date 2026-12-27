@@ -40,6 +40,7 @@ from xverif_loop.xdebug_errors import (
 from xverif_mcp.xdebug_contracts import (
     XdebugContractError,
     query_session_requirement,
+    suggest_query_action,
 )
 
 # ---------------------------------------------------------------------------
@@ -1070,9 +1071,20 @@ def xverif_debug_query(
             recoverable=False, error_layer="wrapper",
         )
     if contract is None:
+        extra: dict[str, Any] = {
+            "recoverable": True,
+            "error_layer": "wrapper",
+            "invalid_arg": "action",
+            "received": action,
+            "next_actions": [
+                "Call xverif_debug_list_actions to list available xdebug actions."
+            ],
+        }
+        suggestion = suggest_query_action(action)
+        if suggestion:
+            extra["did_you_mean"] = suggestion
         return _tool_error(
-            "UNKNOWN_ACTION", f"unknown xdebug action: {action}",
-            recoverable=True, error_layer="wrapper",
+            "UNKNOWN_ACTION", f"unknown xdebug action: {action}", **extra
         )
     if contract["mode"] == "conditional":
         if variant is None:

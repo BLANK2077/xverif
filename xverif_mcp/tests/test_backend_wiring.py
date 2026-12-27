@@ -424,3 +424,86 @@ def test_debug_adapter_resource_free_error_uses_sessionless_mcp_example(monkeypa
     }
     assert result["error"]["available_values"] == ["a && b", "a || b"]
     assert "allowed_values" not in result["error"]
+
+
+def test_debug_one_shot_xout_error_unwraps_dual_payload(monkeypatch):
+    class DummyRunner:
+        def run_xout(self, tool, argv, input_text):
+            return {
+                "ok": False,
+                "tool": "xdebug",
+                "exit_code": 1,
+                "xout": "@xdebug.error.v1\n\ncode: INVALID_REQUEST\n",
+                "error": {
+                    "code": "INVALID_REQUEST",
+                    "message": "bad expr",
+                    "correct_example": {
+                        "api_version": "xdebug.v1",
+                        "action": "expr.normalize",
+                        "args": {"expr": "a && b"},
+                    },
+                },
+            }
+
+    monkeypatch.setattr("xverif_mcp.runner.StatelessCliRunner", DummyRunner)
+    adapter = XverifDebugAdapter(mode="direct")
+    result = adapter.query_one_shot(
+        action="expr.normalize",
+        args={"expr": ""},
+        output_format="xout",
+    )
+    assert result["ok"] is False
+    assert result["action"] == "expr.normalize"
+    assert "xout" not in result
+    assert "tool" not in result
+    assert "exit_code" not in result
+    assert result["error"]["correct_example"] == {
+        "tool": "xverif_debug_query",
+        "args": {"action": "expr.normalize", "args": {"expr": "a && b"}},
+    }
+
+
+def test_debug_query_unknown_action_returns_did_you_mean_and_next_actions():
+    from xverif_mcp.server import xverif_debug_query
+
+    raw = xverif_debug_query(action="valu.at", args={})
+    payload = json.loads(raw) if isinstance(raw, str) else raw
+    assert payload["ok"] is False
+    err = payload["error"]
+    assert err["code"] == "UNKNOWN_ACTION"
+    assert err["invalid_arg"] == "action"
+    assert err["received"] == "valu.at"
+    assert err["did_you_mean"] == "value.at"
+    assert err["next_actions"]
+
+
+def test_cov_adapter_request_translates_correct_example(monkeypatch):
+    from xverif_mcp.adapters.xcov import XverifCoverageAdapter
+
+    class DummyRunner:
+        def run_xout(self, tool, argv, input_text):
+            return {
+                "ok": False,
+                "tool": "xcov",
+                "exit_code": 1,
+                "xout": "@xcov.error.v1\n\nerror:\n  code: SCHEMA_INVALID\n",
+                "error": {
+                    "code": "SCHEMA_INVALID",
+                    "message": "bad args",
+                    "correct_example": {
+                        "api_version": "xcov.v1",
+                        "action": "actions",
+                        "args": {},
+                    },
+                },
+            }
+
+    monkeypatch.setattr("xverif_mcp.runner.StatelessCliRunner", DummyRunner)
+    adapter = XverifCoverageAdapter(mode="direct")
+    result = adapter.request({"action": "actions", "args": {"bad": 1}}, output_format="xout")
+    assert result["ok"] is False
+    assert "xout" not in result
+    assert result["error"]["correct_example"] == {
+        "tool": "xverif_cov_query",
+        "args": {"action": "actions", "args": {}},
+    }

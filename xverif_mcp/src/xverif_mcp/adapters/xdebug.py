@@ -123,7 +123,12 @@ class XverifDebugAdapter:
         if output_format == "xout":
             result = runner.run_xout("xdebug", ["-"], input_text)
             if isinstance(result, dict) and not result.get("ok", True):
-                return translate_native_example_for_query(result, session_id=None)
+                clean: Json = {
+                    "ok": False,
+                    "action": action,
+                    "error": dict(result["error"]) if isinstance(result.get("error"), dict) else result.get("error"),
+                }
+                return translate_native_example_for_query(clean, session_id=None)
             return result
         return {
             "ok": False,

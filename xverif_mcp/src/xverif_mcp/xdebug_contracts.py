@@ -137,3 +137,43 @@ def query_session_requirement(action: str, args: Json) -> tuple[Json | None, Jso
     if contract["mode"] != "conditional":
         return contract, None
     return contract, select_resource_variant(contract, args)
+
+
+def _edit_distance(a: str, b: str) -> int:
+    if a == b:
+        return 0
+    if not a:
+        return len(b)
+    if not b:
+        return len(a)
+    prev = list(range(len(b) + 1))
+    for i, ch_a in enumerate(a, 1):
+        curr = [i]
+        for j, ch_b in enumerate(b, 1):
+            cost = 0 if ch_a == ch_b else 1
+            curr.append(min(curr[-1] + 1, prev[j] + 1, prev[j - 1] + cost))
+        prev = curr
+    return prev[-1]
+
+
+def suggest_query_action(action: str) -> str | None:
+    """Return the closest non-session xdebug action name within edit distance <= 4."""
+    from xverif_loop.xdebug_errors import is_forbidden_native_session_action
+
+    if not isinstance(action, str) or not action:
+        return None
+    try:
+        specs = _load_action_specs()
+    except XdebugContractError:
+        return None
+    best_name: str | None = None
+    best_dist = 5
+    for spec in specs:
+        name = spec.get("name")
+        if not isinstance(name, str) or not name or is_forbidden_native_session_action(name):
+            continue
+        dist = _edit_distance(action, name)
+        if dist < best_dist:
+            best_dist = dist
+            best_name = name
+    return best_name

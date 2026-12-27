@@ -1365,6 +1365,8 @@ def test_parse_native_error_xout_preserves_issues_details_and_list_next_actions(
         "  next_actions: Call schema to inspect valid args.",
         "",
         "validation_issues:",
+        "  issue_count      : 1",
+        "  issues_truncated : false",
         "  path  code  message",
         "  $.args.bogus  UNKNOWN_PROPERTY  unknown field",
         "",
@@ -1384,6 +1386,8 @@ def test_parse_native_error_xout_preserves_issues_details_and_list_next_actions(
     assert parsed["received_bytes"] == 2048
     assert parsed["detail.path"] == "$.args.bogus"
     assert parsed["next_actions"] == ["Call schema to inspect valid args."]
+    assert parsed["issue_count"] == 1
+    assert parsed["issues_truncated"] is False
     assert parsed["validation_issues"] == [
         {"path": "$.args.bogus", "code": "UNKNOWN_PROPERTY", "message": "unknown field"}
     ]

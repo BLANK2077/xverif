@@ -103,6 +103,18 @@ def _parse_native_error_xout(text: str) -> Optional[Json]:
             fields.setdefault("advisories", []).append(stripped)
             continue
         if current_section == "validation_issues":
+            if validation_headers is None:
+                meta_match = re.match(r"^(issue_count|issues_truncated)\s*:\s?(.*)$", stripped)
+                if meta_match:
+                    mkey, mval = meta_match.group(1), meta_match.group(2).strip()
+                    if mkey == "issue_count":
+                        try:
+                            fields["issue_count"] = int(mval)
+                        except ValueError:
+                            pass
+                    else:
+                        fields["issues_truncated"] = mval == "true"
+                    continue
             parts = [part.strip() for part in re.split(r"\s{2,}", stripped) if part.strip()]
             if (
                 validation_headers is None

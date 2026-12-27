@@ -158,14 +158,33 @@ class XverifCoverageAdapter:
 
     def request(self, request: Json, output_format: str = "xout") -> Any:
         from xverif_mcp.runner import StatelessCliRunner
+        from xverif_loop.xdebug_errors import translate_native_example_for_query
+
         req = dict(request)
         req.setdefault("api_version", "xcov.v1")
+        action_name = req.get("action")
         runner = StatelessCliRunner()
         input_text = strict_json_dumps(req)
         if output_format == "xout":
-            return runner.run_xout("xcov", ["-"], input_text)
+            result = runner.run_xout("xcov", ["-"], input_text)
+            if isinstance(result, dict) and not result.get("ok", True):
+                clean: Json = {
+                    "ok": False,
+                    "error": dict(result["error"]) if isinstance(result.get("error"), dict) else result.get("error"),
+                }
+                if isinstance(action_name, str) and action_name:
+                    clean["action"] = action_name
+                return translate_native_example_for_query(
+                    clean, session_id=None, tool_name="xverif_cov_query",
+                )
+            return result
         if output_format == "json":
-            return runner.run_json("xcov", ["--json", "-"], input_text)
+            result = runner.run_json("xcov", ["--json", "-"], input_text)
+            if isinstance(result, dict) and not result.get("ok", True):
+                return translate_native_example_for_query(
+                    result, session_id=None, tool_name="xverif_cov_query",
+                )
+            return result
         return {
             "ok": False,
             "error": {
