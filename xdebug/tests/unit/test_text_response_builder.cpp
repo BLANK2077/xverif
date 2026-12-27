@@ -570,7 +570,7 @@ int main() {
                         {"status", "written"},
                         {"truncation_scopes", Json::array({"response_preview"})},
                         {"requested_range", {{"begin", "0ns"}, {"end", "100ns"}}},
-                        {"output", {{"path", "/tmp/apb"}, {"data_path", "/tmp/apb.tsv"}, {"file_format", "tsv"}}},
+                        {"output", {{"path", "out/apb"}, {"data_path", "out/apb.tsv"}, {"file_format", "tsv"}}},
                     }},
                     {"data", {
                         {"nested", {{"known", true}, {"name", "item0"}}},
@@ -593,7 +593,7 @@ int main() {
     };
     text = render_xout_response(batch_rich_rsp);
     assert(text.find("output.data_path") != std::string::npos);
-    assert(text.find("/tmp/apb.tsv") != std::string::npos);
+    assert(text.find("out/apb.tsv") != std::string::npos);
     assert(text.find("truncation_scopes") != std::string::npos);
     assert(text.find("response_preview") != std::string::npos);
     assert(text.find("0ns..100ns") != std::string::npos);

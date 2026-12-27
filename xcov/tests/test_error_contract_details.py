@@ -154,7 +154,7 @@ def test_error_schema_accepts_operational_detail_keys() -> None:
         "EXPORT_GAP_RESOLVE_AMBIGUOUS",
         "mismatch",
         gap_id="L0001",
-        cache_dir="/tmp/cache",
+        cache_dir="cache/xcov",
         gap_units=3,
         npi_units=4,
         timeout_sec=300,
