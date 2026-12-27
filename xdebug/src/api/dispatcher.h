@@ -13,7 +13,8 @@ class Dispatcher {
 public:
     explicit Dispatcher(const std::string& executable_dir);
     Json dispatch(const Json& request,
-                  const Json& observability = Json::object());
+                  const Json& observability = Json::object(),
+                  bool wants_xout = true);
     const std::string& last_xout() const { return last_xout_; }
 
 private:
@@ -49,6 +50,7 @@ private:
     SessionCatalog sessions_;
     std::string last_xout_;
     int batch_depth_ = 0;
+    bool wants_xout_ = true;
 };
 
 } // namespace xdebug

@@ -498,6 +498,7 @@ WaitForServerResult SessionManager::wait_for_server(const std::string& session_i
     xdebug_core::log_lifecycle_event("engine", session_id, "wait_for_server.begin", true,
                                      {{"pid", static_cast<int>(pid)}, {"timeout_sec", timeout_sec}});
 
+    long long poll_sleep_ms = 10;
     while (true) {
         if (session_wait_stop_requested()) {
             result.elapsed_ms = static_cast<long>(
@@ -516,7 +517,10 @@ WaitForServerResult SessionManager::wait_for_server(const std::string& session_i
                 wait_deadline - now_before_sleep)
                 .count();
         const useconds_t sleep_us = static_cast<useconds_t>(
-            std::min<long long>(remaining_ms, 100) * 1000LL);
+            std::min<long long>(remaining_ms, poll_sleep_ms) * 1000LL);
+        if (poll_sleep_ms < 100) {
+            poll_sleep_ms = std::min<long long>(poll_sleep_ms * 2, 100);
+        }
         if (sleep_us > 0) usleep(sleep_us);
         result.elapsed_ms = static_cast<long>(
             std::chrono::duration_cast<std::chrono::milliseconds>(

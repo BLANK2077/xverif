@@ -82,6 +82,11 @@ def _routing_schema(
                 "minLength": 1,
                 "description": "TCP transport credential; never part of xdebug.v1.",
             },
+            "output_format": {
+                "type": "string",
+                "enum": ["json", "xout"],
+                "description": "Requested presentation format hint so the server can skip __xout rendering for JSON-only calls.",
+            },
         },
         "additionalProperties": False,
     }

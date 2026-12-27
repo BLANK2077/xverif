@@ -552,7 +552,8 @@ int main(int argc, char** argv) {
         }
 
         xdebug::Dispatcher dispatcher(executable_dir());
-        xdebug::Json response = dispatcher.dispatch(request);
+        xdebug::Json response = dispatcher.dispatch(
+            request, xdebug::Json::object(), options.format != OutputFormat::Json);
         print_response(response, options.format, dispatcher.last_xout());
         return response.value("ok", false) ? 0 : 1;
     } catch (const nlohmann::json::exception&) {

@@ -126,20 +126,6 @@ npiFsdbFileHandle g_fsdb_file = nullptr;
 std::string g_fsdb_path;
 std::string g_daidir_path;
 
-const char* engine_startup_failure_phase(int exit_code) {
-    switch (static_cast<xdebug_engine::EngineStartupExitCode>(exit_code)) {
-        case xdebug_engine::EngineStartupExitCode::NpiInitFailed:
-            return "npi_init";
-        case xdebug_engine::EngineStartupExitCode::NpiLoadDesignFailed:
-            return "npi_load_design";
-        case xdebug_engine::EngineStartupExitCode::NpiFsdbOpenFailed:
-            return "npi_fsdb_open";
-        case xdebug_engine::EngineStartupExitCode::GenericFailure:
-            break;
-    }
-    return "";
-}
-
 static void close_fsdb_file() {
     if (xdebug_waveform::g_analysis_repository) {
         xdebug_waveform::g_apb_analyzer.configure_repository(
@@ -777,14 +763,25 @@ static bool handle_client(int client_fd, bool& should_quit, bool* auth_passed) {
     xdebug_core::apply_value_render_format(data, render_format);
     xdebug_core::apply_value_width_summary(data);
     Json resp = ok_response(data);
-    Json xout_response = {
-        {"data", data},
-    };
-    if (data.contains("summary") && data["summary"].is_object())
-        xout_response["summary"] = data["summary"];
-    // Internal-only sidecar.  The public frontend removes this field before
-    // response-schema validation and keeps it only for XOUT presentation.
-    resp["__xout"] = h->render_xout(xout_response);
+    bool wants_xout = true;
+    if (request.contains("routing") && request["routing"].is_object()) {
+        const auto& routing = request["routing"];
+        if (routing.contains("output_format") &&
+            routing["output_format"].is_string() &&
+            routing["output_format"].get<std::string>() == "json") {
+            wants_xout = false;
+        }
+    }
+    if (wants_xout) {
+        Json xout_response = {
+            {"data", data},
+        };
+        if (data.contains("summary") && data["summary"].is_object())
+            xout_response["summary"] = data["summary"];
+        // Internal-only sidecar.  The public frontend removes this field before
+        // response-schema validation and keeps it only for XOUT presentation.
+        resp["__xout"] = h->render_xout(xout_response);
+    }
     return send_response(client_fd, resp);
     } catch (const std::exception& e) {
         return send_response(

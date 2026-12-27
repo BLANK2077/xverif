@@ -447,7 +447,7 @@ int run_stdio_loop(const std::string& executable_dir, bool default_json) {
 
         // Dispatch
         try {
-            Json rsp = dispatcher.dispatch(req, metadata.observability);
+            Json rsp = dispatcher.dispatch(req, metadata.observability, !wants_json);
             Json envelope = make_envelope(
                 id, req, rsp, wants_json, dispatcher.last_xout());
             bool written = write_jsonl(envelope);

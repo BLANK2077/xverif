@@ -1,6 +1,7 @@
 #include "core/schema/runtime_schema_validator.h"
 
 #include "common/env_config.h"
+#include "common/json_convert.h"
 #include "core/diagnostic_error.h"
 #include "core/schema/internal_request_contract.h"
 
@@ -592,7 +593,7 @@ bool compile_projected_validator(
     cached.schema = runtime_schema_copy(schema);
     cached.example = OrderedJson(nullptr);
     if (schema.is_object() && schema.contains("x-correct-example")) {
-        cached.example = OrderedJson::parse(schema["x-correct-example"].dump());
+        cached.example = plain_to_ordered_json(schema["x-correct-example"]);
     }
     try {
         cached.validator.reset(new Validator(no_external_schema_loader));
@@ -1061,7 +1062,7 @@ const CachedValidator* get_cached_validator(const std::string& action,
     cached->schema_path = rel;
     cached->schema = runtime_schema_copy(schema);
     if (schema.is_object() && schema.contains("x-correct-example")) {
-        cached->example = OrderedJson::parse(schema["x-correct-example"].dump());
+        cached->example = plain_to_ordered_json(schema["x-correct-example"]);
     } else {
         cached->example =
             rel == kInternalRequestSchema ||
@@ -1236,7 +1237,7 @@ const PlainJson* schema_for_pointer(const PlainJson& schema, const std::string& 
 }
 
 OrderedJson plain_to_ordered(const PlainJson& value) {
-    return OrderedJson::parse(value.dump());
+    return plain_to_ordered_json(value);
 }
 
 OrderedJson enum_values_from_schema(const PlainJson* schema) {
@@ -2601,7 +2602,7 @@ RuntimeSchemaValidationResult validate_with_cached_schema(
     RuntimeSchemaValidationResult result;
     PlainJson instance;
     try {
-        instance = PlainJson::parse(request.dump());
+        instance = ordered_to_plain_json(request);
     } catch (const std::exception& e) {
         result.ok = false;
         result.code = "INVALID_REQUEST";
@@ -2643,7 +2644,7 @@ RuntimeSchemaValidationResult validate_response_with_cached_schema(
     RuntimeSchemaValidationResult result;
     PlainJson instance;
     try {
-        instance = PlainJson::parse(response.dump());
+        instance = ordered_to_plain_json(response);
     } catch (const std::exception& e) {
         result.ok = false;
         result.code = "INTERNAL_RESPONSE_SCHEMA_VIOLATION";

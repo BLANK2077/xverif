@@ -982,7 +982,7 @@ Json Dispatcher::invoke_engine(const Json& request,
     Json response;
     Json error;
     if (!adapter_.invoke(request, resolved_target, observability,
-                         response, error)) {
+                         response, error, wants_xout_)) {
         return make_error(
             request,
             request.value("action", std::string()),
@@ -2206,7 +2206,14 @@ Json Dispatcher::dispatch_impl(
 }
 
 Json Dispatcher::dispatch(const Json& request,
-                          const Json& supplied_observability) {
+                          const Json& supplied_observability,
+                          bool wants_xout) {
+    struct WantsXoutGuard {
+        bool& slot;
+        bool saved;
+        WantsXoutGuard(bool& s, bool next) : slot(s), saved(s) { slot = next; }
+        ~WantsXoutGuard() { slot = saved; }
+    } wants_xout_guard(wants_xout_, wants_xout);
     using clock = std::chrono::steady_clock;
     const auto begin = clock::now();
     const std::string action = request_action(request);

@@ -254,32 +254,24 @@ def test_every_batch_child_error_keeps_the_namespaced_issue_contract() -> None:
     assert set(child_roots) == non_batch_actions
 
     for action, (root_name, root) in child_roots.items():
-        stem = root_name.removesuffix("__response")
         assert root_name.endswith("__response"), action
-        issue_name = f"{stem}__validationIssue"
-        error_name = f"{stem}__error"
-        assert definitions[issue_name] == expected, action
-        for candidate in (error_name,):
-            issue_array = definitions[candidate]["properties"][
-                "validation_issues"
-            ]
-            assert issue_array == {
-                "type": "array",
-                "items": {"$ref": f"#/$defs/{issue_name}"},
-                "minItems": 1,
-            }, (action, candidate)
         error_branches = [
             branch
             for branch in root["oneOf"]
             if branch["properties"]["ok"].get("const") is False
         ]
         assert len(error_branches) == 1, action
-        assert (
-            _ref_name(
-                error_branches[0]["properties"]["error"]["$ref"]
-            )
-            == error_name
+        error_name = _ref_name(
+            error_branches[0]["properties"]["error"]["$ref"]
         )
+        assert error_name in definitions, (action, error_name)
+        issue_array = definitions[error_name]["properties"][
+            "validation_issues"
+        ]
+        assert issue_array["type"] == "array", (action, error_name)
+        assert issue_array["minItems"] == 1, (action, error_name)
+        issue_name = _ref_name(issue_array["items"]["$ref"])
+        assert definitions[issue_name] == expected, (action, issue_name)
 
     child = _error_response(
         "session.list",

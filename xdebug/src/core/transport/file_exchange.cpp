@@ -350,7 +350,7 @@ AtomicWriteResult atomic_write_json_file_ex(const std::string& path,
         return result;
     }
 
-    std::string data = payload.dump(2) + "\n";
+    std::string data = payload.dump() + "\n";
     bool ok = write_all(fd, data.c_str(), data.size());
     if (ok) ok = fsync(fd) == 0;
     int saved = errno;

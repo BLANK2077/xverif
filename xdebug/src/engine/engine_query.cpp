@@ -3,6 +3,7 @@
 #include "api/response.h"
 #include "core/common/sha256.h"
 #include "core/common/env_config.h"
+#include "core/common/json_convert.h"
 #include "core/diagnostic_error.h"
 #include "core/schema/internal_request_contract.h"
 #include "core/schema/runtime_schema_validator.h"
@@ -890,7 +891,7 @@ OrderedJson handle_engine_forward(
             manager.get_session(sid, session_info);
     }
 
-    Json transport_request = nlohmann::json::parse(request.dump());
+    Json transport_request = xdebug_core::ordered_to_plain_json(request);
     transport_request["routing"]["session_id"] = sid;
     Json data;
     std::string status;
@@ -942,7 +943,7 @@ OrderedJson handle_engine_forward(
             pending_error = make_error(
                 request,
                 action,
-                OrderedJson::parse(engine_error.dump()));
+                xdebug_core::plain_to_ordered_json(engine_error));
         } else if (status == "transport_timeout") {
             OrderedJson evidence = {
                 {"error_layer", "transport"},
@@ -1049,7 +1050,7 @@ OrderedJson handle_engine_forward(
         return pending_error;
     }
 
-    OrderedJson ordered_data = OrderedJson::parse(data.dump());
+    OrderedJson ordered_data = xdebug_core::plain_to_ordered_json(data);
     OrderedJson response = make_response(request, action);
     if (have_session_info) response["session"] = session_to_json(session_info);
     if (ordered_data.contains("__xout") &&
@@ -1123,7 +1124,7 @@ OrderedJson handle_query(const OrderedJson& request) {
 }
 
 int print_json_and_return(const OrderedJson& response) {
-    std::printf("%s\n", response.dump(2).c_str());
+    std::printf("%s\n", response.dump().c_str());
     return response.value("ok", false) ? 0 : 1;
 }
 

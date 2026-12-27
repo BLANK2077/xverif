@@ -1,4 +1,6 @@
 #include "session/session_types.h"
+#include "engine/server.h"
+#include "engine/session/session_manager.h"
 
 namespace xdebug_core {
 
@@ -41,3 +43,21 @@ bool resource_identity_differs(unsigned long long expected_dev,
 }
 
 } // namespace xdebug_core
+
+namespace xdebug_design {
+
+const char* engine_startup_failure_phase(int exit_code) {
+    switch (static_cast<xdebug_engine::EngineStartupExitCode>(exit_code)) {
+        case xdebug_engine::EngineStartupExitCode::NpiInitFailed:
+            return "npi_init";
+        case xdebug_engine::EngineStartupExitCode::NpiLoadDesignFailed:
+            return "npi_load_design";
+        case xdebug_engine::EngineStartupExitCode::NpiFsdbOpenFailed:
+            return "npi_fsdb_open";
+        case xdebug_engine::EngineStartupExitCode::GenericFailure:
+            break;
+    }
+    return "";
+}
+
+} // namespace xdebug_design

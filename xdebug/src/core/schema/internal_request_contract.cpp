@@ -32,6 +32,7 @@ const std::set<std::string>& routing_fields() {
         "fsdb",
         "mode",
         "transport_auth_token",
+        "output_format",
     };
     return fields;
 }
@@ -153,6 +154,13 @@ OrderedJson make_internal_request(
             "public request action must be a non-empty string");
     }
     require_closed_string_object(routing, routing_fields(), "routing");
+    if (routing.contains("output_format")) {
+        const std::string fmt = routing["output_format"].get<std::string>();
+        if (fmt != "json" && fmt != "xout") {
+            throw std::invalid_argument(
+                "routing.output_format must be json or xout");
+        }
+    }
     require_closed_string_object(
         explicit_observability,
         observability_fields(),
@@ -210,6 +218,13 @@ OrderedJson with_internal_transport_auth(
         "routing",
         OrderedJson::object());
     require_closed_string_object(routing, routing_fields(), "routing");
+    if (routing.contains("output_format")) {
+        const std::string fmt = routing["output_format"].get<std::string>();
+        if (fmt != "json" && fmt != "xout") {
+            throw std::invalid_argument(
+                "routing.output_format must be json or xout");
+        }
+    }
     routing["transport_auth_token"] = transport_auth_token;
     request["routing"] = routing;
     return request;

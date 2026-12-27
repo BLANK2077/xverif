@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 import re
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
@@ -697,6 +698,103 @@ def build_batch_result_contract(
         generic_error_ref=generic_error_ref,
     )
     branches.append({"$ref": _local_definition_ref(unknown_name)})
+
+    # Deduplicate structurally identical (including mutually recursive, e.g.
+    # jsonValue <-> jsonObject, error, warning, finding) $defs across all
+    # inlined child response schemas via partition refinement (bisimulation),
+    # then prune definitions unreachable from branches.
+    pinned = {unknown_name}
+
+    def _rewrite_def_refs(value: Any, rename_map: Mapping[str, str]) -> Any:
+        if isinstance(value, list):
+            return [_rewrite_def_refs(item, rename_map) for item in value]
+        if not isinstance(value, dict):
+            return value
+        out: dict[str, Any] = {}
+        for key, child in value.items():
+            if key == "$ref" and isinstance(child, str) and child.startswith("#/$defs/"):
+                tail = child[len("#/$defs/") :]
+                encoded, sep, suffix = tail.partition("/")
+                local = _pointer_unescape(encoded)
+                mapped = rename_map.get(local)
+                if mapped is not None:
+                    target = _local_definition_ref(mapped)
+                    out[key] = target if not sep else f"{target}/{suffix}"
+                    continue
+            out[key] = _rewrite_def_refs(child, rename_map)
+        return out
+
+    sorted_names = sorted(definitions)
+    class_of: dict[str, str] = {
+        name: (f"__pinned__:{name}" if name in pinned else "__class__:0")
+        for name in sorted_names
+    }
+    while True:
+        sig_to_class: dict[tuple[str, str], str] = {}
+        next_class_of: dict[str, str] = {}
+        next_id = 0
+        for name in sorted_names:
+            if name in pinned:
+                next_class_of[name] = class_of[name]
+                continue
+            normalized = _rewrite_def_refs(definitions[name], class_of)
+            sig = (
+                class_of[name],
+                hashlib.sha256(
+                    json.dumps(normalized, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                ).hexdigest(),
+            )
+            cid = sig_to_class.get(sig)
+            if cid is None:
+                cid = f"__class__:{next_id}"
+                next_id += 1
+                sig_to_class[sig] = cid
+            next_class_of[name] = cid
+        if len(set(next_class_of.values())) == len(set(class_of.values())):
+            class_of = next_class_of
+            break
+        class_of = next_class_of
+
+    canonical_for_class: dict[str, str] = {}
+    rename_map: dict[str, str] = {}
+    for name in sorted_names:
+        if name in pinned:
+            continue
+        cid = class_of[name]
+        canonical = canonical_for_class.get(cid)
+        if canonical is None:
+            canonical_for_class[cid] = name
+        else:
+            rename_map[name] = canonical
+
+    if rename_map:
+        branches = _rewrite_def_refs(branches, rename_map)
+        definitions = {
+            name: _rewrite_def_refs(schema_obj, rename_map)
+            for name, schema_obj in definitions.items()
+            if name not in rename_map
+        }
+
+    # Prune unreachable definitions while keeping pinned names intact.
+    reachable: set[str] = set(pinned)
+    pending: list[Any] = list(branches) + [definitions[p] for p in pinned if p in definitions]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, list):
+            pending.extend(node)
+        elif isinstance(node, dict):
+            ref = node.get("$ref")
+            if isinstance(ref, str) and ref.startswith("#/$defs/"):
+                tail = ref[len("#/$defs/") :]
+                encoded, _, _ = tail.partition("/")
+                local = _pointer_unescape(encoded)
+                if local in definitions and local not in reachable:
+                    reachable.add(local)
+                    pending.append(definitions[local])
+            for k, v in node.items():
+                if k != "$ref":
+                    pending.append(v)
+    definitions = {k: v for k, v in definitions.items() if k in reachable}
 
     return BatchResultContract(
         item_schema={"oneOf": branches},
