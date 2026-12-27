@@ -1597,8 +1597,17 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
             {"gaps", gaps},
         };
         write_file(json_path, payload.dump() + "\n");
-        write_file(xout_path, "@xcov.export.assert.v1\n\ngaps: " +
-                                  std::to_string(gaps.size()) + "\n");
+        std::ostringstream ax;
+        ax << "@xcov.export.assert.v1\n\ngap_count: " << gaps.size() << "\n";
+        if (!gaps.empty()) {
+            ax << "\ngaps:\n  gap_id  kind  full_name\n";
+            for (const auto& gap : gaps) {
+                ax << "  " << gap.value("gap_id", std::string()) << "  "
+                   << gap.value("kind", std::string()) << "  "
+                   << gap.value("full_name", std::string()) << "\n";
+            }
+        }
+        write_file(xout_path, ax.str());
         nlohmann::json summary_json = completeness_summary(0, 0);
         summary_json["session_id"] = sess.session_id;
         summary_json["scope"] = args.value("scope", nlohmann::json(nullptr));
@@ -1890,7 +1899,8 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                                 ++covered_object_gaps;
                                 ++arm_gaps;
                                 char gap_id[16];
-                                std::snprintf(gap_id, sizeof gap_id, "B%04d",
+                                std::snprintf(gap_id, sizeof gap_id, "%c%04d",
+                                              std::string(metric) == "condition" ? 'C' : 'B',
                                               covered_object_gaps);
                                 uncovered.push_back(
                                     {{"gap_id", gap_id},
@@ -1901,7 +1911,8 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                         for (long k = arm_gaps; k < group.missing_gaps; ++k) {
                             ++covered_object_gaps;
                             char gap_id[16];
-                            std::snprintf(gap_id, sizeof gap_id, "B%04d",
+                            std::snprintf(gap_id, sizeof gap_id, "%c%04d",
+                                          std::string(metric) == "condition" ? 'C' : 'B',
                                           covered_object_gaps);
                             uncovered.push_back(
                                 {{"gap_id", gap_id},
@@ -1929,18 +1940,147 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                     }
                 }
                 write_file(dir + "/" + name, payload.dump() + "\n");
-                write_file(dir + "/" + std::string(metric) + ".xout",
-                           "@xcov.code_coverage." + std::string(metric) +
-                               ".v1\n\ngaps: " + std::to_string(rows.size()) + "\n");
+                std::ostringstream mx;
+                const std::string metric_str(metric);
+                mx << "@xcov.code_coverage." << metric_str << ".v2\n"
+                   << "scope: " << scope_name << "\n"
+                   << "coverage: covered=" << coverage["covered"].get<long>()
+                   << " coverable=" << coverage["coverable"].get<long>()
+                   << " missing=" << coverage["missing"].get<long>()
+                   << " pct=" << (coverage["pct"].is_null() ? std::string("null") : coverage["pct"].dump()) << "\n"
+                   << "gap_count: " << rows.size() << "\n";
+                if (metric_str == "line" && !line_groups.empty()) {
+                    mx << "\nline_groups:\n";
+                    for (const auto& grp : line_groups) {
+                        const auto& ctx = grp.at("context");
+                        mx << "- group_id: " << grp.value("group_id", std::string())
+                           << " (" << ctx.value("kind", std::string()) << " "
+                           << ctx.value("at", std::string()) << " "
+                           << ctx.value("covered", 0L) << "/" << ctx.value("coverable", 0L) << ")\n";
+                        for (const auto& u : grp.at("uncovered")) {
+                            mx << "  " << u.value("gap_id", std::string()) << "  "
+                               << u.value("at", std::string()) << "  "
+                               << u.value("statement", std::string()) << "\n";
+                        }
+                    }
+                } else if (metric_str == "condition" && payload.contains("condition_groups") &&
+                           !payload.at("condition_groups").empty()) {
+                    mx << "\ncondition_groups:\n";
+                    for (const auto& grp : payload.at("condition_groups")) {
+                        const auto& cond = grp.at("condition");
+                        mx << "- group_id: " << grp.value("group_id", std::string())
+                           << "  at=" << cond.value("at", std::string())
+                           << "  expr=" << cond.value("expression", std::string()) << "\n";
+                        for (const auto& t : grp.at("terms")) {
+                            mx << "  term " << t.value("marker", std::string()) << ": "
+                               << t.value("expression", std::string()) << "\n";
+                        }
+                        for (const auto& u : grp.at("uncovered")) {
+                            mx << "  " << u.value("gap_id", std::string()) << "  "
+                               << u.value("values", std::string()) << "  "
+                               << u.value("status", std::string()) << "\n";
+                        }
+                    }
+                } else if (metric_str == "branch" && payload.contains("decision_groups") &&
+                           !payload.at("decision_groups").empty()) {
+                    mx << "\ndecision_groups:\n";
+                    for (const auto& grp : payload.at("decision_groups")) {
+                        mx << "- group_id: " << grp.value("group_id", std::string()) << "\n";
+                        for (const auto& dp : grp.at("decision_path")) {
+                            mx << "  path " << dp.value("at", std::string()) << " "
+                               << dp.value("expression", std::string()) << "\n";
+                        }
+                        for (const auto& u : grp.at("uncovered")) {
+                            mx << "  " << u.value("gap_id", std::string()) << "  "
+                               << u.value("values", std::string()) << "  "
+                               << u.value("status", std::string()) << "\n";
+                        }
+                    }
+                } else if (!rows.empty()) {
+                    mx << "\ngaps:\n";
+                    for (const auto& row : rows) {
+                        mx << "  " << row.value("gap_id", std::string()) << "  "
+                           << row.value("object", row.value("name", std::string()));
+                        if (row.contains("missing_edges") && row.at("missing_edges").is_array()) {
+                            mx << "  missing=";
+                            bool first_edge = true;
+                            for (const auto& edge : row.at("missing_edges")) {
+                                if (!first_edge) mx << ",";
+                                mx << edge.get<std::string>();
+                                first_edge = false;
+                            }
+                        }
+                        if (row.contains("evidence") && row.at("evidence").is_object()) {
+                            const auto& ev = row.at("evidence");
+                            const std::string f = ev.value("file", std::string());
+                            const int ln = ev.value("line", 0);
+                            if (!f.empty()) {
+                                mx << "  at=" << f;
+                                if (ln > 0) mx << ":" << ln;
+                            }
+                        }
+                        mx << "\n";
+                    }
+                }
+                write_file(dir + "/" + metric_str + ".xout", mx.str());
                 metrics_meta.push_back({{"metric", metric},
                                         {"json", name},
-                                        {"xout", std::string(metric) + ".xout"},
+                                        {"xout", metric_str + ".xout"},
                                         {"raw", "../raw/modinfo.urg.txt"}});
             }
-            write_file(dir + "/navigation.json",
-                       nlohmann::json({{"scope", scope_name}}).dump() + "\n");
-            write_file(dir + "/navigation.xout",
-                       "@xcov.code_coverage.navigation.v1\n");
+            auto scope_nav_metrics = [](const ScopeInfo& info) {
+                nlohmann::json m = nlohmann::json::object();
+                for (const char* key : {"line", "toggle", "branch", "condition", "fsm"}) {
+                    const MetricKind mk = metric_from_key(key);
+                    auto it = info.deep_metrics.find(mk);
+                    if (it == info.deep_metrics.end() || it->second.coverable <= 0) {
+                        continue;
+                    }
+                    const auto& agg = it->second;
+                    m[key] = {
+                        {"covered", agg.covered},
+                        {"coverable", agg.coverable},
+                        {"missing", agg.missing()},
+                        {"pct", py_round(agg.pct(), 2)},
+                    };
+                }
+                return m;
+            };
+            nlohmann::json nav_children = nlohmann::json::array();
+            for (const ScopeInfo* child : sess.backend->children(scope_name)) {
+                if (child == nullptr) continue;
+                nav_children.push_back({
+                    {"scope", child->full_name},
+                    {"metrics", scope_nav_metrics(*child)},
+                });
+            }
+            nlohmann::json nav_json = {
+                {"schema", "xcov.code_coverage.navigation.v1"},
+                {"scope", scope_name},
+                {"selected", scope_nav_metrics(*scope)},
+                {"children", nav_children},
+            };
+            write_file(dir + "/navigation.json", nav_json.dump() + "\n");
+            std::ostringstream nx;
+            nx << "@xcov.code_coverage.navigation.v1\n"
+               << "scope: " << scope_name << "\n\nselected:\n";
+            for (auto it = nav_json["selected"].begin(); it != nav_json["selected"].end(); ++it) {
+                const auto& r = it.value();
+                nx << "  " << it.key() << ": " << r["covered"].get<long>() << "/"
+                   << r["coverable"].get<long>() << " (" << r["pct"].dump() << "%)\n";
+            }
+            if (!nav_children.empty()) {
+                nx << "\nchildren:\n";
+                for (const auto& ch : nav_children) {
+                    nx << "- scope: " << ch.value("scope", std::string()) << "\n";
+                    for (auto it = ch.at("metrics").begin(); it != ch.at("metrics").end(); ++it) {
+                        const auto& r = it.value();
+                        nx << "  " << it.key() << ": " << r["covered"].get<long>() << "/"
+                           << r["coverable"].get<long>() << " (" << r["pct"].dump() << "%)\n";
+                    }
+                }
+            }
+            write_file(dir + "/navigation.xout", nx.str());
             items.push_back(
                 {{"scope", scope_name},
                  {"directory", dir},
@@ -2019,8 +2159,20 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
             {"gaps", rows},
         };
         write_file(json_path, payload.dump() + "\n");
-        write_file(xout_path, "@xcov.export.functional_coverage.v1\n\ngaps: " +
-                                  std::to_string(rows.size()) + "\n");
+        std::ostringstream fx;
+        fx << "@xcov.export.functional_coverage.v1\n\ngap_count: " << rows.size() << "\n";
+        if (!rows.empty()) {
+            fx << "\ngaps:\n  gap_id  covergroup  target  bin\n";
+            for (const auto& row : rows) {
+                const std::string tgt =
+                    row["coverpoint"].is_string() ? row["coverpoint"].get<std::string>()
+                    : (row["cross"].is_string() ? row["cross"].get<std::string>() : std::string());
+                fx << "  " << row.value("gap_id", std::string()) << "  "
+                   << row.value("covergroup", std::string()) << "  "
+                   << tgt << "  " << row.value("bin", std::string()) << "\n";
+            }
+        }
+        write_file(xout_path, fx.str());
         nlohmann::json summary_json = completeness_summary(0, 0);
         summary_json["session_id"] = sess.session_id;
         summary_json["scope"] = args.value("scope", nlohmann::json(nullptr));
@@ -2875,6 +3027,7 @@ nlohmann::json Dispatcher::action_export_exclude(const nlohmann::json& req) {
     }
     nlohmann::json summary_json = completeness_summary(0, 0);
     summary_json["session_id"] = sess.session_id;
+    summary_json["output_path"] = path;
     summary_json["output_mode"] = "file";
     return ok_response(req, summary_json, nlohmann::json::object());
 }

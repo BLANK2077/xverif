@@ -132,7 +132,7 @@ int stdio_loop(xcov::Dispatcher& dispatcher) {
         }
         std::string request_id = "req-unknown";
         std::string action;
-        std::string payload_format = "xout";
+        std::string payload_format = "envelope";
         nlohmann::json rsp;
         try {
             peek_request_fields(text, request_id, action);
@@ -147,10 +147,21 @@ int stdio_loop(xcov::Dispatcher& dispatcher) {
                 ? req["action"].get<std::string>() : std::string();
             // payload_format is a transport-level hint, not an action argument;
             // strip it before schema validation.
-            payload_format = req.contains("payload_format") &&
-                    req["payload_format"].is_string()
-                ? req["payload_format"].get<std::string>() : "xout";
-            req.erase("payload_format");
+            if (req.contains("payload_format")) {
+                if (!req["payload_format"].is_string()) {
+                    throw xcov::Error("SCHEMA_INVALID",
+                                      "payload_format must be xout, json, or envelope",
+                                      {{"path", "$.payload_format"}});
+                }
+                payload_format = req["payload_format"].get<std::string>();
+                if (payload_format != "xout" && payload_format != "json" &&
+                    payload_format != "envelope") {
+                    throw xcov::Error("SCHEMA_INVALID",
+                                      "payload_format must be xout, json, or envelope",
+                                      {{"path", "$.payload_format"}});
+                }
+                req.erase("payload_format");
+            }
             xcov::SchemaCatalog::instance().validate_stdio_request(req);
             if (action == "stdio.quit") {
                 nlohmann::json envelope = {
@@ -176,26 +187,28 @@ int stdio_loop(xcov::Dispatcher& dispatcher) {
             rsp = xcov::error_response(action, request_id,
                                        xcov::Error("INTERNAL_ERROR", exc.what()));
         }
-        // Only render the representation the caller asked for; rendering both
-        // doubles the response cost on large item lists.
-        std::string xout;
-        if (payload_format != "json") {
-            try {
-                xout = xcov::render_transport_xout(rsp);
-            } catch (const std::exception& exc) {
-                xout = std::string("@xcov.v1 error action=") + action +
-                       " request_id=" + request_id + "\n";
-            }
-        }
+        const bool ok = rsp.value("ok", false);
+        const bool wants_xout = (payload_format != "json");
+        const bool wants_json = (!ok || payload_format != "xout");
         nlohmann::json envelope = {
             {"request_id", request_id},
-            {"ok", rsp.value("ok", false)},
+            {"ok", ok},
             {"api_version", rsp.value("api_version", std::string("xcov.v1"))},
             {"action", rsp.value("action", action)},
-            {"payload_format", payload_format},
-            {"json", rsp},
-            {"xout", xout},
+            {"payload_format", payload_format == "envelope" ? "xout" : payload_format},
         };
+        if (wants_json) {
+            envelope["json"] = rsp;
+        }
+        if (wants_xout) {
+            std::string xout;
+            try {
+                xout = xcov::render_transport_xout(rsp);
+            } catch (const std::exception&) {
+                xout = "@xcov.error.v1\n";
+            }
+            envelope["xout"] = std::move(xout);
+        }
         std::cout << xcov::json_dumps(envelope) << "\n";
         std::cout.flush();
     }

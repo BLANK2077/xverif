@@ -30,22 +30,48 @@ def _parse_native_error_xout(text: str) -> Optional[Json]:
     """Extract structured error fields from a contract-shaped native error XOUT."""
     import re
     lines = text.splitlines()
+    if not lines:
+        return None
+    header = lines[0].strip()
+    is_direct_error = (
+        header.startswith("@xdebug.error.")
+        or header.startswith("@xcov.error.")
+        or (header.startswith("@xcov.v1 ") and " error " in header)
+    )
     fields: Dict[str, Any] = {}
-    in_error = False
+    in_error = is_direct_error
+    current_section: Optional[str] = None
     for line in lines[1:]:
         if not line.strip():
             continue
-        if line.strip() == "error:":
+        stripped = line.strip()
+        if stripped == "error:":
             in_error = True
+            current_section = "error"
+            continue
+        if stripped.endswith(":") and not line.startswith((" ", "\t")):
+            section = stripped[:-1].strip()
+            if section in {"correct_example", "next_actions", "candidates", "validation_issues", "advisories"}:
+                current_section = section
+                in_error = True
+                continue
+            current_section = section
             continue
         if not in_error:
             continue
-        stripped = line.strip()
+        if current_section == "next_actions":
+            fields.setdefault("next_actions", []).append(stripped)
+            continue
+        if current_section == "candidates":
+            fields.setdefault("candidates", []).append(stripped)
+            continue
+        if current_section in {"validation_issues", "advisories"}:
+            continue
         match = re.match(r"^([A-Za-z0-9_.-]+)\s*:\s?(.*)$", stripped)
         if not match:
             continue
         key, value = match.group(1), match.group(2).strip()
-        if key == "json":
+        if key in {"json", "correct_example"}:
             try:
                 fields["correct_example"] = strict_json_loads(value)
             except (json.JSONDecodeError, ValueError):

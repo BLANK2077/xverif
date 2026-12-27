@@ -110,4 +110,16 @@ class XverifCoverageAdapter:
         self._sessions.close_all()
 
     def query(self, **kwargs: Any) -> Any:
-        return self._sessions.query(**kwargs)
+        if kwargs.get("output_format", "xout") != "xout":
+            return self._sessions.query(**kwargs)
+        response = self._sessions.query(**kwargs, retain_transport_envelope=True)
+        if not isinstance(response, dict):
+            return response
+        if response.get("ok") is not True:
+            if isinstance(response.get("json"), dict):
+                return response["json"]
+            return response
+        if "payload_format" in response:
+            from xverif_mcp.framing import frame_transport_xout
+            return frame_transport_xout(response, tool="xcov")
+        return response.get("xout", response)

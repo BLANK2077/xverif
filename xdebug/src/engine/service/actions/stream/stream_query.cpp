@@ -86,37 +86,33 @@ Json compact_packet_table_row(const Json& row) {
         }
         if (it.key() == "beat_fields_preview" && it.value().is_object()) {
             const Json& preview = it.value();
-            if (preview.contains("total_count"))
-                compact["beat_fields_preview.total_beats"] =
-                    compact_stream_xout_value(preview.at("total_count"));
-            else if (preview.contains("total_beats"))
-                compact["beat_fields_preview.total_beats"] =
-                    compact_stream_xout_value(preview.at("total_beats"));
-            if (preview.contains("returned_count"))
-                compact["beat_fields_preview.returned_count"] =
-                    compact_stream_xout_value(preview.at("returned_count"));
-            if (preview.contains("response_truncated"))
-                compact["beat_fields_preview.truncated"] =
-                    compact_stream_xout_value(preview.at("response_truncated"));
-            else if (preview.contains("truncated"))
-                compact["beat_fields_preview.truncated"] =
-                    compact_stream_xout_value(preview.at("truncated"));
-            if (preview.contains("beats") && preview["beats"].is_array() &&
-                !preview["beats"].empty()) {
-                std::string beats_text;
-                for (const auto& beat : preview["beats"]) {
+            auto append_beats = [](std::string& dst, const Json& arr) {
+                if (!arr.is_array()) return;
+                for (const auto& beat : arr) {
                     if (!beat.is_object()) continue;
-                    if (!beats_text.empty()) beats_text += "; ";
+                    if (!dst.empty()) dst += "; ";
                     if (beat.contains("beat_index")) {
-                        beats_text += "#" + xdebug::json_to_xout_value(beat["beat_index"]) + ":";
+                        dst += "#" + xdebug::json_to_xout_value(beat["beat_index"]) + ":";
                     }
                     if (beat.contains("fields") && is_stream_fields_object(beat["fields"])) {
-                        beats_text += stream_fields_text(beat["fields"]);
+                        dst += stream_fields_text(beat["fields"]);
                     }
                 }
-                if (!beats_text.empty()) {
-                    compact["beat_fields_preview.beats"] = beats_text;
-                }
+            };
+            std::string beats_text;
+            if (preview.contains("head")) append_beats(beats_text, preview["head"]);
+            if (preview.contains("tail") && preview["tail"].is_array() && !preview["tail"].empty()) {
+                if (!beats_text.empty()) beats_text += " ... ";
+                append_beats(beats_text, preview["tail"]);
+            }
+            if (beats_text.empty() && preview.contains("beats")) {
+                append_beats(beats_text, preview["beats"]);
+            }
+            if (!beats_text.empty()) {
+                compact["beats"] = beats_text;
+            }
+            if (preview.value("response_truncated", preview.value("truncated", false))) {
+                compact["beats_truncated"] = true;
             }
             continue;
         }

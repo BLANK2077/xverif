@@ -27,7 +27,7 @@ def test_xdebug_and_xcov_expose_symmetric_managed_lifecycle_with_different_nativ
     assert cov.native_gc_action is None
     assert cov.backend_survives_loop is False
     assert cov.fixed_admin_path is False
-    assert cov.json_request_style == "transport_envelope"
+    assert cov.json_request_style == "loop_marker"
     assert cov.managed_transport is None
     assert cov.accepts_trace_id is False
     assert cov.session_id_path == ("data", "session", "session_id")

@@ -1368,10 +1368,12 @@ class XdebugLoopSession:
         if limits is not None:
             req["limits"] = limits
         if self.backend == "xcov":
-            # xcov stdio-loop always returns both JSON and XOUT in its transport
-            # envelope. Public response selection is a wrapper concern; native
-            # xcov requests do not accept top-level output/response_format.
-            pass
+            if output_format == "envelope":
+                req["payload_format"] = "envelope"
+            elif output_format == "json":
+                req["payload_format"] = "json"
+            else:
+                req["payload_format"] = "xout"
         elif output_format in ("json", "envelope"):
             req["payload_format"] = "json"
         else:
@@ -1661,7 +1663,7 @@ class XdebugLoopSession:
         """Send one already validated native envelope without re-wrapping it."""
 
         req = dict(request)
-        if self.backend == "xdebug":
+        if self.backend in {"xdebug", "xcov"}:
             req["payload_format"] = (
                 "json" if output_format == "json" else "xout"
             )

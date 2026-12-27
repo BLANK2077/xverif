@@ -241,7 +241,7 @@ def test_cli_default_xout_is_token_efficient(tmp_path):
         "action": "actions",
     }, ["-"], {"XVERIF_XCOV_LOG_DIR": str(tmp_path / "logs")})
     assert proc.returncode == 0, proc.stderr + proc.stdout
-    assert proc.stdout.startswith("@xcov.v1 ok action=actions request_id=actions-xout\n")
+    assert proc.stdout.startswith("@xcov.actions.v1\n")
     assert "summary:\n" in proc.stdout
     assert "items:\n" in proc.stdout
     assert "pointer\tkind\tvalue" not in proc.stdout
@@ -263,7 +263,7 @@ def test_cli_default_error_xout_is_token_efficient(
         },
     )
     assert proc.returncode == 1
-    assert proc.stdout.startswith("@xcov.v1 error action=error request_id=req-unknown\n")
+    assert proc.stdout.startswith("@xcov.error.v1\n")
     assert "error:\n" in proc.stdout
     assert "code: INVALID_JSON" in proc.stdout
 
@@ -344,7 +344,7 @@ def test_header_unsafe_action_returns_canonical_error_xout_without_traceback(
 
     assert proc.returncode == 1
     assert proc.stderr == ""
-    assert proc.stdout.startswith("@xcov.v1 error action=error request_id=unsafe-action\n")
+    assert proc.stdout.startswith("@xcov.error.v1\n")
     assert "code: SCHEMA_INVALID" in proc.stdout
     assert "detail.path: $.action" in proc.stdout
 

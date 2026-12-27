@@ -84,57 +84,85 @@ void emit_axi_transaction_domains(
         {"channel", "valid_begin_time", "handshake_time", "addr", "id",
          "len", "size", "burst"});
 
-    const Json data = transaction.value("data", Json::object());
+    static const Json kEmptyObj = Json::object();
+    const Json& data = (transaction.contains("data") && transaction["data"].is_object())
+        ? transaction["data"] : kEmptyObj;
     emit_axi_scalar_section(
         out, prefix + "_data", data,
         {"channel", "valid_begin_time", "first_handshake_time",
          "last_handshake_time", "beat_count", "expected_beat_count"});
-    Json beats = data.value("beats", Json::array());
-    if ((!beats.is_array() || beats.empty()) &&
-        data.contains("first_beat") && data["first_beat"].is_object()) {
-        beats = Json::array({data["first_beat"]});
-    }
-    if (beats.is_array() && !beats.empty()) {
-        bool has_user = false;
-        for (const auto& beat : beats) {
-            if (beat.is_object() && beat.contains("user")) {
-                has_user = true;
-                break;
-            }
+    const Json* beats_ptr = nullptr;
+    Json single_beat_holder;
+    const auto beats_it = data.find("beats");
+    if (beats_it != data.end() && beats_it->is_array() && !beats_it->empty()) {
+        beats_ptr = &(*beats_it);
+    } else {
+        const auto fb_it = data.find("first_beat");
+        if (fb_it != data.end() && fb_it->is_object()) {
+            single_beat_holder = Json::array({*fb_it});
+            beats_ptr = &single_beat_holder;
         }
+    }
+    if (beats_ptr != nullptr && !beats_ptr->empty()) {
+        const Json& beats = *beats_ptr;
+        bool has_wstrb = false, has_resp = false, has_user = false;
+        for (const auto& beat : beats) {
+            if (!beat.is_object()) continue;
+            if (beat.contains("wstrb")) has_wstrb = true;
+            if (beat.contains("resp")) has_resp = true;
+            if (beat.contains("user")) has_user = true;
+        }
+        std::vector<std::string> cols = {"index", "handshake_time", "data"};
+        if (has_wstrb) cols.push_back("wstrb");
+        if (has_resp) cols.push_back("resp");
+        cols.push_back("last");
+        if (has_user) cols.push_back("user");
         std::vector<std::vector<std::string>> rows;
+        rows.reserve(beats.size());
         for (const auto& beat : beats) {
             std::vector<std::string> row = {
                 xout_scalar(beat, "index"), xout_scalar(beat, "handshake_time"),
-                xout_scalar(beat, "data"), xout_scalar(beat, "wstrb"),
-                xout_scalar(beat, "resp"), xout_scalar(beat, "last")};
+                xout_scalar(beat, "data")};
+            if (has_wstrb) row.push_back(xout_scalar(beat, "wstrb"));
+            if (has_resp) row.push_back(xout_scalar(beat, "resp"));
+            row.push_back(xout_scalar(beat, "last"));
             if (has_user) row.push_back(xout_scalar(beat, "user"));
             rows.push_back(std::move(row));
         }
         out.emit_section(prefix + "_beats");
-        std::vector<std::string> cols = {
-            "index", "handshake_time", "data", "wstrb", "resp", "last"};
-        if (has_user) cols.push_back("user");
         out.emit_table(cols, rows);
     }
 
     emit_axi_scalar_section(
-        out, prefix + "_response", transaction.value("response", Json::object()),
+        out, prefix + "_response",
+        (transaction.contains("response") && transaction["response"].is_object())
+            ? transaction["response"] : kEmptyObj,
         {"channel", "handshake_time", "resp"});
 }
 
 std::string render_axi_query_xout(const Json& response) {
-    Json metadata = response;
-    if (metadata.contains("data") && metadata["data"].is_object()) {
-        metadata["data"].erase("transaction");
-        metadata["data"].erase("transactions");
+    static const Json kEmptyObj = Json::object();
+    const Json& data = (response.contains("data") && response["data"].is_object())
+        ? response["data"] : kEmptyObj;
+    // Build lightweight metadata without deep-copying large transaction arrays.
+    Json metadata = Json::object();
+    if (response.contains("summary")) metadata["summary"] = response["summary"];
+    if (response.contains("warnings")) metadata["warnings"] = response["warnings"];
+    if (response.contains("suggested_next_actions")) {
+        metadata["suggested_next_actions"] = response["suggested_next_actions"];
     }
+    Json meta_data = Json::object();
+    for (auto it = data.begin(); it != data.end(); ++it) {
+        if (it.key() == "transaction" || it.key() == "transactions") continue;
+        meta_data[it.key()] = it.value();
+    }
+    metadata["data"] = std::move(meta_data);
     std::string text = render_tabular_xout("axi.query", metadata);
-    const Json data = response.value("data", Json::object());
 
     xdebug::TextResponseBuilder out("xdebug");
-    const Json transaction = data.value("transaction", Json());
-    if (transaction.is_object() && !transaction.empty()) {
+    const auto txn_it = data.find("transaction");
+    if (txn_it != data.end() && txn_it->is_object() && !txn_it->empty()) {
+        const Json& transaction = *txn_it;
         emit_axi_scalar_section(
             out, "transaction", transaction,
             {"direction", "phase_order", "latency",
@@ -142,31 +170,51 @@ std::string render_axi_query_xout(const Json& response) {
         emit_axi_transaction_domains(out, transaction, "transaction");
     }
 
-    const Json transactions = data.value("transactions", Json::array());
-    if (transactions.is_array() && !transactions.empty()) {
-        bool has_sec = false, has_priv = false, has_excl = false, has_4kb = false;
+    const auto txns_it = data.find("transactions");
+    if (txns_it != data.end() && txns_it->is_array() && !txns_it->empty()) {
+        const Json& transactions = *txns_it;
+        bool has_phase = false, has_match = false, has_sec = false,
+             has_priv = false, has_excl = false, has_4kb = false;
         for (const auto& item : transactions) {
             if (!item.is_object()) continue;
+            if (item.contains("phase_order")) has_phase = true;
+            if (item.contains("match_time")) has_match = true;
             if (item.contains("security")) has_sec = true;
             if (item.contains("privileged")) has_priv = true;
             if (item.contains("exclusive")) has_excl = true;
             if (item.contains("crosses_4kb")) has_4kb = true;
         }
         std::vector<std::string> cols = {
-            "index", "direction", "phase_order", "latency",
-            "response_dependency_violation", "match_time"};
+            "index", "direction", "id", "addr", "handshake_time", "beats", "resp", "latency"};
+        if (has_phase) cols.push_back("phase_order");
+        if (has_match) cols.push_back("match_time");
+        cols.push_back("response_dependency_violation");
         if (has_sec) cols.push_back("security");
         if (has_priv) cols.push_back("privileged");
         if (has_excl) cols.push_back("exclusive");
         if (has_4kb) cols.push_back("crosses_4kb");
         std::vector<std::vector<std::string>> rows;
+        rows.reserve(transactions.size());
         for (size_t i = 0; i < transactions.size(); ++i) {
             const Json& item = transactions[i];
+            const Json& addr_obj = (item.contains("address") && item["address"].is_object())
+                ? item["address"] : kEmptyObj;
+            const Json& data_obj = (item.contains("data") && item["data"].is_object())
+                ? item["data"] : kEmptyObj;
+            const Json& resp_obj = (item.contains("response") && item["response"].is_object())
+                ? item["response"] : kEmptyObj;
             std::vector<std::string> row = {
-                std::to_string(i + 1), xout_scalar(item, "direction"),
-                xout_scalar(item, "phase_order"), xout_scalar(item, "latency"),
-                xout_scalar(item, "response_dependency_violation"),
-                xout_scalar(item, "match_time")};
+                std::to_string(i + 1),
+                xout_scalar(item, "direction"),
+                xout_scalar(addr_obj, "id"),
+                xout_scalar(addr_obj, "addr"),
+                xout_scalar(addr_obj, "handshake_time"),
+                xout_scalar(data_obj, "beat_count"),
+                xout_scalar(resp_obj, "resp"),
+                xout_scalar(item, "latency")};
+            if (has_phase) row.push_back(xout_scalar(item, "phase_order"));
+            if (has_match) row.push_back(xout_scalar(item, "match_time"));
+            row.push_back(xout_scalar(item, "response_dependency_violation"));
             if (has_sec) row.push_back(xout_scalar(item, "security"));
             if (has_priv) row.push_back(xout_scalar(item, "privileged"));
             if (has_excl) row.push_back(xout_scalar(item, "exclusive"));

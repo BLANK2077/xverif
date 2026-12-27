@@ -250,16 +250,38 @@ std::string EngineActionHandler::render_xout(const Json& response) const {
     xdebug::TextResponseBuilder out("xdebug");
     out.emit_header(action_name());
 
-    // ── summary ──
-    Json first_response = response;
-    first_response["summary"] = project_xout_summary(
-        response.value("summary", Json::object()));
-    xdebug::emit_xout_first_section(
-        out, first_response, include_xout_summary());
+    static const Json kEmptyObj = Json::object();
+    const Json& raw_summary =
+        (response.contains("summary") && response["summary"].is_object())
+            ? response["summary"] : kEmptyObj;
+    const Json& data =
+        (response.contains("data") && response["data"].is_object())
+            ? response["data"] : kEmptyObj;
+
+    // ── summary ── avoid deep-copying `response["data"]` just to project summary.
+    if (include_xout_summary()) {
+        xdebug::emit_xout_summary(out, project_xout_summary(raw_summary));
+        const auto findings_it = data.find("findings");
+        if (findings_it != data.end() && findings_it->is_array() && !findings_it->empty()) {
+            const Json& findings = *findings_it;
+            out.emit_kv("finding_count", Json(findings.size()));
+            std::string highest;
+            for (const char* severity : {"error", "warning", "info"}) {
+                for (const auto& finding : findings) {
+                    if (finding.is_object() &&
+                        finding.value("severity", std::string()) == severity) {
+                        highest = severity;
+                        break;
+                    }
+                }
+                if (!highest.empty()) break;
+            }
+            if (!highest.empty()) out.emit_kv("highest_severity", highest);
+        }
+    }
 
     // ── data ── two-pass so top-level scalars stay under data: instead of bleeding
     // into a preceding nested section such as sampling.effective:.
-    const Json& data = response.value("data", Json::object());
     if (data.is_object() && !data.empty()) {
         bool emitted_top_scalar = false;
         for (auto it = data.begin(); it != data.end(); ++it) {

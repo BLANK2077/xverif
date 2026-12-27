@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <sstream>
 
 namespace xcov {
@@ -130,12 +131,28 @@ const std::vector<std::pair<std::string, std::string>> kScopeMetrics = {
     {"functional", "functional_pct"},
 };
 
+void append_kv_section(std::vector<std::string>& lines,
+                       const std::string& title,
+                       const nlohmann::json& obj,
+                       const std::set<std::string>& skip = {}) {
+    if (!obj.is_object() || obj.empty()) return;
+    std::vector<std::string> body;
+    for (auto it = obj.begin(); it != obj.end(); ++it) {
+        if (skip.count(it.key()) || it.value().is_null()) continue;
+        if (it.value().is_object() && it.value().empty()) continue;
+        body.push_back("  " + it.key() + ": " + scalar(it.value()));
+    }
+    if (body.empty()) return;
+    lines.push_back("");
+    lines.push_back(title + ":");
+    for (auto& line : body) lines.push_back(std::move(line));
+}
+
 std::string render_human_xout(const nlohmann::json& rsp,
                               const std::string& action,
-                              bool include_envelope) {
+                              bool /*include_envelope*/) {
     std::vector<std::string> lines;
     const bool ok = rsp.value("ok", false);
-    const std::string status = ok ? "ok" : "error";
     auto safe_token = [](const std::string& value, const std::string& fallback) {
         if (value.empty()) return fallback;
         for (char ch : value) {
@@ -144,18 +161,15 @@ std::string render_human_xout(const nlohmann::json& rsp,
         }
         return value;
     };
-    const std::string rid = safe_token(
-        rsp.value("request_id", std::string("req-unknown")), "req-unknown");
-    const std::string header_action = safe_token(action, "error");
-    if (include_envelope) {
-        lines.push_back("@xcov.v1 " + status + " action=" + header_action +
-                        " request_id=" + rid);
-    } else {
-        lines.push_back("@xcov." + header_action + ".v1");
-    }
+    const std::string header_action = ok ? safe_token(action, "unknown") : std::string("error");
+    lines.push_back("@xcov." + header_action + ".v1");
     lines.push_back("");
     if (!ok) {
         lines.push_back("error:");
+        const std::string raw_action = safe_token(action, "");
+        if (!raw_action.empty() && raw_action != "error") {
+            lines.push_back("  action: " + raw_action);
+        }
         if (rsp.contains("error") && rsp.at("error").is_object()) {
             for (auto it = rsp.at("error").begin(); it != rsp.at("error").end(); ++it) {
                 lines.push_back("  " + it.key() + ": " + scalar(it.value()));
@@ -170,6 +184,26 @@ std::string render_human_xout(const nlohmann::json& rsp,
         }
         const nlohmann::json& data =
             rsp.contains("data") ? rsp.at("data") : nlohmann::json::object();
+        if (data.is_object() && data.contains("session") && data.at("session").is_object()) {
+            append_kv_section(lines, "session", data.at("session"), {"observability"});
+        }
+        if (data.is_object() && data.contains("resource_snapshot") &&
+            data.at("resource_snapshot").is_object()) {
+            append_kv_section(lines, "resource_snapshot", data.at("resource_snapshot"), {"vdb"});
+        }
+        if (data.is_object() && data.contains("cached_indexes") &&
+            data.at("cached_indexes").is_object()) {
+            append_kv_section(lines, "cached_indexes", data.at("cached_indexes"));
+        }
+        if (data.is_object() && data.contains("structured") &&
+            data.at("structured").is_object()) {
+            append_kv_section(lines, "structured", data.at("structured"));
+        }
+        if (data.is_object() && data.contains("schema") && data.at("schema").is_object()) {
+            lines.push_back("");
+            lines.push_back("schema:");
+            lines.push_back("  json: " + data.at("schema").dump());
+        }
         if (data.is_object() && data.contains("filters") && data.at("filters").is_object()) {
             lines.push_back("");
             lines.push_back("filters:");
@@ -201,7 +235,8 @@ std::string render_human_xout(const nlohmann::json& rsp,
                 }
             }
         }
-        if (data.is_object() && data.contains("items") && data.at("items").is_array()) {
+        if (data.is_object() && data.contains("items") && data.at("items").is_array() &&
+            !data.at("items").empty()) {
             const nlohmann::json& items = data.at("items");
             lines.push_back("");
             lines.push_back("items:");
@@ -210,7 +245,30 @@ std::string render_human_xout(const nlohmann::json& rsp,
                 if (!item.is_object()) { all_objects = false; break; }
             }
             if (all_objects) {
-                if (action == "scope.summary") {
+                if (action == "export.code_coverage") {
+                    for (const auto& row : items) {
+                        lines.push_back("- scope: " + scalar(row.value("scope", nlohmann::json())));
+                        lines.push_back("  directory: " + scalar(row.value("directory", nlohmann::json())));
+                        if (row.contains("navigation") && row.at("navigation").is_object()) {
+                            const auto& nav = row.at("navigation");
+                            lines.push_back("  navigation: json=" +
+                                            scalar(nav.value("json", nlohmann::json())) +
+                                            " xout=" +
+                                            scalar(nav.value("xout", nlohmann::json())));
+                        }
+                        if (row.contains("metrics") && row.at("metrics").is_array()) {
+                            lines.push_back("  artifacts:");
+                            for (const auto& artifact : row.at("metrics")) {
+                                if (!artifact.is_object()) continue;
+                                lines.push_back("    " +
+                                                scalar(artifact.value("metric", nlohmann::json())) +
+                                                ": json=" + scalar(artifact.value("json", nlohmann::json())) +
+                                                " xout=" + scalar(artifact.value("xout", nlohmann::json())) +
+                                                " raw=" + scalar(artifact.value("raw", nlohmann::json())));
+                            }
+                        }
+                    }
+                } else if (action == "scope.summary") {
                     nlohmann::json projected = nlohmann::json::array();
                     for (const auto& row : items) {
                         nlohmann::json projected_row = nlohmann::json::object();

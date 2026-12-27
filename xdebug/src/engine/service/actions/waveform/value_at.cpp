@@ -849,6 +849,45 @@ public:
         }
         out.emit_section("values");
         out.emit_table(columns, rows);
+        std::vector<std::string> notes;
+        for (const auto& sample : samples) {
+            if (!sample.is_object()) continue;
+            const std::string t = sample.value("time", std::string());
+            if (sample.value("clamped", false)) {
+                notes.push_back("time " + t + " clamped to waveform boundary");
+            }
+            if (sample.contains("clock_context") && sample["clock_context"].is_object()) {
+                const Json& cc = sample["clock_context"];
+                if (cc.value("sample_point_ignored_for_negedge", false)) {
+                    notes.push_back("time " + t + ": sample_point ignored for negedge");
+                }
+            }
+        }
+        if (!notes.empty()) {
+            out.emit_section("notes");
+            for (const auto& note : notes) out.emit_row({note});
+        }
+        const Json* warnings_ptr = nullptr;
+        if (response.contains("warnings") && response["warnings"].is_array() &&
+            !response["warnings"].empty()) {
+            warnings_ptr = &response["warnings"];
+        } else if (data.is_object() && data.contains("warnings") &&
+                   data["warnings"].is_array() && !data["warnings"].empty()) {
+            warnings_ptr = &data["warnings"];
+        }
+        if (warnings_ptr != nullptr) {
+            out.emit_section("warnings");
+            std::vector<std::vector<std::string>> wrows;
+            for (const auto& w : *warnings_ptr) {
+                if (w.is_object()) {
+                    wrows.push_back({w.value("code", std::string("warning")),
+                                     w.value("message", w.dump())});
+                } else {
+                    wrows.push_back({"warning", xdebug::json_to_xout_value(w)});
+                }
+            }
+            out.emit_table({"code", "message"}, wrows);
+        }
         return out.str();
     }
 };

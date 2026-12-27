@@ -550,63 +550,88 @@ bool canonical_value_object(const LogicJson& value) {
             value.contains("width"));
 }
 
+struct RoleSegment {
+    const std::string* key;
+    size_t index;
+    bool is_index;
+    RoleSegment(const std::string* k, size_t idx, bool is_idx)
+        : key(k), index(idx), is_index(is_idx) {}
+};
+
+std::string format_role_path(const std::vector<RoleSegment>& path) {
+    std::string out;
+    for (const auto& seg : path) {
+        if (seg.is_index) {
+            out += "[" + std::to_string(seg.index) + "]";
+        } else if (seg.key != nullptr) {
+            if (!out.empty()) out.push_back('.');
+            out += *seg.key;
+        }
+    }
+    return out;
+}
+
 void collect_width_diagnostics(const LogicJson& value,
-                               const std::string& role,
+                               std::vector<RoleSegment>& role_path,
                                const std::string& inherited_signal,
                                const std::string& default_reason,
                                LogicJson& diagnostics,
                                std::set<std::string>& seen,
                                bool& found_value) {
-    std::string signal = inherited_signal;
-    if (value.is_object() && value.contains("signal") &&
-        value["signal"].is_string()) {
-        signal = value["signal"].get<std::string>();
+    const std::string* signal_ptr = &inherited_signal;
+    if (value.is_object()) {
+        const auto sig_it = value.find("signal");
+        if (sig_it != value.end() && sig_it->is_string()) {
+            signal_ptr = &sig_it->get_ref<const std::string&>();
+        }
     }
 
-    auto record_literal = [&](const std::string& literal,
-                              const std::string& literal_role) {
+    auto record_literal = [&](const std::string& literal) {
         bool sized = false;
         if (!sv_literal_width(literal, sized)) return;
         found_value = true;
         if (sized) return;
-        const std::string key = signal + "\x1f" + literal_role;
+        const std::string literal_role = format_role_path(role_path);
+        const std::string key = *signal_ptr + "\x1f" + literal_role;
         if (!seen.insert(key).second) return;
         diagnostics.push_back({
-            {"signal", signal.empty() ? LogicJson(nullptr) : LogicJson(signal)},
+            {"signal", signal_ptr->empty() ? LogicJson(nullptr) : LogicJson(*signal_ptr)},
             {"role", literal_role},
             {"reason", default_reason}
         });
     };
 
     if (canonical_value_object(value)) {
-        record_literal(value["value"].get<std::string>(), role);
+        record_literal(value["value"].get_ref<const std::string&>());
         return;
     }
     if (value.is_string()) {
-        record_literal(value.get<std::string>(), role);
+        record_literal(value.get_ref<const std::string&>());
         return;
     }
     if (value.is_array()) {
         for (size_t index = 0; index < value.size(); ++index) {
+            role_path.push_back({nullptr, index, true});
             collect_width_diagnostics(
                 value[index],
-                role + "[" + std::to_string(index) + "]",
-                signal,
+                role_path,
+                *signal_ptr,
                 default_reason,
                 diagnostics,
                 seen,
                 found_value);
+            role_path.pop_back();
         }
         return;
     }
     if (!value.is_object()) return;
     for (auto it = value.begin(); it != value.end(); ++it) {
         if (it.key() == "summary" || it.key() == "width_diagnostics") continue;
-        const std::string child_role =
-            role.empty() ? it.key() : role + "." + it.key();
+        role_path.push_back({&it.key(), 0, false});
         collect_width_diagnostics(
-            it.value(), child_role, signal, default_reason,
+            it.value(), role_path, *signal_ptr, default_reason,
             diagnostics, seen, found_value);
+        role_path.pop_back();
     }
 }
 
@@ -649,8 +674,10 @@ void apply_value_width_summary(LogicJson& response) {
         ? "derived_width_unavailable"
         : "npi_range_size_unavailable";
     bool found_value = false;
+    std::vector<RoleSegment> role_path;
+    role_path.reserve(16);
     collect_width_diagnostics(
-        response, std::string(), root_signal, default_reason,
+        response, role_path, root_signal, default_reason,
         diagnostics, seen, found_value);
     if (!found_value) return;
     if (!response.contains("summary") || !response["summary"].is_object())

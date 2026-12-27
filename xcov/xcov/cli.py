@@ -39,7 +39,7 @@ def _emit(rsp: Json, *, json_output: bool) -> None:
     if json_output:
         _protocol_write(json_dumps(rsp) + "\n")
     else:
-        _protocol_write(render_xout(rsp))
+        _protocol_write(render_xout(rsp, validate=False))
 
 
 def _peek_request_fields(text: str) -> tuple[str, str]:
@@ -122,9 +122,19 @@ def stdio_loop(dispatcher: Dispatcher) -> int:
         if not line:
             continue
         req: Json = {}
+        payload_format = "envelope"
         try:
             req = parse_request(line)
             enforce_request_budget(line)
+            if "payload_format" in req:
+                raw_fmt = req.pop("payload_format")
+                if raw_fmt not in ("xout", "json", "envelope"):
+                    raise XcovError(
+                        "SCHEMA_INVALID",
+                        "payload_format must be xout, json, or envelope",
+                        path="$.payload_format",
+                    )
+                payload_format = raw_fmt
             validate_stdio_request(req)
             rid = req["request_id"]
             sid = _log_session_id(req)
@@ -164,16 +174,22 @@ def stdio_loop(dispatcher: Dispatcher) -> int:
             rsp = error_response(action, rid, exc.code, exc.message, **exc.detail)
             validate_response(action, rsp)
             log_transport_event("adhoc", "parse_failed", False, {"error": rsp.get("error")})
-        xout = render_transport_xout(rsp)
-        envelope = {"request_id": req["request_id"],
-                    "ok": bool(rsp.get("ok")),
-                    "api_version": rsp.get("api_version", "xcov.v1"),
-                    "action": rsp.get("action", req.get("action", "")),
-                    "payload_format": "xout",
-                    "json": rsp,
-                    "xout": xout}
+        ok = bool(rsp.get("ok"))
+        wants_xout = payload_format != "json"
+        wants_json = (not ok) or payload_format != "xout"
+        envelope: Json = {
+            "request_id": req["request_id"],
+            "ok": ok,
+            "api_version": rsp.get("api_version", "xcov.v1"),
+            "action": rsp.get("action", req.get("action", "")),
+            "payload_format": "xout" if payload_format == "envelope" else payload_format,
+        }
+        if wants_json:
+            envelope["json"] = rsp
+        if wants_xout:
+            envelope["xout"] = render_transport_xout(rsp, validate=False)
         _protocol_write(json.dumps(envelope, ensure_ascii=False, separators=(",", ":")) + "\n")
-        log_transport_event(_log_session_id(req), "response", bool(rsp.get("ok")),
+        log_transport_event(_log_session_id(req), "response", ok,
                             {"response": response_summary_for_log(rsp)})
     return 0
 

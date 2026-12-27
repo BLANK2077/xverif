@@ -411,3 +411,46 @@ class TestXverifOutputFormats:
         assert result["xout"] == text
         assert result["error"]["code"] == "SCHEMA_INVALID"
         assert result["error"]["error_layer"] == "schema"
+
+    def test_run_xout_parses_real_xdebug_error_without_error_section(self, monkeypatch):
+        runner = StatelessCliRunner()
+        text = (
+            "@xdebug.error.v1\n\n"
+            "action      : schema\n"
+            "code        : INVALID_REQUEST\n"
+            "message     : unknown property\n"
+            "recoverable : true\n"
+            "error_layer : schema\n"
+            "invalid_arg : args.bad\n\n"
+            "correct_example:\n"
+            "  json : {\"api_version\":\"xdebug.v1\",\"action\":\"schema\",\"args\":{\"action\":\"value.at\"}}\n"
+        )
+        monkeypatch.setattr(
+            runner,
+            "_run_raw",
+            lambda *args, **kwargs: {"exit_code": 1, "stdout": text, "stderr": ""},
+        )
+        result = runner.run_xout(
+            "xdebug",
+            ["-"],
+            input_text='{"api_version":"xdebug.v1","action":"schema","args":{"bad":1}}',
+        )
+        assert result["ok"] is False
+        assert result["error"]["code"] == "INVALID_REQUEST"
+        assert result["error"]["error_layer"] == "schema"
+        assert result["error"]["invalid_arg"] == "args.bad"
+        assert result["error"]["correct_example"]["action"] == "schema"
+
+    def test_frame_transport_xout_validates_unified_xcov_header(self):
+        text = "@xcov.code_coverage.summary.v1\n\nsummary:\n  returned_count: 1\n"
+        assert frame_transport_xout(
+            {
+                "request_id": "cov-1",
+                "api_version": "xcov.v1",
+                "action": "code_coverage.summary",
+                "ok": True,
+                "payload_format": "xout",
+                "xout": text,
+            },
+            tool="xcov",
+        ) == text

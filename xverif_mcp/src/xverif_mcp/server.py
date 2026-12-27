@@ -394,6 +394,15 @@ def _wrap_with_output(fn):
     return wrapper
 
 
+def _compact_convert_result(original_convert):
+    """Serialize dict results as compact JSON on the MCP wire instead of indent=2."""
+    def _convert(result: Any) -> Any:
+        if isinstance(result, dict):
+            return [TextContent(type="text", text=strict_json_dumps(result, ensure_ascii=False))]
+        return original_convert(result)
+    return _convert
+
+
 def xverif_tool(
     group: str,
     *,
@@ -412,6 +421,12 @@ def xverif_tool(
         arg_model.model_config["strict"] = True
         arg_model.model_rebuild(force=True)
         tool.parameters = arg_model.model_json_schema(by_alias=True)
+        if tool.fn_metadata.output_schema is None:
+            object.__setattr__(
+                tool.fn_metadata,
+                "convert_result",
+                _compact_convert_result(tool.fn_metadata.convert_result),
+            )
         return registered
     return decorator
 
@@ -862,7 +877,7 @@ def xverif_debug_get_schema(
     Args:
         action: The xdebug action name (e.g. "value.at", "trace.driver").
         kind: "request" for input schema, "response" for output schema.
-        view: "mcp" (default) or "response".
+        view: "mcp" (default for request) or "response" (inferred automatically when kind="response").
         include_examples: Include invalid MCP call examples.
         response_detail: For response schemas, batch defaults to compact
             "summary" while non-batch defaults to "full". Use "child" with
@@ -876,8 +891,7 @@ def xverif_debug_get_schema(
         return _tool_error("INVALID_ARGUMENT", "view must be 'mcp' or 'response'")
     if view == "response" and kind != "response":
         return _tool_error("INVALID_ARGUMENT", "view='response' requires kind='response'")
-    if kind == "response" and view != "response":
-        return _tool_error("INVALID_ARGUMENT", "response kind requires view='response'")
+    effective_view = "response" if kind == "response" else view
     if kind != "response" and (response_detail is not None or child_action is not None):
         return _tool_error(
             "INVALID_ARGUMENT",
@@ -897,7 +911,7 @@ def xverif_debug_get_schema(
                 "batch response_detail='child' requires child_action; other details forbid it",
             )
     return debug.schema(
-        action, kind, view=view, include_examples=include_examples,
+        action, kind, view=effective_view, include_examples=include_examples,
         response_detail=response_detail, child_action=child_action,
     )
 

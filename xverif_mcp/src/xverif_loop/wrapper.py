@@ -650,7 +650,7 @@ class LoopWrapperService:
             )
             handle.wait_ready(ready_protocol, self.runtime.startup_timeout_sec)
             native = dict(request)
-            if tool == "xdebug":
+            if tool in {"xdebug", "xcov"}:
                 native["payload_format"] = output_format
             transport = handle.request(
                 native,

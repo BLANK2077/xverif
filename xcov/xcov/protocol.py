@@ -148,15 +148,15 @@ def completeness_summary(
     }
 
 
-def render_xout(rsp: Json) -> str:
-    """Render the original human-oriented xcov summary and tables."""
-    action = _validated_response_action(rsp)
+def render_xout(rsp: Json, *, validate: bool = True) -> str:
+    """Render the human-oriented xcov summary and tables."""
+    action = _validated_response_action(rsp, validate=validate)
     return _render_human_xout(rsp, action=action, include_envelope=True)
 
 
-def render_transport_xout(rsp: Json) -> str:
+def render_transport_xout(rsp: Json, *, validate: bool = True) -> str:
     """Render only the semantic body; stdio envelope owns response framing."""
-    action = _validated_response_action(rsp)
+    action = _validated_response_action(rsp, validate=validate)
     return _render_human_xout(rsp, action=action, include_envelope=False)
 
 
@@ -209,9 +209,30 @@ _SCOPE_COLUMNS = ["name", "full_name", "covered", "coverable", "missing", "cover
 _SCOPE_METRICS = [("line", "line_pct"), ("toggle", "toggle_pct"), ("branch", "branch_pct"), ("condition", "condition_pct"), ("fsm", "fsm_pct"), ("assert", "assert_pct"), ("functional", "functional_pct")]
 
 
+def _append_kv_section(
+    lines: List[str],
+    title: str,
+    obj: Any,
+    *,
+    skip: frozenset[str] = frozenset(),
+) -> None:
+    if not isinstance(obj, dict) or not obj:
+        return
+    body = []
+    for key, value in obj.items():
+        if key in skip or value is None:
+            continue
+        if isinstance(value, dict) and not value:
+            continue
+        body.append(f"  {key}: {_scalar(value)}")
+    if not body:
+        return
+    lines.extend(["", f"{title}:", *body])
+
+
 def _render_human_xout(rsp: Json, *, action: str, include_envelope: bool) -> str:
-    status = "ok" if rsp["ok"] else "error"
-    rid = rsp.get("request_id", "req-unknown")
+    del include_envelope
+    ok = bool(rsp["ok"])
     def safe_token(value: Any, fallback: str) -> str:
         return (
             value
@@ -220,17 +241,26 @@ def _render_human_xout(rsp: Json, *, action: str, include_envelope: bool) -> str
             )
             else fallback
         )
-    action = safe_token(action, "error")
-    rid = safe_token(rid, "req-unknown")
-    header = f"@xcov.v1 {status} action={action} request_id={rid}" if include_envelope else f"@xcov.{action}.v1"
+    safe_action = safe_token(action, "unknown" if ok else "error")
+    header = f"@xcov.{safe_action}.v1" if ok else "@xcov.error.v1"
     lines = [header, ""]
-    if not rsp["ok"]:
+    if not ok:
         lines.append("error:")
+        if safe_action and safe_action != "error":
+            lines.append(f"  action: {safe_action}")
         lines.extend(f"  {key}: {_scalar(value)}" for key, value in rsp.get("error", {}).items())
     else:
         lines.append("summary:")
         lines.extend(f"  {key}: {_scalar(value)}" for key, value in rsp.get("summary", {}).items())
         data = rsp.get("data", {})
+        if isinstance(data, dict):
+            _append_kv_section(lines, "session", data.get("session"), skip=frozenset({"observability"}))
+            _append_kv_section(lines, "resource_snapshot", data.get("resource_snapshot"), skip=frozenset({"vdb"}))
+            _append_kv_section(lines, "cached_indexes", data.get("cached_indexes"))
+            _append_kv_section(lines, "structured", data.get("structured"))
+            schema_obj = data.get("schema")
+            if isinstance(schema_obj, dict):
+                lines.extend(["", "schema:", "  json: " + json.dumps(schema_obj, ensure_ascii=False, separators=(",", ":"))])
         filters = data.get("filters") if isinstance(data, dict) else None
         if isinstance(filters, dict):
             lines.extend(["", "filters:"])
@@ -247,10 +277,10 @@ def _render_human_xout(rsp: Json, *, action: str, include_envelope: bool) -> str
                 else:
                     lines.append(f"    {_scalar(value)}")
         items = data.get("items") if isinstance(data, dict) else None
-        if isinstance(items, list):
+        if isinstance(items, list) and items:
             rows = [item for item in items if isinstance(item, dict)]
             lines.extend(["", "items:"])
-            if action == "export.code_coverage" and len(rows) == len(items):
+            if safe_action == "export.code_coverage" and len(rows) == len(items):
                 for row in rows:
                     lines.append(f"- scope: {_scalar(row.get('scope'))}")
                     lines.append(f"  directory: {_scalar(row.get('directory'))}")
@@ -266,8 +296,8 @@ def _render_human_xout(rsp: Json, *, action: str, include_envelope: bool) -> str
                             f"xout={artifact.get('xout')} raw={artifact.get('raw')}"
                         )
                 items = None
-            if items is not None and action == "scope.summary" and len(rows) == len(items):
-                projected = [{key: row.get(key) for key in _SCOPE_COLUMNS} for row in rows]
+            if items is not None and safe_action == "scope.summary" and len(rows) == len(items):
+                projected = [{key: row[key] for key in _SCOPE_COLUMNS if key in row} for row in rows]
                 lines.extend(_render_table(projected))
                 coverage = []
                 for row in rows:
@@ -295,7 +325,7 @@ def _render_human_xout(rsp: Json, *, action: str, include_envelope: bool) -> str
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _validated_response_action(rsp: Json) -> str:
+def _validated_response_action(rsp: Json, *, validate: bool = True) -> str:
     if not isinstance(rsp, dict):
         raise XcovError("RESPONSE_SCHEMA_INVALID", "response must be an object", path="$")
     action = rsp.get("action")
@@ -305,9 +335,9 @@ def _validated_response_action(rsp: Json) -> str:
             "response action must be a non-empty string",
             path="$.action",
         )
-    from .schemas import validate_response
-
-    validate_response(action, rsp)
+    if validate:
+        from .schemas import validate_response
+        validate_response(action, rsp)
     return action
 
 

@@ -374,6 +374,7 @@ struct SourceRenderItem {
     std::string chain_id;
     std::string time;
     std::string active_time;
+    std::string value;
     bool has_x_onset_time = false;
     std::string relation;
     std::string signal_path;
@@ -403,6 +404,9 @@ std::vector<SourceRenderItem> collect_source_items(const Json& items, bool chain
         render_item.time = render_item.has_x_onset_time
             ? scalar_text(item, "x_onset_time") : scalar_text(item, "time");
         render_item.active_time = scalar_text(item, "active_time");
+        if (item.contains("value") && !item["value"].is_null()) {
+            render_item.value = xdebug::json_to_xout_value(item["value"]);
+        }
         render_item.relation = scalar_text(item, "relation");
         if (render_item.file.empty() || render_item.line <= 0 || render_item.signal_path.empty()) continue;
         out.push_back(render_item);
@@ -457,10 +461,13 @@ std::string active_signals_table(const SourceRenderGroup& group) {
     std::vector<std::vector<std::string>> rows;
     std::set<std::string> seen;
     bool x_time_semantics = false;
+    bool has_value = false;
+    bool has_distinct_active_time = false;
     for (const auto& item : group.items) {
-        if (item.has_x_onset_time) {
-            x_time_semantics = true;
-            break;
+        if (item.has_x_onset_time) x_time_semantics = true;
+        if (!item.value.empty()) has_value = true;
+        if (!item.active_time.empty() && item.active_time != item.time) {
+            has_distinct_active_time = true;
         }
     }
     for (const auto& item : group.items) {
@@ -469,16 +476,20 @@ std::string active_signals_table(const SourceRenderGroup& group) {
         key << item.line << "|" << item.signal_path;
         if (!seen.insert(key.str()).second) continue;
         if (item.has_hop) {
-            if (x_time_semantics) {
-                rows.push_back({item.chain_id.empty() ? "c0" : item.chain_id,
-                                std::to_string(item.hop), item.time,
-                                item.active_time, item.relation,
-                                std::to_string(item.line), item.signal_path});
-            } else {
-                rows.push_back({item.chain_id.empty() ? "c0" : item.chain_id,
-                                std::to_string(item.hop), item.time, item.relation,
-                                std::to_string(item.line), item.signal_path});
+            std::vector<std::string> row;
+            row.push_back(item.chain_id.empty() ? "c0" : item.chain_id);
+            row.push_back(std::to_string(item.hop));
+            row.push_back(item.time);
+            if (x_time_semantics || has_distinct_active_time) {
+                row.push_back(item.active_time);
             }
+            if (has_value) {
+                row.push_back(item.value);
+            }
+            row.push_back(item.relation);
+            row.push_back(std::to_string(item.line));
+            row.push_back(item.signal_path);
+            rows.push_back(std::move(row));
         } else {
             rows.push_back({std::to_string(item.line), item.signal_path});
         }
@@ -486,11 +497,14 @@ std::string active_signals_table(const SourceRenderGroup& group) {
     if (rows.empty()) return std::string();
     if (group.items.empty() || !group.items.front().has_hop) {
         out.emit_table({"line", "signal_path"}, rows);
-    } else if (x_time_semantics) {
-        out.emit_table({"chain", "hop", "x_onset_time", "active_time",
-                        "relation", "line", "signal_path"}, rows);
     } else {
-        out.emit_table({"chain", "hop", "time", "relation", "line", "signal_path"}, rows);
+        std::vector<std::string> cols = {"chain", "hop", x_time_semantics ? "x_onset_time" : "time"};
+        if (x_time_semantics || has_distinct_active_time) cols.push_back("active_time");
+        if (has_value) cols.push_back("value");
+        cols.push_back("relation");
+        cols.push_back("line");
+        cols.push_back("signal_path");
+        out.emit_table(cols, rows);
     }
     return out.str();
 }
@@ -984,16 +998,21 @@ std::string render_source_path_xout(const std::string& action, const Json& respo
     if (query.is_object() && !query.empty()) {
         xdebug::TextResponseBuilder query_out("xdebug");
         query_out.emit_section("query");
-        if (query.contains("query_time")) {
+        if (query.contains("query_time") && !summary.contains("query_time")) {
             query_out.emit_kv("query_time", query["query_time"]);
         }
         Json value = query.value("value", Json());
         if (value.is_object() && value.contains("value")) {
-            query_out.emit_kv("value", value["value"]);
+            query_out.emit_kv("value", xdebug::json_to_xout_value(value));
+        } else if (value.is_string()) {
+            query_out.emit_kv("value", value);
         }
         if (query.contains("x_mask")) query_out.emit_kv("x_mask", query["x_mask"]);
-        while (!text.empty() && text.back() == '\n') text.pop_back();
-        text += "\n\n" + query_out.str();
+        const std::string query_str = query_out.str();
+        if (query_str != "\n") {
+            while (!text.empty() && text.back() == '\n') text.pop_back();
+            text += "\n\n" + query_str;
+        }
     }
     const Json paths = data.value("paths", Json::array());
     const Json diagnostics = data.value("diagnostics", Json::array());
@@ -1070,6 +1089,48 @@ std::string render_source_path_xout(const std::string& action, const Json& respo
         }
         while (!text.empty() && text.back() == '\n') text.pop_back();
         text += "\n\n" + limitations_out.str();
+    }
+    const Json* warnings_ptr = nullptr;
+    if (response.contains("warnings") && response["warnings"].is_array() &&
+        !response["warnings"].empty()) {
+        warnings_ptr = &response["warnings"];
+    } else if (data.is_object() && data.contains("warnings") &&
+               data["warnings"].is_array() && !data["warnings"].empty()) {
+        warnings_ptr = &data["warnings"];
+    }
+    if (warnings_ptr != nullptr) {
+        xdebug::TextResponseBuilder warn_out("xdebug");
+        warn_out.emit_section("warnings");
+        std::vector<std::vector<std::string>> wrows;
+        for (const auto& w : *warnings_ptr) {
+            if (w.is_object()) {
+                wrows.push_back({scalar_text(w, "code"), scalar_text(w, "message")});
+            } else {
+                wrows.push_back({"warning", xdebug::json_to_xout_value(w)});
+            }
+        }
+        warn_out.emit_table({"code", "message"}, wrows);
+        while (!text.empty() && text.back() == '\n') text.pop_back();
+        text += "\n\n" + warn_out.str();
+    }
+    if (data.is_object() && data.contains("common_blocks") &&
+        data["common_blocks"].is_array() && !data["common_blocks"].empty()) {
+        xdebug::TextResponseBuilder cb_out("xdebug");
+        cb_out.emit_section("common_blocks");
+        for (const auto& item : data["common_blocks"]) {
+            if (!item.is_object()) continue;
+            std::string file = scalar_text(item, "file");
+            std::string card = scalar_text(item, "card");
+            std::string message = scalar_text(item, "message");
+            if (!file.empty()) cb_out.emit_kv("file", file);
+            if (!card.empty()) cb_out.emit_kv("card", card);
+            if (!message.empty()) cb_out.emit_row({message});
+        }
+        const std::string cb_text = cb_out.str();
+        if (cb_text != "\n") {
+            while (!text.empty() && text.back() == '\n') text.pop_back();
+            text += "\n\n" + cb_text;
+        }
     }
     while (!text.empty() && text.back() == '\n') text.pop_back();
     text.push_back('\n');

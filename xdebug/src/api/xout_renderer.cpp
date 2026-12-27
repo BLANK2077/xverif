@@ -65,6 +65,27 @@ void emit_suggestions(TextResponseBuilder& out, const Json& response) {
     }
 }
 
+void emit_advisories(TextResponseBuilder& out, const Json& response) {
+    if (!response.contains("advisories") || !response["advisories"].is_array() ||
+        response["advisories"].empty()) {
+        return;
+    }
+    out.emit_section("advisories");
+    for (const auto& item : response["advisories"]) {
+        if (item.is_string()) {
+            out.emit_row({item.get<std::string>()});
+        } else if (item.is_object()) {
+            std::string code = scalar_text(item, "code");
+            std::string message = scalar_text(item, "message");
+            if (code.empty() && message.empty()) {
+                out.emit_row({item.dump()});
+            } else {
+                out.emit_row({code, message});
+            }
+        }
+    }
+}
+
 void emit_common_blocks(TextResponseBuilder& out, const Json& response) {
     const Json data = response.value("data", Json::object());
     if (!data.is_object() || !data.contains("common_blocks") ||
@@ -120,10 +141,13 @@ void render_data_value(TextResponseBuilder& out, const std::string& key,
 
 void render_generic(TextResponseBuilder& out, const Json& response) {
     emit_summary(out, response);
-    const Json data = response.value("data", Json::object());
+    static const Json kEmptyObj = Json::object();
+    const Json& data = (response.contains("data") && response["data"].is_object())
+        ? response["data"] : kEmptyObj;
+    const bool is_batch_results =
+        data.is_object() && data.contains("results") && data["results"].is_array();
     bool has_result_error = false;
-    if (data.is_object() && data.contains("results") &&
-        data["results"].is_array()) {
+    if (is_batch_results) {
         for (const auto& item : data["results"]) {
             if (item.is_object() && item.contains("ok") &&
                 item["ok"].is_boolean() && !item["ok"].get<bool>()) {
@@ -132,40 +156,56 @@ void render_generic(TextResponseBuilder& out, const Json& response) {
             }
         }
     }
-    if (has_result_error) {
+    if (is_batch_results) {
         const Json& results = data["results"];
         out.emit_section("results");
         std::vector<std::vector<std::string>> rows;
         for (std::size_t index = 0; index < results.size(); ++index) {
             const Json& item = results[index];
-            const Json error = item.is_object()
-                ? item.value("error", Json()) : Json();
-            rows.push_back({
-                std::to_string(index),
-                item.is_object() && item.value("ok", false) ? "true" : "false",
-                scalar_text(item, "action"),
-                error.is_object() ? scalar_text(error, "code") : std::string(),
-                error.is_object() ? scalar_text(error, "invalid_arg") : std::string(),
-                error.is_object() ? scalar_text(error, "expected") : std::string(),
-            });
+            if (has_result_error) {
+                const Json error = item.is_object()
+                    ? item.value("error", Json()) : Json();
+                rows.push_back({
+                    std::to_string(index),
+                    item.is_object() && item.value("ok", false) ? "true" : "false",
+                    scalar_text(item, "action"),
+                    error.is_object() ? scalar_text(error, "code") : std::string(),
+                    error.is_object() ? scalar_text(error, "invalid_arg") : std::string(),
+                    error.is_object() ? scalar_text(error, "expected") : std::string(),
+                });
+            } else {
+                rows.push_back({
+                    std::to_string(index),
+                    item.is_object() && item.value("ok", false) ? "true" : "false",
+                    scalar_text(item, "action"),
+                });
+            }
         }
-        out.emit_table({"index", "ok", "action", "error_code", "invalid_arg", "expected"}, rows);
+        if (has_result_error) {
+            out.emit_table({"index", "ok", "action", "error_code", "invalid_arg", "expected"}, rows);
+        } else {
+            out.emit_table({"index", "ok", "action"}, rows);
+        }
         for (std::size_t index = 0; index < results.size(); ++index) {
             const Json& item = results[index];
             if (!item.is_object()) continue;
             if (item.value("ok", false)) {
                 out.emit_section("result[" + std::to_string(index) + "]");
                 if (item.contains("action")) out.emit_kv("action", item["action"]);
-                const Json child_summary = item.value("summary", Json::object());
-                if (child_summary.is_object() && !child_summary.empty()) {
+                const Json& child_summary =
+                    (item.contains("summary") && item["summary"].is_object())
+                        ? item["summary"] : kEmptyObj;
+                if (!child_summary.empty()) {
                     for (auto it = child_summary.begin(); it != child_summary.end(); ++it) {
                         if (is_xout_scalar_json(it.value())) {
                             out.emit_kv(it.key(), it.value());
                         }
                     }
                 }
-                const Json child_data = item.value("data", Json::object());
-                if (child_data.is_object() && !child_data.empty()) {
+                const Json& child_data =
+                    (item.contains("data") && item["data"].is_object())
+                        ? item["data"] : kEmptyObj;
+                if (!child_data.empty()) {
                     for (auto it = child_data.begin(); it != child_data.end(); ++it) {
                         if (it.key() == "common_blocks" || it.key() == "summary") continue;
                         if (should_emit_scalar_key(it.key(), it.value())) {
@@ -313,6 +353,7 @@ std::string render_xout_response(const Json& response,
 
     render_generic(out, response);
     emit_warnings(out, response);
+    emit_advisories(out, response);
     emit_suggestions(out, response);
     emit_common_blocks(out, response);
     return out.str();

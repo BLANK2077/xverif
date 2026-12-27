@@ -478,7 +478,7 @@ def test_one_shot_json_and_xout(vdb, tmp_path):
         encoding="utf-8", errors="replace",
     )
     assert xout.returncode == 0, xout.stderr
-    assert xout.stdout.startswith("@xcov.v1 ok")
+    assert xout.stdout.startswith("@xcov.actions.v1\n")
 
 
 def test_metrics_list_zero_and_synthetic_scope_semantics(loop):

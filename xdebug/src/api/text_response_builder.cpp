@@ -145,6 +145,7 @@ bool omit_redundant_summary_key(const Json& summary, const std::string& key,
         return true;
     if ((key == "at_begin" || key == "at_end") &&
         (summary.value("op", std::string()) == "begin" ||
+         summary.value("op", std::string()) == "last" ||
          summary.value("op", std::string()) == "end")) return true;
     if (key == "always_matched" && summary.contains("verdict")) return true;
     if (key == "added" && value.is_boolean() && value.get<bool>() &&
@@ -263,6 +264,17 @@ std::string compact_object_array(const Json& values) {
     return out;
 }
 
+std::string compact_nested_object(const Json& value) {
+    if (!value.is_object() || value.empty()) return std::string();
+    std::string out;
+    for (auto it = value.begin(); it != value.end(); ++it) {
+        if (!is_xout_scalar_json(it.value())) continue;
+        if (!out.empty()) out += " ";
+        out += sanitize_xout_key(it.key()) + "=" + json_to_xout_value(it.value());
+    }
+    return out;
+}
+
 void collect_table_columns_from_item(const Json& item,
                                      std::vector<TableColumn>& columns,
                                      std::set<std::string>& seen) {
@@ -278,7 +290,14 @@ void collect_table_columns_from_item(const Json& item,
             if (seen.insert(label).second) columns.push_back({label, std::string(), it.key()});
         } else if (it.value().is_object()) {
             for (auto child = it.value().begin(); child != it.value().end(); ++child) {
-                if (!is_xout_scalar_json(child.value())) continue;
+                const bool child_scalar = is_xout_scalar_json(child.value());
+                const bool child_array =
+                    child.value().is_array() && !child.value().empty() &&
+                    (!compact_scalar_array(child.value()).empty() ||
+                     !compact_object_array(child.value()).empty());
+                const bool child_nested_obj =
+                    child.value().is_object() && !compact_nested_object(child.value()).empty();
+                if (!child_scalar && !child_array && !child_nested_obj) continue;
                 std::string label = it.key() == "signals"
                     ? sanitize_xout_key(child.key())
                     : sanitize_xout_key(it.key() + "." + child.key());
@@ -306,6 +325,17 @@ std::string table_cell_value(const Json& item, const TableColumn& column) {
     if (parent == item.end() || !parent->is_object()) return std::string();
     auto child = parent->find(column.key);
     if (child == parent->end()) return std::string();
+    if (child->is_array()) {
+        const std::string scalar_text = compact_scalar_array(*child);
+        if (!scalar_text.empty()) return scalar_text;
+        const std::string obj_text = compact_object_array(*child);
+        if (!obj_text.empty()) return obj_text;
+        return json_to_xout_value(*child);
+    }
+    if (child->is_object() && !is_xout_scalar_json(*child)) {
+        const std::string nested = compact_nested_object(*child);
+        if (!nested.empty()) return nested;
+    }
     return json_to_xout_value(*child);
 }
 
@@ -707,10 +737,19 @@ void emit_xout_summary(TextResponseBuilder& out, const Json& summary) {
 
 void emit_xout_first_section(TextResponseBuilder& out, const Json& response,
                              bool include_summary) {
-    if (include_summary) emit_xout_summary(out, response.value("summary", Json::object()));
-    const Json data = response.value("data", Json::object());
-    const Json findings = data.value("findings", Json::array());
-    if (include_summary && findings.is_array() && !findings.empty()) {
+    static const Json kEmptyObj = Json::object();
+    if (include_summary) {
+        const Json& summary =
+            (response.contains("summary") && response["summary"].is_object())
+                ? response["summary"] : kEmptyObj;
+        emit_xout_summary(out, summary);
+    }
+    const Json& data = (response.contains("data") && response["data"].is_object())
+        ? response["data"] : kEmptyObj;
+    const auto findings_it = data.find("findings");
+    if (include_summary && findings_it != data.end() &&
+        findings_it->is_array() && !findings_it->empty()) {
+        const Json& findings = *findings_it;
         out.emit_kv("finding_count", Json(findings.size()));
         std::string highest;
         for (const char* severity : {"error", "warning", "info"}) {
@@ -727,10 +766,13 @@ void emit_xout_first_section(TextResponseBuilder& out, const Json& response,
     }
     const std::string action = response.value("action", std::string());
     if (action == "session.open" || action == "session.doctor") {
-        emit_session_identity(out, response.value("session", Json::object()),
-                              action == "session.open");
+        const Json& session = (response.contains("session") && response["session"].is_object())
+            ? response["session"] : kEmptyObj;
+        emit_session_identity(out, session, action == "session.open");
     } else if (action == "session.close") {
-        emit_session_identity(out, data.value("removed_session", Json::object()), false);
+        const Json& removed = (data.contains("removed_session") && data["removed_session"].is_object())
+            ? data["removed_session"] : kEmptyObj;
+        emit_session_identity(out, removed, false);
     }
 }
 

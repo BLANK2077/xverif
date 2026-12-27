@@ -783,7 +783,6 @@ static bool handle_client(int client_fd, bool& should_quit, bool* auth_passed) {
     }
     xdebug_core::apply_value_render_format(data, render_format);
     xdebug_core::apply_value_width_summary(data);
-    Json resp = ok_response(data);
     bool wants_xout = true;
     if (request.contains("routing") && request["routing"].is_object()) {
         const auto& routing = request["routing"];
@@ -794,15 +793,21 @@ static bool handle_client(int client_fd, bool& should_quit, bool* auth_passed) {
         }
     }
     if (wants_xout) {
-        Json xout_response = {
-            {"data", data},
-        };
+        Json xout_response = Json::object();
         if (data.contains("summary") && data["summary"].is_object())
             xout_response["summary"] = data["summary"];
+        // Move `data` into the temporary envelope to avoid deep-copying large
+        // query payloads, then move it right back before sending the response.
+        xout_response["data"] = std::move(data);
         // Internal-only sidecar.  The public frontend removes this field before
         // response-schema validation and keeps it only for XOUT presentation.
-        resp["__xout"] = h->render_xout(xout_response);
+        std::string rendered_xout = h->render_xout(xout_response);
+        data = std::move(xout_response["data"]);
+        Json resp = ok_response(std::move(data));
+        resp["__xout"] = std::move(rendered_xout);
+        return send_response(client_fd, resp);
     }
+    Json resp = ok_response(std::move(data));
     return send_response(client_fd, resp);
     } catch (const std::exception& e) {
         return send_response(
