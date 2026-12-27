@@ -371,9 +371,7 @@ public:
             {"sample_count", scan_stats.sample_count},
             {"mode", mode},
             {"inline", name.empty()},
-            {"sampling_mode", "clock_edge"},
-            {"clock", config.clock_sample.clock},
-            {"sample_time_semantics", "time is sample_time"}
+            {"clock", config.clock_sample.clock}
         };
         out["sampling"] =
             clock_sampling_contract_json(config.clock_sample);
@@ -406,7 +404,6 @@ public:
                                             "event.export output.file_format must be json",
                                             Json::array({"json"}));
         out["summary"]["status"] = output_path.empty() ? "preview" : "written";
-        out["summary"]["output_written"] = !output_path.empty();
         out["summary"]["row_count"] = static_cast<int>(arr.size());
         out["summary"]["line_limit"] = response_limit;
         const bool analysis_complete =

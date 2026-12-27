@@ -147,7 +147,7 @@
           "type": "integer"
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "el_reason_unknown": {
           "type": "boolean"
@@ -157,14 +157,14 @@
           "type": "integer"
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "returned_count": {
           "minimum": 0,
           "type": "integer"
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "total_count": {
           "minimum": 0,
@@ -174,6 +174,7 @@
           "items": {
             "type": "string"
           },
+          "minItems": 1,
           "type": "array"
         },
         "unexportable_session_record_count": {
@@ -183,11 +184,7 @@
       },
       "required": [
         "total_count",
-        "returned_count",
-        "response_truncated",
-        "scan_complete",
-        "analysis_complete",
-        "truncation_scopes"
+        "returned_count"
       ],
       "type": "object"
     },

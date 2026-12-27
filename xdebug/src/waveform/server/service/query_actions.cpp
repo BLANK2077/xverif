@@ -359,10 +359,8 @@ Json ai_axi_outstanding_timeline(const Json& args, std::string& error) {
     Json data;
     data["summary"] = {
         {"name", name},
-        {"sampling_mode", "clock_edge"},
         {"clock", clock_sample.clock},
         {"edge", clock_edge_kind_text(clock_sample.edge)},
-        {"sample_time_semantics", "time is sample_time"},
         {"sample_count", result.sample_count},
         {"peak_read", result.peak_read}, {"peak_write", result.peak_write},
         {"peak_read_time", result.peak_read > 0 ? Json(format_time(result.peak_read_time)) : Json(nullptr)},
@@ -509,10 +507,8 @@ Json ai_axi_channel_stall(const Json& args, std::string& error) {
     Json data;
     data["summary"] = {
         {"name", name}, {"channel", channel},
-        {"sampling_mode", "clock_edge"},
         {"clock", clock_sample.clock},
         {"edge", clock_edge_kind_text(clock_sample.edge)},
-        {"sample_time_semantics", "time is sample_time"},
         {"sample_count", sample_count},
         {"transfer_count", transfers},
         {"max_stall_cycles", max_stall},
@@ -662,7 +658,7 @@ Json ai_cursor_action(const std::string& action, const Json& args, std::string& 
             return Json();
         }
         Json data;
-        data["summary"] = {{"status", "deleted"}, {"name", name}, {"deleted", true}};
+        data["summary"] = {{"status", "deleted"}, {"name", name}};
         return data;
     }
     if (action == "waveform.cursor.use") {

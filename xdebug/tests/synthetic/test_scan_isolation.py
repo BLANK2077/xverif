@@ -76,7 +76,8 @@ def _action(
 def _cell_value(cell: dict[str, Any]) -> str:
     if cell.get("status") != "ok":
         return str(cell.get("status"))
-    return cell["value"]["value"]
+    value = cell["value"]
+    return value if isinstance(value, str) else value["value"]
 
 
 def _read(

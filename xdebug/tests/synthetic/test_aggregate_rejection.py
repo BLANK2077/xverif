@@ -299,7 +299,7 @@ def test_leaf_paths_and_dynamic_index_keep_existing_behavior(
         )
         cell = leaf["data"]["samples"][0]["values"][0]
         assert cell["status"] == "ok"
-        assert cell["value"]["value"] == "8'h10"
+        assert cell["value"] == "8'h10"
 
         discovery = _query(
             cli_runner,

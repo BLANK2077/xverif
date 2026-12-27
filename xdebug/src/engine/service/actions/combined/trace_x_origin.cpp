@@ -45,10 +45,10 @@ std::string x_mask_from_bits(const std::string& bits) {
     std::string mask;
     mask.reserve(bits.size());
     for (char bit : bits) mask.push_back(bit == 'x' || bit == 'X' ? '1' : '0');
-    return xdebug_core::logic_value_json(
+    return xdebug_core::render_logic_value(
         xdebug_core::logic_value_from_bits(
             mask, static_cast<int>(mask.size())),
-        xdebug_core::ValueRenderFormat::Bin)["value"].get<std::string>();
+        xdebug_core::ValueRenderFormat::Bin);
 }
 
 bool is_control_kind(const std::string& kind) {

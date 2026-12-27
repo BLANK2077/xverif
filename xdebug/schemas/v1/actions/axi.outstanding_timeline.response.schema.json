@@ -4,7 +4,7 @@
   "title": "axi.outstanding_timeline response",
   "description": "Analyze the AXI pending-transaction timeline.",
   "x-description-zh": "实验性 AXI outstanding 时间线。",
-  "x-output_notes": "axi.outstanding_timeline 成功响应的 summary 字段为 summary.analysis_complete, summary.clock, summary.edge, summary.final_read, summary.final_write, summary.first_nonzero_time, summary.name, summary.peak_read, summary.peak_read_time, summary.peak_write, summary.peak_write_time, summary.requested_range, summary.response_truncated, summary.returned_count, summary.sample_count, summary.sample_point, summary.sample_time_semantics, summary.sampling_mode, summary.scan_complete, summary.total_count, summary.truncation_scopes；data 字段为 data.change_points。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+  "x-output_notes": "axi.outstanding_timeline 成功响应的 summary 字段为 summary.analysis_complete, summary.clock, summary.edge, summary.final_read, summary.final_write, summary.first_nonzero_time, summary.name, summary.peak_read, summary.peak_read_time, summary.peak_write, summary.peak_write_time, summary.requested_range, summary.response_truncated, summary.returned_count, summary.sample_count, summary.sample_point, summary.scan_complete, summary.total_count, summary.truncation_scopes；data 字段为 data.change_points。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -46,9 +46,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -65,9 +62,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "sample_count": {
           "type": "integer",
@@ -140,13 +134,13 @@
           "$ref": "#/$defs/nonSamplingTimeRange"
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -161,12 +155,12 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "edge",
         "final_read",
@@ -178,14 +172,9 @@
         "peak_write",
         "peak_write_time",
         "requested_range",
-        "response_truncated",
         "returned_count",
         "sample_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ],
       "allOf": [
         {

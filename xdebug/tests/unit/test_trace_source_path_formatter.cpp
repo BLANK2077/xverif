@@ -162,9 +162,8 @@ int main() {
     Json chain_response = {
         {"summary", Json{{"signal", "top.out"}, {"time", "20ns"},
             {"termination", "control_only"}, {"termination_detail", "control_only"},
-            {"scan_complete", true}, {"analysis_complete", true},
-            {"response_truncated", false}, {"total_count", 2},
-            {"returned_count", 2}, {"truncation_scopes", Json::array()},
+            {"total_count", 2},
+            {"returned_count", 2},
             {"value_width_complete", false},
             {"width_diagnostics", Json::array({Json{{"signal", "top.out"},
                 {"role", "hops[0].value"}, {"reason", "width unavailable"}}})}}},
@@ -178,8 +177,7 @@ int main() {
     assert(chain_text.find("top.c   10ns  8'hxx") != std::string::npos);
     assert(chain_text.find("\nnext:\n") != std::string::npos);
     assert(chain_text.find("trace.active_driver_chain  top.c   10ns  2") != std::string::npos);
-    assert(chain_text.find("truncation_scopes") != std::string::npos);
-    assert(chain_text.find("[empty]") != std::string::npos);
+    assert(chain_text.find("truncation_scopes") == std::string::npos);
     assert(chain_text.find("width_diagnostics") == std::string::npos);
     assert(chain_text.find("width unavailable") == std::string::npos);
     assert(chain_text.find("{") == std::string::npos);
@@ -271,12 +269,12 @@ int main() {
     };
     Json canonical = xdebug_design::simplify_active_driver_chain_payload(
         canonical_raw, "top.b", "20ns", 10);
-    assert(canonical["summary"]["scan_complete"] == true);
-    assert(canonical["summary"]["analysis_complete"] == true);
-    assert(canonical["summary"]["response_truncated"] == false);
+    assert(!canonical["summary"].contains("scan_complete"));
+    assert(!canonical["summary"].contains("analysis_complete"));
+    assert(!canonical["summary"].contains("response_truncated"));
     assert(canonical["summary"]["total_count"] == 1);
     assert(canonical["summary"]["returned_count"] == 1);
-    assert(canonical["summary"]["truncation_scopes"].empty());
+    assert(!canonical["summary"].contains("truncation_scopes"));
     assert(!canonical["summary"].contains("hop_count"));
     assert(!canonical["summary"].contains("truncated"));
     assert(canonical["hops"][0]["value"].is_object());
@@ -288,14 +286,14 @@ int main() {
         incomplete_chain_raw, "top.b", "20ns", 10);
     assert(incomplete_chain["summary"]["scan_complete"] == false);
     assert(incomplete_chain["summary"]["analysis_complete"] == false);
-    assert(incomplete_chain["summary"]["response_truncated"] == false);
+    assert(!incomplete_chain["summary"].contains("response_truncated"));
     assert(incomplete_chain["summary"]["truncation_scopes"] ==
            Json::array({"analysis_trace"}));
 
     Json default_limited = xdebug_design::simplify_trace_driver_load_payload(
         trace_raw_with_edges(file, 12), "trace.load", "top.out", "load");
-    assert(default_limited["summary"]["scan_complete"] == true);
-    assert(default_limited["summary"]["analysis_complete"] == true);
+    assert(!default_limited["summary"].contains("scan_complete"));
+    assert(!default_limited["summary"].contains("analysis_complete"));
     assert(default_limited["summary"]["response_truncated"] == true);
     assert(default_limited["summary"]["total_count"] == 12);
     assert(default_limited["summary"]["returned_count"] == 10);
@@ -307,8 +305,8 @@ int main() {
 
     Json explicit_limited = xdebug_design::simplify_trace_driver_load_payload(
         trace_raw_with_edges(file, 12), "trace.load", "top.out", "load", 3);
-    assert(explicit_limited["summary"]["scan_complete"] == true);
-    assert(explicit_limited["summary"]["analysis_complete"] == true);
+    assert(!explicit_limited["summary"].contains("scan_complete"));
+    assert(!explicit_limited["summary"].contains("analysis_complete"));
     assert(explicit_limited["summary"]["response_truncated"] == true);
     assert(explicit_limited["summary"]["total_count"] == 12);
     assert(explicit_limited["summary"]["returned_count"] == 3);
@@ -324,9 +322,9 @@ int main() {
         Json::array({"analysis_trace_resolution"});
     Json incomplete = xdebug_design::simplify_trace_driver_load_payload(
         incomplete_raw, "trace.driver", "top.out", "driver");
-    assert(incomplete["summary"]["scan_complete"] == true);
+    assert(!incomplete["summary"].contains("scan_complete"));
     assert(incomplete["summary"]["analysis_complete"] == false);
-    assert(incomplete["summary"]["response_truncated"] == false);
+    assert(!incomplete["summary"].contains("response_truncated"));
     assert(incomplete["summary"]["truncation_scopes"] ==
            Json::array({"analysis_trace_resolution"}));
 
@@ -345,7 +343,7 @@ int main() {
     Json parse_incomplete =
         xdebug_design::simplify_trace_driver_load_payload(
             parse_incomplete_raw, "trace.driver", "top.out", "driver");
-    assert(parse_incomplete["summary"]["scan_complete"] == true);
+    assert(!parse_incomplete["summary"].contains("scan_complete"));
     assert(parse_incomplete["summary"]["analysis_complete"] == false);
     assert(parse_incomplete["summary"]["truncation_scopes"] ==
            Json::array({"analysis_internal_json"}));

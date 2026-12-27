@@ -53,7 +53,6 @@ public:
             if (verbose) arr.push_back(xdebug_waveform::stream_config_json(stream));
             else {
                 Json item = {{"name", stream.name},
-                             {"sampling_mode", "clock_edge"},
                              {"clock", stream.clock_sample.clock},
                              {"edge", xdebug_waveform::clock_edge_kind_text(stream.clock_sample.edge)},
                              {"handshake", xdebug_waveform::stream_handshake_text(stream)},

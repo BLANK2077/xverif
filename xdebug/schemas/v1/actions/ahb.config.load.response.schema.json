@@ -4,7 +4,7 @@
   "title": "ahb.config.load response",
   "description": "Load and validate an AHB interface configuration.",
   "x-description-zh": "加载 AHB 配置。",
-  "x-output_notes": "ahb.config.load 成功响应的 summary 字段为 summary.name, summary.status；data 字段为 data.config, data.recommended_actions。未知字段会被拒绝。",
+  "x-output_notes": "ahb.config.load 成功响应的 summary 字段为 summary.name, summary.status；data 字段为 data.config。未知字段会被拒绝。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -61,34 +61,11 @@
       "properties": {
         "config": {
           "$ref": "#/$defs/nonSamplingAhbConfig"
-        },
-        "recommended_actions": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "action": {
-                "type": "string",
-                "minLength": 1
-              },
-              "purpose": {
-                "type": "string",
-                "minLength": 1
-              }
-            },
-            "additionalProperties": false,
-            "required": [
-              "action",
-              "purpose"
-            ]
-          },
-          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "config",
-        "recommended_actions"
+        "config"
       ]
     },
     "validationIssue": {
@@ -825,9 +802,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -905,8 +879,7 @@
         "hwdata",
         "hwrite",
         "name",
-        "reset",
-        "sampling_mode"
+        "reset"
       ],
       "allOf": [
         {

@@ -7,12 +7,8 @@
     "mode": "waveform"
   },
   "summary": {
-    "scan_complete": true,
-    "analysis_complete": true,
-    "response_truncated": false,
     "total_count": 1,
     "returned_count": 1,
-    "truncation_scopes": [],
     "name": "if0",
     "direction": "write",
     "query_mode": "list"

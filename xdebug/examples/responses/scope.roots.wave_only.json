@@ -20,7 +20,6 @@
     "recommended_reason": "unique root",
     "scan_complete": false,
     "analysis_complete": false,
-    "response_truncated": false,
     "total_count": 1,
     "returned_count": 1,
     "truncation_scopes": [

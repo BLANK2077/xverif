@@ -8,10 +8,8 @@
   },
   "summary": {
     "time": "100ns",
-    "execution_ok": true,
     "verdict": "pass",
     "condition_count": 1,
-    "all_passed": true,
     "passed": 1,
     "failed": 0,
     "unknown": 0
@@ -24,26 +22,12 @@
         "known": true,
         "status": "pass",
         "pass": true,
-        "value": {
-          "value": "1'h1",
-          "known": true,
-          "width": 1,
-          "bits": "1"
-        }
+        "value": "1'h1"
       }
     ],
     "clock_context": {
       "clock": "top.u.clk",
-      "requested_sampling": {
-        "edge": "negedge",
-        "sample_point": null
-      },
-      "effective_sampling": {
-        "edge": "negedge",
-        "sample_point": null
-      },
-      "sample_point_applied": false,
-      "sample_point_ignored_for_negedge": false,
+      "edge": "negedge",
       "requested_time": "100ns",
       "requested_any_edge_hit": true,
       "clock_edge_kind": "posedge",

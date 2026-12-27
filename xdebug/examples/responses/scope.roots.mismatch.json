@@ -18,12 +18,8 @@
     "matched_count": 0,
     "recommended_root": null,
     "recommended_reason": "multiple roots or design/wave mismatch",
-    "scan_complete": true,
-    "analysis_complete": true,
-    "response_truncated": false,
     "total_count": 2,
-    "returned_count": 2,
-    "truncation_scopes": []
+    "returned_count": 2
   },
   "data": {
     "roots": [

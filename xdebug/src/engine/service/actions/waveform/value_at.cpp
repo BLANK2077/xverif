@@ -446,26 +446,38 @@ ObservedValue observed_from_json(const Json& cell) {
     }
     observed.clamped = cell.value("clamped", false);
     std::string bits;
-    bool known = observed.value.value("known", false);
-    if (observed.value.is_object() &&
-        observed.value.contains("bits") &&
-        observed.value["bits"].is_string()) {
-        bits = observed.value["bits"].get<std::string>();
-    } else if (observed.value.is_object() &&
-               observed.value.contains("value") &&
-               observed.value["value"].is_string()) {
+    bool known = false;
+    bool width_reliable = true;
+    if (observed.value.is_string()) {
         xdebug_core::LogicValue parsed =
             xdebug_core::parse_user_logic_literal(
-                observed.value["value"].get<std::string>());
+                observed.value.get<std::string>());
         if (parsed.valid && !parsed.bits.empty()) {
             bits = parsed.bits;
             known = parsed.known;
+            width_reliable = parsed.width_reliable;
+        }
+    } else if (observed.value.is_object()) {
+        known = observed.value.value("known", false);
+        width_reliable = observed.value.value("width_reliable", true);
+        if (observed.value.contains("bits") &&
+            observed.value["bits"].is_string()) {
+            bits = observed.value["bits"].get<std::string>();
+        } else if (observed.value.contains("value") &&
+                   observed.value["value"].is_string()) {
+            xdebug_core::LogicValue parsed =
+                xdebug_core::parse_user_logic_literal(
+                    observed.value["value"].get<std::string>());
+            if (parsed.valid && !parsed.bits.empty()) {
+                bits = parsed.bits;
+                known = parsed.known;
+            }
         }
     }
     observed.expression_value = xdebug_waveform::StreamValue(
         bits.empty() ? "x" : bits,
         known,
-        observed.value.value("width_reliable", true));
+        width_reliable);
     return observed;
 }
 
@@ -598,14 +610,22 @@ Json entry_cell(
                 cell["origin_time"] = found->second.origin_time;
             }
             if (found->second.clamped) cell["clamped"] = true;
-            if (direct_signal &&
-                found->second.value.contains("value") &&
-                found->second.value["value"].is_string()) {
-                Json hints = make_xbit_hints(
-                    slice_hint,
-                    entry.path,
-                    found->second.value["value"].get<std::string>());
-                if (!hints.is_null()) cell["xbit_hints"] = hints;
+            if (direct_signal) {
+                std::string raw_literal;
+                if (found->second.value.is_string()) {
+                    raw_literal = found->second.value.get<std::string>();
+                } else if (found->second.value.is_object() &&
+                           found->second.value.contains("value") &&
+                           found->second.value["value"].is_string()) {
+                    raw_literal = found->second.value["value"].get<std::string>();
+                }
+                if (!raw_literal.empty()) {
+                    Json hints = make_xbit_hints(
+                        slice_hint,
+                        entry.path,
+                        raw_literal);
+                    if (!hints.is_null()) cell["xbit_hints"] = hints;
+                }
             }
         }
         return cell;
@@ -786,8 +806,6 @@ public:
             }
             Json sample = {
                 {"time", time.formatted},
-                {"sampling_mode",
-                 clock_sampled ? "clock_sampled" : "raw_time"},
                 {"values", values},
             };
             if (clock_sampled) {

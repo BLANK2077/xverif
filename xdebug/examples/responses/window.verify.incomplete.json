@@ -7,9 +7,7 @@
     "mode": "waveform"
   },
   "summary": {
-    "execution_ok": true,
     "verdict": "inconclusive",
-    "all_passed": null,
     "sample_count": 1,
     "failed_samples": 0,
     "unknown_samples": 1,
@@ -20,12 +18,9 @@
       "end": "5ns"
     },
     "stop_reason": "max_samples",
-    "sampling_mode": "clock_edge",
     "clock": "top.u.clk",
-    "sample_time_semantics": "time is sample_time",
     "scan_complete": false,
     "analysis_complete": false,
-    "response_truncated": false,
     "total_count": 1,
     "returned_count": 1,
     "truncation_scopes": [
@@ -62,16 +57,8 @@
       }
     ],
     "sampling": {
-      "requested": {
-        "edge": "posedge",
-        "sample_point": null
-      },
-      "effective": {
-        "edge": "posedge",
-        "sample_point": "before"
-      },
-      "sample_point_applied": true,
-      "sample_point_ignored_for_negedge": false
+      "edge": "posedge",
+      "sample_point": "before"
     }
   }
 }

@@ -4,7 +4,7 @@
   "title": "stream.export response",
   "description": "Export stream transfers or packet data from an explicit full or range base-cache scope.",
   "x-description-zh": "从显式 full 或 range 基础分析缓存范围导出 stream 查询结果。",
-  "x-output_notes": "stream.export 成功响应的 summary 字段为 summary.analysis_complete, summary.clock, summary.clock_edges, summary.complete_packet_count, summary.control_xz_count, summary.data_xz_count, summary.edge, summary.first_stall_time, summary.first_transfer_time, summary.handshake, summary.kind, summary.last_stall_time, summary.last_transfer_time, summary.line_limit, summary.output, summary.output_written, summary.packet_count_status, summary.packet_enabled, summary.packet_stable_mismatch_count, summary.partial_packet_count, summary.ready_bp_conflict_count, summary.requested_range, summary.response_truncated, summary.returned_count, summary.row_count, summary.sample_point, summary.sample_time_semantics, summary.sampling_mode, summary.scan_complete, summary.scanned_range, summary.stall_cycles, summary.stall_windows, summary.status, summary.stream, summary.total_count, summary.transfer_count, summary.truncation_scopes, summary.value_width_complete, summary.vld_cycles, summary.width_diagnostics；data 字段为 data.preview。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+  "x-output_notes": "stream.export 成功响应的 summary 字段为 summary.analysis_complete, summary.clock, summary.clock_edges, summary.complete_packet_count, summary.control_xz_count, summary.data_xz_count, summary.edge, summary.first_stall_time, summary.first_transfer_time, summary.handshake, summary.kind, summary.last_stall_time, summary.last_transfer_time, summary.line_limit, summary.output, summary.packet_count_status, summary.packet_enabled, summary.packet_stable_mismatch_count, summary.partial_packet_count, summary.ready_bp_conflict_count, summary.requested_range, summary.response_truncated, summary.returned_count, summary.row_count, summary.sample_point, summary.scan_complete, summary.scanned_range, summary.stall_cycles, summary.stall_windows, summary.status, summary.stream, summary.total_count, summary.transfer_count, summary.truncation_scopes, summary.value_width_complete, summary.vld_cycles, summary.width_diagnostics；data 字段为 data.preview。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -787,178 +787,252 @@
       ]
     },
     "logicValue": {
-      "type": "object",
-      "properties": {
-        "value": {
-          "type": "string",
-          "minLength": 1
-        },
-        "known": {
-          "type": "boolean"
-        },
-        "width": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "bits": {
-          "type": "string",
-          "minLength": 1
-        },
-        "has_x": {
-          "type": "boolean"
-        },
-        "has_z": {
-          "type": "boolean"
-        },
-        "valid": {
-          "type": "boolean"
-        },
-        "error": {
-          "type": "string",
-          "minLength": 1
-        },
-        "requested_value_format": {
-          "const": "dec"
-        },
-        "effective_value_format": {
-          "const": "bin"
-        },
-        "value_format_reason": {
-          "const": "decimal cannot preserve per-bit X/Z"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "known",
-        "value"
-      ],
-      "allOf": [
+      "oneOf": [
         {
-          "oneOf": [
+          "type": "string",
+          "pattern": "^[1-9][0-9]*'[hbdHBD][0-9a-fA-F_]+$"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string",
+              "minLength": 1
+            },
+            "known": {
+              "type": "boolean"
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "bits": {
+              "type": "string",
+              "minLength": 1
+            },
+            "has_x": {
+              "type": "boolean"
+            },
+            "has_z": {
+              "type": "boolean"
+            },
+            "valid": {
+              "type": "boolean"
+            },
+            "error": {
+              "type": "string",
+              "minLength": 1
+            },
+            "requested_value_format": {
+              "const": "dec"
+            },
+            "effective_value_format": {
+              "const": "bin"
+            },
+            "value_format_reason": {
+              "const": "decimal cannot preserve per-bit X/Z"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "known",
+            "value"
+          ],
+          "allOf": [
             {
-              "required": [
-                "width",
-                "bits"
+              "oneOf": [
+                {
+                  "required": [
+                    "width",
+                    "bits"
+                  ]
+                },
+                {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "width"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "bits"
+                        ]
+                      }
+                    ]
+                  }
+                }
               ]
             },
             {
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "width"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "bits"
-                    ]
-                  }
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "oneOf": [
-            {
-              "properties": {
-                "known": {
-                  "const": true
-                },
-                "valid": {
-                  "const": true
-                }
-              },
-              "required": [
-                "known"
-              ],
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "has_x"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "has_z"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "error"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "requested_value_format"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "effective_value_format"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "value_format_reason"
-                    ]
-                  }
-                ]
-              }
-            },
-            {
-              "properties": {
-                "known": {
-                  "const": false
-                },
-                "has_x": {
-                  "type": "boolean"
-                },
-                "has_z": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "known",
-                "has_x",
-                "has_z"
-              ],
-              "anyOf": [
+              "oneOf": [
                 {
                   "properties": {
+                    "known": {
+                      "const": true
+                    },
+                    "valid": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "known"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "width"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "bits"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "has_x"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "has_z"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "error"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "requested_value_format"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "effective_value_format"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "value_format_reason"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "properties": {
+                    "known": {
+                      "const": false
+                    },
                     "has_x": {
-                      "const": true
+                      "type": "boolean"
+                    },
+                    "has_z": {
+                      "type": "boolean"
                     }
+                  },
+                  "required": [
+                    "known",
+                    "has_x",
+                    "has_z"
+                  ],
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "has_x": {
+                          "const": true
+                        }
+                      }
+                    },
+                    {
+                      "properties": {
+                        "has_z": {
+                          "const": true
+                        }
+                      }
+                    }
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "requested_value_format"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "effective_value_format"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "value_format_reason"
+                        ]
+                      },
+                      {
+                        "properties": {
+                          "valid": {
+                            "const": false
+                          }
+                        },
+                        "required": [
+                          "valid"
+                        ]
+                      }
+                    ]
                   }
                 },
                 {
                   "properties": {
+                    "known": {
+                      "const": false
+                    },
+                    "has_x": {
+                      "type": "boolean"
+                    },
                     "has_z": {
-                      "const": true
+                      "type": "boolean"
+                    },
+                    "requested_value_format": {
+                      "const": "dec"
+                    },
+                    "effective_value_format": {
+                      "const": "bin"
+                    },
+                    "value_format_reason": {
+                      "const": "decimal cannot preserve per-bit X/Z"
                     }
-                  }
-                }
-              ],
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "requested_value_format"
-                    ]
                   },
-                  {
-                    "required": [
-                      "effective_value_format"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "value_format_reason"
-                    ]
-                  },
-                  {
+                  "required": [
+                    "known",
+                    "has_x",
+                    "has_z",
+                    "requested_value_format",
+                    "effective_value_format",
+                    "value_format_reason"
+                  ],
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "has_x": {
+                          "const": true
+                        }
+                      }
+                    },
+                    {
+                      "properties": {
+                        "has_z": {
+                          "const": true
+                        }
+                      }
+                    }
+                  ],
+                  "not": {
                     "properties": {
                       "valid": {
                         "const": false
@@ -968,108 +1042,52 @@
                       "valid"
                     ]
                   }
-                ]
-              }
-            },
-            {
-              "properties": {
-                "known": {
-                  "const": false
                 },
-                "has_x": {
-                  "type": "boolean"
-                },
-                "has_z": {
-                  "type": "boolean"
-                },
-                "requested_value_format": {
-                  "const": "dec"
-                },
-                "effective_value_format": {
-                  "const": "bin"
-                },
-                "value_format_reason": {
-                  "const": "decimal cannot preserve per-bit X/Z"
-                }
-              },
-              "required": [
-                "known",
-                "has_x",
-                "has_z",
-                "requested_value_format",
-                "effective_value_format",
-                "value_format_reason"
-              ],
-              "anyOf": [
                 {
                   "properties": {
+                    "known": {
+                      "const": false
+                    },
+                    "valid": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "string",
+                      "minLength": 1
+                    },
                     "has_x": {
-                      "const": true
-                    }
-                  }
-                },
-                {
-                  "properties": {
+                      "const": false
+                    },
                     "has_z": {
-                      "const": true
+                      "const": false
                     }
+                  },
+                  "required": [
+                    "known",
+                    "valid",
+                    "error"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "requested_value_format"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "effective_value_format"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "value_format_reason"
+                        ]
+                      }
+                    ]
                   }
                 }
-              ],
-              "not": {
-                "properties": {
-                  "valid": {
-                    "const": false
-                  }
-                },
-                "required": [
-                  "valid"
-                ]
-              }
-            },
-            {
-              "properties": {
-                "known": {
-                  "const": false
-                },
-                "valid": {
-                  "const": false
-                },
-                "error": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "has_x": {
-                  "const": false
-                },
-                "has_z": {
-                  "const": false
-                }
-              },
-              "required": [
-                "known",
-                "valid",
-                "error"
-              ],
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "requested_value_format"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "effective_value_format"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "value_format_reason"
-                    ]
-                  }
-                ]
-              }
+              ]
             }
           ]
         }
@@ -1150,13 +1168,13 @@
           }
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -1171,19 +1189,16 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "head",
-        "response_truncated",
         "returned_count",
-        "scan_complete",
         "tail",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "nonSamplingStreamFieldMap": {
@@ -1388,9 +1403,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -1407,9 +1419,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -1474,13 +1483,13 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -1495,7 +1504,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -1520,7 +1530,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -1550,13 +1560,11 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "status": {
           "const": "preview"
-        },
-        "output_written": {
-          "const": false
         },
         "row_count": {
           "type": "integer",
@@ -1571,7 +1579,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -1581,19 +1588,14 @@
         "handshake",
         "kind",
         "line_limit",
-        "output_written",
         "packet_count_status",
         "packet_enabled",
         "packet_stable_mismatch_count",
         "partial_packet_count",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
         "row_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
@@ -1601,7 +1603,6 @@
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -1672,9 +1673,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -1691,9 +1689,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -1758,13 +1753,13 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -1779,7 +1774,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -1804,7 +1800,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -1834,13 +1830,11 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "status": {
           "const": "written"
-        },
-        "output_written": {
-          "const": true
         },
         "row_count": {
           "type": "integer",
@@ -1881,7 +1875,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -1892,19 +1885,14 @@
         "kind",
         "line_limit",
         "output",
-        "output_written",
         "packet_count_status",
         "packet_enabled",
         "packet_stable_mismatch_count",
         "partial_packet_count",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
         "row_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
@@ -1912,7 +1900,6 @@
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -1973,9 +1960,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -1992,9 +1976,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -2059,13 +2040,13 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -2080,7 +2061,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -2105,7 +2087,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -2135,13 +2117,11 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "status": {
           "const": "preview"
-        },
-        "output_written": {
-          "const": false
         },
         "row_count": {
           "type": "integer",
@@ -2156,7 +2136,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -2166,19 +2145,14 @@
         "handshake",
         "kind",
         "line_limit",
-        "output_written",
         "packet_count_status",
         "packet_enabled",
         "packet_stable_mismatch_count",
         "partial_packet_count",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
         "row_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
@@ -2186,7 +2160,6 @@
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -2257,9 +2230,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -2276,9 +2246,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -2343,13 +2310,13 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -2364,7 +2331,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -2389,7 +2357,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -2419,13 +2387,11 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "status": {
           "const": "written"
-        },
-        "output_written": {
-          "const": true
         },
         "row_count": {
           "type": "integer",
@@ -2466,7 +2432,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -2477,19 +2442,14 @@
         "kind",
         "line_limit",
         "output",
-        "output_written",
         "packet_count_status",
         "packet_enabled",
         "packet_stable_mismatch_count",
         "partial_packet_count",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
         "row_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
@@ -2497,7 +2457,6 @@
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -2558,9 +2517,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -2577,9 +2533,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -2644,13 +2597,13 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -2665,7 +2618,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -2690,7 +2644,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -2720,13 +2674,11 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "status": {
           "const": "preview"
-        },
-        "output_written": {
-          "const": false
         },
         "row_count": {
           "type": "integer",
@@ -2741,7 +2693,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -2751,19 +2702,14 @@
         "handshake",
         "kind",
         "line_limit",
-        "output_written",
         "packet_count_status",
         "packet_enabled",
         "packet_stable_mismatch_count",
         "partial_packet_count",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
         "row_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
@@ -2771,7 +2717,6 @@
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -2842,9 +2787,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -2861,9 +2803,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -2928,13 +2867,13 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -2949,7 +2888,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -2974,7 +2914,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -3004,13 +2944,11 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "status": {
           "const": "written"
-        },
-        "output_written": {
-          "const": true
         },
         "row_count": {
           "type": "integer",
@@ -3051,7 +2989,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -3062,19 +2999,14 @@
         "kind",
         "line_limit",
         "output",
-        "output_written",
         "packet_count_status",
         "packet_enabled",
         "packet_stable_mismatch_count",
         "partial_packet_count",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
         "row_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
@@ -3082,7 +3014,6 @@
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [

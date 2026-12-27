@@ -32,7 +32,20 @@ COMPLETENESS_FIELDS = {
 }
 
 LEGACY_COMPLETENESS_FIELDS = {"truncated", "truncation_scope"}
-RETIRED_RESPONSE_FIELDS = {"driver_last_change_time"}
+RETIRED_RESPONSE_FIELDS = {
+    "driver_last_change_time",
+    "data_hint",
+    "semantic_note",
+    "confidence_reason",
+    "recommended_actions",
+    "rc_preview",
+    "sample_time_semantics",
+    "execution_ok",
+    "output_written",
+    "all_passed",
+    "always_matched",
+    "time_semantics",
+}
 RETIRED_ERROR_SUGGESTION_FIELDS = {
     "allowed_values",
     "candidates",
@@ -547,19 +560,34 @@ def audit_response(path: Path, response: dict[str, Any]) -> list[str]:
                 )
 
     if isinstance(summary, dict):
+        if summary.get("value_width_complete") is True:
+            errors.append(f"{path}: summary.value_width_complete=true must be omitted when width is complete")
+        if "width_diagnostics" in summary and summary["width_diagnostics"] == []:
+            errors.append(f"{path}: summary.width_diagnostics=[] must be omitted when empty")
         present = COMPLETENESS_FIELDS.intersection(summary)
-        if present and present != COMPLETENESS_FIELDS:
-            errors.append(
-                f"{path}: partial completeness contract in summary; missing "
-                f"{sorted(COMPLETENESS_FIELDS - present)}"
-            )
-        if present == COMPLETENESS_FIELDS:
-            total = summary["total_count"]
-            returned = summary["returned_count"]
-            scopes = summary["truncation_scopes"]
-            if not isinstance(total, int) or isinstance(total, bool) or total < 0:
+        if present:
+            for req_key in ("total_count", "returned_count"):
+                if req_key not in summary:
+                    errors.append(
+                        f"{path}: partial completeness contract in summary; missing {req_key}"
+                    )
+            if summary.get("scan_complete") is True:
+                errors.append(f"{path}: summary.scan_complete=true must be omitted")
+            if summary.get("analysis_complete") is True:
+                errors.append(f"{path}: summary.analysis_complete=true must be omitted")
+            if summary.get("response_truncated") is False:
+                errors.append(f"{path}: summary.response_truncated=false must be omitted")
+            if "truncation_scopes" in summary and summary["truncation_scopes"] == []:
+                errors.append(f"{path}: summary.truncation_scopes=[] must be omitted")
+            total = summary.get("total_count")
+            returned = summary.get("returned_count")
+            if "total_count" in summary and (
+                not isinstance(total, int) or isinstance(total, bool) or total < 0
+            ):
                 errors.append(f"{path}: summary.total_count must be a non-negative integer")
-            if not isinstance(returned, int) or isinstance(returned, bool) or returned < 0:
+            if "returned_count" in summary and (
+                not isinstance(returned, int) or isinstance(returned, bool) or returned < 0
+            ):
                 errors.append(f"{path}: summary.returned_count must be a non-negative integer")
             if (
                 isinstance(total, int)
@@ -569,16 +597,19 @@ def audit_response(path: Path, response: dict[str, Any]) -> list[str]:
                 and returned > total
             ):
                 errors.append(f"{path}: summary.returned_count exceeds total_count")
-            if not isinstance(scopes, list) or not all(
-                isinstance(scope, str) and scope for scope in scopes
+            scopes = summary.get("truncation_scopes")
+            if scopes is not None and (
+                not isinstance(scopes, list)
+                or not scopes
+                or not all(isinstance(scope, str) and scope for scope in scopes)
             ):
-                errors.append(f"{path}: summary.truncation_scopes must be a string array")
+                errors.append(f"{path}: summary.truncation_scopes must be a non-empty string array")
             incomplete = (
-                summary["scan_complete"] is False
-                or summary["analysis_complete"] is False
-                or summary["response_truncated"] is True
+                summary.get("scan_complete") is False
+                or summary.get("analysis_complete") is False
+                or summary.get("response_truncated") is True
             )
-            if incomplete and scopes == []:
+            if incomplete and not scopes:
                 errors.append(
                     f"{path}: incomplete/truncated response requires truncation_scopes"
                 )

@@ -84,7 +84,18 @@ def _context(response: dict[str, Any]) -> dict[str, Any]:
 
 def _middle_bits(response: dict[str, Any]) -> str:
     value = response["data"]["samples"][0]["values"][0]["value"]
-    return value["bits"]
+    if isinstance(value, dict):
+        return value["bits"]
+    width_str, body = value.split("'", 1)
+    width = int(width_str)
+    radix, digits = body[0].lower(), body[1:].replace("_", "")
+    if radix == "b":
+        return digits.zfill(width)[-width:]
+    if radix == "h":
+        return bin(int(digits, 16))[2:].zfill(width)[-width:]
+    if radix == "d":
+        return bin(int(digits, 10))[2:].zfill(width)[-width:]
+    raise AssertionError(f"unexpected literal: {value}")
 
 
 @pytest.mark.synthetic

@@ -186,7 +186,8 @@ def duration_fs(value):
 def require_clock_summary(resp, edge, sample_point=None,
                           expected_clock="ai_complex_top.clk"):
     summary = resp["summary"]
-    require(summary["sampling_mode"] == "clock_edge", "missing clock_edge sampling mode")
+    require("sampling_mode" not in summary or summary["sampling_mode"] == "clock_edge",
+            "unexpected sampling mode")
     require(summary["clock"] == expected_clock, "unexpected summary clock")
     require(summary["edge"] == edge, "unexpected summary edge: {}".format(summary["edge"]))
     effective_sample_point = sample_point
@@ -198,46 +199,47 @@ def require_clock_summary(resp, edge, sample_point=None,
     else:
         require(summary["sample_point"] == effective_sample_point,
                 "unexpected summary sample_point")
-    require(summary["sample_time_semantics"] == "time is sample_time",
-            "missing sample time semantics: {}".format(
+    require("sample_time_semantics" not in summary,
+            "retired sample_time_semantics must not be emitted: {}".format(
                 json.dumps(summary, sort_keys=True)))
 
 
 def require_clock_sampling_contract(resp, edge, sample_point=None,
                                     expected_clock="ai_complex_top.clk"):
     summary = resp["summary"]
-    require(summary["sampling_mode"] == "clock_edge", "missing clock_edge sampling mode")
+    if resp.get("action") == "signal.statistics":
+        require(summary["sampling_mode"] == "clock_edge", "missing clock_edge sampling mode")
+    else:
+        require("sampling_mode" not in summary, "clock-only action must omit constant sampling_mode")
     require(summary["clock"] == expected_clock, "unexpected summary clock")
     require("edge" not in summary and "sample_point" not in summary,
             "sampling selection facts must have one owner in data.sampling")
-    require(summary["sample_time_semantics"] == "time is sample_time",
-            "missing sample time semantics: {}".format(json.dumps(summary, sort_keys=True)))
+    require("sample_time_semantics" not in summary,
+            "retired sample_time_semantics must not be emitted")
     sampling = resp["data"]["sampling"]
-    require(sampling["requested"] == {
-                "edge": edge,
-                "sample_point": sample_point,
-            },
-            "unexpected requested sampling: {}".format(
-                json.dumps(sampling["requested"], sort_keys=True)))
+    require(sampling["edge"] == edge,
+            "unexpected sampling edge: {}".format(json.dumps(sampling, sort_keys=True)))
     effective_sample_point = None if edge == "negedge" else (sample_point or "before")
-    require(sampling["effective"] == {
-                "edge": edge,
-                "sample_point": effective_sample_point,
-            },
-            "unexpected effective sampling: {}".format(
-                json.dumps(sampling["effective"], sort_keys=True)))
+    if effective_sample_point is None:
+        require("sample_point" not in sampling,
+                "negedge sampling must not emit sample_point")
+    else:
+        require(sampling["sample_point"] == effective_sample_point,
+                "unexpected effective sample_point: {}".format(json.dumps(sampling, sort_keys=True)))
     ignored = edge == "negedge" and sample_point is not None
-    require(sampling["sample_point_applied"] is (edge != "negedge"),
-            "sample_point_applied does not match effective edge semantics")
-    require(sampling["sample_point_ignored_for_negedge"] is ignored,
-            "unexpected negedge sample-point disposition")
     if ignored:
+        require(sampling.get("sample_point_ignored_for_negedge") is True,
+                "ignored negedge sample_point must set sample_point_ignored_for_negedge")
+        require(sampling.get("requested_sample_point") == sample_point,
+                "ignored negedge sample_point must echo requested_sample_point")
         require(isinstance(sampling.get("sample_point_not_applied_reason"), str) and
                 sampling["sample_point_not_applied_reason"],
                 "ignored negedge sample_point must publish a reason")
     else:
-        require("sample_point_not_applied_reason" not in sampling,
-                "non-ignored sampling must not publish an ignored reason")
+        require("sample_point_ignored_for_negedge" not in sampling and
+                "requested_sample_point" not in sampling and
+                "sample_point_not_applied_reason" not in sampling,
+                "non-ignored sampling must omit negedge override fields")
 
 
 def require_clock_context(resp, edge, sample_point=None,
@@ -248,31 +250,30 @@ def require_clock_context(resp, edge, sample_point=None,
         if "samples" in data else data["clock_context"]
     )
     require(context["clock"] == expected_clock, "unexpected point-sampling clock")
-    require("edge" not in context,
-            "clock_context must not duplicate requested_sampling.edge")
-    require(context["requested_sampling"] == {
-                "edge": edge,
-                "sample_point": sample_point,
-            },
-            "unexpected requested point sampling")
+    require(context["edge"] == edge, "unexpected point-sampling edge")
+    require("requested_sampling" not in context and "effective_sampling" not in context,
+            "clock_context must use flat sampling fields")
     effective_sample_point = None if edge == "negedge" else (sample_point or "before")
-    require(context["effective_sampling"] == {
-                "edge": edge,
-                "sample_point": effective_sample_point,
-            },
-            "unexpected effective point sampling")
+    if effective_sample_point is None:
+        require("sample_point" not in context,
+                "negedge point context must not emit sample_point")
+    else:
+        require(context["sample_point"] == effective_sample_point,
+                "unexpected effective point sample_point")
     ignored = edge == "negedge" and sample_point is not None
-    require(context["sample_point_applied"] is (edge != "negedge"),
-            "point sample_point_applied does not match effective edge semantics")
-    require(context["sample_point_ignored_for_negedge"] is ignored,
-            "unexpected point negedge sample-point disposition")
     if ignored:
+        require(context.get("sample_point_ignored_for_negedge") is True,
+                "ignored point sample_point must set sample_point_ignored_for_negedge")
+        require(context.get("requested_sample_point") == sample_point,
+                "ignored point sample_point must echo requested_sample_point")
         require(isinstance(context.get("sample_point_not_applied_reason"), str) and
                 context["sample_point_not_applied_reason"],
                 "ignored point sample_point must publish a reason")
     else:
-        require("sample_point_not_applied_reason" not in context,
-                "non-ignored point sampling must not publish an ignored reason")
+        require("sample_point_ignored_for_negedge" not in context and
+                "requested_sample_point" not in context and
+                "sample_point_not_applied_reason" not in context,
+                "non-ignored point sampling must omit negedge override fields")
     require(context["clock_edge_kind"] in (None, "posedge", "negedge"),
             "clock_edge_kind must describe the actual edge at requested_time")
     if context["bracket_complete"]:
@@ -881,8 +882,8 @@ def run_nonaxi(xdebug, fsdb):
         r.query("session.gc", expect_ok=True, allow_no_sid=True)
 
         scope = r.query("scope.list", args={"path": "ai_complex_top", "level": 0}, limits={"max_rows": 8})
-        require(scope["summary"]["scan_complete"] is True and
-                scope["summary"]["analysis_complete"] is True and
+        require("scan_complete" not in scope["summary"] and
+                "analysis_complete" not in scope["summary"] and
                 scope["summary"]["response_truncated"] is True,
                 "scope.list must distinguish complete scan from response projection")
         require(scope["summary"]["returned_count"] == 8 and
@@ -895,16 +896,16 @@ def run_nonaxi(xdebug, fsdb):
         require(any(item["name"] == "sig_a" and item["width"] == 8
                     for item in direct_scope["data"]["signals"]),
                 "level-0 scope.list omitted relative sig_a or its width")
-        require(direct_scope["summary"]["scan_complete"] is True and
-                direct_scope["summary"]["analysis_complete"] is True and
-                direct_scope["summary"]["response_truncated"] is False and
+        require("scan_complete" not in direct_scope["summary"] and
+                "analysis_complete" not in direct_scope["summary"] and
+                "response_truncated" not in direct_scope["summary"] and
                 direct_scope["summary"]["total_count"] == direct_scope["summary"]["returned_count"] and
-                direct_scope["summary"]["truncation_scopes"] == [],
+                "truncation_scopes" not in direct_scope["summary"],
                 "complete level-0 scope.list completeness contract is inconsistent")
 
         v = r.query("value.at", args={"signal": "ai_complex_top.sig_a", "clock": "ai_complex_top.clk", "time": "75ns", "value_format": "hex"})
         v_cell = v["data"]["samples"][0]["values"][0]
-        require(v_cell["value"]["value"] == "8'h22" and v_cell["value"]["known"] is True, "unexpected sig_a value")
+        require(v_cell["value"] == "8'h22", "unexpected sig_a value")
         require_clock_context(v, "negedge")
         raw_v = r.query("value.at", args={
             "signal": "ai_complex_top.sig_a",
@@ -950,7 +951,8 @@ def run_nonaxi(xdebug, fsdb):
                 [sample["time"] for sample in raw_values["data"]["samples"]] ==
                 ["75ns", "95ns"],
                 "value.at list selector did not preserve requested time order")
-        require(all(sample["sampling_mode"] == "raw_time" and
+        require(raw_values["summary"]["sampling_mode"] == "raw_time" and
+                all("sampling_mode" not in sample and
                     "clock_context" not in sample
                     for sample in raw_values["data"]["samples"]),
                 "raw value.at list selector published clock context")
@@ -960,7 +962,8 @@ def run_nonaxi(xdebug, fsdb):
             "times": ["75ns", "95ns"],
             "value_format": "hex",
         })
-        require(all(sample["sampling_mode"] == "clock_sampled" and
+        require(clock_values["summary"]["sampling_mode"] == "clock_sampled" and
+                all("sampling_mode" not in sample and
                     "clock_context" in sample
                     for sample in clock_values["data"]["samples"]),
                 "clock-sampled value.at list selector omitted per-time context")
@@ -1009,8 +1012,7 @@ def run_nonaxi(xdebug, fsdb):
         values = r.query("value.at", args={"list": "basic", "clock": "ai_complex_top.clk", "times": ["75ns"], "value_format": "hex"})
         require("summary" not in values["data"], "value.at generated nested data.summary")
         require(
-            values["data"]["samples"][0]["clock_context"][
-                "effective_sampling"]["edge"] == "negedge",
+            values["data"]["samples"][0]["clock_context"]["edge"] == "negedge",
             "value.at list selector clock context edge mismatch")
         validated = r.query("list.validate", args={"name": "basic"})
         require("all_found" in validated["summary"], "list.validate did not expose all_found at source")
@@ -1019,7 +1021,7 @@ def run_nonaxi(xdebug, fsdb):
         require("ns" in diff["summary"]["diff_time"] or "ps" in diff["summary"]["diff_time"], "list.first_change did not return time")
         require(diff["summary"]["changed_signal_count"] >= 1,
                 "list.first_change must report signals that actually changed at diff_time")
-        require(all(item["before"]["value"] != item["after"]["value"]
+        require(all(item["before"] != item["after"]
                     for item in diff["data"]["changed_signals"]),
                 "list.first_change must not report unchanged signals")
         require("time" not in diff["data"], "list.first_change generated redundant data.time")
@@ -1069,7 +1071,7 @@ def run_nonaxi(xdebug, fsdb):
         require(all_limited["summary"]["total_count"] >
                 all_limited["summary"]["returned_count"] == 1,
                 "event.find all must report full match count with limited response")
-        require(all_limited["summary"]["analysis_complete"] is True and
+        require("analysis_complete" not in all_limited["summary"] and
                 all_limited["summary"]["response_truncated"] is True,
                 "event.find response truncation must not imply incomplete analysis")
         last_event = r.query("event.find", args={
@@ -1186,7 +1188,7 @@ def run_nonaxi(xdebug, fsdb):
         require_clock_sampling_contract(exported, "posedge")
         require("examples" not in exported["data"], "event.export generated redundant data.examples")
         event_vld = exported["data"]["events"][0]["signals"]["vld"]
-        require("'h" in event_vld["value"] and event_vld["known"] is True, "event signal value is not normalized")
+        require(isinstance(event_vld, str) and "'h" in event_vld, "event signal value is not normalized")
         agg = r.query("event.export", args={"name": "evt0", "expr": "vld && !rdy", "time_range": {"begin": "0ns", "end": "200ns"}, "aggregate": {"group_by": ["payload_lo"], "events": False}})
         require("events" not in agg["data"] and agg["data"]["aggregate"]["count"] >= 1, "event aggregate count failed")
         require(agg["data"]["aggregate"]["group_count"] >= 1, "event aggregate group failed")
@@ -1255,7 +1257,7 @@ def run_nonaxi(xdebug, fsdb):
             "signals": {"valid": "ai_complex_top.hs_valid", "ready": "ai_complex_top.hs_ready"},
             "conditions": [{"expr": "valid && !ready", "mode": "always"}],
         })
-        require(win["summary"]["all_passed"] is True, "window.verify expected pass")
+        require(win["summary"]["verdict"] == "pass", "window.verify expected pass")
         limited_window = r.query("window.verify", args={
             "clock": "ai_complex_top.clk",
             "signals": {"a": "ai_complex_top.sig_a"},
@@ -1264,7 +1266,7 @@ def run_nonaxi(xdebug, fsdb):
             "line_limit": 1,
         })
         require(limited_window["summary"]["sample_count"] > 1 and
-                limited_window["summary"]["scan_complete"] is True,
+                "scan_complete" not in limited_window["summary"],
                 "window.verify line_limit must not cap sampled analysis")
         require(limited_window["summary"]["returned_count"] == 1 and
                 limited_window["summary"]["response_truncated"] is True,
@@ -1278,7 +1280,7 @@ def run_nonaxi(xdebug, fsdb):
             "signals": {"valid": "ai_complex_top.hs_valid", "ready": "ai_complex_top.hs_ready"},
             "conditions": [{"expr": "valid && !ready", "mode": "eventually"}],
         })
-        require(offset_win["summary"]["all_passed"] is True,
+        require(offset_win["summary"]["verdict"] == "pass",
                 "window.verify positive offset expected eventually pass: {}".format(json.dumps(offset_win, sort_keys=True)))
         require_clock_sampling_contract(offset_win, "posedge", "before")
         dual_win = r.query("window.verify", args={
@@ -1301,7 +1303,7 @@ def run_nonaxi(xdebug, fsdb):
         require(bad_window_field["error"]["invalid_arg"] == "args.posedge", "legacy posedge should identify args.posedge")
 
         changes = r.query("signal.changes", args={"signal": "ai_complex_top.sig_a", "time_range": {"begin": "0ns", "end": "120ns"}, "line_limit": 2})
-        require(changes["summary"]["analysis_complete"] is True and
+        require("analysis_complete" not in changes["summary"] and
                 changes["summary"]["response_truncated"] is True and
                 changes["summary"]["returned_count"] == 2 and
                 changes["summary"]["total_count"] > 2 and
@@ -1309,11 +1311,11 @@ def run_nonaxi(xdebug, fsdb):
                 "signal.changes must distinguish full analysis from response projection")
         complete_changes = r.query("signal.changes", args={"signal": "ai_complex_top.sig_a", "time_range": {"begin": "0ns", "end": "120ns"}, "line_limit": 100})
         require(complete_changes["summary"]["actual_transition_count"] > 0, "signal.changes found no transitions")
-        require(complete_changes["summary"]["scan_complete"] is True and
-                complete_changes["summary"]["analysis_complete"] is True and
-                complete_changes["summary"]["response_truncated"] is False and
+        require("scan_complete" not in complete_changes["summary"] and
+                "analysis_complete" not in complete_changes["summary"] and
+                "response_truncated" not in complete_changes["summary"] and
                 complete_changes["summary"]["total_count"] == complete_changes["summary"]["returned_count"] and
-                complete_changes["summary"]["truncation_scopes"] == [],
+                "truncation_scopes" not in complete_changes["summary"],
                 "complete signal.changes completeness contract is inconsistent")
         stab = r.query("signal.stability", args={"signal": "ai_complex_top.stable_sig", "time_range": {"begin": "0ns", "end": "400ns"}})
         require(stab["summary"]["stable"] is True, "stable_sig should be stable")
@@ -1326,7 +1328,7 @@ def run_nonaxi(xdebug, fsdb):
         })
         require(x_exact["summary"]["verdict"] == "pass", "all-X exact window should pass")
         require(x_exact["summary"]["match_mode"] == "exact", "match_mode should default to exact")
-        require(x_exact["summary"]["scan_complete"] is True, "passing X/Z proof must scan the window")
+        require("scan_complete" not in x_exact["summary"], "passing X/Z proof must scan the window")
         require(x_exact["data"]["first_mismatch"] is None, "passing X/Z proof must not report mismatch")
 
         z_exact = r.query("signal.xz_verify", args={
@@ -1354,7 +1356,7 @@ def run_nonaxi(xdebug, fsdb):
             "time_range": {"begin": "86ns", "end": "105ns"},
         })
         require(mixed_exact["summary"]["verdict"] == "fail", "mixed vector must fail exact X")
-        require(mixed_exact["summary"]["analysis_complete"] is True,
+        require("analysis_complete" not in mixed_exact["summary"],
                 "first mismatch is a conclusive result")
         require(mixed_exact["summary"]["scan_complete"] is False,
                 "first mismatch should stop the raw scan")
@@ -1438,7 +1440,7 @@ def run_nonaxi(xdebug, fsdb):
             "time_range": {"begin": "0ns", "end": "140ns"},
             "line_limit": 1,
         })
-        require(sampled_pulse["summary"]["analysis_complete"] is True,
+        require("analysis_complete" not in sampled_pulse["summary"],
                 "sampled_pulse analysis must cover the complete requested window")
         require(sampled_pulse["summary"]["returned_count"] == 1,
                 "sampled_pulse line_limit must only limit returned findings")
@@ -1480,10 +1482,9 @@ def run_nonaxi(xdebug, fsdb):
         require(health["ok"] is True, "session should remain healthy after invalid signal.anomaly.inspect checks")
         require_clock_context(health, "negedge", "after")
         clock_context = health["data"]["samples"][0]["clock_context"]
-        require(clock_context["requested_sampling"]["sample_point"] == "after",
+        require(clock_context["requested_sample_point"] == "after",
                 "negedge request must retain requested sample_point")
-        require(clock_context["effective_sampling"]["sample_point"] is None and
-                clock_context["sample_point_applied"] is False and
+        require("sample_point" not in clock_context and
                 clock_context["sample_point_ignored_for_negedge"] is True,
                 "negedge sample_point must use the existing negedge semantics")
         hs = r.query("protocol.handshake.inspect", args={
@@ -1541,7 +1542,7 @@ def run_nonaxi(xdebug, fsdb):
         require(len(ready_rows) == hs_all["summary"]["ready_without_valid_cycles"],
                 "all reporting must retain one ready-without-valid finding per cycle")
         sampling = hs["data"]["sampling"]
-        require(sampling["effective"]["sample_point"] is None and not sampling["sample_point_applied"],
+        require("sample_point" not in sampling,
                 "negedge sampling contract must report no effective sample_point")
         return r.rows
     finally:
@@ -1565,12 +1566,12 @@ def run_axi(xdebug, fsdb, sim_log=AXI_SIM_LOG, handshake_oracle_path=AXI_HANDSHA
             summary = response["summary"]
             require(summary["query_mode"] == "count" and
                     summary["direction"] == direction and
-                    summary["scan_complete"] is True and
-                    summary["analysis_complete"] is True and
-                    summary["response_truncated"] is False and
+                    "scan_complete" not in summary and
+                    "analysis_complete" not in summary and
+                    "response_truncated" not in summary and
                     summary["total_count"] == expected_count and
                     summary["returned_count"] == 0 and
-                    summary["truncation_scopes"] == [],
+                    "truncation_scopes" not in summary,
                     "AXI {} count-only query contract mismatch".format(direction))
             require(response["data"]["filter"]["direction"] == direction and
                     "transaction" not in response["data"] and
@@ -1793,8 +1794,8 @@ def run_axi(xdebug, fsdb, sim_log=AXI_SIM_LOG, handshake_oracle_path=AXI_HANDSHA
             "axi.request_response_pair",
             args={"name": "axi0", "time_range": tr, "line_limit": 10000},
         )
-        require(pair_cold["summary"]["analysis_complete"] is True and
-                pair_cold["summary"]["response_truncated"] is False and
+        require("analysis_complete" not in pair_cold["summary"] and
+                "response_truncated" not in pair_cold["summary"] and
                 pair_cold["summary"]["total_count"] ==
                     pair_cold["summary"]["returned_count"] < 10000,
                 "AXI percentile oracle requires the complete transaction set")

@@ -29,43 +29,26 @@
     "samples": [
       {
         "time": "100ns",
-        "sampling_mode": "raw_time",
         "values": [
           {
             "key": "top.u.valid",
             "status": "ok",
-            "value": {
-              "value": "1'h1",
-              "known": true,
-              "width": 1,
-              "bits": "1"
-            }
+            "value": "1'h1"
           },
           {
             "key": "top.u.ready",
             "status": "ok",
-            "value": {
-              "value": "1'h0",
-              "known": true,
-              "width": 1,
-              "bits": "0"
-            }
+            "value": "1'h0"
           }
         ]
       },
       {
         "time": "120ns",
-        "sampling_mode": "raw_time",
         "values": [
           {
             "key": "top.u.valid",
             "status": "ok",
-            "value": {
-              "value": "1'h0",
-              "known": true,
-              "width": 1,
-              "bits": "0"
-            }
+            "value": "1'h0"
           },
           {
             "key": "top.u.ready",

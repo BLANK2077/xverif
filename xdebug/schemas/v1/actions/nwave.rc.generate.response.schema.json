@@ -4,7 +4,7 @@
   "title": "nwave.rc.generate response",
   "description": "Generate a grouped waveform-view RC file.",
   "x-description-zh": "根据分组生成波形 rc。",
-  "x-output_notes": "nwave.rc.generate 成功响应的 summary 字段为 summary.config_path, summary.group_count, summary.output, summary.signal_count, summary.valid, summary.written；data 字段为 data.rc_preview, data.validation。未知字段会被拒绝。",
+  "x-output_notes": "nwave.rc.generate 成功响应的 summary 字段为 summary.config_path, summary.group_count, summary.output, summary.signal_count, summary.valid, summary.written；data 字段为 data.validation。未知字段会被拒绝。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -102,17 +102,10 @@
             "signals",
             "times"
           ]
-        },
-        "rc_preview": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
         }
       },
       "additionalProperties": false,
       "required": [
-        "rc_preview",
         "validation"
       ]
     },

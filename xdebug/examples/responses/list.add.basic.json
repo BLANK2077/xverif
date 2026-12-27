@@ -9,8 +9,7 @@
   "summary": {
     "name": "if0",
     "signal": "top.u.valid",
-    "status": "added",
-    "added": true
+    "status": "added"
   },
   "data": {}
 }

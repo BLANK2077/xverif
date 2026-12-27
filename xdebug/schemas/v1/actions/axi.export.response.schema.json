@@ -4,7 +4,7 @@
   "title": "axi.export response",
   "description": "Export AXI transactions for external analysis.",
   "x-description-zh": "导出 AXI 数据。",
-  "x-output_notes": "axi.export 成功响应的 summary 字段为 summary.analysis_complete, summary.buffered_w_beat_count, summary.buffered_w_burst_count, summary.format, summary.full_scan_count, summary.incomplete_read_count, summary.incomplete_write_count, summary.name, summary.orphan_b_count, summary.orphan_r_beat_count, summary.orphan_w_beat_count, summary.output, summary.output_written, summary.read_count, summary.requested_range, summary.response_dependency_violation_count, summary.response_truncated, summary.returned_count, summary.row_count, summary.sample_count, summary.scan_complete, summary.scanned_range, summary.status, summary.total_count, summary.truncation_scopes, summary.value_width_complete, summary.width_diagnostics, summary.write_count；data 字段为 （空对象）。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+  "x-output_notes": "axi.export 成功响应的 summary 字段为 summary.analysis_complete, summary.buffered_w_beat_count, summary.buffered_w_burst_count, summary.format, summary.full_scan_count, summary.incomplete_read_count, summary.incomplete_write_count, summary.name, summary.orphan_b_count, summary.orphan_r_beat_count, summary.orphan_w_beat_count, summary.output, summary.read_count, summary.requested_range, summary.response_dependency_violation_count, summary.response_truncated, summary.returned_count, summary.row_count, summary.sample_count, summary.scan_complete, summary.scanned_range, summary.status, summary.total_count, summary.truncation_scopes, summary.value_width_complete, summary.width_diagnostics, summary.write_count；data 字段为 （空对象）。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -66,9 +66,6 @@
         },
         "status": {
           "const": "written"
-        },
-        "output_written": {
-          "const": true
         },
         "sample_count": {
           "type": "integer",
@@ -152,7 +149,7 @@
           ]
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -182,16 +179,17 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -206,12 +204,12 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "buffered_w_beat_count",
         "buffered_w_burst_count",
         "format",
@@ -223,19 +221,15 @@
         "orphan_r_beat_count",
         "orphan_w_beat_count",
         "output",
-        "output_written",
         "read_count",
         "requested_range",
         "response_dependency_violation_count",
-        "response_truncated",
         "returned_count",
         "row_count",
         "sample_count",
-        "scan_complete",
         "scanned_range",
         "status",
         "total_count",
-        "truncation_scopes",
         "write_count"
       ]
     },

@@ -301,7 +301,7 @@ nlohmann::json Dispatcher::action_schema(const nlohmann::json& req) {
     const nlohmann::json& schema =
         kind == "request" ? catalog.request_schema(action)
                           : catalog.response_schema(action);
-    return ok_response(req, completeness_summary(1, 1), {{"schema", schema}});
+    return ok_response(req, completeness_summary(0, 0, false, true, true, {}, false), {{"schema", schema}});
 }
 
 Session& Dispatcher::session(const nlohmann::json& req) {
@@ -337,7 +337,7 @@ nlohmann::json Dispatcher::action_session_open(const nlohmann::json& req) {
     if (!manifest_details.is_null()) {
         data_json["resource_snapshot"] = {{"run_manifest", manifest_details}};
     }
-    return ok_response(req, completeness_summary(1, 1), data_json);
+    return ok_response(req, completeness_summary(0, 0, false, true, true, {}, false), data_json);
 }
 
 nlohmann::json Dispatcher::action_session_status(const nlohmann::json& req) {
@@ -352,7 +352,7 @@ nlohmann::json Dispatcher::action_session_status(const nlohmann::json& req) {
         {"worker", sess.worker},
         {"exclusion_policy", sess.exclusion_policy},
     };
-    return ok_response(req, completeness_summary(1, 1),
+    return ok_response(req, completeness_summary(0, 0, false, true, true, {}, false),
                        {{"session", session_json}});
 }
 
@@ -370,7 +370,7 @@ nlohmann::json Dispatcher::action_session_close(const nlohmann::json& req) {
         sess.reason_dirty() ? sess.exclusion_records.size() : 0;
     const std::string sid = sess.session_id;
     sessions_.close(sid);
-    nlohmann::json summary_json = completeness_summary(1, 1);
+    nlohmann::json summary_json = completeness_summary(0, 0, false, true, true, {}, false);
     summary_json["reasons_discarded"] = discarded > 0;
     summary_json["discarded_reason_count"] = discarded;
     return ok_response(req, summary_json,
@@ -582,6 +582,14 @@ nlohmann::json filters_summary(const QuerySpec& spec) {
         {"include", spec.include_patterns},
         {"match_field", spec.match_field},
     };
+}
+
+nlohmann::json items_payload(const QuerySpec& spec, nlohmann::json items) {
+    nlohmann::json data = {{"items", std::move(items)}};
+    if (!spec.include_patterns.empty() || !spec.exclude_patterns.empty()) {
+        data["filters"] = filters_summary(spec);
+    }
+    return data;
 }
 
 bool json_less(const nlohmann::json& a, const nlohmann::json& b) {
@@ -800,8 +808,7 @@ nlohmann::json Dispatcher::action_tests_list(const nlohmann::json& req) {
     nlohmann::json summary_json = slice.summary;
     summary_json["session_id"] = sess.session_id;
     return ok_response(req, summary_json,
-                       {{"filters", filters_summary(query_spec)},
-                        {"items", rows_json(slice.rows)}});
+                       items_payload(query_spec, rows_json(slice.rows)));
 }
 
 nlohmann::json Dispatcher::action_scope(const nlohmann::json& req) {
@@ -940,10 +947,8 @@ nlohmann::json Dispatcher::action_scope(const nlohmann::json& req) {
     nlohmann::json summary_json = slice.summary;
     summary_json["session_id"] = sess.session_id;
     summary_json["scope"] = scope.empty() ? nlohmann::json(nullptr) : nlohmann::json(scope);
-    summary_json["test"] = "merged";
     return ok_response(req, summary_json,
-                       {{"filters", filters_summary(query_spec)},
-                        {"items", rows_json(slice.rows)}});
+                       items_payload(query_spec, rows_json(slice.rows)));
 }
 
 namespace {
@@ -1122,12 +1127,10 @@ nlohmann::json Dispatcher::action_code_coverage(const nlohmann::json& req) {
     summary_json["session_id"] = sess.session_id;
     summary_json["scope"] = scope_filter.empty() ? nlohmann::json(nullptr)
                                                  : nlohmann::json(scope_filter);
-    summary_json["test"] = "merged";
     summary_json["metrics"] = nlohmann::json::array();
     for (MetricKind kind : metrics) summary_json["metrics"].push_back(metric_key(kind));
     return ok_response(req, summary_json,
-                       {{"filters", filters_summary(query_spec)},
-                        {"items", rows_json(slice.rows)}});
+                       items_payload(query_spec, rows_json(slice.rows)));
 }
 
 nlohmann::json Dispatcher::action_functional(const nlohmann::json& req) {
@@ -1288,10 +1291,8 @@ nlohmann::json Dispatcher::action_functional(const nlohmann::json& req) {
         }
         nlohmann::json summary_json = slice.summary;
         summary_json["session_id"] = sess.session_id;
-        summary_json["test"] = "merged";
         return ok_response(req, summary_json,
-                           {{"filters", filters_summary(query_spec)},
-                            {"items", rows_json(slice.rows)}});
+                           items_payload(query_spec, rows_json(slice.rows)));
     }
     if (group_by != "covergroup") {
         throw Error("SCHEMA_INVALID", "unsupported group_by",
@@ -1372,10 +1373,8 @@ nlohmann::json Dispatcher::action_functional(const nlohmann::json& req) {
     }
     nlohmann::json summary_json = slice.summary;
     summary_json["session_id"] = sess.session_id;
-    summary_json["test"] = "merged";
     return ok_response(req, summary_json,
-                       {{"filters", filters_summary(query_spec)},
-                        {"items", rows_json(slice.rows)}});
+                       items_payload(query_spec, rows_json(slice.rows)));
 }
 
 nlohmann::json Dispatcher::action_assert(const nlohmann::json& req) {
@@ -1467,10 +1466,8 @@ nlohmann::json Dispatcher::action_assert(const nlohmann::json& req) {
     summary_json["session_id"] = sess.session_id;
     summary_json["scope"] = scope_filter.empty() ? nlohmann::json(nullptr)
                                                  : nlohmann::json(scope_filter);
-    summary_json["test"] = "merged";
     return ok_response(req, summary_json,
-                       {{"filters", filters_summary(query_spec)},
-                        {"items", rows_json(slice.rows)}});
+                       items_payload(query_spec, rows_json(slice.rows)));
 }
 
 nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
@@ -1577,7 +1574,7 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
             }
         }
         write_file(xout_path, ax.str());
-        nlohmann::json summary_json = completeness_summary(0, 0);
+        nlohmann::json summary_json = completeness_summary(0, 0, false, true, true, {}, false);
         summary_json["session_id"] = sess.session_id;
         summary_json["scope"] = args.value("scope", nlohmann::json(nullptr));
         summary_json["output_dir"] = raw_path;
@@ -2142,7 +2139,7 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
             }
         }
         write_file(xout_path, fx.str());
-        nlohmann::json summary_json = completeness_summary(0, 0);
+        nlohmann::json summary_json = completeness_summary(0, 0, false, true, true, {}, false);
         summary_json["session_id"] = sess.session_id;
         summary_json["scope"] = args.value("scope", nlohmann::json(nullptr));
         summary_json["output_dir"] = raw_path;
@@ -2994,7 +2991,7 @@ nlohmann::json Dispatcher::action_export_exclude(const nlohmann::json& req) {
     if (!functional_el.empty()) {
         write_file(path, existing + functional_el);
     }
-    nlohmann::json summary_json = completeness_summary(0, 0);
+    nlohmann::json summary_json = completeness_summary(0, 0, false, true, true, {}, false);
     summary_json["session_id"] = sess.session_id;
     summary_json["output_path"] = path;
     summary_json["output_mode"] = "file";
@@ -4972,7 +4969,6 @@ nlohmann::json Dispatcher::action_metrics_list(const nlohmann::json& req) {
     summary_json["session_id"] = sess.session_id;
     summary_json["scope"] = scope_filter.empty() ? nlohmann::json(nullptr)
                                                  : nlohmann::json(scope_filter);
-    summary_json["test"] = "merged";
     return ok_response(req, summary_json, {{"items", rows_json(slice.rows)}});
 }
 

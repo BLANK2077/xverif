@@ -518,12 +518,8 @@ int main() {
         {"name", "apb0"},
         {"direction", "all"},
         {"query_mode", "count"},
-        {"scan_complete", true},
-        {"analysis_complete", true},
-        {"response_truncated", false},
         {"total_count", 2},
         {"returned_count", 0},
-        {"truncation_scopes", Json::array()},
     };
     apb_count_response["data"] = {
         {"filter", {{"direction", "all"}}},

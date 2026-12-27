@@ -66,13 +66,13 @@
           "minLength": 1
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -87,7 +87,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "offset": {
           "$ref": "#/$defs/nonSamplingOffset"
@@ -100,16 +101,12 @@
       "additionalProperties": false,
       "required": [
         "active_time",
-        "analysis_complete",
-        "response_truncated",
         "returned_count",
-        "scan_complete",
         "signal",
         "termination",
         "termination_detail",
         "time",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "successData": {

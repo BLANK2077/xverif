@@ -84,22 +84,19 @@ std::string render_event_find_xout(const Json& response) {
     const Json events = data.value("events", Json::array());
     if (sampling.is_object() && !sampling.empty()) {
         xdebug::TextResponseBuilder sampling_out("xdebug");
-        const Json requested = sampling.value("requested", Json::object());
-        sampling_out.emit_section("requested");
-        if (requested.contains("edge")) sampling_out.emit_kv("edge", requested["edge"]);
-        if (requested.contains("sample_point"))
-            sampling_out.emit_kv("sample_point", requested["sample_point"]);
-        const Json effective = sampling.value("effective", Json::object());
-        sampling_out.emit_section("effective");
-        if (effective.contains("edge")) sampling_out.emit_kv("edge", effective["edge"]);
-        if (effective.contains("sample_point"))
-            sampling_out.emit_kv("sample_point", effective["sample_point"]);
-        if (sampling.contains("sample_point_applied"))
-            sampling_out.emit_kv("sample_point_applied", sampling["sample_point_applied"]);
+        sampling_out.emit_section("sampling");
+        if (sampling.contains("edge")) sampling_out.emit_kv("edge", sampling["edge"]);
+        if (sampling.contains("sample_point"))
+            sampling_out.emit_kv("sample_point", sampling["sample_point"]);
         if (sampling.contains("sample_point_ignored_for_negedge")) {
             sampling_out.emit_kv(
                 "sample_point_ignored_for_negedge",
                 sampling["sample_point_ignored_for_negedge"]);
+        }
+        if (sampling.contains("requested_sample_point")) {
+            sampling_out.emit_kv(
+                "requested_sample_point",
+                sampling["requested_sample_point"]);
         }
         if (sampling.contains("sample_point_not_applied_reason")) {
             sampling_out.emit_kv(
@@ -372,9 +369,7 @@ public:
             {"sample_count", scan_stats.sample_count},
             {"mode", mode},
             {"inline", name.empty()},
-            {"sampling_mode", "clock_edge"},
-            {"clock", config.clock_sample.clock},
-            {"sample_time_semantics", "time is sample_time"}
+            {"clock", config.clock_sample.clock}
         };
         const bool response_truncated = mode == "all" && arr.size() < matched_count;
         std::vector<std::string> truncation_scopes;

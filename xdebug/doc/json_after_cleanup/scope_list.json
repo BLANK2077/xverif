@@ -37,12 +37,8 @@
       "total_module_count": 1,
       "total_port_count": 2,
       "total_signal_count": 2,
-      "scan_complete": true,
-      "analysis_complete": true,
-      "response_truncated": false,
       "total_count": 5,
-      "returned_count": 5,
-      "truncation_scopes": []
+      "returned_count": 5
     },
     "data": {
       "modules": [

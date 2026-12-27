@@ -285,7 +285,7 @@ def test_active_trace_semantic_branches_and_gates(
             limits={"max_nodes": 1},
         )
         assert analysis_limited["summary"]["analysis_complete"] is False
-        assert analysis_limited["summary"]["response_truncated"] is False
+        assert "response_truncated" not in analysis_limited["summary"]
         assert "analysis_trace" in analysis_limited["summary"]["truncation_scopes"]
 
         chain = active_driver_chain(
@@ -396,7 +396,7 @@ def test_active_trace_semantic_branches_and_gates(
         assert limited_evidence["omitted_rhs_signal_count"] == 1
         assert limited_evidence["truncation_scopes"] == ["ambiguity_rhs_samples"]
         assert ambiguous_limited["summary"]["analysis_complete"] is False
-        assert ambiguous_limited["summary"]["response_truncated"] is False
+        assert "response_truncated" not in ambiguous_limited["summary"]
         assert "analysis_trace" in ambiguous_limited["summary"]["truncation_scopes"]
 
         multiple_active = active_driver_chain(
@@ -484,7 +484,7 @@ def test_active_trace_semantic_branches_and_gates(
         assert chain_limited["summary"]["termination"] == "limit"
         assert chain_limited["summary"]["termination_detail"] == "max_nodes"
         assert chain_limited["summary"]["analysis_complete"] is False
-        assert chain_limited["summary"]["response_truncated"] is False
+        assert "response_truncated" not in chain_limited["summary"]
         assert "analysis_trace" in chain_limited["summary"]["truncation_scopes"]
 
         canonical = _query(

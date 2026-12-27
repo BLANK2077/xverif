@@ -61,7 +61,6 @@
     "data": {
       "config": {
         "name": "if0",
-        "sampling_mode": "clock_edge",
         "clock": "axi_vip_fixture_top.clk",
         "reset": {
           "signal": "axi_vip_fixture_top.rst_n",
@@ -337,49 +336,7 @@
             "status": "ok"
           }
         ]
-      },
-      "recommended_actions": [
-        {
-          "action": "value.at",
-          "purpose": "按一个或多个指定时间读取单信号、命名信号列表或接口配置维护的值。"
-        },
-        {
-          "action": "axi.query",
-          "purpose": "查询 AXI channel/transaction。"
-        },
-        {
-          "action": "axi.transaction.cursor",
-          "purpose": "在 AXI transfer 间移动游标。"
-        },
-        {
-          "action": "axi.analysis",
-          "purpose": "汇总 AXI 行为。"
-        },
-        {
-          "action": "axi.statistics",
-          "purpose": "按方向、ID 和地址过滤统计已完成 AXI 事务。"
-        },
-        {
-          "action": "axi.export",
-          "purpose": "导出 AXI 数据。"
-        },
-        {
-          "action": "axi.channel_stall",
-          "purpose": "实验性 AXI stall 分析。"
-        },
-        {
-          "action": "axi.latency_outlier",
-          "purpose": "实验性 AXI latency 异常。"
-        },
-        {
-          "action": "axi.outstanding_timeline",
-          "purpose": "实验性 AXI outstanding 时间线。"
-        },
-        {
-          "action": "axi.request_response_pair",
-          "purpose": "实验性 AXI 请求响应配对。"
-        }
-      ]
+      }
     }
   },
   "stderr": ""

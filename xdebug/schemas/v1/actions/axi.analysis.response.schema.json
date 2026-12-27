@@ -1574,7 +1574,7 @@
           ]
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -1604,7 +1604,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "samples": {
           "type": "integer",
@@ -1635,13 +1636,13 @@
           "minLength": 1
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -1656,13 +1657,13 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
         "analysis",
-        "analysis_complete",
         "avg",
         "buffered_w_beat_count",
         "buffered_w_burst_count",
@@ -1683,14 +1684,11 @@
         "p95",
         "p99",
         "response_dependency_violation_count",
-        "response_truncated",
         "returned_count",
         "sample_count",
         "samples",
-        "scan_complete",
         "scanned_range",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "successData0": {
@@ -2040,7 +2038,7 @@
           ]
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -2070,7 +2068,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "samples": {
           "const": 0
@@ -2097,13 +2096,13 @@
           "type": "null"
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -2118,13 +2117,13 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
         "analysis",
-        "analysis_complete",
         "avg",
         "buffered_w_beat_count",
         "buffered_w_burst_count",
@@ -2145,15 +2144,12 @@
         "p95",
         "p99",
         "response_dependency_violation_count",
-        "response_truncated",
         "returned_count",
         "sample_count",
         "samples",
-        "scan_complete",
         "scanned_range",
         "status",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "successData1": {
@@ -2499,7 +2495,7 @@
           ]
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -2529,7 +2525,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "samples": {
           "type": "integer",
@@ -2547,13 +2544,13 @@
           "type": "number"
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -2568,13 +2565,13 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
         "analysis",
-        "analysis_complete",
         "avg",
         "buffered_w_beat_count",
         "buffered_w_burst_count",
@@ -2592,14 +2589,11 @@
         "orphan_r_beat_count",
         "orphan_w_beat_count",
         "response_dependency_violation_count",
-        "response_truncated",
         "returned_count",
         "sample_count",
         "samples",
-        "scan_complete",
         "scanned_range",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "successData2": {
@@ -2870,7 +2864,7 @@
           ]
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -2900,16 +2894,17 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -2924,13 +2919,13 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
         "analysis",
-        "analysis_complete",
         "buffered_w_beat_count",
         "buffered_w_burst_count",
         "channel_handshakes",
@@ -2945,13 +2940,10 @@
         "orphan_r_beat_count",
         "orphan_w_beat_count",
         "response_dependency_violation_count",
-        "response_truncated",
         "returned_count",
         "sample_count",
-        "scan_complete",
         "scanned_range",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "successData3": {

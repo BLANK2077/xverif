@@ -10,23 +10,16 @@
     "sample_count": 20,
     "mode": "export",
     "inline": true,
-    "sampling_mode": "clock_edge",
     "clock": "top.u.clk",
-    "sample_time_semantics": "time is sample_time",
     "first": "100ns",
     "last": "100ns",
     "begin": "0ns",
     "end": "200ns",
     "status": "preview",
-    "output_written": false,
     "row_count": 1,
     "line_limit": 5,
-    "scan_complete": true,
-    "analysis_complete": true,
-    "response_truncated": false,
     "total_count": 1,
-    "returned_count": 1,
-    "truncation_scopes": []
+    "returned_count": 1
   },
   "data": {
     "aggregate": {
@@ -37,16 +30,8 @@
       "group_count": 1
     },
     "sampling": {
-      "requested": {
-        "edge": "posedge",
-        "sample_point": null
-      },
-      "effective": {
-        "edge": "posedge",
-        "sample_point": "before"
-      },
-      "sample_point_applied": true,
-      "sample_point_ignored_for_negedge": false
+      "edge": "posedge",
+      "sample_point": "before"
     }
   }
 }

@@ -117,8 +117,6 @@ public:
         };
         out["expr"] = Json::parse(parse_expr_ast(expr).dump());
         out["parsed"] = true;
-        out["confidence_reason"] =
-            "expression syntax was validated and parsed without design-resource semantics";
         return out;
     }
 };

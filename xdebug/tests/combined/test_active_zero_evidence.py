@@ -358,17 +358,12 @@ def test_scope_roots_supports_source_filters_and_xout(
         "matched": "1",
         "wave": "1",
         "design": "1",
-        "scan_complete": "true",
-        "analysis_complete": "true",
-        "response_truncated": "false",
         "total_count": "1",
         "returned_count": "1",
-        "truncation_scopes": "[empty]",
     }
-    # JSON-only names that the XOUT rendering renames. The completeness fields are
-    # deliberately not listed here: `json-api.md` requires callers to read `scan_complete`,
-    # `analysis_complete` and `response_truncated` under exactly those names, and the
-    # renderer keeps them verbatim, so they must appear in XOUT.
+    # JSON-only names that the XOUT rendering renames. Sparse completeness flags
+    # (`scan_complete`, `analysis_complete`, `response_truncated`, `truncation_scopes`)
+    # are omitted when complete/untruncated and only emitted when abnormal.
     for json_only_name in ("recommended_root", "recommended_reason", "matched_count"):
         assert json_only_name not in xout
     roots_block = xout.split("roots:\n", 1)[1]

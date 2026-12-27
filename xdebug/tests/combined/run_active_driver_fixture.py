@@ -422,10 +422,10 @@ def data_has(key: str, expected):
 def summary_analysis_complete(expected: bool):
     def fn(resp, raw):
         summary = resp.get("summary", {})
-        actual = summary.get("analysis_complete")
+        actual = summary.get("analysis_complete", True)
         if actual != expected:
             return False, f"summary.analysis_complete is {actual}, expected {expected}"
-        if summary.get("response_truncated") is not False:
+        if summary.get("response_truncated", False) is not False:
             return False, "analysis budget exhaustion must not mark response_truncated"
         scopes = summary.get("truncation_scopes", [])
         if not expected and "analysis_trace" not in scopes:

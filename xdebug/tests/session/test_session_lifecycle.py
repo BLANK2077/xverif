@@ -284,7 +284,7 @@ def test_session_open_list_doctor_close_for_each_resource_mode(
         assert roots.ok, roots.response
         assert roots.response["summary"]["source"] == "auto"
         if mode == "combined":
-            assert roots.response["summary"]["analysis_complete"] is True
+            assert "analysis_complete" not in roots.response["summary"]
             assert "limitations" not in roots.response["data"]
             assert all(
                 root["status"] == "matched"
@@ -900,10 +900,8 @@ def test_session_file_transport_open_query_doctor_and_close(
         assert queried.response["data"]["entries"][0]["key"] == (
             _wave_value_at_args()["signal"]
         )
-        assert (
-            queried.response["data"]["samples"][0]["values"][0]["value"]["known"]
-            is True
-        )
+        val = queried.response["data"]["samples"][0]["values"][0]["value"]
+        assert isinstance(val, str) or val["known"] is True
 
         doctor = cli_runner.run(
             _request("session.doctor", target={"session_id": name})

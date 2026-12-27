@@ -141,7 +141,6 @@ public:
             {"name", name},
             {"direction", direction},
             {"status", output_path.empty() ? "preview" : "written"},
-            {"output_written", !output_path.empty()},
             {"scanned_transaction_count", result.scanned_transaction_count},
             {"in_range_transaction_count", result.in_range_count},
             {"matched_transaction_count", result.transactions.size()},
@@ -151,14 +150,16 @@ public:
             {"preview_row_count", preview_count},
             {"sample_count", result.sample_count},
             {"full_scan_count", result.full_scan_count},
-            {"value_width_complete", result.value_width_complete},
-            {"width_diagnostics", result.width_diagnostics},
             {"requested_range",
              {{"begin", xdebug_core::format_time(g_fsdb_file, begin)},
               {"end", xdebug_core::format_time(g_fsdb_file, end)}}},
             {"scanned_range",
              {{"begin", xdebug_core::format_time(g_fsdb_file, result.scan_begin)},
               {"end", xdebug_core::format_time(g_fsdb_file, result.scan_end)}}}};
+        if (!result.value_width_complete || !result.width_diagnostics.empty()) {
+            summary["value_width_complete"] = false;
+            summary["width_diagnostics"] = result.width_diagnostics;
+        }
 
         Json out;
         if (output_path.empty()) {

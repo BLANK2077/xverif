@@ -4,7 +4,7 @@
   "title": "list.create response",
   "description": "Create a named waveform signal list.",
   "x-description-zh": "创建命名信号列表。",
-  "x-output_notes": "list.create 成功响应的 summary 字段为 summary.created, summary.name, summary.signal_count, summary.status；data 字段为 data.signals。未知字段会被拒绝。",
+  "x-output_notes": "list.create 成功响应的 summary 字段为 summary.name, summary.signal_count, summary.status；data 字段为 data.signals。未知字段会被拒绝。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -49,9 +49,6 @@
         "status": {
           "const": "created"
         },
-        "created": {
-          "const": true
-        },
         "signal_count": {
           "type": "integer",
           "minimum": 0
@@ -59,7 +56,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "created",
         "name",
         "signal_count",
         "status"

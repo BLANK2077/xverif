@@ -116,10 +116,11 @@ def test_trace_x_xprop_and_clockless_point_reads(
             artifact_root,
         )
         sample = batch["data"]["samples"][0]
-        assert sample["sampling_mode"] == "raw_time"
+        assert batch["summary"]["sampling_mode"] == "raw_time"
+        assert "sampling_mode" not in sample
         assert len(sample["values"]) == 2
         assert all(
-            "'h" in cell["value"]["value"]
+            "'h" in (cell["value"] if isinstance(cell["value"], str) else cell["value"]["value"])
             for cell in sample["values"]
         )
 

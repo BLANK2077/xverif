@@ -10,12 +10,8 @@
     "invalid_arg": "args.signal",
     "expected": "one exact design signal path",
     "query": "ready",
-    "scan_complete": true,
-    "analysis_complete": true,
-    "response_truncated": false,
     "total_count": 2,
     "returned_count": 2,
-    "truncation_scopes": [],
     "available_values": [
       {
         "path": "top.u0.ready",

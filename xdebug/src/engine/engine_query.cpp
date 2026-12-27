@@ -495,8 +495,6 @@ OrderedJson handle_local_zero_resource_action(
         OrderedJson data;
         data["expr"] = OrderedJson::parse(parse_expr_ast(expr).dump());
         data["confidence"] = "syntax_validated";
-        data["confidence_reason"] =
-            "expression syntax was validated and parsed without design-resource semantics";
         OrderedJson response = make_response(request, action);
         response["summary"] = summary;
         response["data"] = data;

@@ -40,18 +40,18 @@ LogicValue logic_value_from_fsdb_raw(const std::string& raw, char radix,
 LogicValue logic_value_from_bits(const std::string& bits, int width_hint = 0);
 LogicValue parse_user_logic_literal(const std::string& text);
 
-LogicJson logic_value_json(const LogicValue& value,
-                           ValueRenderFormat format = ValueRenderFormat::Hex);
+LogicJson logic_value_json(const LogicValue& value, ValueRenderFormat format);
+LogicJson logic_value_json(const LogicValue& value);
 std::string render_logic_value(const LogicValue& value,
                                ValueRenderFormat format);
 std::string render_logic_value(const LogicValue& value);
-// Re-render every logic-value JSON object in a response tree.  Only objects
-// carrying the canonical bits field are touched, so unrelated strings such as
-// times, paths and exported-file metadata keep their original meaning.
+// Re-render every logic-value JSON node (canonical scalar SV literal or
+// diagnostic logic-value object) in a response tree.  Unrelated strings such
+// as times, paths, expressions, and exported-file metadata are untouched.
 void apply_value_render_format(LogicJson& response, ValueRenderFormat format);
 // Inspect canonical LogicValue objects and compact SV literal strings in an
-// action data tree.  When values are present, publish width completeness in
-// data.summary and list every unsized value by response role.
+// action data tree.  When width information is incomplete, publish
+// value_width_complete=false and width_diagnostics in data.summary.
 void apply_value_width_summary(LogicJson& response);
 std::string logic_value_compact_string(const LogicValue& value);
 std::string logic_value_compare_key(const LogicValue& value);

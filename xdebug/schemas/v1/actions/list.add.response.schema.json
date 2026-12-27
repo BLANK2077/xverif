@@ -4,7 +4,7 @@
   "title": "list.add response",
   "description": "Add a signal to a named waveform list.",
   "x-description-zh": "向信号列表追加一个信号。",
-  "x-output_notes": "list.add 成功响应的 summary 字段为 summary.added, summary.name, summary.signal, summary.status；data 字段为 （空对象）。未知字段会被拒绝。",
+  "x-output_notes": "list.add 成功响应的 summary 字段为 summary.name, summary.signal, summary.status；data 字段为 （空对象）。未知字段会被拒绝。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -52,14 +52,10 @@
         },
         "status": {
           "const": "added"
-        },
-        "added": {
-          "const": true
         }
       },
       "additionalProperties": false,
       "required": [
-        "added",
         "name",
         "signal",
         "status"

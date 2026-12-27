@@ -585,7 +585,6 @@ def _toggle_gaps(section: str) -> List[Json]:
             "object_kind": kind,
             "object": fields[0],
             "missing_edges": missing,
-            "required": "observe every bit in this range completing the missing edges",
         }
         if kind == "port" and len(fields) > 4:
             gap["direction"] = fields[4]

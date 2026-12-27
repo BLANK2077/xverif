@@ -29,11 +29,9 @@
     },
     "summary": {
       "stream": "req_stream",
-      "sampling_mode": "clock_edge",
       "clock": "clk",
       "edge": "posedge",
       "sample_point": "before",
-      "sample_time_semantics": "time is sample_time",
       "handshake": "vld/rdy",
       "packet_enabled": true,
       "clock_edges": 200,
@@ -61,7 +59,6 @@
       "first_stall_time": "200ns",
       "last_stall_time": "200ns",
       "status": "written",
-      "output_written": true,
       "row_count": 128,
       "line_limit": 16,
       "kind": "transfer",
@@ -70,12 +67,8 @@
         "meta_path": "artifacts/req_stream.tsv.meta.json",
         "file_format": "tsv"
       },
-      "scan_complete": true,
-      "analysis_complete": true,
-      "response_truncated": false,
       "total_count": 128,
-      "returned_count": 128,
-      "truncation_scopes": []
+      "returned_count": 128
     },
     "data": {}
   },

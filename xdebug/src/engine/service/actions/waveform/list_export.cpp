@@ -155,7 +155,6 @@ public:
                 {"row_count", 0},
                 {"format", "u64bin.v1"},
                 {"status", "preview"},
-                {"output_written", false},
                 {"line_limit", line_limit},
                 {"begin", range.first},
                 {"end", range.second}
@@ -195,7 +194,6 @@ public:
             {"row_count", result.row_count},
             {"format", result.format},
             {"status", "written"},
-            {"output_written", true},
             {"begin", xdebug_core::format_time(xdebug_waveform::g_fsdb_file, begin)},
             {"end", xdebug_core::format_time(xdebug_waveform::g_fsdb_file, end)},
             {"output", {{"path", result.output_dir}, {"manifest_path", result.manifest_file}}}

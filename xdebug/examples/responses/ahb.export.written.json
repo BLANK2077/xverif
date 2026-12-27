@@ -7,16 +7,11 @@
     "mode": "waveform"
   },
   "summary": {
-    "scan_complete": true,
-    "analysis_complete": true,
-    "response_truncated": false,
     "total_count": 4,
     "returned_count": 4,
-    "truncation_scopes": [],
     "name": "ahb0",
     "direction": "write",
     "status": "written",
-    "output_written": true,
     "scanned_transaction_count": 10,
     "in_range_transaction_count": 10,
     "matched_transaction_count": 4,
@@ -40,9 +35,7 @@
       "data_path": "artifacts/ahb0.tsv",
       "meta_path": "artifacts/ahb0.meta.json",
       "file_format": "tsv"
-    },
-    "value_width_complete": true,
-    "width_diagnostics": []
+    }
   },
   "data": {}
 }

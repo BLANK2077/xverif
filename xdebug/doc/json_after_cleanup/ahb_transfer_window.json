@@ -18,12 +18,8 @@
       "mode": "waveform"
     },
     "summary": {
-      "scan_complete": true,
-      "analysis_complete": true,
-      "response_truncated": false,
       "total_count": 2,
       "returned_count": 2,
-      "truncation_scopes": [],
       "name": "if0",
       "begin": "90ns",
       "end": "130ns"

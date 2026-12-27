@@ -139,28 +139,6 @@
             "allow_interleaving": false
           }
         }
-      ],
-      "recommended_actions": [
-        {
-          "action": "value.at",
-          "purpose": "按一个或多个指定时间读取单信号、命名信号列表或接口配置维护的值。"
-        },
-        {
-          "action": "stream.describe",
-          "purpose": "显示 stream 定义和摘要。"
-        },
-        {
-          "action": "stream.validate",
-          "purpose": "验证 stream 配置；动态验证可显式选择 full 或 range 基础分析缓存范围。"
-        },
-        {
-          "action": "stream.query",
-          "purpose": "以显式 full 或 range 基础分析缓存范围查询并按多个字段过滤 stream transfer 或 packet。"
-        },
-        {
-          "action": "stream.export",
-          "purpose": "从显式 full 或 range 基础分析缓存范围导出 stream 查询结果。"
-        }
       ]
     }
   },

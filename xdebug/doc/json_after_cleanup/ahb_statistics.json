@@ -28,12 +28,8 @@
       "mode": "waveform"
     },
     "summary": {
-      "scan_complete": true,
-      "analysis_complete": true,
-      "response_truncated": false,
       "total_count": 4,
       "returned_count": 4,
-      "truncation_scopes": [],
       "name": "ahb0",
       "scanned_transaction_count": 10,
       "matched_transaction_count": 4,

@@ -4,7 +4,7 @@
   "title": "stream.query response",
   "description": "Query generic valid-ready transfers, stalls, and packets with multi-field exact, range, or mask filters.",
   "x-description-zh": "查询通用 valid-ready transfer、stall 或 packet，并对多个自定义字段执行 exact、range 或 mask 过滤。",
-  "x-output_notes": "stream.query 成功响应的 summary 字段为 summary.analysis_complete, summary.clock, summary.clock_edges, summary.complete_packet_count, summary.control_xz_count, summary.data_xz_count, summary.edge, summary.filter_applied, summary.first_stall_time, summary.first_transfer_time, summary.handshake, summary.last_stall_time, summary.last_transfer_time, summary.matched_packet_count, summary.matched_transfer_count, summary.packet_count_status, summary.packet_enabled, summary.packet_stable_mismatch_count, summary.partial_packet_count, summary.query, summary.ready_bp_conflict_count, summary.requested_range, summary.response_truncated, summary.retained_packet_count, summary.returned_count, summary.sample_point, summary.sample_time_semantics, summary.sampling_mode, summary.scan_complete, summary.scanned_range, summary.stall_cycles, summary.stall_windows, summary.stream, summary.total_count, summary.transfer_count, summary.truncation_scopes, summary.unresolved_filter_count, summary.value_width_complete, summary.vld_cycles, summary.width_diagnostics；data 字段为 data.filter, data.found, data.hint, data.notes, data.packet, data.packets, data.row, data.rows, data.stall, data.stalls。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+  "x-output_notes": "stream.query 成功响应的 summary 字段为 summary.analysis_complete, summary.clock, summary.clock_edges, summary.complete_packet_count, summary.control_xz_count, summary.data_xz_count, summary.edge, summary.filter_applied, summary.first_stall_time, summary.first_transfer_time, summary.handshake, summary.last_stall_time, summary.last_transfer_time, summary.matched_packet_count, summary.matched_transfer_count, summary.packet_count_status, summary.packet_enabled, summary.packet_stable_mismatch_count, summary.partial_packet_count, summary.query, summary.ready_bp_conflict_count, summary.requested_range, summary.response_truncated, summary.retained_packet_count, summary.returned_count, summary.sample_point, summary.scan_complete, summary.scanned_range, summary.stall_cycles, summary.stall_windows, summary.stream, summary.total_count, summary.transfer_count, summary.truncation_scopes, summary.unresolved_filter_count, summary.value_width_complete, summary.vld_cycles, summary.width_diagnostics；data 字段为 data.filter, data.found, data.hint, data.notes, data.packet, data.packets, data.row, data.rows, data.stall, data.stalls。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -961,178 +961,252 @@
       ]
     },
     "logicValue": {
-      "type": "object",
-      "properties": {
-        "value": {
-          "type": "string",
-          "minLength": 1
-        },
-        "known": {
-          "type": "boolean"
-        },
-        "width": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "bits": {
-          "type": "string",
-          "minLength": 1
-        },
-        "has_x": {
-          "type": "boolean"
-        },
-        "has_z": {
-          "type": "boolean"
-        },
-        "valid": {
-          "type": "boolean"
-        },
-        "error": {
-          "type": "string",
-          "minLength": 1
-        },
-        "requested_value_format": {
-          "const": "dec"
-        },
-        "effective_value_format": {
-          "const": "bin"
-        },
-        "value_format_reason": {
-          "const": "decimal cannot preserve per-bit X/Z"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "known",
-        "value"
-      ],
-      "allOf": [
+      "oneOf": [
         {
-          "oneOf": [
+          "type": "string",
+          "pattern": "^[1-9][0-9]*'[hbdHBD][0-9a-fA-F_]+$"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string",
+              "minLength": 1
+            },
+            "known": {
+              "type": "boolean"
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "bits": {
+              "type": "string",
+              "minLength": 1
+            },
+            "has_x": {
+              "type": "boolean"
+            },
+            "has_z": {
+              "type": "boolean"
+            },
+            "valid": {
+              "type": "boolean"
+            },
+            "error": {
+              "type": "string",
+              "minLength": 1
+            },
+            "requested_value_format": {
+              "const": "dec"
+            },
+            "effective_value_format": {
+              "const": "bin"
+            },
+            "value_format_reason": {
+              "const": "decimal cannot preserve per-bit X/Z"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "known",
+            "value"
+          ],
+          "allOf": [
             {
-              "required": [
-                "width",
-                "bits"
+              "oneOf": [
+                {
+                  "required": [
+                    "width",
+                    "bits"
+                  ]
+                },
+                {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "width"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "bits"
+                        ]
+                      }
+                    ]
+                  }
+                }
               ]
             },
             {
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "width"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "bits"
-                    ]
-                  }
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "oneOf": [
-            {
-              "properties": {
-                "known": {
-                  "const": true
-                },
-                "valid": {
-                  "const": true
-                }
-              },
-              "required": [
-                "known"
-              ],
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "has_x"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "has_z"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "error"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "requested_value_format"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "effective_value_format"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "value_format_reason"
-                    ]
-                  }
-                ]
-              }
-            },
-            {
-              "properties": {
-                "known": {
-                  "const": false
-                },
-                "has_x": {
-                  "type": "boolean"
-                },
-                "has_z": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "known",
-                "has_x",
-                "has_z"
-              ],
-              "anyOf": [
+              "oneOf": [
                 {
                   "properties": {
+                    "known": {
+                      "const": true
+                    },
+                    "valid": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "known"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "width"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "bits"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "has_x"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "has_z"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "error"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "requested_value_format"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "effective_value_format"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "value_format_reason"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "properties": {
+                    "known": {
+                      "const": false
+                    },
                     "has_x": {
-                      "const": true
+                      "type": "boolean"
+                    },
+                    "has_z": {
+                      "type": "boolean"
                     }
+                  },
+                  "required": [
+                    "known",
+                    "has_x",
+                    "has_z"
+                  ],
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "has_x": {
+                          "const": true
+                        }
+                      }
+                    },
+                    {
+                      "properties": {
+                        "has_z": {
+                          "const": true
+                        }
+                      }
+                    }
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "requested_value_format"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "effective_value_format"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "value_format_reason"
+                        ]
+                      },
+                      {
+                        "properties": {
+                          "valid": {
+                            "const": false
+                          }
+                        },
+                        "required": [
+                          "valid"
+                        ]
+                      }
+                    ]
                   }
                 },
                 {
                   "properties": {
+                    "known": {
+                      "const": false
+                    },
+                    "has_x": {
+                      "type": "boolean"
+                    },
                     "has_z": {
-                      "const": true
+                      "type": "boolean"
+                    },
+                    "requested_value_format": {
+                      "const": "dec"
+                    },
+                    "effective_value_format": {
+                      "const": "bin"
+                    },
+                    "value_format_reason": {
+                      "const": "decimal cannot preserve per-bit X/Z"
                     }
-                  }
-                }
-              ],
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "requested_value_format"
-                    ]
                   },
-                  {
-                    "required": [
-                      "effective_value_format"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "value_format_reason"
-                    ]
-                  },
-                  {
+                  "required": [
+                    "known",
+                    "has_x",
+                    "has_z",
+                    "requested_value_format",
+                    "effective_value_format",
+                    "value_format_reason"
+                  ],
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "has_x": {
+                          "const": true
+                        }
+                      }
+                    },
+                    {
+                      "properties": {
+                        "has_z": {
+                          "const": true
+                        }
+                      }
+                    }
+                  ],
+                  "not": {
                     "properties": {
                       "valid": {
                         "const": false
@@ -1142,108 +1216,52 @@
                       "valid"
                     ]
                   }
-                ]
-              }
-            },
-            {
-              "properties": {
-                "known": {
-                  "const": false
                 },
-                "has_x": {
-                  "type": "boolean"
-                },
-                "has_z": {
-                  "type": "boolean"
-                },
-                "requested_value_format": {
-                  "const": "dec"
-                },
-                "effective_value_format": {
-                  "const": "bin"
-                },
-                "value_format_reason": {
-                  "const": "decimal cannot preserve per-bit X/Z"
-                }
-              },
-              "required": [
-                "known",
-                "has_x",
-                "has_z",
-                "requested_value_format",
-                "effective_value_format",
-                "value_format_reason"
-              ],
-              "anyOf": [
                 {
                   "properties": {
+                    "known": {
+                      "const": false
+                    },
+                    "valid": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "string",
+                      "minLength": 1
+                    },
                     "has_x": {
-                      "const": true
-                    }
-                  }
-                },
-                {
-                  "properties": {
+                      "const": false
+                    },
                     "has_z": {
-                      "const": true
+                      "const": false
                     }
+                  },
+                  "required": [
+                    "known",
+                    "valid",
+                    "error"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "requested_value_format"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "effective_value_format"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "value_format_reason"
+                        ]
+                      }
+                    ]
                   }
                 }
-              ],
-              "not": {
-                "properties": {
-                  "valid": {
-                    "const": false
-                  }
-                },
-                "required": [
-                  "valid"
-                ]
-              }
-            },
-            {
-              "properties": {
-                "known": {
-                  "const": false
-                },
-                "valid": {
-                  "const": false
-                },
-                "error": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "has_x": {
-                  "const": false
-                },
-                "has_z": {
-                  "const": false
-                }
-              },
-              "required": [
-                "known",
-                "valid",
-                "error"
-              ],
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "requested_value_format"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "effective_value_format"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "value_format_reason"
-                    ]
-                  }
-                ]
-              }
+              ]
             }
           ]
         }
@@ -1408,13 +1426,13 @@
           }
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -1429,19 +1447,16 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "head",
-        "response_truncated",
         "returned_count",
-        "scan_complete",
         "tail",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "nonSamplingStreamFieldMap": {
@@ -1775,9 +1790,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -1794,9 +1806,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -1861,12 +1870,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -1881,7 +1887,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -1906,7 +1913,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -1936,7 +1943,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "summary"
@@ -1947,7 +1955,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -1963,18 +1970,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -2035,9 +2037,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -2054,9 +2053,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -2121,12 +2117,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -2141,7 +2134,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -2166,7 +2160,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -2196,7 +2190,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "summary"
@@ -2215,7 +2210,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -2232,18 +2226,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "unresolved_filter_count",
         "vld_cycles"
       ],
@@ -2326,9 +2315,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -2345,9 +2331,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -2412,12 +2395,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -2432,7 +2412,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -2457,7 +2438,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -2487,7 +2468,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "summary"
@@ -2510,7 +2492,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -2527,19 +2508,14 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "retained_packet_count",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "unresolved_filter_count",
         "vld_cycles"
       ],
@@ -2622,9 +2598,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -2641,9 +2614,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -2708,12 +2678,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -2728,7 +2695,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -2753,7 +2721,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -2783,7 +2751,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "first_transfer"
@@ -2794,7 +2763,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -2810,18 +2778,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -2889,9 +2852,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -2908,9 +2868,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -2975,12 +2932,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -2995,7 +2949,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -3020,7 +2975,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -3050,7 +3005,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "first_transfer"
@@ -3061,7 +3017,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -3077,18 +3032,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -3149,9 +3099,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -3168,9 +3115,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -3235,12 +3179,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -3255,7 +3196,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -3280,7 +3222,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -3310,7 +3252,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "first_transfer"
@@ -3329,7 +3272,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -3346,18 +3288,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "unresolved_filter_count",
         "vld_cycles"
       ],
@@ -3444,9 +3381,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -3463,9 +3397,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -3530,12 +3461,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -3550,7 +3478,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -3575,7 +3504,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -3605,7 +3534,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "first_transfer"
@@ -3624,7 +3554,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -3641,18 +3570,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "unresolved_filter_count",
         "vld_cycles"
       ],
@@ -3735,9 +3659,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -3754,9 +3675,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -3821,12 +3739,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -3841,7 +3756,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -3866,7 +3782,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -3896,7 +3812,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "last_transfer"
@@ -3907,7 +3824,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -3923,18 +3839,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -4002,9 +3913,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -4021,9 +3929,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -4088,12 +3993,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -4108,7 +4010,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -4133,7 +4036,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -4163,7 +4066,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "last_transfer"
@@ -4174,7 +4078,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -4190,18 +4093,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -4262,9 +4160,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -4281,9 +4176,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -4348,12 +4240,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -4368,7 +4257,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -4393,7 +4283,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -4423,7 +4313,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "last_transfer"
@@ -4442,7 +4333,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -4459,18 +4349,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "unresolved_filter_count",
         "vld_cycles"
       ],
@@ -4557,9 +4442,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -4576,9 +4458,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -4643,12 +4522,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -4663,7 +4539,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -4688,7 +4565,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -4718,7 +4595,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "last_transfer"
@@ -4737,7 +4615,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -4754,18 +4631,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "unresolved_filter_count",
         "vld_cycles"
       ],
@@ -4848,9 +4720,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -4867,9 +4736,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -4934,12 +4800,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -4955,7 +4818,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -4980,7 +4844,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -5010,7 +4874,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "transfer_window"
@@ -5021,7 +4886,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -5037,18 +4901,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -5119,9 +4978,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -5138,9 +4994,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -5205,10 +5058,10 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
           "const": true
@@ -5226,7 +5079,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -5251,7 +5105,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -5281,7 +5135,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "transfer_window"
@@ -5292,7 +5147,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -5310,16 +5164,12 @@
         "requested_range",
         "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -5395,9 +5245,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -5414,9 +5261,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -5481,12 +5325,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -5502,7 +5343,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -5527,7 +5369,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -5557,7 +5399,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "transfer_window"
@@ -5576,7 +5419,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -5593,18 +5435,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "unresolved_filter_count",
         "vld_cycles"
       ],
@@ -5694,9 +5531,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -5713,9 +5547,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -5780,10 +5611,10 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
           "const": true
@@ -5801,7 +5632,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -5826,7 +5658,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -5856,7 +5688,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "transfer_window"
@@ -5875,7 +5708,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -5894,16 +5726,12 @@
         "requested_range",
         "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "unresolved_filter_count",
         "vld_cycles"
       ],
@@ -5998,9 +5826,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -6017,9 +5842,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -6084,12 +5906,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -6104,7 +5923,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -6129,7 +5949,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -6159,7 +5979,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "first_stall"
@@ -6170,7 +5991,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -6186,18 +6006,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -6265,9 +6080,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -6284,9 +6096,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -6351,12 +6160,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -6371,7 +6177,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -6396,7 +6203,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -6426,7 +6233,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "first_stall"
@@ -6437,7 +6245,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -6453,18 +6260,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -6525,9 +6327,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -6544,9 +6343,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -6611,12 +6407,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -6631,7 +6424,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -6656,7 +6450,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -6686,7 +6480,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "last_stall"
@@ -6697,7 +6492,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -6713,18 +6507,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -6792,9 +6581,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -6811,9 +6597,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -6878,12 +6661,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -6898,7 +6678,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -6923,7 +6704,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -6953,7 +6734,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "last_stall"
@@ -6964,7 +6746,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -6980,18 +6761,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -7052,9 +6828,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -7071,9 +6844,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -7138,12 +6908,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -7159,7 +6926,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -7184,7 +6952,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -7214,7 +6982,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "stall_window"
@@ -7225,7 +6994,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -7241,18 +7009,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -7323,9 +7086,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -7342,9 +7102,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -7409,10 +7166,10 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
           "const": true
@@ -7430,7 +7187,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -7455,7 +7213,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -7485,7 +7243,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "stall_window"
@@ -7496,7 +7255,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -7514,16 +7272,12 @@
         "requested_range",
         "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -7599,9 +7353,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -7618,9 +7369,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -7685,12 +7433,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -7705,7 +7450,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -7730,7 +7476,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -7760,7 +7506,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "first_packet"
@@ -7771,7 +7518,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -7787,18 +7533,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -7870,9 +7611,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -7889,9 +7627,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -7956,12 +7691,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -7976,7 +7708,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -8001,7 +7734,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -8031,7 +7764,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "first_packet"
@@ -8042,7 +7776,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -8058,18 +7791,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -8141,9 +7869,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -8160,9 +7885,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -8227,12 +7949,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -8247,7 +7966,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -8272,7 +7992,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -8302,7 +8022,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "first_packet"
@@ -8325,7 +8046,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -8342,19 +8062,14 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "retained_packet_count",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "unresolved_filter_count",
         "vld_cycles"
       ],
@@ -8445,9 +8160,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -8464,9 +8176,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -8531,12 +8240,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -8551,7 +8257,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -8576,7 +8283,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -8606,7 +8313,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "first_packet"
@@ -8629,7 +8337,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -8646,19 +8353,14 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "retained_packet_count",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "unresolved_filter_count",
         "vld_cycles"
       ],
@@ -8749,9 +8451,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -8768,9 +8467,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -8835,12 +8531,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -8855,7 +8548,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -8880,7 +8574,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -8910,7 +8604,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "last_packet"
@@ -8921,7 +8616,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -8937,18 +8631,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -9020,9 +8709,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -9039,9 +8725,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -9106,12 +8789,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -9126,7 +8806,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -9151,7 +8832,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -9181,7 +8862,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "last_packet"
@@ -9192,7 +8874,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -9208,18 +8889,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -9291,9 +8967,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -9310,9 +8983,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -9377,12 +9047,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -9397,7 +9064,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -9422,7 +9090,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -9452,7 +9120,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "last_packet"
@@ -9475,7 +9144,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -9492,19 +9160,14 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "retained_packet_count",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "unresolved_filter_count",
         "vld_cycles"
       ],
@@ -9595,9 +9258,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -9614,9 +9274,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -9681,12 +9338,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -9701,7 +9355,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -9726,7 +9381,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -9756,7 +9411,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "last_packet"
@@ -9779,7 +9435,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -9796,19 +9451,14 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "retained_packet_count",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "unresolved_filter_count",
         "vld_cycles"
       ],
@@ -9899,9 +9549,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -9918,9 +9565,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -9985,12 +9629,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -10005,7 +9646,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -10030,7 +9672,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -10060,7 +9702,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "packet_at"
@@ -10071,7 +9714,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -10087,18 +9729,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -10170,9 +9807,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -10189,9 +9823,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -10256,12 +9887,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -10276,7 +9904,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -10301,7 +9930,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -10331,7 +9960,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "packet_at"
@@ -10342,7 +9972,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -10358,18 +9987,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -10441,9 +10065,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -10460,9 +10081,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -10527,12 +10145,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -10548,7 +10163,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -10573,7 +10189,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -10603,7 +10219,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "packet_window"
@@ -10614,7 +10231,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -10630,18 +10246,13 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -10712,9 +10323,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -10731,9 +10339,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -10798,10 +10403,10 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
           "const": true
@@ -10819,7 +10424,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -10844,7 +10450,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -10874,7 +10480,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "packet_window"
@@ -10885,7 +10492,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -10903,16 +10509,12 @@
         "requested_range",
         "response_truncated",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "vld_cycles"
       ],
       "allOf": [
@@ -10988,9 +10590,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -11007,9 +10606,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -11074,12 +10670,9 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -11095,7 +10688,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -11120,7 +10714,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -11150,7 +10744,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "packet_window"
@@ -11173,7 +10768,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -11190,19 +10784,14 @@
         "query",
         "ready_bp_conflict_count",
         "requested_range",
-        "response_truncated",
         "retained_packet_count",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "unresolved_filter_count",
         "vld_cycles"
       ],
@@ -11292,9 +10881,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -11311,9 +10897,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "handshake": {
           "enum": [
@@ -11378,10 +10961,10 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
           "const": true
@@ -11399,7 +10982,8 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "requested_range": {
           "$ref": "#/$defs/nonSamplingTimeRange"
@@ -11424,7 +11008,7 @@
           "minLength": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -11454,7 +11038,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "query": {
           "const": "packet_window"
@@ -11477,7 +11062,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "clock",
         "clock_edges",
         "complete_packet_count",
@@ -11497,16 +11081,12 @@
         "response_truncated",
         "retained_packet_count",
         "returned_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "stall_cycles",
         "stall_windows",
         "stream",
         "total_count",
         "transfer_count",
-        "truncation_scopes",
         "unresolved_filter_count",
         "vld_cycles"
       ],

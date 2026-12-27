@@ -4,7 +4,7 @@
   "title": "ahb.export response",
   "description": "Preview or export filtered AHB transactions from one complete time range.",
   "x-description-zh": "预览或导出完整时间范围内过滤后的 AHB 事务。",
-  "x-output_notes": "ahb.export 成功响应的 summary 字段为 summary.analysis_complete, summary.artifact_bytes, summary.direction, summary.full_scan_count, summary.in_range_transaction_count, summary.matched_read_count, summary.matched_transaction_count, summary.matched_write_count, summary.name, summary.output, summary.output_written, summary.preview_row_count, summary.requested_range, summary.response_truncated, summary.returned_count, summary.sample_count, summary.scan_complete, summary.scanned_range, summary.scanned_transaction_count, summary.status, summary.total_count, summary.truncation_scopes, summary.unresolved_filter_count, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.preview。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+  "x-output_notes": "ahb.export 成功响应的 summary 字段为 summary.analysis_complete, summary.artifact_bytes, summary.direction, summary.full_scan_count, summary.in_range_transaction_count, summary.matched_read_count, summary.matched_transaction_count, summary.matched_write_count, summary.name, summary.output, summary.preview_row_count, summary.requested_range, summary.response_truncated, summary.returned_count, summary.sample_count, summary.scan_complete, summary.scanned_range, summary.scanned_transaction_count, summary.status, summary.total_count, summary.truncation_scopes, summary.unresolved_filter_count, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.preview。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -941,28 +941,26 @@
           "$ref": "#/$defs/nonSamplingTimeRange"
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/valueWidthDiagnostic"
-          }
+          },
+          "minItems": 1
         },
         "status": {
           "const": "preview"
         },
-        "output_written": {
+        "scan_complete": {
           "const": false
         },
-        "scan_complete": {
-          "type": "boolean"
-        },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -977,12 +975,12 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "direction",
         "full_scan_count",
         "in_range_transaction_count",
@@ -990,21 +988,15 @@
         "matched_transaction_count",
         "matched_write_count",
         "name",
-        "output_written",
         "preview_row_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
         "sample_count",
-        "scan_complete",
         "scanned_range",
         "scanned_transaction_count",
         "status",
         "total_count",
-        "truncation_scopes",
-        "unresolved_filter_count",
-        "value_width_complete",
-        "width_diagnostics"
+        "unresolved_filter_count"
       ]
     },
     "successData0": {
@@ -1080,19 +1072,17 @@
           "$ref": "#/$defs/nonSamplingTimeRange"
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/valueWidthDiagnostic"
-          }
+          },
+          "minItems": 1
         },
         "status": {
           "const": "written"
-        },
-        "output_written": {
-          "const": true
         },
         "artifact_bytes": {
           "type": "integer",
@@ -1129,13 +1119,13 @@
           ]
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -1150,12 +1140,12 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "artifact_bytes",
         "direction",
         "full_scan_count",
@@ -1165,21 +1155,15 @@
         "matched_write_count",
         "name",
         "output",
-        "output_written",
         "preview_row_count",
         "requested_range",
-        "response_truncated",
         "returned_count",
         "sample_count",
-        "scan_complete",
         "scanned_range",
         "scanned_transaction_count",
         "status",
         "total_count",
-        "truncation_scopes",
-        "unresolved_filter_count",
-        "value_width_complete",
-        "width_diagnostics"
+        "unresolved_filter_count"
       ]
     },
     "successData1": {

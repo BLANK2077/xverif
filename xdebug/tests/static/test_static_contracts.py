@@ -66,11 +66,19 @@ def _request_schema_and_example(
 
 def test_trace_active_driver_chain_schema_accepts_runtime_width_summary() -> None:
     response = _response_example("trace.active_driver_chain.basic.json")
-    response["summary"]["value_width_complete"] = True
-    response["summary"]["width_diagnostics"] = []
+    response["summary"]["value_width_complete"] = False
+    response["summary"]["width_diagnostics"] = [
+        {"signal": "top.out", "role": "hops[0].value", "reason": "npi_range_size_unavailable"}
+    ]
     Draft7Validator(
         _generated_response_schema("trace.active_driver_chain")
     ).validate(response)
+    redundant = json.loads(json.dumps(response))
+    redundant["summary"]["value_width_complete"] = True
+    redundant["summary"]["width_diagnostics"] = []
+    assert not Draft7Validator(
+        _generated_response_schema("trace.active_driver_chain")
+    ).is_valid(redundant)
 
 
 def _discover_frontend_runtime_consumers() -> dict[str, str]:
@@ -527,11 +535,19 @@ def test_sampling_union_witnesses_are_registered_symmetrically() -> None:
     }
     assert expr_statuses == {"true", "false", "unknown"}
 
+    def _is_known_val(cell: dict) -> bool:
+        val = cell.get("value")
+        if isinstance(val, str):
+            return True
+        if isinstance(val, dict):
+            return bool(val.get("known", False))
+        return False
+
     value_variants = {
         (
             response["summary"]["sampling_mode"],
             cell["status"],
-            cell.get("value", {}).get("known", False),
+            _is_known_val(cell),
         )
         for name in expected["value.at"]
         for response in [_response_example(name)]
@@ -555,58 +571,21 @@ def test_sampling_union_witnesses_are_registered_symmetrically() -> None:
 
 
 def test_config_load_recommendations_are_exact_and_actionable() -> None:
+    # Static data.recommended_actions was retired from runtime responses to keep
+    # load payloads concise; actions.yaml retains catalog metadata only.
     expected = {
-        "list.load": [
-            "value.at",
-            "list.show",
-            "list.validate",
-            "list.first_change",
-            "list.export",
-        ],
-        "apb.config.load": [
-            "value.at",
-            "apb.query",
-            "apb.export",
-            "apb.transaction.cursor",
-            "apb.statistics",
-            "apb.transfer_window",
-        ],
-        "stream.config.load": [
-            "value.at",
-            "stream.describe",
-            "stream.validate",
-            "stream.query",
-            "stream.export",
-        ],
-        "axi.config.load": [
-            "value.at",
-            "axi.query",
-            "axi.transaction.cursor",
-            "axi.analysis",
-            "axi.statistics",
-            "axi.export",
-            "axi.channel_stall",
-            "axi.latency_outlier",
-            "axi.outstanding_timeline",
-            "axi.request_response_pair",
-        ],
+        "list.load",
+        "apb.config.load",
+        "stream.config.load",
+        "axi.config.load",
     }
     entries = _action_entries()
-    for action, recommendation_names in expected.items():
-        assert entries[action]["recommended_actions"] == recommendation_names
+    for action in sorted(expected):
         for path in entries[action]["examples"]["response"]:
             response = json.loads(
                 (XDEBUG / path).read_text(encoding="utf-8")
             )
-            recommendations = response["data"]["recommended_actions"]
-            assert [
-                item["action"] for item in recommendations
-            ] == recommendation_names
-            assert all(
-                set(item) == {"action", "purpose"}
-                and item["purpose"]
-                for item in recommendations
-            )
+            assert "recommended_actions" not in response["data"]
 
 
 def test_sampling_response_contracts_are_shared_closed_and_conditional() -> None:
@@ -685,7 +664,7 @@ def test_sampling_response_contracts_are_shared_closed_and_conditional() -> None
     canonical_definitions: dict[str, dict[str, object]] = {}
     for action in sorted(applicable):
         definitions = schemas[action]["$defs"]
-        expected_names = ["samplingSelection"]
+        expected_names = []
         if action in generator.SAMPLING_CONTRACT_ACTIONS:
             expected_names.append("samplingContract")
         if action in generator.CLOCK_CONTEXT_ACTIONS:
@@ -716,32 +695,21 @@ def test_sampling_response_contracts_are_shared_closed_and_conditional() -> None
 
     posedge_default = json.loads(json.dumps(value_clock))
     context = posedge_default["data"]["samples"][0]["clock_context"]
-    context["requested_sampling"]["sample_point"] = None
-    context["effective_sampling"]["sample_point"] = "before"
+    context["edge"] = "posedge"
+    context["sample_point"] = "before"
     value_validator.validate(posedge_default)
 
-    explicit_mismatch = json.loads(json.dumps(value_clock))
-    explicit_mismatch["data"]["samples"][0]["clock_context"][
-        "effective_sampling"
-    ]["sample_point"] = "before"
-    assert not value_validator.is_valid(explicit_mismatch)
+    negedge_with_sample_point = json.loads(json.dumps(value_clock))
+    negedge_with_sample_point["data"]["samples"][0]["clock_context"]["edge"] = "negedge"
+    negedge_with_sample_point["data"]["samples"][0]["clock_context"]["sample_point"] = "before"
+    assert not value_validator.is_valid(negedge_with_sample_point)
 
     dual_default = json.loads(json.dumps(posedge_default))
-    dual_default["data"]["samples"][0]["clock_context"][
-        "requested_sampling"
-    ]["edge"] = "dual"
-    dual_default["data"]["samples"][0]["clock_context"][
-        "effective_sampling"
-    ]["edge"] = "dual"
+    dual_default["data"]["samples"][0]["clock_context"]["edge"] = "dual"
     value_validator.validate(dual_default)
 
     dual_explicit = json.loads(json.dumps(value_clock))
-    dual_explicit["data"]["samples"][0]["clock_context"][
-        "requested_sampling"
-    ]["edge"] = "dual"
-    dual_explicit["data"]["samples"][0]["clock_context"][
-        "effective_sampling"
-    ]["edge"] = "dual"
+    dual_explicit["data"]["samples"][0]["clock_context"]["edge"] = "dual"
     value_validator.validate(dual_explicit)
     dual_negedge = json.loads(json.dumps(dual_explicit))
     dual_negedge_context = dual_negedge["data"]["samples"][0]["clock_context"]
@@ -903,7 +871,9 @@ def test_sampling_selection_has_one_owner_in_success_responses() -> None:
             )
             context = response.get("data", {}).get("clock_context")
             if context is not None:
-                assert "edge" not in context, (action, relative)
+                assert "edge" in context, (action, relative)
+                assert "requested_sampling" not in context, (action, relative)
+                assert "effective_sampling" not in context, (action, relative)
 
 
 def test_clock_sampled_summary_literals_cannot_drift_from_sampling_data() -> None:
@@ -990,26 +960,18 @@ def test_event_counter_and_signal_empty_branches_are_predicate_closed() -> None:
     multi_alias_event = json.loads(json.dumps(event_positive))
     multi_alias_event["data"]["events"][0]["signals"][
         "caller_defined_alias"
-    ] = {
-        "value": "1'b0",
-        "known": True,
-        "width": 1,
-        "bits": "0",
-    }
-    multi_alias_event["data"]["events"][0]["fields"]["opcode"] = {
-        "value": "3'b101",
-        "known": True,
-        "width": 3,
-        "bits": "101",
-    }
+    ] = "1'b0"
+    multi_alias_event["data"]["events"][0]["fields"]["opcode"] = "3'b101"
     event_find.validate(multi_alias_event)
     event_outer_typo = json.loads(json.dumps(event_positive))
     event_outer_typo["data"]["events"][0]["typo"] = True
     assert not event_find.is_valid(event_outer_typo)
     event_value_typo = json.loads(json.dumps(event_positive))
-    event_value_typo["data"]["events"][0]["signals"]["valid"][
-        "typo"
-    ] = True
+    event_value_typo["data"]["events"][0]["signals"]["valid"] = {
+        "value": "1'b1",
+        "known": True,
+        "typo": True,
+    }
     assert not event_find.is_valid(event_value_typo)
 
     event_export = validators["event.export"]
@@ -1133,13 +1095,10 @@ def test_canonical_logic_value_matrix_is_exact_and_shared() -> None:
         Draft202012Validator(schema),
     )
     valid = [
+        "4'h1",
+        "8'b01010101",
+        "8'd42",
         {"value": "'h1", "known": True},
-        {
-            "value": "4'h1",
-            "known": True,
-            "width": 4,
-            "bits": "0001",
-        },
         {
             "value": "'bx",
             "known": False,
@@ -1188,6 +1147,15 @@ def test_canonical_logic_value_matrix_is_exact_and_shared() -> None:
         },
     ]
     invalid = [
+        "0x22",
+        "'h1",
+        "4'bx01z",
+        {
+            "value": "4'h1",
+            "known": True,
+            "width": 4,
+            "bits": "0001",
+        },
         {"value": "4'h1", "known": True, "width": 4},
         {"value": "4'h1", "known": True, "bits": "0001"},
         {
@@ -1313,9 +1281,11 @@ def test_value_expression_and_condition_response_variants_are_closed() -> None:
     )
     assert not value_at.is_valid(bad_list_status)
     bad_list_value = json.loads(json.dumps(value_list))
-    bad_list_value["data"]["samples"][0]["values"][0]["value"][
-        "typo"
-    ] = True
+    bad_list_value["data"]["samples"][0]["values"][0]["value"] = {
+        "value": "8'h22",
+        "known": True,
+        "typo": True,
+    }
     assert not value_at.is_valid(bad_list_value)
     raw_with_context = json.loads(json.dumps(value_list))
     raw_with_context["data"]["samples"][0]["clock_context"] = (

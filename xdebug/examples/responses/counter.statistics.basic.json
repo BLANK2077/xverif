@@ -9,32 +9,16 @@
   "summary": {
     "sample_count": 10,
     "valid_count": 6,
-    "sampling_mode": "clock_edge",
     "clock": "top.clk",
-    "sample_time_semantics": "time is sample_time",
     "begin": "100ns",
     "end": "200ns",
     "valid_false_count": 3,
     "unknown_count": 1,
-    "min_value": {
-      "value": "8'h03",
-      "known": true,
-      "width": 8,
-      "bits": "00000011"
-    },
-    "max_value": {
-      "value": "8'h09",
-      "known": true,
-      "width": 8,
-      "bits": "00001001"
-    },
+    "min_value": "8'h03",
+    "max_value": "8'h09",
     "average_value": "5.5",
-    "scan_complete": true,
-    "analysis_complete": true,
-    "response_truncated": false,
     "total_count": 3,
-    "returned_count": 3,
-    "truncation_scopes": []
+    "returned_count": 3
   },
   "data": {
     "cnt": "{top.cnt_hi,top.cnt_lo}",
@@ -49,32 +33,17 @@
       {
         "time": "100ns",
         "kind": "initial",
-        "value": {
-          "value": "8'h03",
-          "known": true,
-          "width": 8,
-          "bits": "00000011"
-        }
+        "value": "8'h03"
       },
       {
         "time": "140ns",
         "kind": "value_change",
-        "value": {
-          "value": "8'h05",
-          "known": true,
-          "width": 8,
-          "bits": "00000101"
-        }
+        "value": "8'h05"
       },
       {
         "time": "180ns",
         "kind": "value_change",
-        "value": {
-          "value": "8'h09",
-          "known": true,
-          "width": 8,
-          "bits": "00001001"
-        }
+        "value": "8'h09"
       }
     ],
     "min_count": 2,
@@ -82,16 +51,8 @@
     "min_first_time": "120ns",
     "max_first_time": "180ns",
     "sampling": {
-      "requested": {
-        "edge": "posedge",
-        "sample_point": null
-      },
-      "effective": {
-        "edge": "posedge",
-        "sample_point": "before"
-      },
-      "sample_point_applied": true,
-      "sample_point_ignored_for_negedge": false
+      "edge": "posedge",
+      "sample_point": "before"
     }
   }
 }

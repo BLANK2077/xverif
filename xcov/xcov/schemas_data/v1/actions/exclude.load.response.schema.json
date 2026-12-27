@@ -47,17 +47,17 @@
       "additionalProperties": false,
       "properties": {
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "returned_count": {
           "minimum": 0,
           "type": "integer"
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "total_count": {
           "minimum": 0,
@@ -67,16 +67,13 @@
           "items": {
             "type": "string"
           },
+          "minItems": 1,
           "type": "array"
         }
       },
       "required": [
         "total_count",
-        "returned_count",
-        "response_truncated",
-        "scan_complete",
-        "analysis_complete",
-        "truncation_scopes"
+        "returned_count"
       ],
       "type": "object"
     },

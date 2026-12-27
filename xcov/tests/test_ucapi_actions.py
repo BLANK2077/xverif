@@ -487,8 +487,9 @@ def test_metrics_list_zero_and_synthetic_scope_semantics(loop):
     response = loop.call("metrics.list", {})
     assert response["ok"], response
     assert response["data"]["items"]
-    for key in ("session_id", "scope", "test"):
+    for key in ("session_id", "scope"):
         assert key in response["summary"], response["summary"]
+    assert "test" not in response["summary"], response["summary"]
 
     unknown = loop.call("metrics.list", {"scope": "top.no_such_scope"})
     assert not unknown["ok"], unknown

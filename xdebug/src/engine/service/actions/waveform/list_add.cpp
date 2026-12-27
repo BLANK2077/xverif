@@ -58,7 +58,7 @@ public:
             return list_not_found_error("list.add", n);
         if (!added.ok()) return make_config_store_error(added);
         Json out;
-        out["summary"] = {{"name", n}, {"signal", sig}, {"status", "added"}, {"added", true}};
+        out["summary"] = {{"name", n}, {"signal", sig}, {"status", "added"}};
         return out;
     }
 };

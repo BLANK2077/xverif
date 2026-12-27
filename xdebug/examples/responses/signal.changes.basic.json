@@ -9,30 +9,15 @@
   "summary": {
     "signal": "top.u.ready",
     "actual_transition_count": 2,
-    "scan_complete": true,
-    "analysis_complete": true,
-    "response_truncated": false,
     "total_count": 3,
-    "returned_count": 3,
-    "truncation_scopes": []
+    "returned_count": 3
   },
   "data": {
     "begin": "100ns",
     "end": "200ns",
     "includes_initial_value": true,
-    "semantic_note": "signal.changes returns value-change rows for timeline inspection. Do not use row counts as sampled high cycles; use signal.statistics.high_cycles for clock-sampled activity.",
-    "initial_value": {
-      "value": "1'h0",
-      "known": true,
-      "width": 1,
-      "bits": "0"
-    },
-    "final_value": {
-      "value": "1'h0",
-      "known": true,
-      "width": 1,
-      "bits": "0"
-    },
+    "initial_value": "1'h0",
+    "final_value": "1'h0",
     "first_change": "100ns",
     "last_change": "180ns",
     "mode": "timeline",
@@ -40,32 +25,17 @@
       {
         "time": "100ns",
         "status": "ok",
-        "value": {
-          "value": "1'h0",
-          "known": true,
-          "width": 1,
-          "bits": "0"
-        }
+        "value": "1'h0"
       },
       {
         "time": "140ns",
         "status": "ok",
-        "value": {
-          "value": "1'h1",
-          "known": true,
-          "width": 1,
-          "bits": "1"
-        }
+        "value": "1'h1"
       },
       {
         "time": "180ns",
         "status": "ok",
-        "value": {
-          "value": "1'h0",
-          "known": true,
-          "width": 1,
-          "bits": "0"
-        }
+        "value": "1'h0"
       }
     ]
   }

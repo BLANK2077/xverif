@@ -799,9 +799,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -857,8 +854,7 @@
         "field_count",
         "handshake",
         "name",
-        "packet",
-        "sampling_mode"
+        "packet"
       ],
       "allOf": [
         {

@@ -8,10 +8,8 @@
   },
   "summary": {
     "name": "if0",
-    "sampling_mode": "clock_edge",
     "clock": "top.clk",
     "edge": "negedge",
-    "sample_time_semantics": "time is sample_time",
     "sample_count": 20,
     "peak_read": 2,
     "peak_write": 1,
@@ -24,12 +22,8 @@
       "begin": "0ns",
       "end": "200ns"
     },
-    "scan_complete": true,
-    "analysis_complete": true,
-    "response_truncated": false,
     "total_count": 3,
-    "returned_count": 3,
-    "truncation_scopes": []
+    "returned_count": 3
   },
   "data": {
     "change_points": [

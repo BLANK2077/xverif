@@ -13,7 +13,6 @@
     "configs": [
       {
         "name": "if0",
-        "sampling_mode": "clock_edge",
         "clock": "top.hclk",
         "reset": {
           "signal": "top.hresetn",

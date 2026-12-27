@@ -117,13 +117,13 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -138,30 +138,27 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "exclude_patterns",
         "include_patterns",
         "kind",
         "level",
         "path",
-        "response_truncated",
         "returned_count",
         "returned_module_count",
         "returned_port_count",
         "returned_signal_count",
-        "scan_complete",
         "scanned_row_count",
         "source",
         "total_count",
         "total_module_count",
         "total_port_count",
         "total_signal_count",
-        "truncation_scopes",
         "visited_count"
       ]
     },

@@ -159,7 +159,7 @@ inline ProtocolEnsureResult ensure_ahb_analyzed(
 }
 
 inline Json apb_config_json(const xdebug_waveform::ApbConfig& cfg) {
-    Json out = {{"name", cfg.name}, {"sampling_mode", "clock_edge"},
+    Json out = {{"name", cfg.name},
                 {"clock", cfg.clock_sample.clock},
                 {"edge", xdebug_waveform::clock_edge_kind_text(cfg.clock_sample.edge)},
                 {"reset", xdebug_waveform::reset_config_json(cfg.reset)}, {"paddr", cfg.paddr}, {"psel", cfg.psel},
@@ -176,7 +176,7 @@ inline Json apb_config_json(const xdebug_waveform::ApbConfig& cfg) {
 }
 
 inline Json ahb_config_json(const xdebug_waveform::AhbConfig& cfg) {
-    Json out = {{"name", cfg.name}, {"sampling_mode", "clock_edge"},
+    Json out = {{"name", cfg.name},
                 {"clock", cfg.clock_sample.clock},
                 {"edge", xdebug_waveform::clock_edge_kind_text(cfg.clock_sample.edge)},
                 {"reset", xdebug_waveform::reset_config_json(cfg.reset)},
@@ -196,7 +196,7 @@ inline Json ahb_config_json(const xdebug_waveform::AhbConfig& cfg) {
 }
 
 inline Json axi_config_json(const xdebug_waveform::AxiConfig& cfg) {
-    Json out = {{"name", cfg.name}, {"sampling_mode", "clock_edge"},
+    Json out = {{"name", cfg.name},
                 {"clock", cfg.clock_sample.clock},
                 {"edge", xdebug_waveform::clock_edge_kind_text(cfg.clock_sample.edge)},
                 {"reset", xdebug_waveform::reset_config_json(cfg.reset)}};

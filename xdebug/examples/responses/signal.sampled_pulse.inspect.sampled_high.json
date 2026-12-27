@@ -7,20 +7,14 @@
     "mode": "waveform"
   },
   "summary": {
-    "sampling_mode": "clock_edge",
     "clock": "ai_complex_top.clk",
-    "sample_time_semantics": "time is sample_time",
     "sample_count": 20,
     "sampled_high_cycles": 1,
     "unsampled_valid_pulse_count": 0,
     "payload_risk_count": 0,
     "payload_changed_without_sampled_valid_reporting": "summary",
-    "scan_complete": true,
-    "analysis_complete": true,
-    "response_truncated": false,
     "total_count": 0,
-    "returned_count": 0,
-    "truncation_scopes": []
+    "returned_count": 0
   },
   "data": {
     "valid": "ai_complex_top.sampled_valid",
@@ -35,16 +29,8 @@
     "last_sampled_high_time": "105ns",
     "findings": [],
     "sampling": {
-      "requested": {
-        "edge": "posedge",
-        "sample_point": null
-      },
-      "effective": {
-        "edge": "posedge",
-        "sample_point": "before"
-      },
-      "sample_point_applied": true,
-      "sample_point_ignored_for_negedge": false
+      "edge": "posedge",
+      "sample_point": "before"
     }
   }
 }

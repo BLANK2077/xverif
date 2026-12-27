@@ -4,7 +4,7 @@
   "title": "expr.normalize response",
   "description": "Normalize an expression for deterministic processing.",
   "x-description-zh": "规范化表达式。",
-  "x-output_notes": "expr.normalize 成功响应的 summary 字段为 summary.confidence, summary.expr, summary.signal, summary.source, summary.status；data 字段为 data.assignment, data.confidence, data.confidence_reason, data.expr, data.parsed, data.rhs_signals。未知字段会被拒绝。",
+  "x-output_notes": "expr.normalize 成功响应的 summary 字段为 summary.confidence, summary.expr, summary.signal, summary.source, summary.status；data 字段为 data.assignment, data.confidence, data.expr, data.parsed, data.rhs_signals。未知字段会被拒绝。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -1177,16 +1177,11 @@
         },
         "confidence": {
           "const": "syntax_validated"
-        },
-        "confidence_reason": {
-          "type": "string",
-          "minLength": 1
         }
       },
       "additionalProperties": false,
       "required": [
         "confidence",
-        "confidence_reason",
         "expr"
       ]
     },
@@ -1218,15 +1213,10 @@
         },
         "parsed": {
           "const": true
-        },
-        "confidence_reason": {
-          "type": "string",
-          "minLength": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "confidence_reason",
         "expr",
         "parsed"
       ]

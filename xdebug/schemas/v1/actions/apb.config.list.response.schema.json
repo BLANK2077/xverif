@@ -793,9 +793,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -872,8 +869,7 @@
         "psel",
         "pwdata",
         "pwrite",
-        "reset",
-        "sampling_mode"
+        "reset"
       ],
       "allOf": [
         {

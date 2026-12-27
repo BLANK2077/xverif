@@ -130,9 +130,9 @@ int main() {
     const ClockSamplingJson sampling =
         clock_sampling_contract_json(
             explicit_sample_point.clock_sample);
-    assert(sampling["requested"]["sample_point"] == "after");
-    assert(sampling["effective"]["sample_point"].is_null());
-    assert(sampling["sample_point_applied"] == false);
+    assert(sampling["edge"] == "negedge");
+    assert(!sampling.contains("sample_point"));
+    assert(sampling["requested_sample_point"] == "after");
     assert(sampling["sample_point_ignored_for_negedge"] == true);
     assert(sampling["sample_point_not_applied_reason"].is_string());
 

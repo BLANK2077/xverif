@@ -93,7 +93,7 @@ def test_complex_modinfo_export_has_diverse_incomplete_branch_groups(
         session.close(confirm_discard_reasons=True)
 
     assert response["ok"] is True, json.dumps(response, ensure_ascii=False, indent=2)
-    assert response["summary"]["analysis_complete"] is True
+    assert "analysis_complete" not in response["summary"]
     run_dir = Path(response["summary"]["output_dir"])
     assert re.fullmatch(r"xcov_code_coverage_\d{8}_\d{6}", run_dir.name)
     assert [item["scope"] for item in response["data"]["items"]] == [ACTIVE_SCOPE, SPARSE_SCOPE]

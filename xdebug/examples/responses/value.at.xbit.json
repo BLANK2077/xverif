@@ -24,17 +24,11 @@
     "samples": [
       {
         "time": "100ns",
-        "sampling_mode": "raw_time",
         "values": [
           {
             "key": "top.u.payload",
             "status": "ok",
-            "value": {
-              "value": "64'h0123456789abcdef",
-              "known": true,
-              "width": 64,
-              "bits": "0000000100100011010001010110011110001001101010111100110111101111"
-            },
+            "value": "64'h0123456789abcdef",
             "xbit_hints": {
               "status": "ready",
               "signal": "top.u.payload",

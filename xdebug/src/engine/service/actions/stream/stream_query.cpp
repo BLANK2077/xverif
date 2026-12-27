@@ -43,6 +43,7 @@ Json err(const std::string& code, const std::string& message, const Json& detail
 }
 
 bool is_stream_value_object(const Json& value) {
+    if (value.is_string()) return true;
     return value.is_object() && value.contains("value") &&
            value.at("value").is_primitive() &&
            (value.contains("known") || value.contains("bits") ||

@@ -76,7 +76,7 @@ def test_vf_switch_fixture_stitches_segments(
             "484ns",
         ]
         assert {
-            sample["values"][0]["value"]["value"] for sample in samples
+            sample["values"][0]["value"] for sample in samples
         } == {"8'h05"}
 
         stable = _request(
@@ -96,7 +96,7 @@ def test_vf_switch_fixture_stitches_segments(
             change["time"] for change in stable.response["data"]["changes"]
         }
         assert not ({"100ns", "200ns", "300ns", "400ns"} & change_times), change_times
-        assert stable.response["data"]["final_value"]["value"] == "1'h1"
+        assert stable.response["data"]["final_value"] == "1'h1"
 
         roots = _request(
             cli_runner,

@@ -26,67 +26,32 @@
       "signal": "top.u.count",
       "sampling_mode": "clock_edge",
       "clock": "top.clk",
-      "sample_time_semantics": "time is sample_time",
       "sample_count": 10,
       "known_count": 10,
       "unknown_count": 0,
       "begin": "100ns",
       "end": "200ns",
-      "scan_complete": true,
-      "analysis_complete": true,
-      "response_truncated": false,
       "total_count": 2,
-      "returned_count": 2,
-      "truncation_scopes": []
+      "returned_count": 2
     },
     "data": {
       "evidence": [
         {
           "time": "140ns",
           "kind": "value_change",
-          "value": {
-            "value": "4'h5",
-            "known": true,
-            "width": 4,
-            "bits": "0101"
-          }
+          "value": "4'h5"
         },
         {
           "time": "180ns",
           "kind": "value_change",
-          "value": {
-            "value": "4'h9",
-            "known": true,
-            "width": 4,
-            "bits": "1001"
-          }
+          "value": "4'h9"
         }
       ],
       "transition_count": 2,
-      "first": {
-        "value": "4'h3",
-        "known": true,
-        "width": 4,
-        "bits": "0011"
-      },
-      "final": {
-        "value": "4'h9",
-        "known": true,
-        "width": 4,
-        "bits": "1001"
-      },
-      "min": {
-        "value": "4'h3",
-        "known": true,
-        "width": 4,
-        "bits": "0011"
-      },
-      "max": {
-        "value": "4'h9",
-        "known": true,
-        "width": 4,
-        "bits": "1001"
-      },
+      "first": "4'h3",
+      "final": "4'h9",
+      "min": "4'h3",
+      "max": "4'h9",
       "low_cycles": 0,
       "high_cycles": 0,
       "high_ratio": 0.0,
@@ -100,16 +65,7 @@
         "max_high_cycles": 0
       },
       "sampling": {
-        "requested": {
-          "edge": "negedge",
-          "sample_point": null
-        },
-        "effective": {
-          "edge": "negedge",
-          "sample_point": null
-        },
-        "sample_point_applied": false,
-        "sample_point_ignored_for_negedge": false
+        "edge": "negedge"
       }
     }
   },

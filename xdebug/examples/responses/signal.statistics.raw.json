@@ -12,27 +12,13 @@
     "begin": "100ns",
     "end": "200ns",
     "actual_transition_count": 1,
-    "scan_complete": true,
-    "analysis_complete": true,
-    "response_truncated": false,
     "total_count": 2,
-    "returned_count": 2,
-    "truncation_scopes": []
+    "returned_count": 2
   },
   "data": {
     "includes_initial_value": true,
-    "initial_value": {
-      "value": "1'h0",
-      "known": true,
-      "width": 1,
-      "bits": "0"
-    },
-    "final_value": {
-      "value": "1'h1",
-      "known": true,
-      "width": 1,
-      "bits": "1"
-    },
+    "initial_value": "1'h0",
+    "final_value": "1'h1",
     "first_change_time": "100ns",
     "last_change_time": "160ns",
     "activity": {
@@ -46,22 +32,12 @@
       {
         "time": "100ns",
         "kind": "initial",
-        "value": {
-          "value": "1'h0",
-          "known": true,
-          "width": 1,
-          "bits": "0"
-        }
+        "value": "1'h0"
       },
       {
         "time": "160ns",
         "kind": "value_change",
-        "value": {
-          "value": "1'h1",
-          "known": true,
-          "width": 1,
-          "bits": "1"
-        }
+        "value": "1'h1"
       }
     ]
   }

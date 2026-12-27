@@ -575,14 +575,31 @@ def scope_roots_summary_schema() -> dict[str, Any]:
                 "multiple roots or design/wave mismatch",
             ]
         },
-        "scan_complete": {"type": "boolean"},
-        "analysis_complete": {"type": "boolean"},
-        "response_truncated": {"const": False},
+        "scan_complete": {"const": False},
+        "analysis_complete": {"const": False},
         "total_count": {"type": "integer", "minimum": 0},
         "returned_count": {"type": "integer", "minimum": 0},
-        "truncation_scopes": array({"enum": ["analysis_sources"]}),
+        "truncation_scopes": {
+            "type": "array",
+            "items": {"enum": ["analysis_sources"]},
+            "minItems": 1,
+        },
     }
-    return closed(properties, properties)
+    required = (
+        "source",
+        "wave_available",
+        "design_available",
+        "resource_available",
+        "root_count",
+        "wave_count",
+        "design_count",
+        "matched_count",
+        "recommended_root",
+        "recommended_reason",
+        "total_count",
+        "returned_count",
+    )
+    return closed(properties, required)
 
 
 def scope_roots_data_schema() -> dict[str, Any]:
@@ -883,14 +900,14 @@ def error_schema(action: str) -> dict[str, Any]:
         properties.update(
             {
                 "query": {"type": "string"},
-                "scan_complete": {"type": "boolean"},
-                "analysis_complete": {"type": "boolean"},
-                "response_truncated": {"const": False},
+                "scan_complete": {"const": False},
+                "analysis_complete": {"const": False},
                 "total_count": {"type": "integer", "minimum": 2},
                 "returned_count": {"type": "integer", "minimum": 2},
                 "truncation_scopes": {
                     "type": "array",
                     "items": {"const": "design_signal_scan"},
+                    "minItems": 1,
                     "maxItems": 1,
                     "uniqueItems": True,
                 },
@@ -916,11 +933,22 @@ def error_schema(action: str) -> dict[str, Any]:
                         "expected",
                         "query",
                         "available_values",
-                        "scan_complete",
-                        "analysis_complete",
-                        "response_truncated",
                         "total_count",
                         "returned_count",
+                    ],
+                },
+            },
+            {
+                "if": {
+                    "properties": {
+                        "code": {"const": "AMBIGUOUS_SIGNAL"},
+                    },
+                    "required": ["code", "scan_complete"],
+                },
+                "then": {
+                    "required": [
+                        "scan_complete",
+                        "analysis_complete",
                         "truncation_scopes",
                     ],
                 },
@@ -929,33 +957,15 @@ def error_schema(action: str) -> dict[str, Any]:
                 "if": {
                     "properties": {
                         "code": {"const": "AMBIGUOUS_SIGNAL"},
-                        "scan_complete": {"const": True},
                     },
-                    "required": ["code", "scan_complete"],
+                    "required": ["code"],
+                    "not": {"required": ["scan_complete"]},
                 },
                 "then": {
-                    "properties": {
-                        "analysis_complete": {"const": True},
-                        "truncation_scopes": {"maxItems": 0},
-                    }
-                },
-            },
-            {
-                "if": {
-                    "properties": {
-                        "code": {"const": "AMBIGUOUS_SIGNAL"},
-                        "scan_complete": {"const": False},
-                    },
-                    "required": ["code", "scan_complete"],
-                },
-                "then": {
-                    "properties": {
-                        "analysis_complete": {"const": False},
-                        "truncation_scopes": {
-                            "minItems": 1,
-                            "maxItems": 1,
-                        },
-                    }
+                    **forbidden_properties(
+                        "analysis_complete",
+                        "truncation_scopes",
+                    ),
                 },
             },
         ])
@@ -1023,133 +1033,66 @@ def common_block_schema() -> dict[str, Any]:
     )
 
 
-def sampling_selection_schema() -> dict[str, Any]:
-    return closed(
+def sampling_resolution_variants() -> list[dict[str, Any]]:
+    return [
         {
-            "edge": {"enum": ["posedge", "negedge", "dual"]},
-            "sample_point": {
-                "type": ["null", "string"],
-                "enum": [None, "before", "after"],
+            "properties": {
+                "edge": {"enum": ["posedge", "dual"]},
+                "sample_point": {"enum": ["before", "after"]},
             },
-        },
-        ("edge", "sample_point"),
-    )
-
-
-def sampling_resolution_variants(
-    requested_key: str,
-    effective_key: str,
-) -> list[dict[str, Any]]:
-    variants: list[dict[str, Any]] = []
-
-    def add(
-        edge: str,
-        requested_sample_point: str | None,
-        effective_sample_point: str | None,
-        *,
-        applied: bool,
-        ignored: bool,
-    ) -> None:
-        properties: dict[str, Any] = {
-            requested_key: {
-                "const": {
-                    "edge": edge,
-                    "sample_point": requested_sample_point,
-                }
-            },
-            effective_key: {
-                "const": {
-                    "edge": edge,
-                    "sample_point": effective_sample_point,
-                }
-            },
-            "sample_point_applied": {"const": applied},
-            "sample_point_ignored_for_negedge": {"const": ignored},
-        }
-        branch: dict[str, Any] = {
-            "properties": properties,
-            "required": [
-                requested_key,
-                effective_key,
-                "sample_point_applied",
+            "required": ["edge", "sample_point"],
+            **forbidden_properties(
                 "sample_point_ignored_for_negedge",
+                "requested_sample_point",
+                "sample_point_not_applied_reason",
+            ),
+        },
+        {
+            "properties": {
+                "edge": {"const": "negedge"},
+            },
+            "required": ["edge"],
+            **forbidden_properties(
+                "sample_point",
+                "sample_point_ignored_for_negedge",
+                "requested_sample_point",
+                "sample_point_not_applied_reason",
+            ),
+        },
+        {
+            "properties": {
+                "edge": {"const": "negedge"},
+                "sample_point_ignored_for_negedge": {"const": True},
+                "requested_sample_point": {"enum": ["before", "after"]},
+                "sample_point_not_applied_reason": {
+                    "const": NEGEDGE_SAMPLE_POINT_REASON
+                },
+            },
+            "required": [
+                "edge",
+                "sample_point_ignored_for_negedge",
+                "requested_sample_point",
+                "sample_point_not_applied_reason",
             ],
-        }
-        if ignored:
-            properties["sample_point_not_applied_reason"] = {
-                "const": NEGEDGE_SAMPLE_POINT_REASON
-            }
-            branch["required"].append(
-                "sample_point_not_applied_reason"
-            )
-        else:
-            branch["not"] = {
-                "required": ["sample_point_not_applied_reason"]
-            }
-        variants.append(branch)
-
-    add(
-        "negedge",
-        None,
-        None,
-        applied=False,
-        ignored=False,
-    )
-    for requested_sample_point in ("before", "after"):
-        add(
-            "negedge",
-            requested_sample_point,
-            None,
-            applied=False,
-            ignored=True,
-        )
-    for edge in ("posedge", "dual"):
-        add(
-            edge,
-            None,
-            "before",
-            applied=True,
-            ignored=False,
-        )
-        for requested_sample_point in ("before", "after"):
-            add(
-                edge,
-                requested_sample_point,
-                requested_sample_point,
-                applied=True,
-                ignored=False,
-            )
-    return variants
+            **forbidden_properties("sample_point"),
+        },
+    ]
 
 
 def sampling_contract_schema() -> dict[str, Any]:
     schema = closed(
         {
-            "requested": {"$ref": "#/$defs/samplingSelection"},
-            "effective": {"$ref": "#/$defs/samplingSelection"},
-            "sample_point_applied": {"type": "boolean"},
-            "sample_point_ignored_for_negedge": {
-                "type": "boolean"
-            },
+            "edge": {"enum": ["posedge", "negedge", "dual"]},
+            "sample_point": {"enum": ["before", "after"]},
+            "sample_point_ignored_for_negedge": {"const": True},
+            "requested_sample_point": {"enum": ["before", "after"]},
             "sample_point_not_applied_reason": {
                 "const": NEGEDGE_SAMPLE_POINT_REASON
             },
         },
-        (
-            "requested",
-            "effective",
-            "sample_point_applied",
-            "sample_point_ignored_for_negedge",
-        ),
+        ("edge",),
     )
-    schema["allOf"] = [
-        {
-            "oneOf": sampling_resolution_variants(
-                "requested",
-                "effective",
-            )
-        }
-    ]
+    schema["oneOf"] = sampling_resolution_variants()
     return schema
 
 
@@ -1159,18 +1102,13 @@ def clock_hit_resolution_variants() -> list[dict[str, Any]]:
         variants.append(
             {
                 "properties": {
-                    "requested_sampling": {
-                        "properties": {
-                            "edge": {"const": requested_edge}
-                        },
-                        "required": ["edge"],
-                    },
+                    "edge": {"const": requested_edge},
                     "clock_edge_kind": {"const": None},
                     "requested_any_edge_hit": {"const": False},
                     "requested_target_edge_hit": {"const": False},
                 },
                 "required": [
-                    "requested_sampling",
+                    "edge",
                     "clock_edge_kind",
                     "requested_any_edge_hit",
                     "requested_target_edge_hit",
@@ -1181,12 +1119,7 @@ def clock_hit_resolution_variants() -> list[dict[str, Any]]:
             variants.append(
                 {
                     "properties": {
-                        "requested_sampling": {
-                            "properties": {
-                                "edge": {"const": requested_edge}
-                            },
-                            "required": ["edge"],
-                        },
+                        "edge": {"const": requested_edge},
                         "clock_edge_kind": {
                             "const": actual_edge
                         },
@@ -1199,7 +1132,7 @@ def clock_hit_resolution_variants() -> list[dict[str, Any]]:
                         },
                     },
                     "required": [
-                        "requested_sampling",
+                        "edge",
                         "clock_edge_kind",
                         "requested_any_edge_hit",
                         "requested_target_edge_hit",
@@ -1212,14 +1145,10 @@ def clock_hit_resolution_variants() -> list[dict[str, Any]]:
 def clock_context_schema() -> dict[str, Any]:
     properties = {
         "clock": {"type": "string", "minLength": 1},
-        "requested_sampling": {
-            "$ref": "#/$defs/samplingSelection"
-        },
-        "effective_sampling": {
-            "$ref": "#/$defs/samplingSelection"
-        },
-        "sample_point_applied": {"type": "boolean"},
-        "sample_point_ignored_for_negedge": {"type": "boolean"},
+        "edge": {"enum": ["posedge", "negedge", "dual"]},
+        "sample_point": {"enum": ["before", "after"]},
+        "sample_point_ignored_for_negedge": {"const": True},
+        "requested_sample_point": {"enum": ["before", "after"]},
         "sample_point_not_applied_reason": {
             "const": NEGEDGE_SAMPLE_POINT_REASON
         },
@@ -1245,10 +1174,7 @@ def clock_context_schema() -> dict[str, Any]:
         properties,
         (
             "clock",
-            "requested_sampling",
-            "effective_sampling",
-            "sample_point_applied",
-            "sample_point_ignored_for_negedge",
+            "edge",
             "requested_time",
             "requested_any_edge_hit",
             "clock_edge_kind",
@@ -1260,10 +1186,7 @@ def clock_context_schema() -> dict[str, Any]:
     )
     schema["allOf"] = [
         {
-            "oneOf": sampling_resolution_variants(
-                "requested_sampling",
-                "effective_sampling",
-            )
+            "oneOf": sampling_resolution_variants(),
         },
         {
             "oneOf": [
@@ -1375,17 +1298,21 @@ def forbidden_properties(*names: str) -> dict[str, Any]:
 
 def completeness_properties() -> dict[str, Any]:
     return {
-        "scan_complete": {"type": "boolean"},
-        "analysis_complete": {"type": "boolean"},
-        "response_truncated": {"type": "boolean"},
+        "scan_complete": {"const": False},
+        "analysis_complete": {"const": False},
+        "response_truncated": {"const": True},
         "total_count": {"type": "integer", "minimum": 0},
         "returned_count": {"type": "integer", "minimum": 0},
-        "truncation_scopes": array({"type": "string", "minLength": 1}),
+        "truncation_scopes": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1},
+            "minItems": 1,
+        },
     }
 
 
 def completeness_required() -> tuple[str, ...]:
-    return tuple(completeness_properties())
+    return ("total_count", "returned_count")
 
 
 def logic_value_schema() -> dict[str, Any]:
@@ -1404,8 +1331,8 @@ def logic_value_schema() -> dict[str, Any]:
             "const": "decimal cannot preserve per-bit X/Z"
         },
     }
-    schema = closed(properties, ("value", "known"))
-    schema["allOf"] = [
+    abnormal_object = closed(properties, ("value", "known"))
+    abnormal_object["allOf"] = [
         {
             "oneOf": [
                 {"required": ["width", "bits"]},
@@ -1421,6 +1348,8 @@ def logic_value_schema() -> dict[str, Any]:
                     },
                     "required": ["known"],
                     **forbidden_properties(
+                        "width",
+                        "bits",
                         "has_x",
                         "has_z",
                         "error",
@@ -1500,7 +1429,15 @@ def logic_value_schema() -> dict[str, Any]:
             ]
         },
     ]
-    return schema
+    return {
+        "oneOf": [
+            {
+                "type": "string",
+                "pattern": "^[1-9][0-9]*'[hbdHBD][0-9a-fA-F_]+$",
+            },
+            abnormal_object,
+        ]
+    }
 
 
 def logic_value_map_schema() -> dict[str, Any]:
@@ -1527,9 +1464,7 @@ def event_summary_properties() -> dict[str, Any]:
         "sample_count": {"type": "integer", "minimum": 0},
         "mode": {"enum": ["first", "last", "all", "export"]},
         "inline": {"type": "boolean"},
-        "sampling_mode": {"const": "clock_edge"},
         "clock": {"type": "string", "minLength": 1},
-        "sample_time_semantics": {"const": "time is sample_time"},
         "first": {"type": "string", "minLength": 1},
         "last": {"type": "string", "minLength": 1},
         "begin": {"type": "string", "minLength": 1},
@@ -1568,9 +1503,7 @@ def event_find_summary_schema() -> dict[str, Any]:
         "sample_count",
         "mode",
         "inline",
-        "sampling_mode",
         "clock",
-        "sample_time_semantics",
         "begin",
         "end",
         *completeness_required(),
@@ -1612,7 +1545,6 @@ def event_export_summary_schema() -> dict[str, Any]:
     properties = {
         **event_summary_properties(),
         "status": {"enum": ["preview", "written"]},
-        "output_written": {"type": "boolean"},
         "row_count": {"type": "integer", "minimum": 0},
         "line_limit": {"type": "integer"},
         "output": closed(
@@ -1628,13 +1560,10 @@ def event_export_summary_schema() -> dict[str, Any]:
         "sample_count",
         "mode",
         "inline",
-        "sampling_mode",
         "clock",
-        "sample_time_semantics",
         "begin",
         "end",
         "status",
-        "output_written",
         "row_count",
         "line_limit",
         *completeness_required(),
@@ -1646,19 +1575,16 @@ def event_export_summary_schema() -> dict[str, Any]:
             "oneOf": [
                 {
                     "properties": {
-                        "output_written": {"const": False},
                         "status": {"const": "preview"},
                     },
-                    "required": ["output_written", "status"],
+                    "required": ["status"],
                     **forbidden_properties("output"),
                 },
                 {
                     "properties": {
-                        "output_written": {"const": True},
                         "status": {"const": "written"},
                     },
                     "required": [
-                        "output_written",
                         "status",
                         "output",
                     ],
@@ -1745,9 +1671,7 @@ def counter_statistics_summary_schema() -> dict[str, Any]:
     properties = {
         "sample_count": {"type": "integer", "minimum": 0},
         "valid_count": {"type": "integer", "minimum": 0},
-        "sampling_mode": {"const": "clock_edge"},
         "clock": {"type": "string", "minLength": 1},
-        "sample_time_semantics": {"const": "time is sample_time"},
         "begin": {"type": "string", "minLength": 1},
         "end": {"type": "string", "minLength": 1},
         "valid_false_count": {"type": "integer", "minimum": 0},
@@ -1763,9 +1687,7 @@ def counter_statistics_summary_schema() -> dict[str, Any]:
     required = (
         "sample_count",
         "valid_count",
-        "sampling_mode",
         "clock",
-        "sample_time_semantics",
         "begin",
         "end",
         "valid_false_count",
@@ -1869,7 +1791,17 @@ def raw_signal_statistics_summary_schema() -> dict[str, Any]:
         },
         **completeness_properties(),
     }
-    return closed(properties, properties)
+    return closed(
+        properties,
+        (
+            "signal",
+            "sampling_mode",
+            "begin",
+            "end",
+            "actual_transition_count",
+            *completeness_required(),
+        ),
+    )
 
 
 def raw_signal_statistics_data_schema() -> dict[str, Any]:
@@ -1894,7 +1826,6 @@ def clock_signal_statistics_summary_schema() -> dict[str, Any]:
         "signal": {"type": "string", "minLength": 1},
         "sampling_mode": {"const": "clock_edge"},
         "clock": {"type": "string", "minLength": 1},
-        "sample_time_semantics": {"const": "time is sample_time"},
         "sample_count": {"type": "integer", "minimum": 0},
         "known_count": {"type": "integer", "minimum": 0},
         "unknown_count": {"type": "integer", "minimum": 0},
@@ -1902,7 +1833,20 @@ def clock_signal_statistics_summary_schema() -> dict[str, Any]:
         "end": {"type": "string", "minLength": 1},
         **completeness_properties(),
     }
-    return closed(properties, properties)
+    return closed(
+        properties,
+        (
+            "signal",
+            "sampling_mode",
+            "clock",
+            "sample_count",
+            "known_count",
+            "unknown_count",
+            "begin",
+            "end",
+            *completeness_required(),
+        ),
+    )
 
 
 def clock_signal_statistics_data_schema() -> dict[str, Any]:
@@ -2027,9 +1971,7 @@ def protocol_handshake_finding_schema() -> dict[str, Any]:
 
 def protocol_handshake_summary_schema() -> dict[str, Any]:
     properties = {
-        "sampling_mode": {"const": "clock_edge"},
         "clock": {"type": "string", "minLength": 1},
-        "sample_time_semantics": {"const": "time is sample_time"},
         "sample_count": {"type": "integer", "minimum": 0},
         "transfer_count": {"type": "integer", "minimum": 0},
         "max_stall_cycles": {"type": "integer", "minimum": 0},
@@ -2053,7 +1995,23 @@ def protocol_handshake_summary_schema() -> dict[str, Any]:
         "valid_wait_open_at_window_end": {"type": "boolean"},
         **completeness_properties(),
     }
-    return closed(properties, properties)
+    return closed(
+        properties,
+        (
+            "clock",
+            "sample_count",
+            "transfer_count",
+            "max_stall_cycles",
+            "ready_without_valid_cycles",
+            "ready_without_valid_reporting",
+            "ready_without_valid_interval_count",
+            "data_stability_violations",
+            "require_valid_hold_until_handshake",
+            "valid_hold_violations",
+            "valid_wait_open_at_window_end",
+            *completeness_required(),
+        ),
+    )
 
 
 def protocol_handshake_data_schema() -> dict[str, Any]:
@@ -2177,31 +2135,14 @@ def value_at_data_schema() -> dict[str, Any]:
     value_cell = {
         "oneOf": [ok_cell, unavailable_cell, dependency_cell]
     }
-    sample_common = {
-        "time": {"type": "string", "minLength": 1},
-        "sampling_mode": {"enum": ["raw_time", "clock_sampled"]},
-        "values": array(value_cell) | {"minItems": 1},
-        "clock_context": {"$ref": "#/$defs/clockContext"},
-    }
-    sample = {
-        "oneOf": [
-            closed(
-                {
-                    **sample_common,
-                    "sampling_mode": {"const": "raw_time"},
-                },
-                ("time", "sampling_mode", "values"),
-            )
-            | forbidden_properties("clock_context"),
-            closed(
-                {
-                    **sample_common,
-                    "sampling_mode": {"const": "clock_sampled"},
-                },
-                ("time", "sampling_mode", "values", "clock_context"),
-            ),
-        ]
-    }
+    sample = closed(
+        {
+            "time": {"type": "string", "minLength": 1},
+            "values": array(value_cell) | {"minItems": 1},
+            "clock_context": {"$ref": "#/$defs/clockContext"},
+        },
+        ("time", "values"),
+    )
     return closed(
         {
             "entries": array(
@@ -2359,6 +2300,32 @@ def sampled_pulse_finding_schema() -> dict[str, Any]:
     }
 
 
+def sampled_pulse_summary_schema() -> dict[str, Any]:
+    properties = {
+        "clock": {"type": "string", "minLength": 1},
+        "sample_count": {"type": "integer", "minimum": 0},
+        "sampled_high_cycles": {"type": "integer", "minimum": 0},
+        "unsampled_valid_pulse_count": {"type": "integer", "minimum": 0},
+        "payload_risk_count": {"type": "integer", "minimum": 0},
+        "payload_changed_without_sampled_valid_reporting": {
+            "enum": ["summary", "all"]
+        },
+        **completeness_properties(),
+    }
+    return closed(
+        properties,
+        (
+            "clock",
+            "sample_count",
+            "sampled_high_cycles",
+            "unsampled_valid_pulse_count",
+            "payload_risk_count",
+            "payload_changed_without_sampled_valid_reporting",
+            *completeness_required(),
+        ),
+    )
+
+
 def sampled_pulse_data_schema() -> dict[str, Any]:
     properties = {
         "valid": {"type": "string", "minLength": 1},
@@ -2417,9 +2384,7 @@ def window_summary_schema() -> dict[str, Any]:
         ("begin", "end"),
     )
     properties = {
-        "execution_ok": {"const": True},
         "verdict": {"enum": ["pass", "fail", "inconclusive"]},
-        "all_passed": {"type": ["boolean", "null"]},
         "sample_count": {"type": "integer", "minimum": 0},
         "failed_samples": {"type": "integer", "minimum": 0},
         "unknown_samples": {"type": "integer", "minimum": 0},
@@ -2429,28 +2394,39 @@ def window_summary_schema() -> dict[str, Any]:
         "stop_reason": {
             "enum": ["decisive_result", "max_samples", "window_end"]
         },
-        "sampling_mode": {"const": "clock_edge"},
         "clock": {"type": "string", "minLength": 1},
-        "sample_time_semantics": {"const": "time is sample_time"},
         **completeness_properties(),
     }
-    schema = closed(properties, properties)
+    schema = closed(
+        properties,
+        (
+            "verdict",
+            "sample_count",
+            "failed_samples",
+            "unknown_samples",
+            "proof_begin",
+            "proof_end",
+            "scanned_range",
+            "stop_reason",
+            "clock",
+            *completeness_required(),
+        ),
+    )
     schema["allOf"] = [
         {
             "oneOf": [
                 {
                     "properties": {
-                        "analysis_complete": {"const": True},
-                        "all_passed": {"type": "boolean"},
                         "verdict": {"enum": ["pass", "fail"]},
-                    }
+                    },
+                    "not": {"required": ["analysis_complete"]},
                 },
                 {
                     "properties": {
                         "analysis_complete": {"const": False},
-                        "all_passed": {"type": "null"},
                         "verdict": {"const": "inconclusive"},
-                    }
+                    },
+                    "required": ["analysis_complete"],
                 },
             ]
         },
@@ -2514,7 +2490,6 @@ def apb_config_response_schema() -> dict[str, Any]:
     )
     required = (
         "name",
-        "sampling_mode",
         "clock",
         "edge",
         "reset",
@@ -2527,7 +2502,6 @@ def apb_config_response_schema() -> dict[str, Any]:
     )
     properties = {
         "name": {"type": "string", "minLength": 1},
-        "sampling_mode": {"const": "clock_edge"},
         "clock": {"type": "string", "minLength": 1},
         "edge": {"enum": ["posedge", "negedge", "dual"]},
         "sample_point": {"enum": ["before", "after"]},
@@ -2809,8 +2783,11 @@ def explicit_schema(action: str, pointer: str) -> dict[str, Any] | None:
             return protocol_handshake_summary_schema()
         if pointer == DATA_POINTER:
             return protocol_handshake_data_schema()
-    if action == "signal.sampled_pulse.inspect" and pointer == DATA_POINTER:
-        return sampled_pulse_data_schema()
+    if action == "signal.sampled_pulse.inspect":
+        if pointer == SUMMARY_POINTER:
+            return sampled_pulse_summary_schema()
+        if pointer == DATA_POINTER:
+            return sampled_pulse_data_schema()
     if action == "window.verify":
         if pointer == SUMMARY_POINTER:
             return window_summary_schema()
@@ -2881,24 +2858,6 @@ def explicit_schema(action: str, pointer: str) -> dict[str, Any] | None:
         "/xbit_hints"
     ):
         return {"$ref": "#/$defs/xbitHints"}
-    if (
-        action in {
-            "list.load",
-            "apb.config.load",
-            "stream.config.load",
-            "axi.config.load",
-        }
-        and pointer == DATA_POINTER + "/recommended_actions"
-    ):
-        return array(
-            closed(
-                {
-                    "action": {"type": "string", "minLength": 1},
-                    "purpose": {"type": "string", "minLength": 1},
-                },
-                ("action", "purpose"),
-            )
-        )
     if action == "expr.eval_at":
         if pointer == DATA_POINTER + "/expr_value":
             return {"type": ["boolean", "null"]}
@@ -3087,17 +3046,9 @@ def success_response_conditions(action: str) -> list[dict[str, Any]]:
                             "data": {
                                 "properties": {
                                     "samples": {
-                                        "items": {
-                                            "properties": {
-                                                "sampling_mode": {
-                                                    "const": "raw_time"
-                                                }
-                                            },
-                                            "required": ["sampling_mode"],
-                                            **forbidden_properties(
-                                                "clock_context"
-                                            ),
-                                        }
+                                        "items": forbidden_properties(
+                                            "clock_context"
+                                        )
                                     }
                                 },
                                 "required": ["samples"],
@@ -3119,13 +3070,7 @@ def success_response_conditions(action: str) -> list[dict[str, Any]]:
                                 "properties": {
                                     "samples": {
                                         "items": {
-                                            "properties": {
-                                                "sampling_mode": {
-                                                    "const": "clock_sampled"
-                                                }
-                                            },
                                             "required": [
-                                                "sampling_mode",
                                                 "clock_context",
                                             ],
                                         }
@@ -3207,9 +3152,9 @@ def success_response_conditions(action: str) -> list[dict[str, Any]]:
                     "properties": {
                         "summary": {
                             "properties": {
-                                "output_written": {"const": True}
+                                "status": {"const": "written"}
                             },
-                            "required": ["output_written"],
+                            "required": ["status"],
                         }
                     },
                     "required": ["summary"],
@@ -3652,17 +3597,12 @@ def json_type(value: Any) -> str:
 
 def infer_schema(action: str, values: list[Any], pointer: str) -> dict[str, Any]:
     if (
-        action in RAW_OR_CLOCK_ACTIONS | SAMPLING_CONTRACT_ACTIONS
+        action in RAW_OR_CLOCK_ACTIONS
         and pointer == SUMMARY_POINTER + "/sampling_mode"
         and len(set(values)) == 1
         and isinstance(values[0], str)
     ):
         return {"const": values[0]}
-    if (
-        action in SAMPLING_CONTRACT_ACTIONS
-        and pointer == SUMMARY_POINTER + "/sample_time_semantics"
-    ):
-        return {"const": "time is sample_time"}
     if values and all(
         isinstance(value, dict)
         and {"value", "known"} <= set(value)
@@ -3880,11 +3820,13 @@ def add_shared_success_fields(
             node.get("properties"), dict
         ):
             node["properties"]["value_width_complete"] = {
-                "type": "boolean"
+                "const": False
             }
-            node["properties"]["width_diagnostics"] = array(
-                value_width_diagnostic_schema()
-            )
+            node["properties"]["width_diagnostics"] = {
+                "type": "array",
+                "items": value_width_diagnostic_schema(),
+                "minItems": 1,
+            }
             return
         for keyword in ("allOf", "anyOf", "oneOf"):
             for branch in node.get(keyword, []):
@@ -4275,7 +4217,6 @@ def response_schema(
     if action in CLOCK_CONTEXT_ACTIONS | SAMPLING_CONTRACT_ACTIONS:
         definitions.update(
             {
-                "samplingSelection": sampling_selection_schema(),
                 "samplingContract": sampling_contract_schema(),
                 "clockContext": clock_context_schema(),
             }

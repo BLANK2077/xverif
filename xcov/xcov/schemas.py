@@ -385,28 +385,25 @@ STDIO_QUIT_REQUEST = _object({
 }, required=["api_version", "request_id", "action"])
 
 
-def _completeness_summary(extra: Json | None = None) -> Json:
+def _completeness_summary(
+    extra: Json | None = None,
+    *,
+    include_counts: bool = True,
+) -> Json:
     props: Json = {
-        "total_count": _integer(0),
-        "returned_count": _integer(0),
-        "response_truncated": _bool(),
-        "scan_complete": _bool(),
-        "analysis_complete": _bool(),
-        "truncation_scopes": _string_array(),
+        "response_truncated": {"const": True},
+        "scan_complete": {"const": False},
+        "analysis_complete": {"const": False},
+        "truncation_scopes": _string_array(min_items=1),
     }
+    required: List[str] = []
+    if include_counts:
+        props["total_count"] = _integer(0)
+        props["returned_count"] = _integer(0)
+        required.extend(["total_count", "returned_count"])
     if extra:
         props.update(extra)
-    return _object(
-        props,
-        required=[
-            "total_count",
-            "returned_count",
-            "response_truncated",
-            "scan_complete",
-            "analysis_complete",
-            "truncation_scopes",
-        ],
-    )
+    return _object(props, required=required)
 
 
 def _error_schema(action: str | None = None) -> Json:
@@ -989,11 +986,9 @@ ASSERT_SUMMARY_ITEM = _object({
 
 def _items_data(item: Json, *, filters_action: str | None = None) -> Json:
     props: Json = {"items": _array(item)}
-    required = ["items"]
     if filters_action is not None:
         props["filters"] = _filters(filters_action)
-        required.insert(0, "filters")
-    return _object(props, required=required)
+    return _object(props, required=["items"])
 
 
 def _query_summary(extra: Json | None = None) -> Json:
@@ -1036,7 +1031,7 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
             }, required=["action"]),
             require_args=True,
         ),
-        _completeness_summary(),
+        _completeness_summary(include_counts=False),
         _object(
             {"schema": SCHEMA_NODE},
             required=["schema"],
@@ -1058,7 +1053,7 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
             require_target=True,
             require_args=True,
         ),
-        _completeness_summary(),
+        _completeness_summary(include_counts=False),
         _object({
             "session": SESSION,
             "resource_snapshot": RESOURCE_SNAPSHOT,
@@ -1067,7 +1062,7 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
     "session.status": _schema_entry(
         "session.status",
         _request("session.status", target=SESSION_TARGET, require_target=True),
-        _completeness_summary(),
+        _completeness_summary(include_counts=False),
         _object({
             "session": SESSION,
             "cached_indexes": _object({
@@ -1104,7 +1099,7 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
         _completeness_summary({
             "reasons_discarded": _bool(),
             "discarded_reason_count": _integer(0),
-        }),
+        }, include_counts=False),
         _object({
             "session_id": _string(min_length=1),
             "state": {"const": "closed"},
@@ -1138,7 +1133,6 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
         _query_summary({
             "session_id": _string(min_length=1),
             "scope": NULLABLE_STRING,
-            "test": _string(min_length=1),
         }),
         _items_data(METRIC_ITEM),
     ),
@@ -1153,7 +1147,6 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
         _query_summary({
             "session_id": _string(min_length=1),
             "scope": NULLABLE_STRING,
-            "test": _string(min_length=1),
         }),
         _items_data(SCOPE_SUMMARY_ITEM, filters_action="scope.summary"),
     ),
@@ -1171,7 +1164,6 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
         _query_summary({
             "session_id": _string(min_length=1),
             "scope": NULLABLE_STRING,
-            "test": _string(min_length=1),
         }),
         _items_data(SCOPE_BRIEF_ITEM, filters_action="scope.children"),
     ),
@@ -1186,7 +1178,6 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
         _query_summary({
             "session_id": _string(min_length=1),
             "scope": NULLABLE_STRING,
-            "test": _string(min_length=1),
         }),
         _items_data(SCOPE_BRIEF_ITEM, filters_action="scope.search"),
     ),
@@ -1207,7 +1198,6 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
         _query_summary({
             "session_id": _string(min_length=1),
             "scope": NULLABLE_STRING,
-            "test": _string(min_length=1),
             "metrics": _string_array(CODE_METRICS, min_items=1),
         }),
         _items_data(
@@ -1229,7 +1219,6 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
         ),
         _query_summary({
             "session_id": _string(min_length=1),
-            "test": _string(min_length=1),
         }),
         _items_data(
             FUNCTIONAL_SUMMARY_ITEM,
@@ -1252,7 +1241,6 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
         _query_summary({
             "session_id": _string(min_length=1),
             "scope": NULLABLE_STRING,
-            "test": _string(min_length=1),
         }),
         _items_data(ASSERT_SUMMARY_ITEM, filters_action="assert.summary"),
     ),
@@ -1317,8 +1305,7 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
             "output_mode": {"const": "file"},
             "output_dir": _string(min_length=1),
             "artifact_format": {"const": "urg_text"},
-            "note": _string(min_length=1),
-        }),
+        }, include_counts=False),
         _object({
             "structured": _object({
                 "metric": {"const": "functional"},
@@ -1346,8 +1333,7 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
             "output_mode": {"const": "file"},
             "output_dir": _string(min_length=1),
             "artifact_format": {"const": "urg_text"},
-            "note": _string(min_length=1),
-        }),
+        }, include_counts=False),
         _object({
             "structured": _object({
                 "metric": {"const": "assert"},
@@ -1455,14 +1441,13 @@ _BUILT_SCHEMAS: Dict[str, Json] = {
         ),
         _completeness_summary({
             "session_id": _string(min_length=1),
-            "test": {"const": "merged"},
             "output_mode": {"const": "file"},
             "output_path": _string(min_length=1),
             "artifact_format": {"const": "el"},
             "native_entry_count_known": {"const": False},
             "session_reason_record_count": _integer(0),
             "loaded_el_file_count": _integer(0),
-        }),
+        }, include_counts=False),
         _object(),
     ),
     "exclude.unload_all": _schema_entry(
@@ -2065,21 +2050,22 @@ def _validate_response_semantics(rsp: Json) -> None:
         return
 
     summary = rsp["summary"]
-    total_count = summary["total_count"]
-    returned_count = summary["returned_count"]
-    response_truncated = summary["response_truncated"]
-    truncation_scopes = summary["truncation_scopes"]
+    total_count = summary.get("total_count")
+    returned_count = summary.get("returned_count")
+    response_truncated = bool(summary.get("response_truncated", False))
+    truncation_scopes = summary.get("truncation_scopes", [])
 
-    if returned_count > total_count:
-        raise SchemaValidationError(
-            "$.summary.returned_count",
-            "must not exceed summary.total_count",
-        )
-    if response_truncated and returned_count >= total_count:
-        raise SchemaValidationError(
-            "$.summary.response_truncated",
-            "requires returned_count < total_count",
-        )
+    if total_count is not None and returned_count is not None:
+        if returned_count > total_count:
+            raise SchemaValidationError(
+                "$.summary.returned_count",
+                "must not exceed summary.total_count",
+            )
+        if response_truncated and returned_count >= total_count:
+            raise SchemaValidationError(
+                "$.summary.response_truncated",
+                "requires returned_count < total_count",
+            )
     if response_truncated and not truncation_scopes:
         raise SchemaValidationError(
             "$.summary.truncation_scopes",
@@ -2119,16 +2105,19 @@ def _validate_response_semantics(rsp: Json) -> None:
         "session.open",
         "session.status",
         "session.close",
+        "export.functional_coverage",
+        "export.assert",
+        "export.exclude",
     }:
-        if total_count != 1 or returned_count != 1:
+        if total_count is not None or returned_count is not None:
             raise SchemaValidationError(
                 "$.summary",
-                f"{action} must report exactly one returned object",
+                f"{action} must omit list total_count/returned_count fields",
             )
         if response_truncated:
             raise SchemaValidationError(
                 "$.summary.response_truncated",
-                f"{action} cannot truncate its singleton object",
+                f"{action} cannot be response-truncated",
             )
         return
 
@@ -2141,18 +2130,6 @@ def _validate_response_semantics(rsp: Json) -> None:
         if response_truncated:
             raise SchemaValidationError(
                 "$.summary.response_truncated", "export.code_coverage cannot be truncated",
-            )
-        return
-
-    if action in {
-        "export.functional_coverage",
-        "export.assert",
-        "export.exclude",
-    }:
-        if returned_count != 0 or response_truncated:
-            raise SchemaValidationError(
-                "$.summary",
-                "export responses return no inline rows and cannot be response-truncated",
             )
         return
 

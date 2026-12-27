@@ -55,7 +55,7 @@
           "type": "string"
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -85,7 +85,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "offset": {
           "$ref": "#/$defs/offsetEcho"
@@ -896,178 +897,252 @@
       ]
     },
     "logicValue": {
-      "type": "object",
-      "properties": {
-        "value": {
-          "type": "string",
-          "minLength": 1
-        },
-        "known": {
-          "type": "boolean"
-        },
-        "width": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "bits": {
-          "type": "string",
-          "minLength": 1
-        },
-        "has_x": {
-          "type": "boolean"
-        },
-        "has_z": {
-          "type": "boolean"
-        },
-        "valid": {
-          "type": "boolean"
-        },
-        "error": {
-          "type": "string",
-          "minLength": 1
-        },
-        "requested_value_format": {
-          "const": "dec"
-        },
-        "effective_value_format": {
-          "const": "bin"
-        },
-        "value_format_reason": {
-          "const": "decimal cannot preserve per-bit X/Z"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "known",
-        "value"
-      ],
-      "allOf": [
+      "oneOf": [
         {
-          "oneOf": [
+          "type": "string",
+          "pattern": "^[1-9][0-9]*'[hbdHBD][0-9a-fA-F_]+$"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string",
+              "minLength": 1
+            },
+            "known": {
+              "type": "boolean"
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "bits": {
+              "type": "string",
+              "minLength": 1
+            },
+            "has_x": {
+              "type": "boolean"
+            },
+            "has_z": {
+              "type": "boolean"
+            },
+            "valid": {
+              "type": "boolean"
+            },
+            "error": {
+              "type": "string",
+              "minLength": 1
+            },
+            "requested_value_format": {
+              "const": "dec"
+            },
+            "effective_value_format": {
+              "const": "bin"
+            },
+            "value_format_reason": {
+              "const": "decimal cannot preserve per-bit X/Z"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "known",
+            "value"
+          ],
+          "allOf": [
             {
-              "required": [
-                "width",
-                "bits"
+              "oneOf": [
+                {
+                  "required": [
+                    "width",
+                    "bits"
+                  ]
+                },
+                {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "width"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "bits"
+                        ]
+                      }
+                    ]
+                  }
+                }
               ]
             },
             {
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "width"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "bits"
-                    ]
-                  }
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "oneOf": [
-            {
-              "properties": {
-                "known": {
-                  "const": true
-                },
-                "valid": {
-                  "const": true
-                }
-              },
-              "required": [
-                "known"
-              ],
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "has_x"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "has_z"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "error"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "requested_value_format"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "effective_value_format"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "value_format_reason"
-                    ]
-                  }
-                ]
-              }
-            },
-            {
-              "properties": {
-                "known": {
-                  "const": false
-                },
-                "has_x": {
-                  "type": "boolean"
-                },
-                "has_z": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "known",
-                "has_x",
-                "has_z"
-              ],
-              "anyOf": [
+              "oneOf": [
                 {
                   "properties": {
+                    "known": {
+                      "const": true
+                    },
+                    "valid": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "known"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "width"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "bits"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "has_x"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "has_z"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "error"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "requested_value_format"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "effective_value_format"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "value_format_reason"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "properties": {
+                    "known": {
+                      "const": false
+                    },
                     "has_x": {
-                      "const": true
+                      "type": "boolean"
+                    },
+                    "has_z": {
+                      "type": "boolean"
                     }
+                  },
+                  "required": [
+                    "known",
+                    "has_x",
+                    "has_z"
+                  ],
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "has_x": {
+                          "const": true
+                        }
+                      }
+                    },
+                    {
+                      "properties": {
+                        "has_z": {
+                          "const": true
+                        }
+                      }
+                    }
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "requested_value_format"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "effective_value_format"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "value_format_reason"
+                        ]
+                      },
+                      {
+                        "properties": {
+                          "valid": {
+                            "const": false
+                          }
+                        },
+                        "required": [
+                          "valid"
+                        ]
+                      }
+                    ]
                   }
                 },
                 {
                   "properties": {
+                    "known": {
+                      "const": false
+                    },
+                    "has_x": {
+                      "type": "boolean"
+                    },
                     "has_z": {
-                      "const": true
+                      "type": "boolean"
+                    },
+                    "requested_value_format": {
+                      "const": "dec"
+                    },
+                    "effective_value_format": {
+                      "const": "bin"
+                    },
+                    "value_format_reason": {
+                      "const": "decimal cannot preserve per-bit X/Z"
                     }
-                  }
-                }
-              ],
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "requested_value_format"
-                    ]
                   },
-                  {
-                    "required": [
-                      "effective_value_format"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "value_format_reason"
-                    ]
-                  },
-                  {
+                  "required": [
+                    "known",
+                    "has_x",
+                    "has_z",
+                    "requested_value_format",
+                    "effective_value_format",
+                    "value_format_reason"
+                  ],
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "has_x": {
+                          "const": true
+                        }
+                      }
+                    },
+                    {
+                      "properties": {
+                        "has_z": {
+                          "const": true
+                        }
+                      }
+                    }
+                  ],
+                  "not": {
                     "properties": {
                       "valid": {
                         "const": false
@@ -1077,139 +1152,55 @@
                       "valid"
                     ]
                   }
-                ]
-              }
-            },
-            {
-              "properties": {
-                "known": {
-                  "const": false
                 },
-                "has_x": {
-                  "type": "boolean"
-                },
-                "has_z": {
-                  "type": "boolean"
-                },
-                "requested_value_format": {
-                  "const": "dec"
-                },
-                "effective_value_format": {
-                  "const": "bin"
-                },
-                "value_format_reason": {
-                  "const": "decimal cannot preserve per-bit X/Z"
-                }
-              },
-              "required": [
-                "known",
-                "has_x",
-                "has_z",
-                "requested_value_format",
-                "effective_value_format",
-                "value_format_reason"
-              ],
-              "anyOf": [
                 {
                   "properties": {
+                    "known": {
+                      "const": false
+                    },
+                    "valid": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "string",
+                      "minLength": 1
+                    },
                     "has_x": {
-                      "const": true
-                    }
-                  }
-                },
-                {
-                  "properties": {
+                      "const": false
+                    },
                     "has_z": {
-                      "const": true
+                      "const": false
                     }
+                  },
+                  "required": [
+                    "known",
+                    "valid",
+                    "error"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "requested_value_format"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "effective_value_format"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "value_format_reason"
+                        ]
+                      }
+                    ]
                   }
                 }
-              ],
-              "not": {
-                "properties": {
-                  "valid": {
-                    "const": false
-                  }
-                },
-                "required": [
-                  "valid"
-                ]
-              }
-            },
-            {
-              "properties": {
-                "known": {
-                  "const": false
-                },
-                "valid": {
-                  "const": false
-                },
-                "error": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "has_x": {
-                  "const": false
-                },
-                "has_z": {
-                  "const": false
-                }
-              },
-              "required": [
-                "known",
-                "valid",
-                "error"
-              ],
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "requested_value_format"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "effective_value_format"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "value_format_reason"
-                    ]
-                  }
-                ]
-              }
+              ]
             }
           ]
         }
-      ]
-    },
-    "samplingSelection": {
-      "type": "object",
-      "properties": {
-        "edge": {
-          "enum": [
-            "posedge",
-            "negedge",
-            "dual"
-          ]
-        },
-        "sample_point": {
-          "type": [
-            "null",
-            "string"
-          ],
-          "enum": [
-            null,
-            "before",
-            "after"
-          ]
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "edge",
-        "sample_point"
       ]
     },
     "clockContext": {
@@ -1219,17 +1210,27 @@
           "type": "string",
           "minLength": 1
         },
-        "requested_sampling": {
-          "$ref": "#/$defs/samplingSelection"
+        "edge": {
+          "enum": [
+            "posedge",
+            "negedge",
+            "dual"
+          ]
         },
-        "effective_sampling": {
-          "$ref": "#/$defs/samplingSelection"
-        },
-        "sample_point_applied": {
-          "type": "boolean"
+        "sample_point": {
+          "enum": [
+            "before",
+            "after"
+          ]
         },
         "sample_point_ignored_for_negedge": {
-          "type": "boolean"
+          "const": true
+        },
+        "requested_sample_point": {
+          "enum": [
+            "before",
+            "after"
+          ]
         },
         "sample_point_not_applied_reason": {
           "const": "negedge keeps the established current-value sampling semantics"
@@ -1284,311 +1285,120 @@
         "bracket_complete",
         "clock",
         "clock_edge_kind",
-        "effective_sampling",
+        "edge",
         "next_sample_time",
         "previous_sample_time",
         "requested_any_edge_hit",
-        "requested_sampling",
         "requested_target_edge_hit",
-        "requested_time",
-        "sample_point_applied",
-        "sample_point_ignored_for_negedge"
+        "requested_time"
       ],
       "allOf": [
         {
           "oneOf": [
             {
               "properties": {
-                "requested_sampling": {
-                  "const": {
-                    "edge": "negedge",
-                    "sample_point": null
-                  }
+                "edge": {
+                  "enum": [
+                    "posedge",
+                    "dual"
+                  ]
                 },
-                "effective_sampling": {
-                  "const": {
-                    "edge": "negedge",
-                    "sample_point": null
-                  }
-                },
-                "sample_point_applied": {
-                  "const": false
-                },
-                "sample_point_ignored_for_negedge": {
-                  "const": false
+                "sample_point": {
+                  "enum": [
+                    "before",
+                    "after"
+                  ]
                 }
               },
               "required": [
-                "requested_sampling",
-                "effective_sampling",
-                "sample_point_applied",
-                "sample_point_ignored_for_negedge"
+                "edge",
+                "sample_point"
               ],
               "not": {
-                "required": [
-                  "sample_point_not_applied_reason"
+                "anyOf": [
+                  {
+                    "required": [
+                      "sample_point_ignored_for_negedge"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "requested_sample_point"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "sample_point_not_applied_reason"
+                    ]
+                  }
                 ]
               }
             },
             {
               "properties": {
-                "requested_sampling": {
-                  "const": {
-                    "edge": "negedge",
-                    "sample_point": "before"
+                "edge": {
+                  "const": "negedge"
+                }
+              },
+              "required": [
+                "edge"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "sample_point"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "sample_point_ignored_for_negedge"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "requested_sample_point"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "sample_point_not_applied_reason"
+                    ]
                   }
-                },
-                "effective_sampling": {
-                  "const": {
-                    "edge": "negedge",
-                    "sample_point": null
-                  }
-                },
-                "sample_point_applied": {
-                  "const": false
+                ]
+              }
+            },
+            {
+              "properties": {
+                "edge": {
+                  "const": "negedge"
                 },
                 "sample_point_ignored_for_negedge": {
                   "const": true
+                },
+                "requested_sample_point": {
+                  "enum": [
+                    "before",
+                    "after"
+                  ]
                 },
                 "sample_point_not_applied_reason": {
                   "const": "negedge keeps the established current-value sampling semantics"
                 }
               },
               "required": [
-                "requested_sampling",
-                "effective_sampling",
-                "sample_point_applied",
+                "edge",
                 "sample_point_ignored_for_negedge",
+                "requested_sample_point",
                 "sample_point_not_applied_reason"
-              ]
-            },
-            {
-              "properties": {
-                "requested_sampling": {
-                  "const": {
-                    "edge": "negedge",
-                    "sample_point": "after"
-                  }
-                },
-                "effective_sampling": {
-                  "const": {
-                    "edge": "negedge",
-                    "sample_point": null
-                  }
-                },
-                "sample_point_applied": {
-                  "const": false
-                },
-                "sample_point_ignored_for_negedge": {
-                  "const": true
-                },
-                "sample_point_not_applied_reason": {
-                  "const": "negedge keeps the established current-value sampling semantics"
-                }
-              },
-              "required": [
-                "requested_sampling",
-                "effective_sampling",
-                "sample_point_applied",
-                "sample_point_ignored_for_negedge",
-                "sample_point_not_applied_reason"
-              ]
-            },
-            {
-              "properties": {
-                "requested_sampling": {
-                  "const": {
-                    "edge": "posedge",
-                    "sample_point": null
-                  }
-                },
-                "effective_sampling": {
-                  "const": {
-                    "edge": "posedge",
-                    "sample_point": "before"
-                  }
-                },
-                "sample_point_applied": {
-                  "const": true
-                },
-                "sample_point_ignored_for_negedge": {
-                  "const": false
-                }
-              },
-              "required": [
-                "requested_sampling",
-                "effective_sampling",
-                "sample_point_applied",
-                "sample_point_ignored_for_negedge"
               ],
               "not": {
-                "required": [
-                  "sample_point_not_applied_reason"
-                ]
-              }
-            },
-            {
-              "properties": {
-                "requested_sampling": {
-                  "const": {
-                    "edge": "posedge",
-                    "sample_point": "before"
+                "anyOf": [
+                  {
+                    "required": [
+                      "sample_point"
+                    ]
                   }
-                },
-                "effective_sampling": {
-                  "const": {
-                    "edge": "posedge",
-                    "sample_point": "before"
-                  }
-                },
-                "sample_point_applied": {
-                  "const": true
-                },
-                "sample_point_ignored_for_negedge": {
-                  "const": false
-                }
-              },
-              "required": [
-                "requested_sampling",
-                "effective_sampling",
-                "sample_point_applied",
-                "sample_point_ignored_for_negedge"
-              ],
-              "not": {
-                "required": [
-                  "sample_point_not_applied_reason"
-                ]
-              }
-            },
-            {
-              "properties": {
-                "requested_sampling": {
-                  "const": {
-                    "edge": "posedge",
-                    "sample_point": "after"
-                  }
-                },
-                "effective_sampling": {
-                  "const": {
-                    "edge": "posedge",
-                    "sample_point": "after"
-                  }
-                },
-                "sample_point_applied": {
-                  "const": true
-                },
-                "sample_point_ignored_for_negedge": {
-                  "const": false
-                }
-              },
-              "required": [
-                "requested_sampling",
-                "effective_sampling",
-                "sample_point_applied",
-                "sample_point_ignored_for_negedge"
-              ],
-              "not": {
-                "required": [
-                  "sample_point_not_applied_reason"
-                ]
-              }
-            },
-            {
-              "properties": {
-                "requested_sampling": {
-                  "const": {
-                    "edge": "dual",
-                    "sample_point": null
-                  }
-                },
-                "effective_sampling": {
-                  "const": {
-                    "edge": "dual",
-                    "sample_point": "before"
-                  }
-                },
-                "sample_point_applied": {
-                  "const": true
-                },
-                "sample_point_ignored_for_negedge": {
-                  "const": false
-                }
-              },
-              "required": [
-                "requested_sampling",
-                "effective_sampling",
-                "sample_point_applied",
-                "sample_point_ignored_for_negedge"
-              ],
-              "not": {
-                "required": [
-                  "sample_point_not_applied_reason"
-                ]
-              }
-            },
-            {
-              "properties": {
-                "requested_sampling": {
-                  "const": {
-                    "edge": "dual",
-                    "sample_point": "before"
-                  }
-                },
-                "effective_sampling": {
-                  "const": {
-                    "edge": "dual",
-                    "sample_point": "before"
-                  }
-                },
-                "sample_point_applied": {
-                  "const": true
-                },
-                "sample_point_ignored_for_negedge": {
-                  "const": false
-                }
-              },
-              "required": [
-                "requested_sampling",
-                "effective_sampling",
-                "sample_point_applied",
-                "sample_point_ignored_for_negedge"
-              ],
-              "not": {
-                "required": [
-                  "sample_point_not_applied_reason"
-                ]
-              }
-            },
-            {
-              "properties": {
-                "requested_sampling": {
-                  "const": {
-                    "edge": "dual",
-                    "sample_point": "after"
-                  }
-                },
-                "effective_sampling": {
-                  "const": {
-                    "edge": "dual",
-                    "sample_point": "after"
-                  }
-                },
-                "sample_point_applied": {
-                  "const": true
-                },
-                "sample_point_ignored_for_negedge": {
-                  "const": false
-                }
-              },
-              "required": [
-                "requested_sampling",
-                "effective_sampling",
-                "sample_point_applied",
-                "sample_point_ignored_for_negedge"
-              ],
-              "not": {
-                "required": [
-                  "sample_point_not_applied_reason"
                 ]
               }
             }
@@ -1650,15 +1460,8 @@
           "oneOf": [
             {
               "properties": {
-                "requested_sampling": {
-                  "properties": {
-                    "edge": {
-                      "const": "posedge"
-                    }
-                  },
-                  "required": [
-                    "edge"
-                  ]
+                "edge": {
+                  "const": "posedge"
                 },
                 "clock_edge_kind": {
                   "const": null
@@ -1671,7 +1474,7 @@
                 }
               },
               "required": [
-                "requested_sampling",
+                "edge",
                 "clock_edge_kind",
                 "requested_any_edge_hit",
                 "requested_target_edge_hit"
@@ -1679,15 +1482,8 @@
             },
             {
               "properties": {
-                "requested_sampling": {
-                  "properties": {
-                    "edge": {
-                      "const": "posedge"
-                    }
-                  },
-                  "required": [
-                    "edge"
-                  ]
+                "edge": {
+                  "const": "posedge"
                 },
                 "clock_edge_kind": {
                   "const": "posedge"
@@ -1700,7 +1496,7 @@
                 }
               },
               "required": [
-                "requested_sampling",
+                "edge",
                 "clock_edge_kind",
                 "requested_any_edge_hit",
                 "requested_target_edge_hit"
@@ -1708,15 +1504,8 @@
             },
             {
               "properties": {
-                "requested_sampling": {
-                  "properties": {
-                    "edge": {
-                      "const": "posedge"
-                    }
-                  },
-                  "required": [
-                    "edge"
-                  ]
+                "edge": {
+                  "const": "posedge"
                 },
                 "clock_edge_kind": {
                   "const": "negedge"
@@ -1729,7 +1518,7 @@
                 }
               },
               "required": [
-                "requested_sampling",
+                "edge",
                 "clock_edge_kind",
                 "requested_any_edge_hit",
                 "requested_target_edge_hit"
@@ -1737,15 +1526,8 @@
             },
             {
               "properties": {
-                "requested_sampling": {
-                  "properties": {
-                    "edge": {
-                      "const": "negedge"
-                    }
-                  },
-                  "required": [
-                    "edge"
-                  ]
+                "edge": {
+                  "const": "negedge"
                 },
                 "clock_edge_kind": {
                   "const": null
@@ -1758,7 +1540,7 @@
                 }
               },
               "required": [
-                "requested_sampling",
+                "edge",
                 "clock_edge_kind",
                 "requested_any_edge_hit",
                 "requested_target_edge_hit"
@@ -1766,15 +1548,8 @@
             },
             {
               "properties": {
-                "requested_sampling": {
-                  "properties": {
-                    "edge": {
-                      "const": "negedge"
-                    }
-                  },
-                  "required": [
-                    "edge"
-                  ]
+                "edge": {
+                  "const": "negedge"
                 },
                 "clock_edge_kind": {
                   "const": "posedge"
@@ -1787,7 +1562,7 @@
                 }
               },
               "required": [
-                "requested_sampling",
+                "edge",
                 "clock_edge_kind",
                 "requested_any_edge_hit",
                 "requested_target_edge_hit"
@@ -1795,15 +1570,8 @@
             },
             {
               "properties": {
-                "requested_sampling": {
-                  "properties": {
-                    "edge": {
-                      "const": "negedge"
-                    }
-                  },
-                  "required": [
-                    "edge"
-                  ]
+                "edge": {
+                  "const": "negedge"
                 },
                 "clock_edge_kind": {
                   "const": "negedge"
@@ -1816,7 +1584,7 @@
                 }
               },
               "required": [
-                "requested_sampling",
+                "edge",
                 "clock_edge_kind",
                 "requested_any_edge_hit",
                 "requested_target_edge_hit"
@@ -1824,15 +1592,8 @@
             },
             {
               "properties": {
-                "requested_sampling": {
-                  "properties": {
-                    "edge": {
-                      "const": "dual"
-                    }
-                  },
-                  "required": [
-                    "edge"
-                  ]
+                "edge": {
+                  "const": "dual"
                 },
                 "clock_edge_kind": {
                   "const": null
@@ -1845,7 +1606,7 @@
                 }
               },
               "required": [
-                "requested_sampling",
+                "edge",
                 "clock_edge_kind",
                 "requested_any_edge_hit",
                 "requested_target_edge_hit"
@@ -1853,15 +1614,8 @@
             },
             {
               "properties": {
-                "requested_sampling": {
-                  "properties": {
-                    "edge": {
-                      "const": "dual"
-                    }
-                  },
-                  "required": [
-                    "edge"
-                  ]
+                "edge": {
+                  "const": "dual"
                 },
                 "clock_edge_kind": {
                   "const": "posedge"
@@ -1874,7 +1628,7 @@
                 }
               },
               "required": [
-                "requested_sampling",
+                "edge",
                 "clock_edge_kind",
                 "requested_any_edge_hit",
                 "requested_target_edge_hit"
@@ -1882,15 +1636,8 @@
             },
             {
               "properties": {
-                "requested_sampling": {
-                  "properties": {
-                    "edge": {
-                      "const": "dual"
-                    }
-                  },
-                  "required": [
-                    "edge"
-                  ]
+                "edge": {
+                  "const": "dual"
                 },
                 "clock_edge_kind": {
                   "const": "negedge"
@@ -1903,7 +1650,7 @@
                 }
               },
               "required": [
-                "requested_sampling",
+                "edge",
                 "clock_edge_kind",
                 "requested_any_edge_hit",
                 "requested_target_edge_hit"

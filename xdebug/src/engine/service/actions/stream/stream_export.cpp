@@ -270,7 +270,6 @@ public:
         size_t row_count = row_count_for_kind(analysis, kind);
         Json summary = xdebug_waveform::stream_summary_json(config, analysis);
         summary["status"] = output.empty() ? "preview" : "written";
-        summary["output_written"] = !output.empty();
         summary["row_count"] = row_count;
         summary["line_limit"] = args.value("line_limit", 16);
         summary["kind"] = kind;

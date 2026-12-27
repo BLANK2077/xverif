@@ -390,12 +390,8 @@ def test_all_response_schemas_are_strict_and_synced(xdebug_root: Path) -> None:
     )
     canonicalize.validate(ambiguous)
     for missing_field in (
-        "scan_complete",
-        "analysis_complete",
-        "response_truncated",
         "total_count",
         "returned_count",
-        "truncation_scopes",
     ):
         incomplete_error = copy.deepcopy(ambiguous)
         del incomplete_error["error"][missing_field]
@@ -1818,7 +1814,7 @@ def test_rc_generate_emits_fixed_window_unit_marker_and_grouped_expression(
         )
         assert result.ok, result.stdout_raw + result.stderr_raw
         payload = result.response["data"]
-        assert payload["rc_preview"][2] == "windowTimeUnit 1ns"
+        assert "rc_preview" not in payload
         assert payload["validation"] == {"signals": 3, "times": 1}
         lines = rc_path.read_text(encoding="utf-8").splitlines()
         statements = [line for line in lines if line and not line.startswith(";")]
@@ -2389,7 +2385,6 @@ def test_ai_usability_high_risk_request_shapes_are_strict(
         "data": {
             "config": {
                 "name": "apb0",
-                "sampling_mode": "clock_edge",
                 "clock": "top.clock",
                 "edge": "negedge",
                 "reset": {
@@ -2403,13 +2398,6 @@ def test_ai_usability_high_risk_request_shapes_are_strict(
                 "pwdata": "top.pwdata",
                 "prdata": "top.prdata",
             },
-            "recommended_actions": [
-                {"action": "value.at", "purpose": "按一个或多个指定时间读取单信号、命名信号列表或接口配置维护的值。"},
-                {"action": "apb.query", "purpose": "查询 APB transfer。"},
-                {"action": "apb.transaction.cursor", "purpose": "在 APB transfer 间移动游标。"},
-                {"action": "apb.statistics", "purpose": "按方向和地址过滤统计已完成 APB 事务。"},
-                {"action": "apb.transfer_window", "purpose": "实验性 APB 窗口分析。"},
-            ],
         },
     })
 

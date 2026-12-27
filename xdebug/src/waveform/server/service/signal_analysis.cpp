@@ -461,7 +461,6 @@ Json ai_signal_changes(const Json& args, std::string& error) {
     data["begin"] = format_time(begin);
     data["end"] = format_time(end);
     data["includes_initial_value"] = includes_initial;
-    data["semantic_note"] = "signal.changes returns value-change rows for timeline inspection. Do not use row counts as sampled high cycles; use signal.statistics.high_cycles for clock-sampled activity.";
     if (!changes.empty()) {
         data["initial_value"] = wave_value_json(
             changes.front().second, json_value_prefix(fmt), signal);
@@ -655,7 +654,6 @@ Json ai_signal_xz_verify(const Json& args, std::string& error) {
         {"expected_state", expected_state},
         {"match_mode", match_mode},
         {"verdict", always_matched ? "pass" : "fail"},
-        {"always_matched", always_matched},
         {"checked_value_count", checked_value_count},
         {"stop_reason", always_matched ? "window_end" : "first_mismatch"}
     };
@@ -666,15 +664,15 @@ Json ai_signal_xz_verify(const Json& args, std::string& error) {
         false,
         static_cast<std::size_t>(checked_value_count),
         static_cast<std::size_t>(checked_value_count),
-        {});
+        always_matched
+            ? std::vector<std::string>{}
+            : std::vector<std::string>{"scan_after_first_mismatch"});
     data["time_range"] = {
         {"begin", format_time(begin)},
         {"end", format_time(end)}
     };
     data["initial_value"] = initial_value;
     data["first_mismatch"] = first_mismatch;
-    data["sample_time_semantics"] =
-        "sample_time is the finalized raw waveform value-change time in the closed interval";
     return data;
 }
 
@@ -992,9 +990,7 @@ Json ai_window_verify(const Json& args, std::string& error) {
                                 all_passed ? "pass" : "fail";
     Json data;
     data["summary"] = {
-        {"execution_ok", true},
         {"verdict", verdict},
-        {"all_passed", analysis_complete ? Json(all_passed) : Json(nullptr)},
         {"sample_count", samples},
         {"failed_samples", failed_samples},
         {"unknown_samples", unknown_samples},
@@ -1004,9 +1000,7 @@ Json ai_window_verify(const Json& args, std::string& error) {
                             {"end", have_sample ? Json(format_time(last_sample_time)) : Json(nullptr)}}},
         {"stop_reason", decisive_proof ? Json("decisive_result") :
                          truncated ? Json("max_samples") : Json("window_end")},
-        {"sampling_mode", "clock_edge"},
-        {"clock", clock_sample.clock},
-        {"sample_time_semantics", "time is sample_time"}
+        {"clock", clock_sample.clock}
     };
     std::vector<std::string> truncation_scopes;
     if (truncated) truncation_scopes.push_back("analysis_samples");
@@ -1248,7 +1242,6 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
         {"signal", signal},
         {"sampling_mode", "clock_edge"},
         {"clock", clock},
-        {"sample_time_semantics", "time is sample_time"},
         {"sample_count", samples},
         {"known_count", known},
         {"unknown_count", unknown},
@@ -1443,9 +1436,7 @@ Json ai_counter_statistics(const Json& args, std::string& error) {
     data["summary"] = {
         {"sample_count", samples},
         {"valid_count", valid_count},
-        {"sampling_mode", "clock_edge"},
         {"clock", clock},
-        {"sample_time_semantics", "time is sample_time"},
         {"begin", format_time(begin)},
         {"end", format_time(end)},
         {"valid_false_count", valid_false_count},

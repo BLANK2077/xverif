@@ -218,7 +218,8 @@ def test_mcp_direct_real_waveform_design_and_combined_sessions(
         )
         assert wave["ok"] is True
         assert wave["data"]["entries"][0]["key"] == "ai_complex_top.sig_a"
-        assert wave["data"]["samples"][0]["values"][0]["value"]["known"] is True
+        assert isinstance(wave["data"]["samples"][0]["values"][0]["value"], str)
+        assert "'h" in wave["data"]["samples"][0]["values"][0]["value"]
 
         ordinary_error = _json(
             _call(
@@ -690,7 +691,8 @@ def test_mcp_real_lsf_optional_waveform_smoke(
         )
         assert queried["ok"] is True
         assert queried["data"]["entries"][0]["key"] == "ai_complex_top.sig_a"
-        assert queried["data"]["samples"][0]["values"][0]["value"]["known"] is True
+        assert isinstance(queried["data"]["samples"][0]["values"][0]["value"], str)
+        assert "'h" in queried["data"]["samples"][0]["values"][0]["value"]
 
         closed = _json(
             _call(

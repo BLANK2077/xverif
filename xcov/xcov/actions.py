@@ -416,7 +416,7 @@ class Dispatcher:
                             requested_action=action, kind=kind)
         return ok_response(
             req,
-            completeness_summary(1, 1),
+            completeness_summary(0, 0, include_counts=False),
             {"schema": schema},
         )
 
@@ -449,7 +449,7 @@ class Dispatcher:
             }
         return ok_response(
             req,
-            completeness_summary(1, 1),
+            completeness_summary(0, 0, include_counts=False),
             data_payload,
         )
 
@@ -457,7 +457,7 @@ class Dispatcher:
         sess = self._session(req)
         return ok_response(
             req,
-            completeness_summary(1, 1),
+            completeness_summary(0, 0, include_counts=False),
             {"session": sess.public_json(), "cached_indexes": sess.cache_status()},
         )
 
@@ -475,12 +475,19 @@ class Dispatcher:
         return ok_response(
             req,
             {
-                **completeness_summary(1, 1),
+                **completeness_summary(0, 0, include_counts=False),
                 "reasons_discarded": sess.last_discarded_reason_count > 0,
                 "discarded_reason_count": sess.last_discarded_reason_count,
             },
             {"session_id": sess.session_id, "state": "closed"},
         )
+
+    @staticmethod
+    def _items_payload(query: Json, inline: List[Json]) -> Json:
+        data: Json = {"items": inline}
+        if query.get("include_patterns") or query.get("exclude_patterns"):
+            data["filters"] = filters_summary(query)
+        return data
 
     def _tests_list(self, req: Json, sess) -> Json:
         args = action_args(req)
@@ -488,7 +495,7 @@ class Dispatcher:
         rows = filter_items(sess.backend.tests(), query)
         summary, inline, warnings = apply_output("tests.list", args, rows)
         summary["session_id"] = sess.session_id
-        return ok_response(req, summary, {"filters": filters_summary(query), "items": inline}, warnings)
+        return ok_response(req, summary, self._items_payload(query, inline), warnings)
 
     def _metrics_list(self, req: Json, sess) -> Json:
         args = action_args(req)
@@ -503,8 +510,7 @@ class Dispatcher:
         rows = _metrics_from_urg(scope_metrics)
         rows = _project_code_coverage_summary_rows(rows)
         summary, inline, warnings = apply_output("metrics.list", args, rows)
-        summary.update({"session_id": sess.session_id, "scope": args.get("scope"),
-                        "test": "merged"})
+        summary.update({"session_id": sess.session_id, "scope": args.get("scope")})
         return ok_response(req, summary, {"items": inline}, warnings)
 
     def _scope(self, req: Json, sess) -> Json:
@@ -528,9 +534,8 @@ class Dispatcher:
         rows = filter_items(rows, query)
         rows = sort_items(action, rows, args.get("sort"))
         summary, inline, warnings = apply_output(action, args, rows)
-        summary.update({"session_id": sess.session_id, "scope": args.get("scope"),
-                        "test": "merged"})
-        return ok_response(req, summary, {"filters": filters_summary(query), "items": inline}, warnings)
+        summary.update({"session_id": sess.session_id, "scope": args.get("scope")})
+        return ok_response(req, summary, self._items_payload(query, inline), warnings)
 
     def _code_coverage(self, req: Json, sess) -> Json:
         action = req["action"]
@@ -555,8 +560,8 @@ class Dispatcher:
         rows = sort_items(action, rows, args.get("sort"))
         summary, inline, warnings = apply_output(action, args, rows)
         summary.update({"session_id": sess.session_id, "scope": args.get("scope"),
-                        "test": "merged", "metrics": metrics})
-        return ok_response(req, summary, {"filters": filters_summary(query), "items": inline}, warnings)
+                        "metrics": metrics})
+        return ok_response(req, summary, self._items_payload(query, inline), warnings)
 
     def _functional(self, req: Json, sess) -> Json:
         action = req["action"]
@@ -579,8 +584,8 @@ class Dispatcher:
         rows = _project_functional_coverage_summary_rows(rows, group_by)
         rows = sort_items(action, rows, args.get("sort"))
         summary, inline, warnings = apply_output(action, args, rows)
-        summary.update({"session_id": sess.session_id, "test": "merged"})
-        return ok_response(req, summary, {"filters": filters_summary(query), "items": inline}, warnings)
+        summary.update({"session_id": sess.session_id})
+        return ok_response(req, summary, self._items_payload(query, inline), warnings)
 
     def _assert_report(self, req: Json, sess) -> Json:
         args = action_args(req)
@@ -597,9 +602,8 @@ class Dispatcher:
         rows = filter_items(rows, query)
         rows = sort_items("assert.summary", rows, args.get("sort"))
         summary, inline, warnings = apply_output("assert.summary", args, rows)
-        summary.update({"session_id": sess.session_id, "scope": args.get("scope"),
-                        "test": "merged"})
-        return ok_response(req, summary, {"filters": filters_summary(query), "items": inline}, warnings)
+        summary.update({"session_id": sess.session_id, "scope": args.get("scope")})
+        return ok_response(req, summary, self._items_payload(query, inline), warnings)
 
     def _export(self, req: Json, sess) -> Json:
         action = req["action"]
@@ -690,18 +694,12 @@ class Dispatcher:
             raise
 
         summary: Json = {
+            **completeness_summary(0, 0, include_counts=False),
             "session_id": sess.session_id,
             "scope": args.get("scope"),
             "output_mode": "file",
             "output_dir": str(output_dir),
             "artifact_format": "urg_text",
-            "total_count": 0,
-            "returned_count": 0,
-            "response_truncated": False,
-            "scan_complete": True,
-            "analysis_complete": True,
-            "truncation_scopes": [],
-            "note": "URG text report written to output_dir. See modinfo.txt for details.",
         }
         return ok_response(req, summary, {"structured": structured} if structured else {})
 
@@ -860,12 +858,7 @@ class Dispatcher:
             "output_mode": "file",
             "output_dir": str(final_dir),
             "artifact_format": "xcov_code_coverage_bundle.v2",
-            "total_count": len(items),
-            "returned_count": len(items),
-            "response_truncated": False,
-            "scan_complete": True,
-            "analysis_complete": True,
-            "truncation_scopes": [],
+            **completeness_summary(len(items), len(items)),
         }
         return ok_response(req, summary, {"items": items})
 
@@ -1451,10 +1444,9 @@ class Dispatcher:
             _fsync_file(staged)
             os.replace(staged, destination)
             _fsync_directory(destination.parent)
-        summary = completeness_summary(0, 0)
+        summary = completeness_summary(0, 0, include_counts=False)
         summary.update({
             "session_id": sess.session_id,
-            "test": "merged",
             "output_mode": "file",
             "output_path": path,
             "artifact_format": "el",
@@ -1565,7 +1557,6 @@ class Dispatcher:
                                 "SELECTOR_FORMAT",
                                 "metric",
                                 f"不支持的 metric: {metric}。合法值: {', '.join(sorted(_VALID_METRICS))}",
-                                _selector_note(metric),
                             ))
                             stats["selector_format"] += 1
                             continue
@@ -1576,7 +1567,6 @@ class Dispatcher:
                                 "SELECTOR_FORMAT",
                                 "covergroup",
                                 "functional exclusion 必须填写 covergroup 和 bin",
-                                _selector_note(metric),
                             ))
                             stats["selector_format"] += 1
                             continue
@@ -1587,7 +1577,6 @@ class Dispatcher:
                                 "SELECTOR_FORMAT",
                                 "coverpoint",
                                 "functional exclusion 必须且只能填写 coverpoint 或 cross 之一",
-                                _selector_note(metric),
                             ))
                             stats["selector_format"] += 1
                             continue
@@ -1598,7 +1587,6 @@ class Dispatcher:
                                 "SELECTOR_FORMAT",
                                 "assertion",
                                 "assertion 列不能为空",
-                                _selector_note(metric),
                             ))
                             stats["selector_format"] += 1
                             continue
@@ -1608,7 +1596,6 @@ class Dispatcher:
                                 "SELECTOR_FORMAT",
                                 "assertion_kind",
                                 f"不支持的 assertion_kind: {akind}。合法值: {', '.join(ASSERTION_KINDS)}",
-                                _selector_note(metric),
                             ))
                             stats["selector_format"] += 1
                             continue
@@ -1622,7 +1609,6 @@ class Dispatcher:
                             "OBJECT_NOT_FOUND",
                             None,
                             "CSV 行在 VDB 中无匹配对象",
-                            _selector_note(metric),
                         ))
                     elif resolution["status"] == "matched":
                         stats["matched"] += 1
@@ -1632,7 +1618,6 @@ class Dispatcher:
                             "OBJECT_NOT_FOUND",
                             None,
                             f"解析状态: {resolution['status']} — {resolution.get('validity', resolution.get('reason', ''))}",
-                            _selector_note(metric),
                         ))
 
         shown = all_errors[:10]

@@ -26,7 +26,6 @@
       "streams": [
         {
           "name": "req_stream",
-          "sampling_mode": "clock_edge",
           "clock": "clk",
           "edge": "posedge",
           "sample_point": "before",

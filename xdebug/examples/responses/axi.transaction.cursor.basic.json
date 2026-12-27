@@ -15,12 +15,8 @@
     "index_base": 1,
     "at_begin": true,
     "at_end": false,
-    "scan_complete": true,
-    "analysis_complete": true,
-    "response_truncated": false,
     "total_count": 4,
-    "returned_count": 1,
-    "truncation_scopes": []
+    "returned_count": 1
   },
   "data": {
     "transaction": {

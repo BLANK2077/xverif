@@ -4,7 +4,7 @@
   "title": "list.export response",
   "description": "Export waveform-list data.",
   "x-description-zh": "导出 list 数据。",
-  "x-output_notes": "list.export 成功响应的 summary 字段为 summary.analysis_complete, summary.begin, summary.end, summary.format, summary.line_limit, summary.name, summary.output, summary.output_written, summary.response_truncated, summary.returned_count, summary.row_count, summary.scan_complete, summary.status, summary.total_count, summary.truncation_scopes；data 字段为 data.signals。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+  "x-output_notes": "list.export 成功响应的 summary 字段为 summary.analysis_complete, summary.begin, summary.end, summary.format, summary.line_limit, summary.name, summary.output, summary.response_truncated, summary.returned_count, summary.row_count, summary.scan_complete, summary.status, summary.total_count, summary.truncation_scopes；data 字段为 data.signals。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -786,20 +786,17 @@
         "status": {
           "const": "preview"
         },
-        "output_written": {
-          "const": false
-        },
         "line_limit": {
           "type": "integer"
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -814,25 +811,21 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "begin",
         "end",
         "format",
         "line_limit",
         "name",
-        "output_written",
-        "response_truncated",
         "returned_count",
         "row_count",
-        "scan_complete",
         "status",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "successData0": {
@@ -890,9 +883,6 @@
         "status": {
           "const": "written"
         },
-        "output_written": {
-          "const": true
-        },
         "output": {
           "type": "object",
           "properties": {
@@ -912,13 +902,13 @@
           ]
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -933,25 +923,21 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "begin",
         "end",
         "format",
         "name",
         "output",
-        "output_written",
-        "response_truncated",
         "returned_count",
         "row_count",
-        "scan_complete",
         "status",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "successData1": {

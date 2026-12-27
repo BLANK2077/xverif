@@ -1936,12 +1936,10 @@ Json stream_packet_json(const StreamPacket& packet) {
 Json stream_summary_json(const StreamConfig& config, const StreamAnalysis& analysis) {
     Json j;
     j["stream"] = config.name;
-    j["sampling_mode"] = "clock_edge";
     j["clock"] = config.clock_sample.clock;
     j["edge"] = clock_edge_kind_text(config.clock_sample.edge);
     if (config.clock_sample.edge != ClockEdgeKind::Negedge)
         j["sample_point"] = clock_sample_point_text(config.clock_sample.sample_point);
-    j["sample_time_semantics"] = "time is sample_time";
     j["handshake"] = stream_handshake_text(config);
     j["packet_enabled"] = stream_packet_enabled(config);
     j["clock_edges"] = analysis.clock_edges;

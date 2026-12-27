@@ -459,14 +459,6 @@ public:
                 {"data_scope", found
                     ? data_scope(projection) : "none"},
             };
-            if (projection == AxiDataProjection::Default && found) {
-                out["summary"]["data_hint"] =
-                    "Each transaction includes its first beat and the first "
-                    "transaction includes all beats. To inspect complete data "
-                    "for another transaction, narrow it with query.index, last, "
-                    "address, id, or time_range, then set "
-                    "output.include_data=true.";
-            }
             out["match"] = {
                 {"channel", channel},
                 {"handshake_time", xdebug_core::format_time(
@@ -540,15 +532,6 @@ public:
         auto set_projection_summary = [&](size_t returned_count) {
             out["summary"]["data_scope"] = returned_count == 0
                 ? "none" : data_scope(projection);
-            if (returned_count > 0 &&
-                projection == AxiDataProjection::Default) {
-                out["summary"]["data_hint"] =
-                    "Each transaction includes its first beat and the first "
-                    "transaction includes all beats. To inspect complete data "
-                    "for another transaction, narrow it with query.index, last, "
-                    "address, id, or time_range, then set "
-                    "output.include_data=true.";
-            }
         };
 
         if (last) {

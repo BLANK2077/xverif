@@ -177,6 +177,8 @@ def _materialize(schema: dict[str, Any]) -> Any:
     if schema_type == "number":
         return max(0, schema.get("minimum", 0))
     if schema_type == "string":
+        if schema.get("pattern") == "^[1-9][0-9]*'[hbdHBD][0-9a-fA-F_]+$":
+            return "8'h00"
         return "x" if schema.get("minLength", 0) else ""
     if schema_type == "array":
         count = schema.get("minItems", 0)
@@ -473,8 +475,8 @@ def test_signal_stability_publishes_one_canonical_evidence_series() -> None:
         "signal.stability", "unstable"
     )
     assert unstable_summary["scan_complete"] is False
-    assert unstable_summary["analysis_complete"] is True
-    assert unstable_summary["response_truncated"] is False
+    assert "analysis_complete" not in unstable_summary
+    assert "response_truncated" not in unstable_summary
     assert unstable_summary["truncation_scopes"] == [
         "scan_after_first_transition"
     ]

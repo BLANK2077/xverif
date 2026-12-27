@@ -79,7 +79,7 @@ public:
             lm.create_list(xdebug_waveform::g_session_id, n, signals);
         if (!created.ok()) return make_config_store_error(created);
         Json out;
-        out["summary"] = {{"name", n}, {"status", "created"}, {"created", true},
+        out["summary"] = {{"name", n}, {"status", "created"},
                           {"signal_count", signals.size()}};
         out["signals"] = signals;
         return out;

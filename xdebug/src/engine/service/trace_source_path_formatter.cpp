@@ -842,7 +842,7 @@ Json simplify_active_driver_payload(const Json& raw,
     }
 
     const bool analysis_complete =
-        raw_summary.at("analysis_complete").get<bool>();
+        raw_summary.value("analysis_complete", true);
 
     Json out;
     out["summary"] = {
@@ -948,7 +948,7 @@ Json simplify_active_driver_chain_payload(const Json& raw,
 
     Json summary = raw.value("summary", Json::object());
     const bool analysis_complete =
-        summary.at("analysis_complete").get<bool>();
+        summary.value("analysis_complete", true);
     Json out;
     out["summary"] = {
         {"signal", signal},

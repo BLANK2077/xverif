@@ -27,7 +27,6 @@
       "name": "apb0",
       "direction": "all",
       "status": "preview",
-      "output_written": false,
       "scanned_transaction_count": 10,
       "in_range_transaction_count": 10,
       "matched_transaction_count": 10,
@@ -45,16 +44,12 @@
         "begin": "5ns",
         "end": "995ns"
       },
-      "scan_complete": true,
-      "analysis_complete": true,
       "response_truncated": true,
       "total_count": 10,
       "returned_count": 8,
       "truncation_scopes": [
         "response_preview"
-      ],
-      "value_width_complete": true,
-      "width_diagnostics": []
+      ]
     },
     "data": {
       "preview": [

@@ -4,6 +4,7 @@
 #include "core/diagnostic_error.h"
 #include "core/ai/common_blocks.h"
 #include "core/npi/time_contract.h"
+#include "core/output/completeness.h"
 #include "runtime/work_dir.h"
 #include "waveform/common/clock_sampling.h"
 #include "waveform/io/fsdb_value_reader.h"
@@ -640,20 +641,18 @@ nlohmann::ordered_json build_active_driver_chain_payload(const Json& request,
         {"static_candidate_count", result.static_candidate_count},
         {"active_check_count", result.active_check_count},
         {"evidence_scope", "static_hdl_and_fsdb_active_driver"},
-        {"evidence_status", result.active_check_count > 0 ? "active_driver_checked" : "static_or_unavailable"},
-        {"time_semantics", {
-            {"requested_time", "the user query time"},
-            {"active_time", "per-chain-node time attached to active-driver evidence"}
-        }},
-        {"scan_complete", !result.truncated},
-        {"analysis_complete", !result.truncated},
-        {"response_truncated", false},
-        {"total_count", result.chain.size()},
-        {"returned_count", result.chain.size()},
-        {"truncation_scopes", result.truncated
-            ? nlohmann::ordered_json::array({"analysis_trace"})
-            : nlohmann::ordered_json::array()}
+        {"evidence_status", result.active_check_count > 0 ? "active_driver_checked" : "static_or_unavailable"}
     };
+    xdebug_core::set_completeness(
+        resp["summary"],
+        !result.truncated,
+        !result.truncated,
+        false,
+        result.chain.size(),
+        result.chain.size(),
+        result.truncated
+            ? std::vector<std::string>{"analysis_trace"}
+            : std::vector<std::string>{});
     resp["chain"] = chain_to_json(result);
     if (result.has_depth_frontier) {
         Json continued_limits = limits_j;

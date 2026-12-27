@@ -681,8 +681,8 @@ def test_response_hard_row_budget_preserves_analysis_count():
     assert summary["returned_count"] == MAX_RESPONSE_ROWS
     assert summary["response_truncated"] is True
     assert summary["truncation_scopes"] == ["data.items"]
-    assert summary["scan_complete"] is True
-    assert summary["analysis_complete"] is True
+    assert "scan_complete" not in summary
+    assert "analysis_complete" not in summary
     assert len(inline) == MAX_RESPONSE_ROWS
 
 

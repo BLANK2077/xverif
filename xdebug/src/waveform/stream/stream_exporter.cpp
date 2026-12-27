@@ -97,12 +97,10 @@ Json stream_meta_json(const StreamConfig& config,
     Json meta;
     meta["stream"] = config.name;
     meta["kind"] = kind;
-    meta["sampling_mode"] = "clock_edge";
     meta["clock"] = config.clock_sample.clock;
     meta["edge"] = clock_edge_kind_text(config.clock_sample.edge);
     if (config.clock_sample.edge != ClockEdgeKind::Negedge)
         meta["sample_point"] = clock_sample_point_text(config.clock_sample.sample_point);
-    meta["sample_time_semantics"] = "time is sample_time";
     meta["handshake"] = stream_handshake_text(config);
     meta["packet_enabled"] = stream_packet_enabled(config);
     meta["row_count"] = export_row_count(analysis, kind);

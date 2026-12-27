@@ -8,6 +8,7 @@ from typing import Any, Dict, Iterable, List, Tuple
 from .coverage_contract import strict_coverage_pct
 from .errors import XcovError
 from .limits import MAX_RESPONSE_ROWS
+from .protocol import completeness_summary
 from .schemas import query_contract_for_action, sort_fields_for_action
 
 Json = Dict[str, Any]
@@ -285,14 +286,12 @@ def apply_output(action: str, args: Json, items: List[Json]) -> Tuple[Json, List
     else:
         inline = items[:max_items]
     response_truncated = len(inline) < total_count
-    summary = {
-        "total_count": total_count,
-        "returned_count": len(inline),
-        "response_truncated": response_truncated,
-        "scan_complete": True,
-        "analysis_complete": True,
-        "truncation_scopes": ["data.items"] if response_truncated else [],
-    }
+    summary = completeness_summary(
+        total_count,
+        len(inline),
+        response_truncated=response_truncated,
+        truncation_scopes=["data.items"] if response_truncated else [],
+    )
     return summary, inline, warnings
 
 

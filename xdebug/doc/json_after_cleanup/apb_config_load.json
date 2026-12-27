@@ -25,7 +25,6 @@
     "data": {
       "config": {
         "name": "if0",
-        "sampling_mode": "clock_edge",
         "clock": "apb_vip_fixture_top.clk",
         "reset": {
           "signal": "apb_vip_fixture_top.rst_n",
@@ -43,33 +42,7 @@
         "pslverr": "apb_vip_fixture_top.apb_if.pslverr[0]",
         "pstrb": "apb_vip_fixture_top.apb_if.pstrb",
         "pprot": "apb_vip_fixture_top.apb_if.pprot"
-      },
-      "recommended_actions": [
-        {
-          "action": "value.at",
-          "purpose": "按一个或多个指定时间读取单信号、命名信号列表或接口配置维护的值。"
-        },
-        {
-          "action": "apb.query",
-          "purpose": "查询 APB transfer。"
-        },
-        {
-          "action": "apb.export",
-          "purpose": "预览或导出完整时间范围内过滤后的 APB 事务。"
-        },
-        {
-          "action": "apb.transaction.cursor",
-          "purpose": "在 APB transfer 间移动游标。"
-        },
-        {
-          "action": "apb.statistics",
-          "purpose": "按方向和地址过滤统计已完成 APB 事务。"
-        },
-        {
-          "action": "apb.transfer_window",
-          "purpose": "实验性 APB 窗口分析。"
-        }
-      ]
+      }
     }
   },
   "stderr": ""

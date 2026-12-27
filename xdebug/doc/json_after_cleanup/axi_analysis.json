@@ -53,12 +53,8 @@
       "p95": "40ns",
       "p99": "40ns",
       "samples": 4,
-      "scan_complete": true,
-      "analysis_complete": true,
-      "response_truncated": false,
       "total_count": 4,
-      "returned_count": 4,
-      "truncation_scopes": []
+      "returned_count": 4
     },
     "data": {
       "latency": {

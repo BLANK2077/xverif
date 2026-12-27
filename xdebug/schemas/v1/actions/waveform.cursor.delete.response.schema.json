@@ -4,7 +4,7 @@
   "title": "waveform.cursor.delete response",
   "description": "Delete a named waveform cursor.",
   "x-description-zh": "删除游标。",
-  "x-output_notes": "waveform.cursor.delete 成功响应的 summary 字段为 summary.deleted, summary.name, summary.status；data 字段为 （空对象）。未知字段会被拒绝。",
+  "x-output_notes": "waveform.cursor.delete 成功响应的 summary 字段为 summary.name, summary.status；data 字段为 （空对象）。未知字段会被拒绝。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -48,14 +48,10 @@
         "name": {
           "type": "string",
           "minLength": 1
-        },
-        "deleted": {
-          "const": true
         }
       },
       "additionalProperties": false,
       "required": [
-        "deleted",
         "name",
         "status"
       ]

@@ -567,12 +567,9 @@
           "type": "string"
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
-        },
-        "response_truncated": {
           "const": false
         },
         "total_count": {
@@ -588,6 +585,7 @@
           "items": {
             "const": "design_signal_scan"
           },
+          "minItems": 1,
           "maxItems": 1,
           "uniqueItems": true
         }
@@ -674,11 +672,27 @@
               "expected",
               "query",
               "available_values",
+              "total_count",
+              "returned_count"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "AMBIGUOUS_SIGNAL"
+              }
+            },
+            "required": [
+              "code",
+              "scan_complete"
+            ]
+          },
+          "then": {
+            "required": [
               "scan_complete",
               "analysis_complete",
-              "response_truncated",
-              "total_count",
-              "returned_count",
               "truncation_scopes"
             ]
           }
@@ -688,51 +702,31 @@
             "properties": {
               "code": {
                 "const": "AMBIGUOUS_SIGNAL"
-              },
-              "scan_complete": {
-                "const": true
               }
             },
             "required": [
-              "code",
-              "scan_complete"
-            ]
-          },
-          "then": {
-            "properties": {
-              "analysis_complete": {
-                "const": true
-              },
-              "truncation_scopes": {
-                "maxItems": 0
-              }
+              "code"
+            ],
+            "not": {
+              "required": [
+                "scan_complete"
+              ]
             }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "code": {
-                "const": "AMBIGUOUS_SIGNAL"
-              },
-              "scan_complete": {
-                "const": false
-              }
-            },
-            "required": [
-              "code",
-              "scan_complete"
-            ]
           },
           "then": {
-            "properties": {
-              "analysis_complete": {
-                "const": false
-              },
-              "truncation_scopes": {
-                "minItems": 1,
-                "maxItems": 1
-              }
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "analysis_complete"
+                  ]
+                },
+                {
+                  "required": [
+                    "truncation_scopes"
+                  ]
+                }
+              ]
             }
           }
         }

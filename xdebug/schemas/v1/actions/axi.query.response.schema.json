@@ -4,7 +4,7 @@
   "title": "axi.query response",
   "description": "Query reconstructed AXI transactions by channel handshake or direction, address, ID, and address-handshake time filters.",
   "x-description-zh": "按通道握手，或按方向、地址、ID 与地址握手时间查询重建后的 AXI transaction。",
-  "x-output_notes": "axi.query 成功响应的 summary 字段为 summary.analysis_complete, summary.data_hint, summary.data_scope, summary.direction, summary.found, summary.name, summary.query_mode, summary.response_truncated, summary.returned_count, summary.scan_complete, summary.total_count, summary.truncation_scopes, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.filter, data.match, data.transaction, data.transactions。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+  "x-output_notes": "axi.query 成功响应的 summary 字段为 summary.analysis_complete, summary.data_scope, summary.direction, summary.found, summary.name, summary.query_mode, summary.response_truncated, summary.returned_count, summary.scan_complete, summary.total_count, summary.truncation_scopes, summary.value_width_complete, summary.width_diagnostics；data 字段为 data.filter, data.match, data.transaction, data.transactions。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -1371,18 +1371,14 @@
             "all_returned_transactions_full"
           ]
         },
-        "data_hint": {
-          "type": "string",
-          "minLength": 1
-        },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -1397,10 +1393,11 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -1430,21 +1427,18 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "data_scope",
         "found",
         "name",
         "query_mode",
-        "response_truncated",
         "returned_count",
-        "scan_complete",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "successData0": {
@@ -1510,13 +1504,13 @@
           "const": "none"
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -1531,10 +1525,11 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -1564,21 +1559,18 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "data_scope",
         "found",
         "name",
         "query_mode",
-        "response_truncated",
         "returned_count",
-        "scan_complete",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "successData1": {
@@ -1629,21 +1621,17 @@
         "data_scope": {
           "const": "none"
         },
-        "data_hint": {
-          "type": "string",
-          "minLength": 1
-        },
         "query_mode": {
           "const": "count"
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -1658,10 +1646,11 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -1691,21 +1680,18 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "data_scope",
         "direction",
         "name",
         "query_mode",
-        "response_truncated",
         "returned_count",
-        "scan_complete",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "successData2": {
@@ -1886,21 +1872,17 @@
             "all_returned_transactions_full"
           ]
         },
-        "data_hint": {
-          "type": "string",
-          "minLength": 1
-        },
         "query_mode": {
           "const": "list"
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -1915,10 +1897,11 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -1948,21 +1931,18 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "data_scope",
         "direction",
         "name",
         "query_mode",
-        "response_truncated",
         "returned_count",
-        "scan_complete",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "successData3": {
@@ -2150,10 +2130,6 @@
             "all_returned_transactions_full"
           ]
         },
-        "data_hint": {
-          "type": "string",
-          "minLength": 1
-        },
         "query_mode": {
           "enum": [
             "index",
@@ -2164,13 +2140,13 @@
           "const": true
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -2185,10 +2161,11 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -2218,22 +2195,19 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "data_scope",
         "direction",
         "found",
         "name",
         "query_mode",
-        "response_truncated",
         "returned_count",
-        "scan_complete",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "successData4": {
@@ -2414,10 +2388,6 @@
         "data_scope": {
           "const": "none"
         },
-        "data_hint": {
-          "type": "string",
-          "minLength": 1
-        },
         "query_mode": {
           "enum": [
             "index",
@@ -2428,13 +2398,13 @@
           "const": false
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -2449,10 +2419,11 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -2482,22 +2453,19 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "data_scope",
         "direction",
         "found",
         "name",
         "query_mode",
-        "response_truncated",
         "returned_count",
-        "scan_complete",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "successData5": {

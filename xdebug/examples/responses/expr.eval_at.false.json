@@ -18,36 +18,18 @@
       {
         "alias": "valid",
         "signal": "top.u.valid",
-        "value": {
-          "value": "1'h1",
-          "known": true,
-          "width": 1,
-          "bits": "1"
-        }
+        "value": "1'h1"
       },
       {
         "alias": "ready",
         "signal": "top.u.ready",
-        "value": {
-          "value": "1'h0",
-          "known": true,
-          "width": 1,
-          "bits": "0"
-        }
+        "value": "1'h0"
       }
     ],
     "clock_context": {
       "clock": "top.u.clk",
-      "requested_sampling": {
-        "edge": "posedge",
-        "sample_point": null
-      },
-      "effective_sampling": {
-        "edge": "posedge",
-        "sample_point": "before"
-      },
-      "sample_point_applied": true,
-      "sample_point_ignored_for_negedge": false,
+      "edge": "posedge",
+      "sample_point": "before",
       "requested_time": "100ns",
       "requested_any_edge_hit": true,
       "clock_edge_kind": "posedge",

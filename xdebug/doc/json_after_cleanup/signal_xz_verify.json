@@ -28,13 +28,8 @@
       "expected_state": "x",
       "match_mode": "exact",
       "verdict": "pass",
-      "always_matched": true,
-      "analysis_complete": true,
-      "scan_complete": true,
-      "response_truncated": false,
       "total_count": 1,
       "returned_count": 1,
-      "truncation_scopes": [],
       "checked_value_count": 1,
       "stop_reason": "window_end"
     },
@@ -51,8 +46,7 @@
         "has_x": true,
         "has_z": false
       },
-      "first_mismatch": null,
-      "sample_time_semantics": "sample_time is the finalized raw waveform value-change time in the closed interval"
+      "first_mismatch": null
     }
   },
   "stderr": ""

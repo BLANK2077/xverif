@@ -124,7 +124,6 @@ public:
         if (counts.contains("signal_count")) out["summary"]["signal_count"] = counts["signal_count"];
         out["validation"] = {{"signals", refs.size()},
                                {"times", xdebug_waveform::collect_rc_time_refs(cfg).size()}};
-        out["rc_preview"] = xdebug_waveform::rc_preview_lines(rc_text, 20);
         return out;
     }
 };

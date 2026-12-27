@@ -236,23 +236,33 @@ public:
         for (const auto& row : point.rows) {
             std::string alias = row.value("signal", std::string());
             Json middle = row.value("middle", Json::object());
-            if (middle.value("status", std::string()) == "ok") {
-                Json observed_json = middle.value("value", Json::object());
+            if (middle.value("status", std::string()) == "ok" &&
+                middle.contains("value")) {
+                const Json& observed_json = middle["value"];
                 std::string bits;
-                bool known = observed_json.value("known", true);
-                if (observed_json.is_object() &&
-                    observed_json.contains("bits") &&
-                    observed_json["bits"].is_string()) {
-                    bits = observed_json["bits"].get<std::string>();
-                } else if (observed_json.is_object() &&
-                           observed_json.contains("value") &&
-                           observed_json["value"].is_string()) {
+                bool known = true;
+                if (observed_json.is_string()) {
                     xdebug_core::LogicValue parsed =
                         xdebug_core::parse_user_logic_literal(
-                            observed_json["value"].get<std::string>());
+                            observed_json.get<std::string>());
                     if (parsed.valid && !parsed.bits.empty()) {
                         bits = parsed.bits;
                         known = parsed.known;
+                    }
+                } else if (observed_json.is_object()) {
+                    known = observed_json.value("known", true);
+                    if (observed_json.contains("bits") &&
+                        observed_json["bits"].is_string()) {
+                        bits = observed_json["bits"].get<std::string>();
+                    } else if (observed_json.contains("value") &&
+                               observed_json["value"].is_string()) {
+                        xdebug_core::LogicValue parsed =
+                            xdebug_core::parse_user_logic_literal(
+                                observed_json["value"].get<std::string>());
+                        if (parsed.valid && !parsed.bits.empty()) {
+                            bits = parsed.bits;
+                            known = parsed.known;
+                        }
                     }
                 }
                 values[alias] = xdebug_waveform::ExpressionValue{
@@ -297,10 +307,8 @@ public:
         bool all_passed = failed == 0 && unknown == 0;
         out["summary"] = {
             {"time", formatted_time},
-            {"execution_ok", true},
             {"verdict", all_passed ? "pass" : "fail"},
             {"condition_count", results.size()},
-            {"all_passed", all_passed},
             {"passed", passed},
             {"failed", failed},
             {"unknown", unknown}

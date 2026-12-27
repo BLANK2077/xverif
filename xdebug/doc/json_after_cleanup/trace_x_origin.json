@@ -36,12 +36,8 @@
       "limited_chain_count": 0,
       "hop_count": 4,
       "origin_count": 2,
-      "scan_complete": true,
-      "analysis_complete": true,
-      "response_truncated": false,
       "total_count": 2,
-      "returned_count": 2,
-      "truncation_scopes": []
+      "returned_count": 2
     },
     "data": {
       "query": {

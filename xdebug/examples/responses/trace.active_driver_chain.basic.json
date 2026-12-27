@@ -9,7 +9,6 @@
     "termination_detail": "max_depth",
     "scan_complete": false,
     "analysis_complete": false,
-    "response_truncated": false,
     "total_count": 2,
     "returned_count": 2,
     "truncation_scopes": [

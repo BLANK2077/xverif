@@ -40,13 +40,8 @@
       "direction": "write",
       "query_mode": "list",
       "data_scope": "first_beat_each_with_first_transaction_full",
-      "data_hint": "Each transaction includes its first beat and the first transaction includes all beats. To inspect complete data for another transaction, narrow it with query.index, last, address, id, or time_range, then set output.include_data=true.",
-      "scan_complete": true,
-      "analysis_complete": true,
-      "response_truncated": false,
       "total_count": 1,
-      "returned_count": 1,
-      "truncation_scopes": []
+      "returned_count": 1
     },
     "data": {
       "filter": {

@@ -28,20 +28,14 @@
       "mode": "waveform"
     },
     "summary": {
-      "sampling_mode": "clock_edge",
       "clock": "ai_complex_top.clk",
-      "sample_time_semantics": "time is sample_time",
       "sample_count": 20,
       "sampled_high_cycles": 0,
       "unsampled_valid_pulse_count": 1,
       "payload_risk_count": 5,
       "payload_changed_without_sampled_valid_reporting": "summary",
-      "scan_complete": true,
-      "analysis_complete": true,
-      "response_truncated": false,
       "total_count": 6,
-      "returned_count": 1,
-      "truncation_scopes": []
+      "returned_count": 1
     },
     "data": {
       "valid": "ai_complex_top.glitch_sig",
@@ -68,44 +62,21 @@
           "previous_sample_edge": "95ns",
           "next_sample_edge": "105ns",
           "nearest_sample_edge": "95ns",
-          "raw_valid": {
-            "value": "1'h1",
-            "known": true,
-            "width": 1,
-            "bits": "1"
-          },
-          "sampled_valid": {
-            "value": "1'h0",
-            "known": true,
-            "width": 1,
-            "bits": "0"
-          },
+          "raw_valid": "1'h1",
+          "sampled_valid": "1'h0",
           "sampled_payloads": [
             {
               "alias": "payload0",
               "signal": "ai_complex_top.hs_data",
-              "value": {
-                "value": "8'h00",
-                "known": true,
-                "width": 8,
-                "bits": "00000000"
-              }
+              "value": "8'h00"
             }
           ],
           "reason": "valid was high between sample edges but not high at any sampled edge"
         }
       ],
       "sampling": {
-        "requested": {
-          "edge": "posedge",
-          "sample_point": null
-        },
-        "effective": {
-          "edge": "posedge",
-          "sample_point": "before"
-        },
-        "sample_point_applied": true,
-        "sample_point_ignored_for_negedge": false
+        "edge": "posedge",
+        "sample_point": "before"
       }
     }
   },

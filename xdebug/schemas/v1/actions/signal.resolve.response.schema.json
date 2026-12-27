@@ -50,13 +50,13 @@
           "minLength": 1
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -71,19 +71,16 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "query",
-        "response_truncated",
         "returned_count",
-        "scan_complete",
         "status",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "successData": {

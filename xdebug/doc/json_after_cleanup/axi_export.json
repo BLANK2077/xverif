@@ -34,7 +34,6 @@
       "row_count": 24,
       "format": "tsv",
       "status": "written",
-      "output_written": true,
       "sample_count": 200,
       "full_scan_count": 1,
       "incomplete_write_count": 0,
@@ -53,10 +52,6 @@
         "begin": "0ns",
         "end": "200ns"
       },
-      "scan_complete": true,
-      "analysis_complete": true,
-      "response_truncated": false,
-      "truncation_scopes": [],
       "output": {
         "path": "artifacts/if0_axi",
         "write_path": "artifacts/if0_axi.write.tsv",

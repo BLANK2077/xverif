@@ -896,13 +896,13 @@
           "minLength": 1
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -917,19 +917,16 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "mode",
-        "response_truncated",
         "returned_count",
-        "scan_complete",
         "signal",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ],
       "allOf": [
         {
@@ -983,14 +980,11 @@
           "type": "string",
           "minLength": 1
         },
-        "scan_complete": {
-          "const": true
-        },
         "analysis_complete": {
           "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -1009,6 +1003,7 @@
               "response_paths"
             ]
           },
+          "minItems": 1,
           "contains": {
             "const": "analysis_internal_json"
           },
@@ -1019,9 +1014,7 @@
       "required": [
         "analysis_complete",
         "mode",
-        "response_truncated",
         "returned_count",
-        "scan_complete",
         "signal",
         "total_count",
         "truncation_scopes"

@@ -34,12 +34,8 @@
       ],
       "glitch_threshold": null,
       "stuck_threshold": null,
-      "scan_complete": true,
-      "analysis_complete": true,
-      "response_truncated": false,
       "total_count": 1,
-      "returned_count": 1,
-      "truncation_scopes": []
+      "returned_count": 1
     },
     "data": {
       "findings": [

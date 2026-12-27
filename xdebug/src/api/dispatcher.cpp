@@ -41,30 +41,6 @@ bool has_string(const Json& object, const char* key) {
            !object[key].get<std::string>().empty();
 }
 
-void append_recommended_actions(
-    Json& response,
-    const ActionSpec& spec) {
-    if (!response.value("ok", false) ||
-        spec.recommended_actions.empty()) {
-        return;
-    }
-    if (!response.contains("data") ||
-        !response["data"].is_object()) {
-        throw std::runtime_error(
-            "successful load response requires an object data payload");
-    }
-    Json recommendations = Json::array();
-    for (const ActionRecommendation& recommendation :
-         spec.recommended_actions) {
-        recommendations.push_back({
-            {"action", recommendation.action},
-            {"purpose", recommendation.purpose},
-        });
-    }
-    response["data"]["recommended_actions"] =
-        std::move(recommendations);
-}
-
 std::string request_action(const Json& request) {
     return has_string(request, "action")
         ? request["action"].get<std::string>()
@@ -2290,14 +2266,6 @@ Json Dispatcher::dispatch(const Json& request,
             response.erase("__xout");
         } else {
             last_xout_.clear();
-        }
-        if (!action.empty()) {
-            const ActionSpec* completed_spec =
-                default_action_registry().find_spec(action);
-            if (completed_spec) {
-                append_recommended_actions(
-                    response, *completed_spec);
-            }
         }
     } catch (const std::exception& e) {
         xdebug_core::log_lifecycle_event(

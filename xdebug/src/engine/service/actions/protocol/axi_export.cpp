@@ -135,7 +135,6 @@ public:
                         {"row_count", result.writes.size() + result.reads.size()},
                         {"format", format},
                         {"status", "written"},
-                        {"output_written", true},
                         {"sample_count", result.sample_count},
                         {"full_scan_count", result.full_scan_count},
                         {"incomplete_write_count", result.incomplete_write_count},

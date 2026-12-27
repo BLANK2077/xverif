@@ -893,25 +893,26 @@
           ]
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/valueWidthDiagnostic"
-          }
+          },
+          "minItems": 1
         },
         "query_mode": {
           "const": "count"
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -926,20 +927,17 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "direction",
         "name",
         "query_mode",
-        "response_truncated",
         "returned_count",
-        "scan_complete",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "successData0": {
@@ -1051,25 +1049,26 @@
           ]
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/valueWidthDiagnostic"
-          }
+          },
+          "minItems": 1
         },
         "query_mode": {
           "const": "list"
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -1084,20 +1083,17 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "direction",
         "name",
         "query_mode",
-        "response_truncated",
         "returned_count",
-        "scan_complete",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "successData1": {
@@ -1216,13 +1212,14 @@
           ]
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/valueWidthDiagnostic"
-          }
+          },
+          "minItems": 1
         },
         "query_mode": {
           "enum": [
@@ -1234,13 +1231,13 @@
           "const": true
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -1255,21 +1252,18 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "direction",
         "found",
         "name",
         "query_mode",
-        "response_truncated",
         "returned_count",
-        "scan_complete",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "successData2": {
@@ -1385,13 +1379,14 @@
           ]
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/valueWidthDiagnostic"
-          }
+          },
+          "minItems": 1
         },
         "query_mode": {
           "enum": [
@@ -1403,13 +1398,13 @@
           "const": false
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -1424,21 +1419,18 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "direction",
         "found",
         "name",
         "query_mode",
-        "response_truncated",
         "returned_count",
-        "scan_complete",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "successData3": {

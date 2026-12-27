@@ -26,7 +26,6 @@
         }
       ]
     },
-    "parsed": true,
-    "confidence_reason": "expression syntax was validated and parsed without design-resource semantics"
+    "parsed": true
   }
 }

@@ -146,10 +146,10 @@ def test_scope_list_design_preserves_generate_interface_array_and_modport_relati
     assert summary["kind"] == "all"
     assert summary["visited_count"] >= summary["total_count"]
     assert summary["returned_count"] == summary["total_count"]
-    assert summary["scan_complete"] is True
-    assert summary["analysis_complete"] is True
-    assert summary["response_truncated"] is False
-    assert summary["truncation_scopes"] == []
+    assert "scan_complete" not in summary
+    assert "analysis_complete" not in summary
+    assert "response_truncated" not in summary
+    assert "truncation_scopes" not in summary
     for group in GROUPS:
         assert isinstance(response["data"][group], list)
 
@@ -283,7 +283,7 @@ def test_scope_list_design_limit_only_truncates_response_not_scan_facts(
     assert limited["summary"]["total_count"] == complete["summary"]["total_count"]
     assert limited["summary"]["returned_count"] == 3
     assert len(limited["data"]["mpports"]) == 3
-    assert limited["summary"]["scan_complete"] is True
-    assert limited["summary"]["analysis_complete"] is True
+    assert "scan_complete" not in limited["summary"]
+    assert "analysis_complete" not in limited["summary"]
     assert limited["summary"]["response_truncated"] is True
     assert limited["summary"]["truncation_scopes"]

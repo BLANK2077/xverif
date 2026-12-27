@@ -413,7 +413,6 @@ LogicValue parse_user_logic_literal(const std::string& text) {
 }
 
 LogicJson logic_value_json(const LogicValue& value, ValueRenderFormat format) {
-    LogicJson out;
     bool aggregate_has_x = false;
     bool aggregate_has_z = false;
     const bool opaque_aggregate = value.valid && value.bits.empty() &&
@@ -437,6 +436,17 @@ LogicJson logic_value_json(const LogicValue& value, ValueRenderFormat format) {
             {"error", value.error.empty() ? "invalid logic value" : value.error},
         };
     }
+    if (!opaque_aggregate && value.known && value.width_reliable && value.width > 0) {
+        if (format == ValueRenderFormat::Bin) {
+            return LogicJson(sv_literal(
+                value, 'b', value.bits.empty() ? logic_value_compact_string(value) : value.bits));
+        }
+        if (format == ValueRenderFormat::Dec && !value.bits.empty()) {
+            return LogicJson(sv_literal(value, 'd', bits_to_decimal(value.bits)));
+        }
+        return LogicJson(logic_value_compact_string(value));
+    }
+    LogicJson out;
     if (opaque_aggregate) {
         // An aggregate has no scalar radix conversion.  Hex, binary and
         // decimal requests all retain the FSDB aggregate spelling.
@@ -464,9 +474,14 @@ LogicJson logic_value_json(const LogicValue& value, ValueRenderFormat format) {
     return out;
 }
 
+LogicJson logic_value_json(const LogicValue& value) {
+    return logic_value_json(value, current_value_render_format());
+}
+
 std::string render_logic_value(const LogicValue& value,
                                ValueRenderFormat format) {
     LogicJson rendered = logic_value_json(value, format);
+    if (rendered.is_string()) return rendered.get<std::string>();
     return rendered.value("value", logic_value_compact_string(value));
 }
 
@@ -474,27 +489,66 @@ std::string render_logic_value(const LogicValue& value) {
     return render_logic_value(value, current_value_render_format());
 }
 
+namespace {
+
+bool sv_literal_width(const std::string& text, bool& sized);
+
+bool is_non_value_string_key(const std::string& key) {
+    return key == "expr" || key == "raw_value" || key == "source" ||
+           key == "message" || key == "error" || key == "query" ||
+           key == "signal" || key == "path" || key == "name" ||
+           key == "time" || key == "begin" || key == "end" ||
+           key == "x_mask" || key == "mask" || key == "pattern" ||
+           key == "condition" || key == "expression" || key == "bits" ||
+           key == "raw" || key == "literal" || key == "normalized";
+}
+
+char expected_radix_char(ValueRenderFormat format) {
+    switch (format) {
+    case ValueRenderFormat::Bin: return 'b';
+    case ValueRenderFormat::Dec: return 'd';
+    case ValueRenderFormat::Hex: return 'h';
+    }
+    return 'h';
+}
+
+} // namespace
+
 void apply_value_render_format(LogicJson& response, ValueRenderFormat format) {
+    if (response.is_string()) {
+        const std::string& text = response.get_ref<const std::string&>();
+        bool sized = false;
+        if (sv_literal_width(text, sized) && sized) {
+            const size_t tick = text.find('\'');
+            const char cur_radix = tick != std::string::npos && tick + 1 < text.size()
+                ? static_cast<char>(std::tolower(static_cast<unsigned char>(text[tick + 1])))
+                : '\0';
+            if (cur_radix != expected_radix_char(format)) {
+                LogicValue parsed = parse_user_logic_literal(text);
+                if (parsed.valid && parsed.known && parsed.width_reliable && parsed.width > 0) {
+                    response = logic_value_json(parsed, format);
+                }
+            }
+        }
+        return;
+    }
     if (response.is_array()) {
         for (auto& item : response) apply_value_render_format(item, format);
         return;
     }
     if (!response.is_object()) return;
 
-    // A canonical logic value always has a bit-accurate representation.  Do
-    // not infer a value object from its display string alone: arbitrary action
-    // payloads may also use a key named "value".
+    // A canonical logic value object carries a bit-accurate representation.
     if (response.contains("bits") && response["bits"].is_string() &&
         response.contains("value") && response["value"].is_string()) {
         const int width = response.value("width", 0);
         LogicValue value = logic_value_from_bits(response["bits"].get<std::string>(), width);
         LogicJson rendered = logic_value_json(value, format);
-        // Replace the value object, do not merge into it.  Keys that the new
-        // rendering does not produce, such as has_x/has_z after a value became
-        // known or the dec-format reason after it stopped being requested,
-        // must be dropped; leaving them behind produces combinations the
-        // published logicValue contract rejects, for example known:true
-        // alongside has_x.
+        if (rendered.is_string()) {
+            response = std::move(rendered);
+            return;
+        }
+        // Replace the value object, do not merge into it.
         static const char* const kOptionalKeys[] = {
             "width",
             "bits",
@@ -508,9 +562,12 @@ void apply_value_render_format(LogicJson& response, ValueRenderFormat format) {
             if (!rendered.contains(key)) response.erase(key);
         }
         for (auto it = rendered.begin(); it != rendered.end(); ++it) response[it.key()] = it.value();
+        return;
     }
-    for (auto it = response.begin(); it != response.end(); ++it)
+    for (auto it = response.begin(); it != response.end(); ++it) {
+        if (it.value().is_string() && is_non_value_string_key(it.key())) continue;
         apply_value_render_format(it.value(), format);
+    }
 }
 
 namespace {
@@ -679,10 +736,16 @@ void apply_value_width_summary(LogicJson& response) {
     collect_width_diagnostics(
         response, role_path, root_signal, default_reason,
         diagnostics, seen, found_value);
-    if (!found_value) return;
+    if (!found_value || diagnostics.empty()) {
+        if (response.contains("summary") && response["summary"].is_object()) {
+            response["summary"].erase("value_width_complete");
+            response["summary"].erase("width_diagnostics");
+        }
+        return;
+    }
     if (!response.contains("summary") || !response["summary"].is_object())
         response["summary"] = LogicJson::object();
-    response["summary"]["value_width_complete"] = diagnostics.empty();
+    response["summary"]["value_width_complete"] = false;
     response["summary"]["width_diagnostics"] = diagnostics;
 }
 

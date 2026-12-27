@@ -23,7 +23,7 @@
       "additionalProperties": false,
       "properties": {
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "artifact_format": {
           "const": "el"
@@ -43,14 +43,10 @@
           "type": "string"
         },
         "response_truncated": {
-          "type": "boolean"
-        },
-        "returned_count": {
-          "minimum": 0,
-          "type": "integer"
+          "const": true
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "session_id": {
           "minLength": 1,
@@ -60,28 +56,14 @@
           "minimum": 0,
           "type": "integer"
         },
-        "test": {
-          "const": "merged"
-        },
-        "total_count": {
-          "minimum": 0,
-          "type": "integer"
-        },
         "truncation_scopes": {
           "items": {
             "type": "string"
           },
+          "minItems": 1,
           "type": "array"
         }
       },
-      "required": [
-        "total_count",
-        "returned_count",
-        "response_truncated",
-        "scan_complete",
-        "analysis_complete",
-        "truncation_scopes"
-      ],
       "type": "object"
     },
     "warnings": {

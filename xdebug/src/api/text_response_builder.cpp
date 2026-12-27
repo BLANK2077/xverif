@@ -32,7 +32,28 @@ bool split_logic_literal(const std::string& text, std::string& width,
         static_cast<unsigned char>(text[tick + 1])));
     if (radix != 'h' && radix != 'b' && radix != 'd') return false;
     body = text.substr(tick + 2);
-    return !body.empty();
+    if (body.empty()) return false;
+    for (char character : body) {
+        char c = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+        if (c == '_') continue;
+        if (radix == 'h') {
+            if (!std::isdigit(static_cast<unsigned char>(c)) &&
+                (c < 'a' || c > 'f') && c != 'x' && c != 'z') return false;
+        } else if (radix == 'b') {
+            if (c != '0' && c != '1' && c != 'x' && c != 'z') return false;
+        } else if (!std::isdigit(static_cast<unsigned char>(c))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool is_value_literal_string(const Json& value) {
+    if (!value.is_string()) return false;
+    std::string width, body;
+    char radix = 0;
+    return split_logic_literal(
+        value.get_ref<const std::string&>(), width, radix, body);
 }
 
 bool is_value_object(const Json& value) {
@@ -79,6 +100,15 @@ std::string grouped_bits(std::string bits) {
 std::string logic_value_xout(const Json& value) {
     std::string width, body;
     char radix = 0;
+    if (value.is_string()) {
+        const std::string& literal = value.get_ref<const std::string&>();
+        split_logic_literal(literal, width, radix, body);
+        if (radix == 'h' &&
+            body.find_first_of("xXzZ") == std::string::npos) {
+            return width + "'h" + compact_hex_body(body);
+        }
+        return literal;
+    }
     const std::string literal = value["value"].get<std::string>();
     split_logic_literal(literal, width, radix, body);
     std::string out = width + "'" + radix +
@@ -100,7 +130,7 @@ std::string logic_value_xout(const Json& value) {
 bool is_field_map(const Json& value) {
     if (!value.is_object() || value.empty() || is_value_object(value)) return false;
     for (auto it = value.begin(); it != value.end(); ++it) {
-        if (!is_value_object(it.value())) return false;
+        if (!is_value_object(it.value()) && !is_value_literal_string(it.value())) return false;
     }
     return true;
 }
@@ -136,7 +166,7 @@ bool omit_redundant_summary_key(const Json& summary, const std::string& key,
         scalar_values_equal(summary, "checked_value_count", "total_count") &&
         scalar_values_equal(summary, "checked_value_count", "returned_count")) return true;
     if (key == "full_scan_count" && value.is_number() && value == 1 &&
-        summary.value("scan_complete", false)) return true;
+        summary.value("scan_complete", true)) return true;
     if (key == "analysis_quality" && summary.contains("analysis_complete")) return true;
     if ((key == "scanned_transaction_count" ||
          key == "matched_transaction_count") &&
@@ -280,7 +310,7 @@ void collect_table_columns_from_item(const Json& item,
                                      std::set<std::string>& seen) {
     if (!item.is_object()) return;
     for (auto it = item.begin(); it != item.end(); ++it) {
-        if (is_xout_scalar_json(it.value())) {
+        if (it.key() != "signals" && is_xout_scalar_json(it.value())) {
             std::string label = sanitize_xout_key(it.key());
             if (seen.insert(label).second) columns.push_back({label, std::string(), it.key()});
         } else if (it.value().is_array() && !it.value().empty() &&
@@ -678,6 +708,7 @@ std::string sanitize_xout_value(const std::string& value) {
 std::string json_to_xout_value(const Json& value) {
     if (value.is_null()) return std::string();
     if (is_value_object(value)) return sanitize_xout_value(logic_value_xout(value));
+    if (is_value_literal_string(value)) return sanitize_xout_value(logic_value_xout(value));
     if (is_field_map(value)) return sanitize_xout_value(compact_field_map(value));
     if (value.is_string()) return sanitize_xout_value(value.get<std::string>());
     if (value.is_boolean()) return value.get<bool>() ? "true" : "false";
@@ -716,7 +747,7 @@ void emit_xout_summary(TextResponseBuilder& out, const Json& summary) {
         }
         if (it.key() == "truncation_scopes") {
             const std::string scopes = compact_scalar_array(it.value());
-            out.emit_kv(it.key(), scopes.empty() ? "[empty]" : scopes);
+            if (!scopes.empty()) out.emit_kv(it.key(), scopes);
             continue;
         }
         if ((it.key() == "min_value" || it.key() == "max_value") &&

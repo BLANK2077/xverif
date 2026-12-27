@@ -29,22 +29,16 @@
       "ok": true,
       "static_validation_complete": true,
       "dynamic_requested": true,
-      "scan_complete": true,
-      "analysis_complete": true,
-      "response_truncated": false,
       "total_count": 0,
-      "returned_count": 0,
-      "truncation_scopes": []
+      "returned_count": 0
     },
     "data": {
       "issues": [],
       "dynamic": {
         "stream": "req_stream",
-        "sampling_mode": "clock_edge",
         "clock": "clk",
         "edge": "posedge",
         "sample_point": "before",
-        "sample_time_semantics": "time is sample_time",
         "handshake": "vld/rdy",
         "packet_enabled": true,
         "clock_edges": 200,

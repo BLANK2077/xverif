@@ -4,7 +4,7 @@
   "title": "axi.channel_stall response",
   "description": "Inspect AXI channel stall windows.",
   "x-description-zh": "实验性 AXI stall 分析。",
-  "x-output_notes": "axi.channel_stall 成功响应的 summary 字段为 summary.analysis_complete, summary.channel, summary.clock, summary.edge, summary.first_activity_time, summary.max_stall_cycles, summary.name, summary.ready_without_valid_cycles, summary.response_truncated, summary.returned_count, summary.sample_count, summary.sample_point, summary.sample_time_semantics, summary.sampling_mode, summary.scan_complete, summary.scanned_range, summary.total_count, summary.transfer_count, summary.truncation_scopes；data 字段为 data.findings。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+  "x-output_notes": "axi.channel_stall 成功响应的 summary 字段为 summary.analysis_complete, summary.channel, summary.clock, summary.edge, summary.first_activity_time, summary.max_stall_cycles, summary.name, summary.ready_without_valid_cycles, summary.response_truncated, summary.returned_count, summary.sample_count, summary.sample_point, summary.scan_complete, summary.scanned_range, summary.total_count, summary.transfer_count, summary.truncation_scopes；data 字段为 data.findings。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -55,9 +55,6 @@
             "r"
           ]
         },
-        "sampling_mode": {
-          "const": "clock_edge"
-        },
         "clock": {
           "type": "string",
           "minLength": 1
@@ -74,9 +71,6 @@
             "before",
             "after"
           ]
-        },
-        "sample_time_semantics": {
-          "const": "time is sample_time"
         },
         "sample_count": {
           "type": "integer",
@@ -109,13 +103,13 @@
           "$ref": "#/$defs/nonSamplingTimeRange"
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -130,12 +124,12 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "channel",
         "clock",
         "edge",
@@ -143,16 +137,11 @@
         "max_stall_cycles",
         "name",
         "ready_without_valid_cycles",
-        "response_truncated",
         "returned_count",
         "sample_count",
-        "sample_time_semantics",
-        "sampling_mode",
-        "scan_complete",
         "scanned_range",
         "total_count",
-        "transfer_count",
-        "truncation_scopes"
+        "transfer_count"
       ],
       "allOf": [
         {

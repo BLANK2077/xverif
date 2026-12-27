@@ -10,46 +10,21 @@
     "signal": "top.u.stable",
     "sampling_mode": "clock_edge",
     "clock": "top.clk",
-    "sample_time_semantics": "time is sample_time",
     "sample_count": 4,
     "known_count": 4,
     "unknown_count": 0,
     "begin": "100ns",
     "end": "200ns",
-    "scan_complete": true,
-    "analysis_complete": true,
-    "response_truncated": false,
     "total_count": 0,
-    "returned_count": 0,
-    "truncation_scopes": []
+    "returned_count": 0
   },
   "data": {
     "evidence": [],
     "transition_count": 0,
-    "first": {
-      "value": "1'h0",
-      "known": true,
-      "width": 1,
-      "bits": "0"
-    },
-    "final": {
-      "value": "1'h0",
-      "known": true,
-      "width": 1,
-      "bits": "0"
-    },
-    "min": {
-      "value": "1'h0",
-      "known": true,
-      "width": 1,
-      "bits": "0"
-    },
-    "max": {
-      "value": "1'h0",
-      "known": true,
-      "width": 1,
-      "bits": "0"
-    },
+    "first": "1'h0",
+    "final": "1'h0",
+    "min": "1'h0",
+    "max": "1'h0",
     "low_cycles": 4,
     "high_cycles": 0,
     "high_ratio": 0.0,
@@ -61,16 +36,8 @@
       "max_high_cycles": 0
     },
     "sampling": {
-      "requested": {
-        "edge": "posedge",
-        "sample_point": null
-      },
-      "effective": {
-        "edge": "posedge",
-        "sample_point": "before"
-      },
-      "sample_point_applied": true,
-      "sample_point_ignored_for_negedge": false
+      "edge": "posedge",
+      "sample_point": "before"
     }
   }
 }

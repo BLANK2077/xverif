@@ -17,12 +17,13 @@ int main() {
     assert(fsdb_sized.known);
     assert(fsdb_sized.width == 8);
     assert(logic_value_compact_string(fsdb_sized) == "8'h22");
-    assert(logic_value_json(fsdb_sized)["bits"] == "00100010");
-    assert(logic_value_json(fsdb_sized, ValueRenderFormat::Dec)["value"] == "8'd34");
-    assert(logic_value_json(fsdb_sized, ValueRenderFormat::Bin)["value"] == "8'b00100010");
+    assert(logic_value_json(fsdb_sized) == "8'h22");
+    assert(logic_value_json(fsdb_sized, ValueRenderFormat::Dec) == "8'd34");
+    assert(logic_value_json(fsdb_sized, ValueRenderFormat::Bin) == "8'b00100010");
     {
         ScopedValueRenderFormat scoped(ValueRenderFormat::Dec);
         assert(current_value_render_format() == ValueRenderFormat::Dec);
+        assert(logic_value_json(fsdb_sized) == "8'd34");
         assert(render_logic_value(fsdb_sized) == "8'd34");
     }
     assert(current_value_render_format() == ValueRenderFormat::Hex);
@@ -133,14 +134,17 @@ int main() {
 
     Json nested = {{"stable", unknown_dec},
                    {"changes", Json::array({{{"value", logic_value_json(fsdb_sized)}}})},
+                   {"x_mask", "8'b10011001"},
                    {"time", "10ns"}};
     apply_value_render_format(nested, ValueRenderFormat::Dec);
     assert(nested["stable"]["value"] == "8'bxxxxzzzz");
-    assert(nested["changes"][0]["value"]["value"] == "8'd34");
+    assert(nested["changes"][0]["value"] == "8'd34");
+    assert(nested["x_mask"] == "8'b10011001");
     assert(nested["time"] == "10ns");
     apply_value_width_summary(nested);
-    assert(nested["summary"]["value_width_complete"] == true);
-    assert(nested["summary"]["width_diagnostics"].empty());
+    assert(!nested.contains("summary") ||
+           (!nested["summary"].contains("value_width_complete") &&
+            !nested["summary"].contains("width_diagnostics")));
 
     Json incomplete = {
         {"signal", "top.u.data"},
@@ -269,10 +273,7 @@ int main() {
         };
         apply_value_render_format(
             known_with_stale_flags, ValueRenderFormat::Dec);
-        assert(known_with_stale_flags["value"] == "4'd1");
-        assert(known_with_stale_flags["known"] == true);
-        assert(!known_with_stale_flags.contains("has_x"));
-        assert(!known_with_stale_flags.contains("has_z"));
+        assert(known_with_stale_flags == "4'd1");
 
         Json unknown_dec = {
             {"value", "8'bxxxxzzzz"},

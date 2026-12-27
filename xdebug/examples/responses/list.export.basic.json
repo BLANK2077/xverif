@@ -11,19 +11,14 @@
     "row_count": 16,
     "format": "u64bin.v1",
     "status": "written",
-    "output_written": true,
     "begin": "0ns",
     "end": "1000ns",
     "output": {
       "path": "artifacts/if0_list_export",
       "manifest_path": "artifacts/if0_list_export/manifest.json"
     },
-    "scan_complete": true,
-    "analysis_complete": true,
-    "response_truncated": false,
     "total_count": 2,
-    "returned_count": 2,
-    "truncation_scopes": []
+    "returned_count": 2
   },
   "data": {}
 }

@@ -24,7 +24,8 @@ nlohmann::json completeness_summary(
     bool response_truncated = false,
     bool scan_complete = true,
     bool analysis_complete = true,
-    const std::vector<std::string>& truncation_scopes = {});
+    const std::vector<std::string>& truncation_scopes = {},
+    bool include_counts = true);
 
 nlohmann::json ok_response(const nlohmann::json& req,
                            const nlohmann::json& summary,

@@ -26,8 +26,7 @@ def run_counter_statistics(xdebug, fsdb):
         require_clock_sampling_contract(stats, "negedge")
         for key in ("first", "final", "min", "max"):
             value = stats["data"][key]
-            require(isinstance(value, dict) and value["value"].startswith("8'h"), "signal.statistics %s is not a canonical 8-bit hex value object" % key)
-            require(value["known"] is True and value["width"] == 8, "signal.statistics %s width/known mismatch" % key)
+            require(isinstance(value, str) and value.startswith("8'h"), "signal.statistics %s is not a canonical 8-bit hex value literal" % key)
 
         direct = r.query("counter.statistics", args={
             "clock": "ai_complex_top.clk",
@@ -38,14 +37,14 @@ def run_counter_statistics(xdebug, fsdb):
         })
         require_clock_sampling_contract(direct, "posedge")
         require(direct["summary"]["valid_count"] >= 4, "counter.statistics valid_count too small")
-        require(direct["summary"]["scan_complete"] is True and
-                direct["summary"]["analysis_complete"] is True and
-                direct["summary"]["response_truncated"] is False and
+        require("scan_complete" not in direct["summary"] and
+                "analysis_complete" not in direct["summary"] and
+                "response_truncated" not in direct["summary"] and
                 direct["summary"]["total_count"] == direct["summary"]["returned_count"] and
-                direct["summary"]["truncation_scopes"] == [],
+                "truncation_scopes" not in direct["summary"],
                 "counter.statistics complete evidence contract is inconsistent")
-        require(direct["summary"]["min_value"]["value"] == "8'h00", "counter.statistics min mismatch")
-        require(direct["summary"]["max_value"]["value"] == "8'h04", "counter.statistics max mismatch")
+        require(direct["summary"]["min_value"] == "8'h00", "counter.statistics min mismatch")
+        require(direct["summary"]["max_value"] == "8'h04", "counter.statistics max mismatch")
         require(direct["data"]["min_count"] == 1 and direct["data"]["max_count"] == 1, "counter.statistics min/max count mismatch")
         require("ns" in direct["data"]["min_first_time"], "counter.statistics missing min_first_time")
 
@@ -59,7 +58,7 @@ def run_counter_statistics(xdebug, fsdb):
         })
         require(limited["summary"]["valid_count"] == direct["summary"]["valid_count"],
                 "counter.statistics line_limit must not reduce analyzed samples")
-        require(limited["summary"]["analysis_complete"] is True,
+        require("analysis_complete" not in limited["summary"],
                 "counter.statistics line_limit must only truncate response evidence")
         require(limited["summary"]["returned_count"] == 1 and
                 limited["summary"]["response_truncated"] is True,
@@ -98,7 +97,8 @@ def run_counter_statistics(xdebug, fsdb):
             "vld": "ai_complex_top.rst_n",
             "cnt": "{ai_complex_top.sig_a,ai_complex_top.counter_inc}",
         })
-        require(int(concat["summary"]["max_value"]["bits"], 2) > 255,
+        max_literal = concat["summary"]["max_value"]
+        require(isinstance(max_literal, str) and "'h" in max_literal and int(max_literal.split("'h", 1)[1], 16) > 255,
                 "concat counter max did not include high bits")
 
         r.query("waveform.cursor.set", args={"name": "cnt_begin", "time": "55ns"})

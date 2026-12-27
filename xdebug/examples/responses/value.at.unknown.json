@@ -24,7 +24,6 @@
     "samples": [
       {
         "time": "100ns",
-        "sampling_mode": "raw_time",
         "values": [
           {
             "key": "top.u.unknown_bus",

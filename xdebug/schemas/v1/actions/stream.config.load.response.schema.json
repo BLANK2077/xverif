@@ -4,7 +4,7 @@
   "title": "stream.config.load response",
   "description": "Load and validate valid-ready stream configurations.",
   "x-description-zh": "加载 stream 配置。",
-  "x-output_notes": "stream.config.load 成功响应的 summary 字段为 summary.loaded, summary.mode；data 字段为 data.issues, data.recommended_actions, data.streams, data.validation。未知字段会被拒绝。",
+  "x-output_notes": "stream.config.load 成功响应的 summary 字段为 summary.loaded, summary.mode；data 字段为 data.issues, data.streams, data.validation。未知字段会被拒绝。",
   "$defs": {
     "jsonValue": {
       "anyOf": [
@@ -80,34 +80,11 @@
           "items": {
             "$ref": "#/$defs/nonSamplingStreamLoadValidation"
           }
-        },
-        "recommended_actions": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "action": {
-                "type": "string",
-                "minLength": 1
-              },
-              "purpose": {
-                "type": "string",
-                "minLength": 1
-              }
-            },
-            "additionalProperties": false,
-            "required": [
-              "action",
-              "purpose"
-            ]
-          },
-          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
         "issues",
-        "recommended_actions",
         "streams",
         "validation"
       ]

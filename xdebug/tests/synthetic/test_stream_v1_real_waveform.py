@@ -328,14 +328,14 @@ def test_stream_v1_real_waveform_actions(
             )["summary"]
             assert summary["transfer_count"] == counts["transfer_count"]
             assert summary["transfer_count"] >= 10000
-            assert summary["analysis_complete"] is True
-            assert summary["response_truncated"] is False
+            assert "analysis_complete" not in summary
+            assert "response_truncated" not in summary
             assert summary["returned_count"] == 0
             assert summary["total_count"] == counts.get(
                 "packet_count",
                 counts["transfer_count"],
             )
-            assert summary["truncation_scopes"] == []
+            assert "truncation_scopes" not in summary
             if "stall_cycles" in counts:
                 assert summary["stall_cycles"] == counts["stall_cycles"]
                 assert summary["stall_windows"] > 0
@@ -406,7 +406,7 @@ def test_stream_v1_real_waveform_actions(
                 artifact_root=artifact_root,
             )
             assert len(window["data"]["rows"]) == 8
-            assert window["summary"]["analysis_complete"] is True
+            assert "analysis_complete" not in window["summary"]
             assert window["summary"]["response_truncated"] is True
             assert window["summary"]["returned_count"] == 8
             assert window["summary"]["total_count"] > 8
@@ -448,13 +448,13 @@ def test_stream_v1_real_waveform_actions(
         )
         assert first_packet["data"]["found"] is True
         assert first_packet["data"]["packet"]["packet_index"] == 0
-        assert first_packet["data"]["packet"]["packet_stable_fields"]["opcode"]["value"] == "8'ha0"
+        assert first_packet["data"]["packet"]["packet_stable_fields"]["opcode"] == "8'ha0"
         beat_preview = first_packet["data"]["packet"]["beat_fields_preview"]
         assert beat_preview["total_count"] == 4
         assert beat_preview["returned_count"] == 4
-        assert beat_preview["response_truncated"] is False
+        assert "response_truncated" not in beat_preview
         assert "total_beats" not in beat_preview
-        assert beat_preview["head"][0]["fields"]["data"]["value"] == "32'h40000000"
+        assert beat_preview["head"][0]["fields"]["data"] == "32'h40000000"
 
         packet_at_request = {
             "request_id": "stream-v1-packet-at-xout-roundtrip",
@@ -477,7 +477,7 @@ def test_stream_v1_real_waveform_actions(
         )
         assert packet_at["data"]["found"] is True
         assert packet_at["data"]["packet"]["packet_index"] == 3
-        assert packet_at["data"]["packet"]["packet_stable_fields"]["opcode"]["value"] == "8'ha3"
+        assert packet_at["data"]["packet"]["packet_stable_fields"]["opcode"] == "8'ha3"
         packet_at_xout = _query_xout_equivalent(
             cli_runner,
             packet_at_request,
@@ -618,7 +618,7 @@ def test_stream_v1_real_waveform_actions(
             artifact_root=artifact_root,
         )
         assert len(interleaved["data"]["packets"]) == 4
-        assert {packet["channel_id"]["value"] for packet in interleaved["data"]["packets"]} == {"2'h0", "2'h1"}
+        assert {packet["channel_id"] for packet in interleaved["data"]["packets"]} == {"2'h0", "2'h1"}
         assert all(packet["beat_count"] == 4 for packet in interleaved["data"]["packets"])
 
         match = _query(
@@ -646,7 +646,7 @@ def test_stream_v1_real_waveform_actions(
         assert match["summary"]["filter_applied"] is True
         assert match["summary"]["unresolved_filter_count"] == 0
         assert len(match["data"]["rows"]) == 8
-        assert match["data"]["rows"][0]["fields"]["low8"]["value"] == "8'h5a"
+        assert match["data"]["rows"][0]["fields"]["low8"] == "8'h5a"
         match_xout_request = {
             "request_id": "stream-v1-filter-beat-fields-xout-roundtrip",
             "api_version": "xdebug.v1",
@@ -703,7 +703,7 @@ def test_stream_v1_real_waveform_actions(
             artifact_root=artifact_root,
         )
         assert scalar_data_filter["summary"]["matched_transfer_count"] == 1
-        assert scalar_data_filter["data"]["rows"][0]["fields"]["data"]["value"] == "32'h1000005a"
+        assert scalar_data_filter["data"]["rows"][0]["fields"]["data"] == "32'h1000005a"
 
         for case_name, stream_name, query, invalid_filter, invalid_arg in (
             (
@@ -809,7 +809,7 @@ def test_stream_v1_real_waveform_actions(
             artifact_root=artifact_root,
         )
         assert channel["data"]["rows"]
-        assert all(row["channel_id"]["value"] == "2'h3" for row in channel["data"]["rows"])
+        assert all(row["channel_id"] == "2'h3" for row in channel["data"]["rows"])
 
         transfer_out = tmp_path / "ready_stream.tsv"
         exported = _query(
@@ -1269,7 +1269,7 @@ def test_stream_v1_cache_scope_repository_contract(
         )
         assert rejected.returncode == 0
         assert rejected.response["ok"] is True
-        assert rejected.response["error"] is None
+        assert "error" not in rejected.response
         assert rejected.response["summary"]["all_ok"] is False
         child_results = rejected.response["data"]["results"]
         assert len(child_results) == 2

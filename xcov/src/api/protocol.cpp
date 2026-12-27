@@ -447,14 +447,17 @@ nlohmann::json completeness_summary(
     bool response_truncated,
     bool scan_complete,
     bool analysis_complete,
-    const std::vector<std::string>& truncation_scopes) {
+    const std::vector<std::string>& truncation_scopes,
+    bool include_counts) {
     nlohmann::json summary = nlohmann::json::object();
-    summary["total_count"] = total_count;
-    summary["returned_count"] = returned_count;
-    summary["response_truncated"] = response_truncated;
-    summary["scan_complete"] = scan_complete;
-    summary["analysis_complete"] = analysis_complete;
-    summary["truncation_scopes"] = truncation_scopes;
+    if (include_counts) {
+        summary["total_count"] = total_count;
+        summary["returned_count"] = returned_count;
+    }
+    if (response_truncated) summary["response_truncated"] = true;
+    if (!scan_complete) summary["scan_complete"] = false;
+    if (!analysis_complete) summary["analysis_complete"] = false;
+    if (!truncation_scopes.empty()) summary["truncation_scopes"] = truncation_scopes;
     return summary;
 }
 

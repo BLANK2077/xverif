@@ -314,9 +314,7 @@ Json ai_signal_sampled_pulse_inspect(const Json& args, std::string& error) {
     bool analysis_complete = !sample_truncated && !valid_truncated && !payload_truncated;
     Json data;
     data["summary"] = {
-        {"sampling_mode", "clock_edge"},
         {"clock", clock_sample.clock},
-        {"sample_time_semantics", "time is sample_time"},
         {"sample_count", sample_count},
         {"sampled_high_cycles", sampled_high},
         {"unsampled_valid_pulse_count", unsampled_pulse_count},
@@ -540,9 +538,7 @@ Json ai_protocol_handshake_inspect(const Json& args, std::string& error) {
     const bool response_truncated = finding_limit >= 0 && finding_count > finding_limit;
     Json data;
     data["summary"] = {
-        {"sampling_mode", "clock_edge"},
         {"clock", clock_sample.clock},
-        {"sample_time_semantics", "time is sample_time"},
         {"sample_count", samples},
         {"transfer_count", transfers},
         {"max_stall_cycles", max_stall},

@@ -24,8 +24,6 @@
       "mode": "waveform"
     },
     "summary": {
-      "scan_complete": true,
-      "analysis_complete": true,
       "response_truncated": true,
       "total_count": 10,
       "returned_count": 2,
@@ -35,7 +33,6 @@
       "name": "ahb0",
       "direction": "all",
       "status": "preview",
-      "output_written": false,
       "scanned_transaction_count": 10,
       "in_range_transaction_count": 10,
       "matched_transaction_count": 10,
@@ -52,9 +49,7 @@
       "scanned_range": {
         "begin": "5ns",
         "end": "995ns"
-      },
-      "value_width_complete": true,
-      "width_diagnostics": []
+      }
     },
     "data": {
       "preview": [

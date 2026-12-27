@@ -86,7 +86,7 @@ def test_arbitrary_top_name_supports_unique_module_detail(
         response, directory = _export(
             dispatcher, session.session_id, tmp_path, UNIQUE_SCOPE, ["line"], "arbitrary-top",
         )
-    assert response["summary"]["analysis_complete"] is True
+    assert "analysis_complete" not in response["summary"]
     assert _metric_payload(directory, "line")["scope"] == UNIQUE_SCOPE
 
 

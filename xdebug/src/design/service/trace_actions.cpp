@@ -458,11 +458,6 @@ json enrich_trace_payload(const json& request, const json& trace) {
     out["rhs_signals"] = rhs_signals;
     out["dependency_edges"] = edges;
     out["confidence"] = confidence;
-    out["confidence_reason"] =
-        confidence == "high" ? "exact signal references with source locations were resolved" :
-        confidence == "medium" ? "trace records were resolved but structured expression is incomplete" :
-        confidence == "low" ? "trace contains unresolved statement_only records" :
-        "no reliable trace result was resolved";
     if (!records.empty()) {
         std::string source = records[0].value("source", "");
         std::string rhs = rhs_from_source(source);

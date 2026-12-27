@@ -1366,7 +1366,7 @@
           "type": "boolean"
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -1396,16 +1396,17 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -1420,12 +1421,12 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "at_begin",
         "at_end",
         "direction",
@@ -1434,11 +1435,8 @@
         "index_base",
         "name",
         "op",
-        "response_truncated",
         "returned_count",
-        "scan_complete",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "successData0": {
@@ -1491,7 +1489,7 @@
           "type": "boolean"
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -1521,16 +1519,17 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -1545,12 +1544,12 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "at_begin",
         "at_end",
         "direction",
@@ -1559,11 +1558,8 @@
         "index_base",
         "name",
         "op",
-        "response_truncated",
         "returned_count",
-        "scan_complete",
-        "total_count",
-        "truncation_scopes"
+        "total_count"
       ]
     },
     "successData1": {

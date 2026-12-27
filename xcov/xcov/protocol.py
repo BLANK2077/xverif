@@ -139,15 +139,22 @@ def completeness_summary(
     scan_complete: bool = True,
     analysis_complete: bool = True,
     truncation_scopes: Optional[List[str]] = None,
+    include_counts: bool = True,
 ) -> Json:
-    return {
-        "total_count": total_count,
-        "returned_count": returned_count,
-        "response_truncated": response_truncated,
-        "scan_complete": scan_complete,
-        "analysis_complete": analysis_complete,
-        "truncation_scopes": list(truncation_scopes or []),
-    }
+    summary: Json = {}
+    if include_counts:
+        summary["total_count"] = total_count
+        summary["returned_count"] = returned_count
+    if response_truncated:
+        summary["response_truncated"] = True
+    if not scan_complete:
+        summary["scan_complete"] = False
+    if not analysis_complete:
+        summary["analysis_complete"] = False
+    scopes = list(truncation_scopes or [])
+    if scopes:
+        summary["truncation_scopes"] = scopes
+    return summary
 
 
 def render_xout(rsp: Json, *, validate: bool = True) -> str:

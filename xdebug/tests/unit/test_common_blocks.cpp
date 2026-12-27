@@ -69,12 +69,8 @@ int main() {
          Json{
              {"signal", "top.u.ready"},
              {"mode", "driver"},
-             {"scan_complete", true},
-             {"analysis_complete", true},
-             {"response_truncated", false},
              {"total_count", 1},
              {"returned_count", 1},
-             {"truncation_scopes", Json::array()},
          }},
         {"data",
          Json{

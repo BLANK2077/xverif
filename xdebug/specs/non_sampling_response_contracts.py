@@ -180,23 +180,23 @@ def _dynamic_map(value_schema: Schema, description: str) -> Schema:
 
 def _completeness_properties() -> dict[str, Schema]:
     return {
-        "scan_complete": {"type": "boolean"},
-        "analysis_complete": {"type": "boolean"},
-        "response_truncated": {"type": "boolean"},
+        "scan_complete": {"const": False},
+        "analysis_complete": {"const": False},
+        "response_truncated": {"const": True},
         "total_count": _integer(),
         "returned_count": _integer(),
-        "truncation_scopes": _array(_string()),
+        "truncation_scopes": _array(_string(), min_items=1),
     }
 
 
 def _completeness_required() -> tuple[str, ...]:
-    return tuple(_completeness_properties())
+    return ("total_count", "returned_count")
 
 
 def _value_width_properties() -> dict[str, Schema]:
     return {
-        "value_width_complete": {"type": "boolean"},
-        "width_diagnostics": _array(_ref("valueWidthDiagnostic")),
+        "value_width_complete": {"const": False},
+        "width_diagnostics": _array(_ref("valueWidthDiagnostic"), min_items=1),
     }
 
 
@@ -429,7 +429,6 @@ def _npi_expr_ast_schema() -> Schema:
 def _apb_config_schema() -> Schema:
     properties = {
         "name": _string(),
-        "sampling_mode": {"const": "clock_edge"},
         "clock": _string(),
         "edge": {"enum": ["posedge", "negedge", "dual"]},
         "sample_point": {"enum": ["before", "after"]},
@@ -450,7 +449,6 @@ def _apb_config_schema() -> Schema:
         properties,
         (
             "name",
-            "sampling_mode",
             "clock",
             "edge",
             "reset",
@@ -544,7 +542,6 @@ def _axi_config_schema() -> Schema:
     return _edge_closed(
         {
             "name": _string(),
-            "sampling_mode": {"const": "clock_edge"},
             "clock": _string(),
             "edge": {"enum": ["posedge", "negedge", "dual"]},
             "sample_point": {"enum": ["before", "after"]},
@@ -554,7 +551,6 @@ def _axi_config_schema() -> Schema:
         },
         (
             "name",
-            "sampling_mode",
             "clock",
             "edge",
             "reset",
@@ -667,7 +663,6 @@ def _apb_transaction_schema(*, include_type: bool) -> Schema:
 def _ahb_config_schema() -> Schema:
     properties = {
         "name": _string(),
-        "sampling_mode": {"const": "clock_edge"},
         "clock": _string(),
         "edge": {"enum": ["posedge", "negedge", "dual"]},
         "sample_point": {"enum": ["before", "after"]},
@@ -688,7 +683,6 @@ def _ahb_config_schema() -> Schema:
         properties,
         (
             "name",
-            "sampling_mode",
             "clock",
             "edge",
             "reset",
@@ -1272,11 +1266,9 @@ def _stream_filter_schema(*, packet: bool) -> Schema:
 def _stream_summary_properties() -> dict[str, Schema]:
     return {
         "stream": _string(),
-        "sampling_mode": {"const": "clock_edge"},
         "clock": _string(),
         "edge": {"enum": ["posedge", "negedge", "dual"]},
         "sample_point": {"enum": ["before", "after"]},
-        "sample_time_semantics": {"const": "time is sample_time"},
         "handshake": {"enum": ["vld", "vld/rdy", "vld/bp", "vld/rdy/bp"]},
         "packet_enabled": {"type": "boolean"},
         "clock_edges": _integer(),
@@ -1309,14 +1301,13 @@ def _stream_summary_schema(
     extra_required: Iterable[str] = (),
     *,
     include_completeness: bool = True,
+    forbid_response_truncated: bool = False,
 ) -> Schema:
     properties = _stream_summary_properties()
     required = [
         "stream",
-        "sampling_mode",
         "clock",
         "edge",
-        "sample_time_semantics",
         "handshake",
         "packet_enabled",
         "clock_edges",
@@ -1337,8 +1328,10 @@ def _stream_summary_schema(
     if include_completeness:
         required.extend(_completeness_required())
     else:
-        for name in _completeness_required():
-            properties.pop(name)
+        for name in _completeness_properties():
+            properties.pop(name, None)
+    if forbid_response_truncated:
+        properties.pop("response_truncated", None)
     properties.update(copy.deepcopy(dict(extra_properties)))
     required.extend(extra_required)
     return _edge_closed(properties, required)
@@ -1641,9 +1634,8 @@ def _axi_config_load_contract() -> tuple[NonSamplingSuccessVariant, ...]:
                 {
                     "config": _ref("nonSamplingAxiConfig"),
                     "validation": _ref("nonSamplingAxiValidation"),
-                    "recommended_actions": _recommended_actions(),
                 },
-                ("config", "validation", "recommended_actions"),
+                ("config", "validation"),
             ),
         ),
     )
@@ -1796,16 +1788,17 @@ def _apb_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         "scanned_range": _ref("nonSamplingTimeRange"),
         **_value_width_properties(),
     }
-    common_required = tuple(common)
+    common_required = tuple(
+        name for name in common if name not in _value_width_properties()
+    )
     preview = _variant(
         "preview",
         _summary(
             {
                 **common,
                 "status": {"const": "preview"},
-                "output_written": {"const": False},
             },
-            (*common_required, "status", "output_written"),
+            (*common_required, "status"),
             complete=True,
         ),
         _closed(
@@ -1824,7 +1817,6 @@ def _apb_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
             {
                 **common,
                 "status": {"const": "written"},
-                "output_written": {"const": True},
                 "artifact_bytes": _integer(),
                 "output": _closed(
                     {
@@ -1839,7 +1831,6 @@ def _apb_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
             (
                 *common_required,
                 "status",
-                "output_written",
                 "artifact_bytes",
                 "output",
             ),
@@ -1863,7 +1854,6 @@ def _axi_query_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         "name": _string(),
         "direction": {"enum": ["read", "write"]},
         "data_scope": data_scope,
-        "data_hint": _string(),
     }
     handshake_match = _closed(
         {
@@ -1882,7 +1872,6 @@ def _axi_query_contract() -> tuple[NonSamplingSuccessVariant, ...]:
                 "query_mode": {"const": "handshake"},
                 "found": {"const": True},
                 "data_scope": data_scope,
-                "data_hint": _string(),
             },
             ("name", "query_mode", "found", "data_scope"),
             complete=True,
@@ -2280,7 +2269,6 @@ def _axi_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         "row_count": _integer(),
         "format": {"enum": ["tsv", "csv"]},
         "status": {"const": "written"},
-        "output_written": {"const": True},
         "sample_count": _integer(),
         "full_scan_count": _integer(),
         "incomplete_write_count": _integer(),
@@ -2384,9 +2372,8 @@ def _ahb_config_load_contract() -> tuple[NonSamplingSuccessVariant, ...]:
             _closed(
                 {
                     "config": _ref("nonSamplingAhbConfig"),
-                    "recommended_actions": _recommended_actions(),
                 },
-                ("config", "recommended_actions"),
+                ("config",),
             ),
         ),
     )
@@ -2531,16 +2518,17 @@ def _ahb_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         "scanned_range": _ref("nonSamplingTimeRange"),
         **_value_width_properties(),
     }
-    common_required = tuple(common)
+    common_required = tuple(
+        name for name in common if name not in _value_width_properties()
+    )
     preview = _variant(
         "preview",
         _summary(
             {
                 **common,
                 "status": {"const": "preview"},
-                "output_written": {"const": False},
             },
-            (*common_required, "status", "output_written"),
+            (*common_required, "status"),
             complete=True,
         ),
         _closed(
@@ -2559,7 +2547,6 @@ def _ahb_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
             {
                 **common,
                 "status": {"const": "written"},
-                "output_written": {"const": True},
                 "artifact_bytes": _integer(),
                 "output": _closed(
                     {
@@ -2574,7 +2561,6 @@ def _ahb_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
             (
                 *common_required,
                 "status",
-                "output_written",
                 "artifact_bytes",
                 "output",
             ),
@@ -2788,11 +2774,9 @@ def _axi_outstanding_timeline_contract() -> tuple[NonSamplingSuccessVariant, ...
     summary = _edge_closed(
         {
             "name": _string(),
-            "sampling_mode": {"const": "clock_edge"},
             "clock": _string(),
             "edge": {"enum": ["posedge", "negedge", "dual"]},
             "sample_point": {"enum": ["before", "after"]},
-            "sample_time_semantics": {"const": "time is sample_time"},
             "sample_count": _integer(),
             "peak_read": _integer(),
             "peak_write": _integer(),
@@ -2806,10 +2790,8 @@ def _axi_outstanding_timeline_contract() -> tuple[NonSamplingSuccessVariant, ...
         },
         (
             "name",
-            "sampling_mode",
             "clock",
             "edge",
-            "sample_time_semantics",
             "sample_count",
             "peak_read",
             "peak_write",
@@ -2847,11 +2829,9 @@ def _axi_channel_stall_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         {
             "name": _string(),
             "channel": {"enum": ["aw", "w", "b", "ar", "r"]},
-            "sampling_mode": {"const": "clock_edge"},
             "clock": _string(),
             "edge": {"enum": ["posedge", "negedge", "dual"]},
             "sample_point": {"enum": ["before", "after"]},
-            "sample_time_semantics": {"const": "time is sample_time"},
             "sample_count": _integer(),
             "transfer_count": _integer(),
             "max_stall_cycles": _integer(),
@@ -2863,10 +2843,8 @@ def _axi_channel_stall_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         (
             "name",
             "channel",
-            "sampling_mode",
             "clock",
             "edge",
-            "sample_time_semantics",
             "sample_count",
             "transfer_count",
             "max_stall_cycles",
@@ -2930,9 +2908,8 @@ def _apb_config_load_contract() -> tuple[NonSamplingSuccessVariant, ...]:
             _closed(
                 {
                     "config": _ref("nonSamplingApbConfig"),
-                    "recommended_actions": _recommended_actions(),
                 },
-                ("config", "recommended_actions"),
+                ("config",),
             ),
         ),
     )
@@ -2978,9 +2955,8 @@ def _list_add_contract() -> tuple[NonSamplingSuccessVariant, ...]:
                     "name": _string(),
                     "signal": _string(),
                     "status": {"const": "added"},
-                    "added": {"const": True},
                 },
-                ("name", "signal", "status", "added"),
+                ("name", "signal", "status"),
             ),
             _closed({}),
         ),
@@ -2995,10 +2971,9 @@ def _list_create_contract() -> tuple[NonSamplingSuccessVariant, ...]:
                 {
                     "name": _string(),
                     "status": {"const": "created"},
-                    "created": {"const": True},
                     "signal_count": _integer(),
                 },
-                ("name", "status", "created", "signal_count"),
+                ("name", "status", "signal_count"),
             ),
             _closed({"signals": _array(_string())}, ("signals",)),
         ),
@@ -3035,9 +3010,8 @@ def _list_load_contract() -> tuple[NonSamplingSuccessVariant, ...]:
                 {
                     "lists": _array(_string()),
                     "validation": _array(list_validation),
-                    "recommended_actions": _recommended_actions(),
                 },
-                ("lists", "validation", "recommended_actions"),
+                ("lists", "validation"),
             ),
         ),
     )
@@ -3202,7 +3176,6 @@ def _list_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
             **common,
             "row_count": {"const": 0},
             "status": {"const": "preview"},
-            "output_written": {"const": False},
             "line_limit": _integer(minimum=None),
         },
         (
@@ -3210,7 +3183,6 @@ def _list_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
             "row_count",
             "format",
             "status",
-            "output_written",
             "line_limit",
             "begin",
             "end",
@@ -3221,7 +3193,6 @@ def _list_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         {
             **common,
             "status": {"const": "written"},
-            "output_written": {"const": True},
             "output": _closed(
                 {"path": _string(), "manifest_path": _string()},
                 ("path", "manifest_path"),
@@ -3232,7 +3203,6 @@ def _list_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
             "row_count",
             "format",
             "status",
-            "output_written",
             "begin",
             "end",
             "output",
@@ -3446,9 +3416,8 @@ def _cursor_delete_contract() -> tuple[NonSamplingSuccessVariant, ...]:
                 {
                     "status": {"const": "deleted"},
                     "name": _string(),
-                    "deleted": {"const": True},
                 },
-                ("status", "name", "deleted"),
+                ("status", "name"),
             ),
             _closed({}),
         ),
@@ -3480,17 +3449,15 @@ def _expr_normalize_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         {
             "expr": _ref("nonSamplingExprAst"),
             "parsed": {"const": True},
-            "confidence_reason": _string(),
         },
-        ("expr", "parsed", "confidence_reason"),
+        ("expr", "parsed"),
     )
     local_data = _closed(
         {
             "expr": _ref("nonSamplingExprAst"),
             "confidence": {"const": "syntax_validated"},
-            "confidence_reason": _string(),
         },
-        ("expr", "confidence", "confidence_reason"),
+        ("expr", "confidence"),
     )
     assignment = _closed(
         {
@@ -3605,11 +3572,8 @@ def _nwave_rc_generate_contract() -> tuple[NonSamplingSuccessVariant, ...]:
                         },
                         ("signals", "times"),
                     ),
-                    "rc_preview": _array(
-                        _string(nonempty=False)
-                    ),
                 },
-                ("validation", "rc_preview"),
+                ("validation",),
             ),
         ),
     )
@@ -3781,7 +3745,6 @@ def _signal_changes_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         "begin": _string(),
         "end": _string(),
         "includes_initial_value": {"type": "boolean"},
-        "semantic_note": _string(),
     }
     populated = {
         **common,
@@ -3871,16 +3834,14 @@ def _signal_stability_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         truncation_scopes: list[str],
     ) -> Schema:
         schema = _summary(properties, required, complete=True)
-        schema["properties"].update(
-            {
-                "scan_complete": {"const": scan_complete},
-                "analysis_complete": {"const": True},
-                "response_truncated": {"const": False},
-                "truncation_scopes": {
-                    "const": truncation_scopes,
-                },
-            }
-        )
+        for key in ("scan_complete", "analysis_complete", "response_truncated", "truncation_scopes"):
+            schema["properties"].pop(key, None)
+        if not scan_complete:
+            schema["properties"]["scan_complete"] = {"const": False}
+            schema["properties"]["truncation_scopes"] = {"const": truncation_scopes}
+            schema["required"] = sorted(
+                set(schema.get("required", ())) | {"scan_complete", "truncation_scopes"}
+            )
         return schema
 
     return (
@@ -3975,7 +3936,6 @@ def _signal_xz_verify_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         "expected_state": {"enum": ["x", "z"]},
         "match_mode": {"enum": ["exact", "contains"]},
         "verdict": {"enum": ["pass", "fail"]},
-        "always_matched": {"type": "boolean"},
         "checked_value_count": _integer(minimum=1),
         "stop_reason": {"enum": ["window_end", "first_mismatch"]},
         **_value_width_properties(),
@@ -3983,7 +3943,6 @@ def _signal_xz_verify_contract() -> tuple[NonSamplingSuccessVariant, ...]:
     common_data = {
         "time_range": _ref("nonSamplingTimeRange"),
         "initial_value": _ref("logicValue"),
-        "sample_time_semantics": _string(),
     }
     mismatch = _closed(
         {
@@ -3992,27 +3951,50 @@ def _signal_xz_verify_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         },
         ("sample_time", "value"),
     )
+    pass_summary = _summary(
+        {
+            **common_summary,
+            "verdict": {"const": "pass"},
+            "stop_reason": {"const": "window_end"},
+        },
+        (
+            "signal",
+            "expected_state",
+            "match_mode",
+            "verdict",
+            "checked_value_count",
+            "stop_reason",
+        ),
+        complete=True,
+    )
+    for key in ("scan_complete", "analysis_complete", "response_truncated", "truncation_scopes"):
+        pass_summary["properties"].pop(key, None)
+    fail_summary = _summary(
+        {
+            **common_summary,
+            "verdict": {"const": "fail"},
+            "stop_reason": {"const": "first_mismatch"},
+            "scan_complete": {"const": False},
+            "truncation_scopes": {"const": ["scan_after_first_mismatch"]},
+        },
+        (
+            "signal",
+            "expected_state",
+            "match_mode",
+            "verdict",
+            "checked_value_count",
+            "stop_reason",
+            "scan_complete",
+            "truncation_scopes",
+        ),
+        complete=True,
+    )
+    for key in ("analysis_complete", "response_truncated"):
+        fail_summary["properties"].pop(key, None)
     return (
         _variant(
             "pass",
-            _summary(
-                {
-                    **common_summary,
-                    "verdict": {"const": "pass"},
-                    "always_matched": {"const": True},
-                    "stop_reason": {"const": "window_end"},
-                },
-                (
-                    "signal",
-                    "expected_state",
-                    "match_mode",
-                    "verdict",
-                    "always_matched",
-                    "checked_value_count",
-                    "stop_reason",
-                ),
-                complete=True,
-            ),
+            pass_summary,
             _closed(
                 {**common_data, "first_mismatch": {"type": "null"}},
                 (*common_data, "first_mismatch"),
@@ -4020,24 +4002,7 @@ def _signal_xz_verify_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         ),
         _variant(
             "fail",
-            _summary(
-                {
-                    **common_summary,
-                    "verdict": {"const": "fail"},
-                    "always_matched": {"const": False},
-                    "stop_reason": {"const": "first_mismatch"},
-                },
-                (
-                    "signal",
-                    "expected_state",
-                    "match_mode",
-                    "verdict",
-                    "always_matched",
-                    "checked_value_count",
-                    "stop_reason",
-                ),
-                complete=True,
-            ),
+            fail_summary,
             _closed(
                 {**common_data, "first_mismatch": mismatch},
                 (*common_data, "first_mismatch"),
@@ -4186,10 +4151,10 @@ def _trace_static_contract(mode: str) -> tuple[NonSamplingSuccessVariant, ...]:
             "mode": {"const": mode},
             "limit_hint": _string(),
         },
-        ("signal", "mode"),
+        ("signal", "mode", "analysis_complete", "truncation_scopes"),
         complete=True,
     )
-    parse_summary["properties"]["scan_complete"] = {"const": True}
+    parse_summary["properties"].pop("scan_complete", None)
     parse_summary["properties"]["analysis_complete"] = {"const": False}
     parse_summary["properties"]["truncation_scopes"] = {
         "type": "array",
@@ -4200,6 +4165,7 @@ def _trace_static_contract(mode: str) -> tuple[NonSamplingSuccessVariant, ...]:
                 "response_paths",
             ]
         },
+        "minItems": 1,
         "contains": {"const": "analysis_internal_json"},
         "uniqueItems": True,
     }
@@ -4684,13 +4650,11 @@ def _stream_config_load_contract() -> tuple[NonSamplingSuccessVariant, ...]:
                     "validation": _array(
                         _ref("nonSamplingStreamLoadValidation")
                     ),
-                    "recommended_actions": _recommended_actions(),
                 },
                 (
                     "streams",
                     "issues",
                     "validation",
-                    "recommended_actions",
                 ),
             ),
         ),
@@ -4701,7 +4665,6 @@ def _stream_compact_config_schema() -> Schema:
     return _edge_closed(
         {
             "name": _string(),
-            "sampling_mode": {"const": "clock_edge"},
             "clock": _string(),
             "edge": {"enum": ["posedge", "negedge", "dual"]},
             "sample_point": {"enum": ["before", "after"]},
@@ -4715,7 +4678,6 @@ def _stream_compact_config_schema() -> Schema:
         },
         (
             "name",
-            "sampling_mode",
             "clock",
             "edge",
             "handshake",
@@ -4934,9 +4896,17 @@ def _stream_query_summary(
         )
     if returned_count is not None:
         extra["returned_count"] = {"const": returned_count}
-    if truncated is not None:
-        extra["response_truncated"] = {"const": truncated}
-    return _stream_summary_schema(extra, required)
+    forbid_truncated = False
+    if truncated is True:
+        extra["response_truncated"] = {"const": True}
+        required.append("response_truncated")
+    elif truncated is False:
+        forbid_truncated = True
+    return _stream_summary_schema(
+        extra,
+        required,
+        forbid_response_truncated=forbid_truncated,
+    )
 
 
 def _stream_filter_data(
@@ -5209,14 +5179,12 @@ def _stream_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         preview_summary = _stream_summary_schema(
             {
                 "status": {"const": "preview"},
-                "output_written": {"const": False},
                 "row_count": _integer(),
                 "line_limit": _integer(minimum=None),
                 "kind": {"const": kind},
             },
             (
                 "status",
-                "output_written",
                 "row_count",
                 "line_limit",
                 "kind",
@@ -5235,7 +5203,6 @@ def _stream_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
         written_summary = _stream_summary_schema(
             {
                 "status": {"const": "written"},
-                "output_written": {"const": True},
                 "row_count": _integer(),
                 "line_limit": _integer(minimum=None),
                 "kind": {"const": kind},
@@ -5252,7 +5219,6 @@ def _stream_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
             },
             (
                 "status",
-                "output_written",
                 "row_count",
                 "line_limit",
                 "kind",

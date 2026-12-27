@@ -4,6 +4,7 @@
 #include "core/diagnostic_error.h"
 #include "core/ai/common_blocks.h"
 #include "core/npi/time_contract.h"
+#include "core/output/completeness.h"
 #include "runtime/work_dir.h"
 #include "waveform/common/clock_sampling.h"
 
@@ -1153,10 +1154,6 @@ nlohmann::ordered_json build_active_driver_payload(const Json& request,
         {"time", requested_time},
         {"requested_time", requested_time},
         {"active_time", first_active_time},
-        {"time_semantics", {
-            {"requested_time", "the user query time"},
-            {"active_time", "the time attached to the active-driver evidence"}
-        }},
         {"driver_status", driver_status},
         {"termination", trace_result.termination},
         {"termination_detail", trace_result.termination_detail.empty()
@@ -1168,16 +1165,18 @@ nlohmann::ordered_json build_active_driver_payload(const Json& request,
         {"active_check_count", trace_result.active_check_count},
         {"evidence_scope", "static_hdl_and_fsdb_active_driver"},
         {"evidence_status", trace_result.active_check_count > 0 ? "active_driver_checked" : "static_or_unavailable"},
-        {"trace_node_count", trace_result.node_count},
-        {"scan_complete", !trace_result.truncated},
-        {"analysis_complete", !trace_result.truncated},
-        {"response_truncated", false},
-        {"total_count", trace_result.nodes.size()},
-        {"returned_count", trace_result.nodes.size()},
-        {"truncation_scopes", trace_result.truncated
-            ? nlohmann::ordered_json::array({"analysis_trace"})
-            : nlohmann::ordered_json::array()}
+        {"trace_node_count", trace_result.node_count}
     };
+    xdebug_core::set_completeness(
+        resp["summary"],
+        !trace_result.truncated,
+        !trace_result.truncated,
+        false,
+        trace_result.nodes.size(),
+        trace_result.nodes.size(),
+        trace_result.truncated
+            ? std::vector<std::string>{"analysis_trace"}
+            : std::vector<std::string>{});
     resp["driver"] = trace_result.current_driver.is_null()
         ? nlohmann::ordered_json(nullptr) : trace_result.current_driver;
     resp["root_driver"] = trace_result.root_driver.is_null()

@@ -145,7 +145,7 @@
       "additionalProperties": false,
       "properties": {
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "applied_gap_count": {
           "minimum": 0,
@@ -167,7 +167,7 @@
           "type": "integer"
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "result": {
           "enum": [
@@ -181,7 +181,7 @@
           "type": "integer"
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "successful_gap_count": {
           "minimum": 0,
@@ -198,16 +198,13 @@
           "items": {
             "type": "string"
           },
+          "minItems": 1,
           "type": "array"
         }
       },
       "required": [
         "total_count",
-        "returned_count",
-        "response_truncated",
-        "scan_complete",
-        "analysis_complete",
-        "truncation_scopes"
+        "returned_count"
       ],
       "type": "object"
     },

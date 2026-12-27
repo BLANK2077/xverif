@@ -12,12 +12,8 @@
     "begin": "100ns",
     "end": "200ns",
     "actual_transition_count": 0,
-    "scan_complete": true,
-    "analysis_complete": true,
-    "response_truncated": false,
     "total_count": 0,
-    "returned_count": 0,
-    "truncation_scopes": []
+    "returned_count": 0
   },
   "data": {
     "includes_initial_value": false,

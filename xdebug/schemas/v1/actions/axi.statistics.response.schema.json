@@ -80,7 +80,7 @@
           "minimum": 0
         },
         "value_width_complete": {
-          "type": "boolean"
+          "const": false
         },
         "width_diagnostics": {
           "type": "array",
@@ -110,7 +110,8 @@
               "role",
               "signal"
             ]
-          }
+          },
+          "minItems": 1
         },
         "matched_secure_count": {
           "type": "integer",
@@ -133,13 +134,13 @@
           "minimum": 0
         },
         "scan_complete": {
-          "type": "boolean"
+          "const": false
         },
         "analysis_complete": {
-          "type": "boolean"
+          "const": false
         },
         "response_truncated": {
-          "type": "boolean"
+          "const": true
         },
         "total_count": {
           "type": "integer",
@@ -154,12 +155,12 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "analysis_complete",
         "analysis_quality",
         "filter_applied",
         "full_scan_count",
@@ -171,12 +172,9 @@
         "matched_transaction_count",
         "matched_write_count",
         "name",
-        "response_truncated",
         "returned_count",
-        "scan_complete",
         "scanned_transaction_count",
         "total_count",
-        "truncation_scopes",
         "unresolved_security_count",
         "unresolved_transaction_count"
       ]
