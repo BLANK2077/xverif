@@ -286,24 +286,54 @@ bool ClockSampleScanner::scan(const std::vector<ClockSampleSignal>& signals,
         value_positions[value_indices[pos]].push_back(pos);
     }
     std::string previous_clock_raw = initial[clock_index].raw;
-    std::vector<std::string> previous_values;
-    if (sample_before_edge) {
-        previous_values.reserve(value_indices.size());
-        for (std::size_t index : value_indices) {
-            const ReaderCell& cell = initial[index];
-            previous_values.push_back(
-                cell.status == CellStatus::Ok
-                    ? value_with_prefix(cell.raw, prefix)
-                    : std::string());
+    ClockSample reusable_sample;
+    reusable_sample.values.resize(value_indices.size());
+    for (std::size_t pos = 0; pos < value_indices.size(); ++pos) {
+        const ReaderCell& cell = initial[value_indices[pos]];
+        if (cell.status == CellStatus::Ok) {
+            reusable_sample.values[pos] =
+                prefix == '\0' ? cell.raw : value_with_prefix(cell.raw, prefix);
         }
     }
+    auto apply_changed_values = [&](const std::vector<ReaderCell>& values,
+                                    const std::vector<std::size_t>& changed) {
+        for (std::size_t index : changed) {
+            if (index >= value_positions.size()) continue;
+            const auto& positions = value_positions[index];
+            if (positions.empty()) continue;
+            const ReaderCell& cell = values[index];
+            if (cell.status == CellStatus::Ok) {
+                if (prefix == '\0') {
+                    for (std::size_t pos : positions) {
+                        reusable_sample.values[pos] = cell.raw;
+                    }
+                } else {
+                    const std::string formatted =
+                        value_with_prefix(cell.raw, prefix);
+                    for (std::size_t pos : positions) {
+                        reusable_sample.values[pos] = formatted;
+                    }
+                }
+            } else {
+                for (std::size_t pos : positions) {
+                    reusable_sample.values[pos].clear();
+                }
+            }
+        }
+    };
 
     const bool ok = reader.scan_changes(
         entries, begin, end, format,
         [&](npiFsdbTime time, const std::vector<ReaderCell>& values,
             const std::vector<std::size_t>& changed) -> bool {
+            if (!sample_before_edge) {
+                apply_changed_values(values, changed);
+            }
             const ReaderCell& current = values[clock_index];
-            if (current.status != CellStatus::Ok) return true;
+            if (current.status != CellStatus::Ok) {
+                if (sample_before_edge) apply_changed_values(values, changed);
+                return true;
+            }
             WaveEdge actual_kind = WaveEdge::Posedge;
             if (edge_transition_matches(previous_clock_raw, current.raw,
                                         requested, EdgeSemantics::Strict,
@@ -313,39 +343,14 @@ bool ClockSampleScanner::scan(const std::vector<ClockSampleSignal>& signals,
                     return false;
                 }
                 ++sample_count;
-                ClockSample sample;
-                sample.time = time;
-                sample.edge_kind = actual_kind == WaveEdge::Posedge
-                                       ? ClockEdgeKind::Posedge
-                                       : ClockEdgeKind::Negedge;
-                sample.values.reserve(value_indices.size());
-                for (std::size_t pos = 0; pos < value_indices.size(); ++pos) {
-                    if (sample_before_edge) {
-                        sample.values.push_back(previous_values[pos]);
-                    } else {
-                        const ReaderCell& cell = values[value_indices[pos]];
-                        sample.values.push_back(
-                            cell.status == CellStatus::Ok
-                                ? value_with_prefix(cell.raw, prefix)
-                                : std::string());
-                    }
-                }
-                if (!callback(sample)) return false;
+                reusable_sample.time = time;
+                reusable_sample.edge_kind = actual_kind == WaveEdge::Posedge
+                                                ? ClockEdgeKind::Posedge
+                                                : ClockEdgeKind::Negedge;
+                if (!callback(reusable_sample)) return false;
             }
             if (sample_before_edge) {
-                for (std::size_t index : changed) {
-                    if (index >= value_positions.size()) continue;
-                    const auto& positions = value_positions[index];
-                    if (positions.empty()) continue;
-                    const ReaderCell& cell = values[index];
-                    const std::string formatted =
-                        cell.status == CellStatus::Ok
-                            ? value_with_prefix(cell.raw, prefix)
-                            : std::string();
-                    for (std::size_t pos : positions) {
-                        previous_values[pos] = formatted;
-                    }
-                }
+                apply_changed_values(values, changed);
             }
             previous_clock_raw = current.raw;
             return true;

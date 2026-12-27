@@ -36,6 +36,11 @@ std::size_t axi_transaction_bytes_impl(const AxiTransaction& txn) {
         &txn.addr, &txn.id, &txn.len, &txn.size, &txn.burst, &txn.resp,
         &txn.phase_order, &txn.prot, &txn.cache, &txn.lock, &txn.qos,
         &txn.region, &txn.addr_user, &txn.resp_user,
+        &txn.addr_signal, &txn.id_signal, &txn.len_signal, &txn.size_signal,
+        &txn.burst_signal, &txn.data_signal, &txn.wstrb_signal, &txn.resp_signal,
+        &txn.prot_signal, &txn.cache_signal, &txn.lock_signal, &txn.qos_signal,
+        &txn.region_signal, &txn.addr_user_signal, &txn.data_user_signal,
+        &txn.resp_user_signal,
     };
     for (const std::string* value : strings) bytes += value->capacity();
     const std::vector<std::string>* string_vectors[] = {
@@ -95,7 +100,10 @@ std::size_t estimate_apb_result_bytes(const ApbResult& result) {
     for (const auto* values : vectors) {
         bytes += values->capacity() * sizeof(ApbTransaction);
         for (const auto& txn : *values) {
-            bytes += txn.addr.capacity() + txn.data.capacity();
+            bytes += txn.addr.capacity() + txn.data.capacity() +
+                     txn.addr_signal.capacity() + txn.data_signal.capacity() +
+                     txn.pstrb.capacity() + txn.pprot.capacity() +
+                     txn.pstrb_signal.capacity() + txn.pprot_signal.capacity();
         }
     }
     return bytes;
@@ -111,6 +119,7 @@ std::size_t estimate_ahb_result_bytes(const AhbResult& result) {
         for (const auto& txn : *values) {
             bytes += txn.addr.capacity() + txn.data.capacity() +
                      txn.burst.capacity() + txn.size.capacity() +
+                     txn.prot.capacity() + txn.nonsec.capacity() +
                      txn.addr_signal.capacity() + txn.data_signal.capacity();
         }
     }
@@ -131,11 +140,19 @@ std::size_t estimate_axi_result_bytes(const AxiResult& result) {
         bytes += axi_transaction_vector_bytes(*values) - sizeof(*values);
     }
     bytes += result.outstanding_samples.capacity() * sizeof(AxiOutstandingSample);
+    const AxiOutstandingByIdMap* last_read_map = nullptr;
+    const AxiOutstandingByIdMap* last_write_map = nullptr;
     for (const auto& sample : result.outstanding_samples) {
-        bytes += map_storage_bytes(sample.read_by_id);
-        bytes += map_storage_bytes(sample.write_by_id);
-        for (const auto& item : sample.read_by_id) bytes += item.first.capacity();
-        for (const auto& item : sample.write_by_id) bytes += item.first.capacity();
+        if (sample.read_by_id && sample.read_by_id.get() != last_read_map) {
+            last_read_map = sample.read_by_id.get();
+            bytes += map_storage_bytes(*sample.read_by_id);
+            for (const auto& item : *sample.read_by_id) bytes += item.first.capacity();
+        }
+        if (sample.write_by_id && sample.write_by_id.get() != last_write_map) {
+            last_write_map = sample.write_by_id.get();
+            bytes += map_storage_bytes(*sample.write_by_id);
+            for (const auto& item : *sample.write_by_id) bytes += item.first.capacity();
+        }
     }
     bytes += result.all_by_resp_time.capacity() * sizeof(std::size_t);
     bytes += map_storage_bytes(result.diagnostics.max_write_outstanding_by_id);

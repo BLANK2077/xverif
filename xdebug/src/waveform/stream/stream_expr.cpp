@@ -12,12 +12,15 @@ namespace xdebug_waveform {
 
 namespace {
 
-std::string lower_bits(std::string text) {
+std::string lower_bits(const std::string& text) {
     std::string out;
+    out.reserve(text.size());
     for (char c : text) {
         if (c == '_' || std::isspace(static_cast<unsigned char>(c))) continue;
         if (c == '0' || c == '1' || c == 'x' || c == 'X' || c == 'z' || c == 'Z') {
             out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+        } else {
+            return "";
         }
     }
     return out;
@@ -27,10 +30,29 @@ bool has_xz_bits(const std::string& bits) {
     return bits.find_first_of("xzXZ") != std::string::npos;
 }
 
-std::string hex_to_bits(const std::string& text) {
+std::string oct_to_bits(const std::string& text) {
     std::string out;
+    bool any = false;
     for (char c : text) {
         if (c == '_' || std::isspace(static_cast<unsigned char>(c))) continue;
+        any = true;
+        if (c == 'x' || c == 'X' || c == 'z' || c == 'Z') {
+            out.append(3, static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+            continue;
+        }
+        if (c < '0' || c > '7') return "";
+        const int v = c - '0';
+        for (int bit = 2; bit >= 0; --bit) out.push_back((v & (1 << bit)) ? '1' : '0');
+    }
+    return any ? out : "";
+}
+
+std::string hex_to_bits(const std::string& text) {
+    std::string out;
+    bool any = false;
+    for (char c : text) {
+        if (c == '_' || std::isspace(static_cast<unsigned char>(c))) continue;
+        any = true;
         if (c == 'x' || c == 'X' || c == 'z' || c == 'Z') {
             out.append(4, static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
             continue;
@@ -42,37 +64,60 @@ std::string hex_to_bits(const std::string& text) {
         if (v < 0) return "";
         for (int bit = 3; bit >= 0; --bit) out.push_back((v & (1 << bit)) ? '1' : '0');
     }
-    return out.empty() ? "0" : out;
+    return any ? out : "";
 }
 
 std::string dec_to_bits(const std::string& text) {
-    std::string clean;
-    for (char c : text) if (c != '_') clean.push_back(c);
-    char* end = nullptr;
-    unsigned long long v = std::strtoull(clean.c_str(), &end, 10);
-    if (!end || *end != '\0') return "";
-    if (v == 0) return "0";
+    std::vector<int> digits;
+    digits.reserve(text.size());
+    for (char c : text) {
+        if (c == '_' || std::isspace(static_cast<unsigned char>(c))) continue;
+        if (c < '0' || c > '9') return "";
+        digits.push_back(c - '0');
+    }
+    if (digits.empty()) return "";
     std::string out;
-    while (v) {
-        out.push_back((v & 1ULL) ? '1' : '0');
-        v >>= 1ULL;
+    while (true) {
+        bool any_nonzero = false;
+        int carry = 0;
+        for (int& d : digits) {
+            const int cur = carry * 10 + d;
+            d = cur / 2;
+            carry = cur % 2;
+            if (d != 0) any_nonzero = true;
+        }
+        out.push_back(carry ? '1' : '0');
+        if (!any_nonzero) break;
     }
     std::reverse(out.begin(), out.end());
     return out;
 }
 
-StreamValue literal_value(const std::string& literal) {
-    std::string s = literal;
+bool parse_literal_value(const std::string& literal, StreamValue& out) {
+    const std::string& s = literal;
     int width = 0;
-    size_t tick = s.find('\'');
+    const size_t tick = s.find('\'');
     std::string bits;
     if (tick != std::string::npos && tick + 1 < s.size()) {
-        if (tick > 0) width = std::atoi(s.substr(0, tick).c_str());
-        char base = static_cast<char>(std::tolower(static_cast<unsigned char>(s[tick + 1])));
-        std::string body = s.substr(tick + 2);
+        if (tick > 0) {
+            const std::string width_text = s.substr(0, tick);
+            for (char c : width_text) {
+                if (!std::isdigit(static_cast<unsigned char>(c))) return false;
+            }
+            const unsigned long long parsed_w = std::strtoull(width_text.c_str(), nullptr, 10);
+            if (parsed_w == 0 || parsed_w > 65536ULL) return false;
+            width = static_cast<int>(parsed_w);
+        }
+        size_t base_pos = tick + 1;
+        if (base_pos < s.size() && (s[base_pos] == 's' || s[base_pos] == 'S')) ++base_pos;
+        if (base_pos >= s.size()) return false;
+        const char base = static_cast<char>(std::tolower(static_cast<unsigned char>(s[base_pos])));
+        const std::string body = s.substr(base_pos + 1);
         if (base == 'b') bits = lower_bits(body);
         else if (base == 'h') bits = hex_to_bits(body);
+        else if (base == 'o') bits = oct_to_bits(body);
         else if (base == 'd') bits = dec_to_bits(body);
+        else return false;
     } else if (s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
         bits = hex_to_bits(s.substr(2));
     } else if (s.size() > 2 && s[0] == '0' && (s[1] == 'b' || s[1] == 'B')) {
@@ -80,16 +125,24 @@ StreamValue literal_value(const std::string& literal) {
     } else {
         bits = dec_to_bits(s);
     }
-    if (bits.empty()) bits = "x";
+    if (bits.empty()) return false;
     if (width > 0) {
         if (static_cast<int>(bits.size()) < width) {
             const char msb = bits.front();
             const char pad = (msb == 'x' || msb == 'z') ? msb : '0';
-            bits.insert(bits.begin(), width - bits.size(), pad);
+            bits.insert(bits.begin(), static_cast<size_t>(width) - bits.size(), pad);
         }
-        if (static_cast<int>(bits.size()) > width) bits = bits.substr(bits.size() - width);
+        if (static_cast<int>(bits.size()) > width)
+            bits = bits.substr(bits.size() - static_cast<size_t>(width));
     }
-    return StreamValue{bits, !has_xz_bits(bits), width > 0};
+    out = StreamValue{bits, !has_xz_bits(bits), width > 0};
+    return true;
+}
+
+StreamValue literal_value(const std::string& literal) {
+    StreamValue out;
+    if (parse_literal_value(literal, out)) return out;
+    return StreamValue{"x", false, false};
 }
 
 StreamValue align_left(StreamValue value, size_t width) {
@@ -97,15 +150,15 @@ StreamValue align_left(StreamValue value, size_t width) {
     return value;
 }
 
-bool unsigned_value(const StreamValue& value, unsigned long long& out) {
-    if (!value.known || value.bits.size() > 63) return false;
-    out = 0;
+enum class LogicTruth { False, True, Unknown };
+
+LogicTruth eval_logic_truth(const StreamValue& value) {
+    bool has_unknown = !value.known || value.bits.empty();
     for (char c : value.bits) {
-        out <<= 1ULL;
-        if (c == '1') out |= 1ULL;
-        else if (c != '0') return false;
+        if (c == '1') return LogicTruth::True;
+        if (c != '0') has_unknown = true;
     }
-    return true;
+    return has_unknown ? LogicTruth::Unknown : LogicTruth::False;
 }
 
 StreamValue one_bit(bool value) {
@@ -156,8 +209,9 @@ StreamValue eval_node(const StreamExpression::Node& node,
         StreamValue v = eval_node(*node.a, values, error);
         if (!error.empty()) return StreamValue{"x", false};
         if (node.op == "!") {
-            if (!v.known) return StreamValue{"x", false};
-            return one_bit(!stream_value_truthy(v, false));
+            const LogicTruth truth = eval_logic_truth(v);
+            if (truth == LogicTruth::Unknown) return StreamValue{"x", false};
+            return one_bit(truth == LogicTruth::False);
         }
         if (node.op == "~") {
             std::string bits = v.bits;
@@ -176,10 +230,16 @@ StreamValue eval_node(const StreamExpression::Node& node,
     if (!error.empty()) return StreamValue{"x", false};
     const std::string& op = node.op;
     if (op == "&&" || op == "||") {
-        if (!lhs.known || !rhs.known) return StreamValue{"x", false};
-        bool l = stream_value_truthy(lhs, false);
-        bool r = stream_value_truthy(rhs, false);
-        return one_bit(op == "&&" ? (l && r) : (l || r));
+        const LogicTruth lt = eval_logic_truth(lhs);
+        const LogicTruth rt = eval_logic_truth(rhs);
+        if (op == "&&") {
+            if (lt == LogicTruth::False || rt == LogicTruth::False) return one_bit(false);
+            if (lt == LogicTruth::True && rt == LogicTruth::True) return one_bit(true);
+            return StreamValue{"x", false};
+        }
+        if (lt == LogicTruth::True || rt == LogicTruth::True) return one_bit(true);
+        if (lt == LogicTruth::False && rt == LogicTruth::False) return one_bit(false);
+        return StreamValue{"x", false};
     }
     if (op == "&" || op == "|" || op == "^") {
         size_t width = std::max(lhs.bits.size(), rhs.bits.size());
@@ -187,12 +247,17 @@ StreamValue eval_node(const StreamExpression::Node& node,
         rhs = align_left(rhs, width);
         std::string bits(width, 'x');
         for (size_t i = 0; i < width; ++i) {
-            char l = lhs.bits[i], r = rhs.bits[i];
-            if (l != '0' && l != '1') continue;
-            if (r != '0' && r != '1') continue;
-            bool lv = l == '1', rv = r == '1';
-            bool out = op == "&" ? (lv && rv) : op == "|" ? (lv || rv) : (lv != rv);
-            bits[i] = out ? '1' : '0';
+            const char l = lhs.bits[i], r = rhs.bits[i];
+            if (op == "&") {
+                if (l == '0' || r == '0') bits[i] = '0';
+                else if (l == '1' && r == '1') bits[i] = '1';
+            } else if (op == "|") {
+                if (l == '1' || r == '1') bits[i] = '1';
+                else if (l == '0' && r == '0') bits[i] = '0';
+            } else {
+                if ((l == '0' || l == '1') && (r == '0' || r == '1'))
+                    bits[i] = (l != r) ? '1' : '0';
+            }
         }
         return StreamValue{bits, !has_xz_bits(bits),
                            lhs.width_reliable && rhs.width_reliable};
@@ -336,12 +401,12 @@ private:
             return n;
         }
         if (pos_ < text_.size() && (std::isdigit(static_cast<unsigned char>(text_[pos_])) || text_[pos_] == '\'')) {
-            return literal();
+            return literal(error);
         }
         return signal_or_select(error);
     }
 
-    std::unique_ptr<StreamExpression::Node> literal() {
+    std::unique_ptr<StreamExpression::Node> literal(std::string& error) {
         size_t start = pos_;
         while (pos_ < text_.size()) {
             char c = text_[pos_];
@@ -351,6 +416,10 @@ private:
         auto n = std::unique_ptr<StreamExpression::Node>(new StreamExpression::Node());
         n->kind = NodeKind::Literal;
         n->text = text_.substr(start, pos_ - start);
+        StreamValue check;
+        if (!parse_literal_value(n->text, check)) {
+            error = "invalid literal: " + n->text;
+        }
         return n;
     }
 

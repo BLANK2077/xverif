@@ -321,5 +321,33 @@ int main() {
         assert(out.wait_cycles == 1);
     }
 
+    // 9. Optional hburst/hsize omitted: has_burst/has_size stay false instead of injecting X.
+    {
+        AhbConfig cfg = test_config();
+        cfg.hburst.clear();
+        cfg.hsize.clear();
+        AhbSignalSlots slots = test_slots();
+        slots.hburst = -1;
+        slots.hsize = -1;
+        AhbSignalWidths widths = test_widths();
+        widths.burst = 0;
+        widths.size = 0;
+        AhbPhaseDecoder decoder(cfg, slots, widths);
+        AhbTransfer out;
+        Edge address;
+        address.addr = "400";
+        address.trans = "2";
+        address.write = "1";
+        assert(!feed(decoder, 100, address, out));
+        Edge done;
+        done.hwdata = "1234";
+        assert(feed(decoder, 110, done, out));
+        assert(!out.has_burst);
+        assert(!out.has_size);
+        assert(out.burst.empty());
+        assert(out.size.empty());
+        assert(out.burst_length == 1);
+    }
+
     return 0;
 }

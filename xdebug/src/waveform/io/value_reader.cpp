@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <unordered_map>
 #include <utility>
 
 namespace xdebug_waveform {
@@ -266,7 +267,8 @@ bool SignalValueReader::scan_changes(
     }
 
     fsdbSigVec_t handles;
-    std::map<npiFsdbSigHandle, std::vector<std::size_t>> indices;
+    std::unordered_map<npiFsdbSigHandle, std::vector<std::size_t>> indices;
+    indices.reserve(entries.size() * 2);
     for (std::size_t i = 0; i < entries.size(); ++i) {
         const SignalHandleInfo& info = handles_.get(entries[i].path);
         if (!info.handle) {
@@ -283,14 +285,21 @@ bool SignalValueReader::scan_changes(
     for (auto handle : handles) iter.add(handle);
     guard.start(begin, end);
 
+    const char radix = format == npiFsdbHexStrVal
+                           ? 'h'
+                           : (format == npiFsdbDecStrVal ? 'd' : 'b');
     bool have_group = false;
     npiFsdbTime group_time = 0;
     npiFsdbTime curr_time = 0;
     npiFsdbSigHandle changed = nullptr;
     std::vector<std::size_t> group_changed;
+    group_changed.reserve(entries.size());
+    std::size_t vc_steps = 0;
     bool keep = true;
     while (keep && iter.iter_next(curr_time, changed) > 0) {
-        xdebug_core::request_deadline_checkpoint();
+        if ((++vc_steps & 4095U) == 0) {
+            xdebug_core::request_deadline_checkpoint();
+        }
         if (!have_group) {
             have_group = true;
             group_time = curr_time;
@@ -306,12 +315,9 @@ bool SignalValueReader::scan_changes(
         if (!iter.get_value(val) || !val.value.str) continue;
         auto it = indices.find(changed);
         if (it == indices.end()) continue;
-        const char radix = format == npiFsdbHexStrVal
-                               ? 'h'
-                               : (format == npiFsdbDecStrVal ? 'd' : 'b');
         for (std::size_t slot : it->second) {
             ReaderCell& cell = current[slot];
-            cell.raw = val.value.str;
+            cell.raw.assign(val.value.str);
             cell.radix = radix;
             cell.status = CellStatus::Ok;
             cell.value_time = curr_time;

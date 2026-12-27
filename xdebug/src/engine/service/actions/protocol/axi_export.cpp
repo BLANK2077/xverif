@@ -14,11 +14,14 @@
 #include "core/value/logic_value.h"
 #include "core/output/completeness.h"
 
+#include <atomic>
+#include <chrono>
 #include <fstream>
 #include <memory>
 #include <ctime>
 #include <sstream>
 #include <algorithm>
+#include <unistd.h>
 
 namespace xdebug_design {
 namespace {
@@ -94,9 +97,14 @@ public:
                 Json::array({"tsv", "csv"}));
 
         if (output_prefix.empty()) {
+            static std::atomic<uint64_t> export_seq{0};
+            const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count();
             std::ostringstream oss;
             oss << xdebug_waveform_axi_exports_dir(g_session_id)
-                << "/" << name << "_" << begin << "_" << end << "_" << std::time(nullptr);
+                << "/" << name << "_" << begin << "_" << end
+                << "_" << now_ms << "_" << static_cast<long long>(getpid())
+                << "_" << ++export_seq;
             output_prefix = oss.str();
         }
 
@@ -120,44 +128,14 @@ public:
         exporter.build(*canonical, cfg, begin, end, result);
         result.format = format;
 
-        auto txn_json = [&](const AxiExportTransaction& txn) {
-            auto render = [&](const std::string& raw,
-                              const std::string& signal) {
-                const FsdbSignalWidth width =
-                    fsdb_signal_width(g_fsdb_file, signal);
-                return xdebug_core::render_logic_value(
-                    xdebug_core::logic_value_from_fsdb_raw(
-                        raw, 'h', width.reliable ? width.width : 0));
-            };
-            const bool write = txn.is_write;
-            npiFsdbTime latency = txn.completion_time >= txn.addr_time ? txn.completion_time - txn.addr_time : 0;
-            return Json{{"seq", txn.seq},
-                        {"direction", txn.is_write ? "write" : "read"},
-                        {"completion_time", format_time(txn.completion_time)},
-                        {"addr_time", format_time(txn.addr_time)},
-                        {"first_data_time", format_time(txn.first_data_time)},
-                        {"last_data_time", format_time(txn.last_data_time)},
-                        {"latency", format_duration(latency)},
-                        {"phase_order", txn.phase_order},
-                        {"response_dependency_violation", txn.response_dependency_violation},
-                        {"id", render(txn.id, write ? cfg.awid : cfg.arid)},
-                        {"addr", render(txn.addr, write ? cfg.awaddr : cfg.araddr)},
-                        {"len", render(txn.len, write ? cfg.awlen : cfg.arlen)},
-                        {"size", render(txn.size, write ? cfg.awsize : cfg.arsize)},
-                        {"burst", render(txn.burst, write ? cfg.awburst : cfg.arburst)},
-                        {"resp", render(txn.resp, write ? cfg.bresp : cfg.rresp)},
-                        {"beat_count", txn.beat_count},
-                        {"expected_beat_count", txn.expected_beat_count}};
-        };
-
         Json summary = {{"name", name},
                         {"write_count", result.writes.size()},
                         {"read_count", result.reads.size()},
                         {"total_count", result.writes.size() + result.reads.size()},
                         {"row_count", result.writes.size() + result.reads.size()},
                         {"format", format},
-                        {"status", output_prefix.empty() ? "preview" : "written"},
-                        {"output_written", !output_prefix.empty()},
+                        {"status", "written"},
+                        {"output_written", true},
                         {"sample_count", result.sample_count},
                         {"full_scan_count", result.full_scan_count},
                         {"incomplete_write_count", result.incomplete_write_count},
@@ -171,37 +149,6 @@ public:
                         {"requested_range", {{"begin", format_time(begin)}, {"end", format_time(end)}}},
                         {"scanned_range", {{"begin", format_time(result.scan_begin)},
                                             {"end", format_time(result.scan_end)}}}};
-
-        if (output_prefix.empty()) {
-            Json preview;
-            preview["writes"] = Json::array();
-            preview["reads"] = Json::array();
-            size_t wlimit = std::min<size_t>(result.writes.size(), 8);
-            size_t rlimit = std::min<size_t>(result.reads.size(), 8);
-            for (size_t i = 0; i < wlimit; ++i) preview["writes"].push_back(txn_json(result.writes[i]));
-            for (size_t i = 0; i < rlimit; ++i) preview["reads"].push_back(txn_json(result.reads[i]));
-            const std::size_t total_count =
-                result.writes.size() + result.reads.size();
-            const std::size_t returned_count = wlimit + rlimit;
-            const bool response_truncated = returned_count < total_count;
-            std::vector<std::string> truncation_scopes;
-            if (!result.analysis_complete)
-                truncation_scopes.push_back("analysis_transactions");
-            if (response_truncated)
-                truncation_scopes.push_back("response_preview");
-            xdebug_core::set_completeness(
-                summary,
-                result.analysis_complete,
-                result.analysis_complete,
-                response_truncated,
-                total_count,
-                returned_count,
-                truncation_scopes);
-            Json out;
-            out["summary"] = summary;
-            out["preview"] = preview;
-            return out;
-        }
 
         std::string write_file, read_file, meta_file;
         if (!exporter.write_files(output_prefix, result, write_file, read_file, meta_file, error))

@@ -704,8 +704,6 @@ def _ahb_transaction_schema(*, include_type: bool) -> Schema:
         "addr_time",
         "addr",
         "data",
-        "burst",
-        "size",
         "beat_index",
         "burst_length",
         "wait_cycles",

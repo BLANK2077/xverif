@@ -35,6 +35,19 @@ public:
         std::string name = args.value("name", "");
         std::string op = args.value("op", "begin");
         if (name.empty()) return protocol_missing_name_error(action_name(), "apb");
+        if (op != "begin" && op != "next" && op != "prev" && op != "pre" && op != "last") {
+            return protocol_invalid_enum_error(
+                action_name(), "args.op",
+                "op must be begin, next, prev, or last",
+                Json::array({"begin", "next", "prev", "last"}));
+        }
+        std::string dir = args.value("direction", "all");
+        if (dir != "all" && dir != "write" && dir != "read") {
+            return protocol_invalid_enum_error(
+                action_name(), "args.direction",
+                "direction must be all, write, or read",
+                Json::array({"all", "write", "read"}));
+        }
 
         ApbConfig cfg;
         ProtocolEnsureResult ensured = ensure_apb_analyzed(name, cfg);
@@ -50,7 +63,6 @@ public:
                 action_name(), "apb", name, ensured.message);
         }
 
-        std::string dir = args.value("direction", "all");
         int filter = (dir == "write") ? 1 : (dir == "read") ? 2 : 0;
 
         const ApbTransaction* txn = nullptr;

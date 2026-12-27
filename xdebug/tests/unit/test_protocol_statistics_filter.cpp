@@ -175,5 +175,47 @@ int main() {
                        xdebug_waveform::AttributeState::Unknown)) ==
                StatisticsMatch::Yes);
     }
+    // Regression (P-P0-2): address/ID masks must use declared signal width hints
+    // so FSDB shorthand X values X-extend to full width instead of zero-extending.
+    {
+        StatisticsFilter width_mask;
+        StatisticsFilterError width_err;
+        assert(parse_statistics_filter(
+            Json{{"filter", {{"address", {{"mode", "mask"},
+                                          {"value", "32'h00000010"},
+                                          {"mask", "32'hff0000ff"}}}}}},
+            false, width_mask, width_err));
+        assert(match_statistics_transaction(
+                   width_mask,
+                   StatisticsTransactionView(
+                       true, "x10", "",
+                       xdebug_waveform::SecurityState::Unknown,
+                       xdebug_waveform::AttributeState::Unknown,
+                       xdebug_waveform::AttributeState::Unknown,
+                       32, 0)) == StatisticsMatch::Unresolved);
+        assert(match_statistics_transaction(
+                   width_mask,
+                   StatisticsTransactionView(
+                       true, "00000x10", "",
+                       xdebug_waveform::SecurityState::Unknown,
+                       xdebug_waveform::AttributeState::Unknown,
+                       xdebug_waveform::AttributeState::Unknown,
+                       32, 0)) == StatisticsMatch::Yes);
+
+        StatisticsFilter high_mask;
+        assert(parse_statistics_filter(
+            Json{{"filter", {{"address", {{"mode", "mask"},
+                                          {"value", "32'h00000000"},
+                                          {"mask", "32'hff000000"}}}}}},
+            false, high_mask, width_err));
+        assert(match_statistics_transaction(
+                   high_mask,
+                   StatisticsTransactionView(
+                       true, "x", "",
+                       xdebug_waveform::SecurityState::Unknown,
+                       xdebug_waveform::AttributeState::Unknown,
+                       xdebug_waveform::AttributeState::Unknown,
+                       32, 0)) == StatisticsMatch::Unresolved);
+    }
     return 0;
 }

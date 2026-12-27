@@ -123,6 +123,25 @@ public:
         std::string name = args.value("name", "");
         if (name.empty()) return protocol_missing_name_error(action_name(), "axi");
 
+        std::string analysis = args.value("analysis", "latency");
+        if (analysis != "latency" && analysis != "osd" && analysis != "pending")
+            return protocol_invalid_enum_error(
+                action_name(), "args.analysis",
+                "analysis must be latency, osd, or pending",
+                Json::array({"latency", "osd", "pending"}));
+        if (analysis != "pending" && args.contains("line_limit"))
+            return protocol_invalid_arg_error(
+                action_name(), "args.line_limit",
+                "line_limit is only valid for analysis=pending",
+                "omit line_limit or set analysis to pending");
+        std::string dir = args.value("direction", "all");
+        if (dir != "all" && dir != "write" && dir != "read")
+            return protocol_invalid_enum_error(
+                action_name(), "args.direction",
+                "direction must be all, write, or read",
+                Json::array({"all", "write", "read"}));
+        int filter = (dir == "write") ? 1 : (dir == "read") ? 2 : 0;
+
         AxiConfig cfg;
         ProtocolEnsureResult ensured = ensure_axi_analyzed(name, cfg);
         if (!ensured.ok()) {
@@ -137,14 +156,6 @@ public:
                 action_name(), "axi", name, ensured.message);
         }
 
-        std::string analysis = args.value("analysis", "latency");
-        if (analysis != "pending" && args.contains("line_limit"))
-            return protocol_invalid_arg_error(
-                action_name(), "args.line_limit",
-                "line_limit is only valid for analysis=pending",
-                "omit line_limit or set analysis to pending");
-        std::string dir = args.value("direction", "all");
-        int filter = (dir == "write") ? 1 : (dir == "read") ? 2 : 0;
         const AxiResult* canonical = g_axi_analyzer.get_result(name);
         if (!canonical)
             return protocol_analyze_error(action_name(), "axi", name,

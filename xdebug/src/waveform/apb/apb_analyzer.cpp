@@ -7,6 +7,7 @@
 #include "../io/fsdb_scan_utils.h"
 #include "npi_fsdb.h"
 #include "npi_L1.h"
+#include <cctype>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -42,6 +43,21 @@ std::string normalized_apb_config_semantics(const ApbConfig& config) {
             clock_sample_point_text(config.clock_sample.sample_point);
     value["reset"] = reset_config_json(config.reset);
     return value.dump();
+}
+
+bool is_active_bit(const std::string& value) {
+    if (value.empty()) return false;
+    bool any_nonzero = false;
+    for (char ch : value) {
+        const char lower =
+            static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (lower == 'x' || lower == 'z' || lower == 'u' || lower == 'w' ||
+            lower == '-') {
+            return false;
+        }
+        if (lower != '0' && lower != '_') any_nonzero = true;
+    }
+    return any_nonzero;
 }
 
 }  // namespace
@@ -201,27 +217,26 @@ bool ApbAnalyzer::analyze(const std::string& name, npiFsdbFileHandle file,
             return;
         }
         // Check psel == 1
-        if (psel_val.empty() || psel_val == "0" || psel_val == "X" || psel_val == "Z") {
+        if (!is_active_bit(psel_val)) {
             completion_seen = false;
             return;
         }
         // Check penable == 1
-        if (penable_val.empty() || penable_val == "0" || penable_val == "X" || penable_val == "Z") {
+        if (!is_active_bit(penable_val)) {
             completion_seen = false;
             return;
         }
         if (pready_index >= 0) {
             const std::string& pready_val =
                 values[static_cast<size_t>(pready_index)];
-            if (pready_val.empty() || pready_val == "0" ||
-                pready_val == "X" || pready_val == "Z") {
+            if (!is_active_bit(pready_val)) {
                 return;
             }
         }
         if (completion_seen) return;
         completion_seen = true;
 
-        bool is_write = !(pwrite_val.empty() || pwrite_val == "0" || pwrite_val == "X" || pwrite_val == "Z");
+        bool is_write = is_active_bit(pwrite_val);
 
         ApbTransaction txn;
         txn.time = t;
@@ -237,9 +252,7 @@ bool ApbAnalyzer::analyze(const std::string& name, npiFsdbFileHandle file,
         if (pslverr_index >= 0) {
             const std::string& pslverr_val =
                 values[static_cast<size_t>(pslverr_index)];
-            txn.has_error =
-                !(pslverr_val.empty() || pslverr_val == "0" ||
-                  pslverr_val == "X" || pslverr_val == "Z");
+            txn.has_error = is_active_bit(pslverr_val);
         }
 
         if (pstrb_index >= 0) {

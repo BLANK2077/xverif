@@ -5557,12 +5557,10 @@
         "addr",
         "addr_time",
         "beat_index",
-        "burst",
         "burst_length",
         "data",
         "direction",
         "has_error",
-        "size",
         "time",
         "wait_cycles"
       ]
@@ -8679,11 +8677,9 @@
         "addr",
         "addr_time",
         "beat_index",
-        "burst",
         "burst_length",
         "data",
         "has_error",
-        "size",
         "time",
         "type",
         "wait_cycles"

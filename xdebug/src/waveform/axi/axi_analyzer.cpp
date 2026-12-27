@@ -5,8 +5,10 @@
 #include "../common/reset_config.h"
 #include "../io/fsdb_value_reader.h"
 #include "../io/fsdb_scan_utils.h"
+#include "core/value/logic_value.h"
 #include "npi_fsdb.h"
 #include "npi_L1.h"
+#include <cctype>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -27,13 +29,25 @@ namespace {
 constexpr std::uint32_t kAxiFingerprintVersion = 2;
 const char* kAxiResultTypeTag = "axi_result.v1";
 
-int declared_width(npiFsdbFileHandle file, const std::string& signal) {
-    const FsdbSignalWidth width = fsdb_signal_width(file, signal);
+struct AxiWidthCache {
+    int awaddr = 0, awid = 0, awlen = 0, awsize = 0, awburst = 0;
+    int wdata = 0, wstrb = 0, bresp = 0;
+    int awprot = 0, awcache = 0, awlock = 0, awqos = 0, awregion = 0;
+    int awuser = 0, wuser = 0, buser = 0;
+    int araddr = 0, arid = 0, arlen = 0, arsize = 0, arburst = 0;
+    int rdata = 0, rresp = 0;
+    int arprot = 0, arcache = 0, arlock = 0, arqos = 0, arregion = 0;
+    int aruser = 0, ruser = 0;
+};
+
+int handle_declared_width(const std::vector<npiFsdbSigHandle>& handles, int index) {
+    if (index < 0 || static_cast<std::size_t>(index) >= handles.size()) return 0;
+    const FsdbSignalWidth width = fsdb_signal_width(handles[static_cast<std::size_t>(index)]);
     return width.reliable ? width.width : 0;
 }
 
-void decorate_transaction_widths(npiFsdbFileHandle file,
-                                 const AxiConfig& config,
+void decorate_transaction_widths(const AxiConfig& config,
+                                 const AxiWidthCache& widths,
                                  AxiTransaction& txn) {
     txn.addr_signal = txn.is_write ? config.awaddr : config.araddr;
     txn.id_signal = txn.is_write ? config.awid : config.arid;
@@ -60,31 +74,30 @@ void decorate_transaction_widths(npiFsdbFileHandle file,
     txn.has_data_user = !txn.data_user_signal.empty();
     txn.has_resp_user = !txn.resp_user_signal.empty();
     txn.security_bit = config.security_bit;
-    txn.addr_width = declared_width(file, txn.addr_signal);
-    txn.id_width = declared_width(file, txn.id_signal);
-    txn.len_width = declared_width(file, txn.len_signal);
-    txn.size_width = declared_width(file, txn.size_signal);
-    txn.burst_width = declared_width(file, txn.burst_signal);
-    txn.data_width = declared_width(file, txn.data_signal);
-    txn.wstrb_width = txn.wstrb_signal.empty()
-        ? 0 : declared_width(file, txn.wstrb_signal);
-    txn.resp_width = declared_width(file, txn.resp_signal);
-    txn.prot_width = declared_width(file, txn.prot_signal);
-    txn.cache_width = declared_width(file, txn.cache_signal);
-    txn.lock_width = declared_width(file, txn.lock_signal);
-    txn.qos_width = declared_width(file, txn.qos_signal);
-    txn.region_width = declared_width(file, txn.region_signal);
-    txn.addr_user_width = declared_width(file, txn.addr_user_signal);
-    txn.data_user_width = declared_width(file, txn.data_user_signal);
-    txn.resp_user_width = declared_width(file, txn.resp_user_signal);
+    txn.addr_width = txn.is_write ? widths.awaddr : widths.araddr;
+    txn.id_width = txn.is_write ? widths.awid : widths.arid;
+    txn.len_width = txn.is_write ? widths.awlen : widths.arlen;
+    txn.size_width = txn.is_write ? widths.awsize : widths.arsize;
+    txn.burst_width = txn.is_write ? widths.awburst : widths.arburst;
+    txn.data_width = txn.is_write ? widths.wdata : widths.rdata;
+    txn.wstrb_width = txn.is_write ? widths.wstrb : 0;
+    txn.resp_width = txn.is_write ? widths.bresp : widths.rresp;
+    txn.prot_width = txn.is_write ? widths.awprot : widths.arprot;
+    txn.cache_width = txn.is_write ? widths.awcache : widths.arcache;
+    txn.lock_width = txn.is_write ? widths.awlock : widths.arlock;
+    txn.qos_width = txn.is_write ? widths.awqos : widths.arqos;
+    txn.region_width = txn.is_write ? widths.awregion : widths.arregion;
+    txn.addr_user_width = txn.is_write ? widths.awuser : widths.aruser;
+    txn.data_user_width = txn.is_write ? widths.wuser : widths.ruser;
+    txn.resp_user_width = txn.is_write ? widths.buser : 0;
 }
 
-void decorate_result_widths(npiFsdbFileHandle file,
-                            const AxiConfig& config,
+void decorate_result_widths(const AxiConfig& config,
+                            const AxiWidthCache& widths,
                             AxiResult& result) {
     auto decorate = [&](std::vector<AxiTransaction>& transactions) {
         for (auto& txn : transactions)
-            decorate_transaction_widths(file, config, txn);
+            decorate_transaction_widths(config, widths, txn);
     };
     decorate(result.all);
     decorate(result.writes);
@@ -134,13 +147,48 @@ bool AxiAnalyzer::parse_hex_value(const std::string& hex_str, uint64_t& out) {
     return true;
 }
 
+bool AxiAnalyzer::parse_id_filter(const char* id_str, uint64_t& out) {
+    if (!id_str || *id_str == '\0') return false;
+    std::string text(id_str);
+    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front())))
+        text.erase(text.begin());
+    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())))
+        text.pop_back();
+    if (text.empty()) return false;
+    if (text.size() > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) {
+        return parse_hex_value(text.substr(2), out);
+    }
+    if (text.find('\'') != std::string::npos) {
+        const xdebug_core::LogicValue literal =
+            xdebug_core::parse_user_logic_literal(text);
+        if (!literal.valid || xdebug_core::logic_value_has_xz(literal) ||
+            literal.bits.size() > 64) {
+            return false;
+        }
+        uint64_t value = 0;
+        for (char c : literal.bits) {
+            value = (value << 1U) | (c == '1' ? 1ULL : 0ULL);
+        }
+        out = value;
+        return true;
+    }
+    for (char c : text) {
+        if (!std::isdigit(static_cast<unsigned char>(c))) return false;
+    }
+    errno = 0;
+    char* end = nullptr;
+    const unsigned long long parsed = std::strtoull(text.c_str(), &end, 10);
+    if (errno == ERANGE || end == text.c_str() || *end != '\0') return false;
+    out = static_cast<uint64_t>(parsed);
+    return true;
+}
+
 bool AxiAnalyzer::id_matches(const std::string& txn_id, const char* id_str) {
     if (!id_str) return true;
     uint64_t txn_id_val = 0;
     if (!parse_hex_value(txn_id, txn_id_val)) return false;
-    char* end = nullptr;
-    uint64_t id_val = strtoull(id_str, &end, 0);
-    if (end == id_str) return false;
+    uint64_t id_val = 0;
+    if (!parse_id_filter(id_str, id_val)) return false;
     return txn_id_val == id_val;
 }
 
@@ -198,7 +246,16 @@ static void add_sig(const std::string& path, int& idx, std::vector<std::string>&
 }
 
 static bool is_active(const std::string& v) {
-    return !v.empty() && v != "0" && v != "X" && v != "Z";
+    if (v.empty()) return false;
+    bool any_nonzero = false;
+    for (char ch : v) {
+        const char c =
+            static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (c == 'x' || c == 'z' || c == 'u' || c == 'w' || c == '-')
+            return false;
+        if (c != '0' && c != '_') any_nonzero = true;
+    }
+    return any_nonzero;
 }
 
 bool AxiAnalyzer::analyze(const std::string& name, npiFsdbFileHandle file,
@@ -307,63 +364,107 @@ bool AxiAnalyzer::analyze(const std::string& name, npiFsdbFileHandle file,
         sample_signals.push_back({signals[i], signals[i], sig_handles[i]});
     }
 
+    AxiWidthCache widths;
+    widths.awaddr = handle_declared_width(sig_handles, idx.awaddr);
+    widths.awid = handle_declared_width(sig_handles, idx.awid);
+    widths.awlen = handle_declared_width(sig_handles, idx.awlen);
+    widths.awsize = handle_declared_width(sig_handles, idx.awsize);
+    widths.awburst = handle_declared_width(sig_handles, idx.awburst);
+    widths.wdata = handle_declared_width(sig_handles, idx.wdata);
+    widths.wstrb = handle_declared_width(sig_handles, idx.wstrb);
+    widths.bresp = handle_declared_width(sig_handles, idx.bresp);
+    widths.awprot = handle_declared_width(sig_handles, idx.awprot);
+    widths.awcache = handle_declared_width(sig_handles, idx.awcache);
+    widths.awlock = handle_declared_width(sig_handles, idx.awlock);
+    widths.awqos = handle_declared_width(sig_handles, idx.awqos);
+    widths.awregion = handle_declared_width(sig_handles, idx.awregion);
+    widths.awuser = handle_declared_width(sig_handles, idx.awuser);
+    widths.wuser = handle_declared_width(sig_handles, idx.wuser);
+    widths.buser = handle_declared_width(sig_handles, idx.buser);
+    widths.araddr = handle_declared_width(sig_handles, idx.araddr);
+    widths.arid = handle_declared_width(sig_handles, idx.arid);
+    widths.arlen = handle_declared_width(sig_handles, idx.arlen);
+    widths.arsize = handle_declared_width(sig_handles, idx.arsize);
+    widths.arburst = handle_declared_width(sig_handles, idx.arburst);
+    widths.rdata = handle_declared_width(sig_handles, idx.rdata);
+    widths.rresp = handle_declared_width(sig_handles, idx.rresp);
+    widths.arprot = handle_declared_width(sig_handles, idx.arprot);
+    widths.arcache = handle_declared_width(sig_handles, idx.arcache);
+    widths.arlock = handle_declared_width(sig_handles, idx.arlock);
+    widths.arqos = handle_declared_width(sig_handles, idx.arqos);
+    widths.arregion = handle_declared_width(sig_handles, idx.arregion);
+    widths.aruser = handle_declared_width(sig_handles, idx.aruser);
+    widths.ruser = handle_declared_width(sig_handles, idx.ruser);
+
     AxiTransactionTracker tracker;
 
     auto process_edge = [&](npiFsdbTime t, const std::vector<std::string>& values) {
         if (values.size() != signals.size()) return;
         AxiSample sample;
         sample.time = t;
-        if (idx.reset >= 0) {
-            sample.reset_active = reset_is_active(config.reset, values[idx.reset]);
+        if (idx.reset >= 0 && reset_is_active(config.reset, values[idx.reset])) {
+            sample.reset_active = true;
+            tracker.consume(sample);
+            return;
         }
         sample.aw_valid = idx.awvalid >= 0 && is_active(values[idx.awvalid]);
         sample.w_valid = idx.wvalid >= 0 && is_active(values[idx.wvalid]);
         sample.ar_valid = idx.arvalid >= 0 && is_active(values[idx.arvalid]);
         sample.r_valid = idx.rvalid >= 0 && is_active(values[idx.rvalid]);
-        sample.aw_handshake = idx.awvalid >= 0 && idx.awready >= 0 &&
-            is_active(values[idx.awvalid]) && is_active(values[idx.awready]);
-        sample.w_handshake = idx.wvalid >= 0 && idx.wready >= 0 &&
-            is_active(values[idx.wvalid]) && is_active(values[idx.wready]);
+        sample.aw_handshake = sample.aw_valid && idx.awready >= 0 &&
+            is_active(values[idx.awready]);
+        sample.w_handshake = sample.w_valid && idx.wready >= 0 &&
+            is_active(values[idx.wready]);
         sample.b_handshake = idx.bvalid >= 0 && idx.bready >= 0 &&
             is_active(values[idx.bvalid]) && is_active(values[idx.bready]);
-        sample.ar_handshake = idx.arvalid >= 0 && idx.arready >= 0 &&
-            is_active(values[idx.arvalid]) && is_active(values[idx.arready]);
-        sample.r_handshake = idx.rvalid >= 0 && idx.rready >= 0 &&
-            is_active(values[idx.rvalid]) && is_active(values[idx.rready]);
-        sample.wlast = idx.wlast >= 0 ? is_active(values[idx.wlast]) : true;
-        sample.rlast = idx.rlast >= 0 ? is_active(values[idx.rlast]) : true;
-        sample.awaddr = idx.awaddr >= 0 ? values[idx.awaddr] : "";
-        sample.awid = idx.awid >= 0 ? values[idx.awid] : "0";
-        sample.awlen = idx.awlen >= 0 ? values[idx.awlen] : "0";
-        sample.awsize = idx.awsize >= 0 ? values[idx.awsize] : "";
-        sample.awburst = idx.awburst >= 0 ? values[idx.awburst] : "";
-        sample.wdata = idx.wdata >= 0 ? values[idx.wdata] : "";
-        sample.wstrb = idx.wstrb >= 0 ? values[idx.wstrb] : "";
-        sample.bid = idx.bid >= 0 ? values[idx.bid] : "0";
-        sample.bresp = idx.bresp >= 0 ? values[idx.bresp] : "";
-        sample.araddr = idx.araddr >= 0 ? values[idx.araddr] : "";
-        sample.arid = idx.arid >= 0 ? values[idx.arid] : "0";
-        sample.arlen = idx.arlen >= 0 ? values[idx.arlen] : "0";
-        sample.arsize = idx.arsize >= 0 ? values[idx.arsize] : "";
-        sample.arburst = idx.arburst >= 0 ? values[idx.arburst] : "";
-        sample.rid = idx.rid >= 0 ? values[idx.rid] : "0";
-        sample.rdata = idx.rdata >= 0 ? values[idx.rdata] : "";
-        sample.rresp = idx.rresp >= 0 ? values[idx.rresp] : "";
-        sample.awprot = idx.awprot >= 0 ? values[idx.awprot] : "";
-        sample.awcache = idx.awcache >= 0 ? values[idx.awcache] : "";
-        sample.awlock = idx.awlock >= 0 ? values[idx.awlock] : "";
-        sample.awqos = idx.awqos >= 0 ? values[idx.awqos] : "";
-        sample.awregion = idx.awregion >= 0 ? values[idx.awregion] : "";
-        sample.awuser = idx.awuser >= 0 ? values[idx.awuser] : "";
-        sample.arprot = idx.arprot >= 0 ? values[idx.arprot] : "";
-        sample.arcache = idx.arcache >= 0 ? values[idx.arcache] : "";
-        sample.arlock = idx.arlock >= 0 ? values[idx.arlock] : "";
-        sample.arqos = idx.arqos >= 0 ? values[idx.arqos] : "";
-        sample.arregion = idx.arregion >= 0 ? values[idx.arregion] : "";
-        sample.aruser = idx.aruser >= 0 ? values[idx.aruser] : "";
-        sample.wuser = idx.wuser >= 0 ? values[idx.wuser] : "";
-        sample.buser = idx.buser >= 0 ? values[idx.buser] : "";
-        sample.ruser = idx.ruser >= 0 ? values[idx.ruser] : "";
+        sample.ar_handshake = sample.ar_valid && idx.arready >= 0 &&
+            is_active(values[idx.arready]);
+        sample.r_handshake = sample.r_valid && idx.rready >= 0 &&
+            is_active(values[idx.rready]);
+        if (sample.aw_handshake) {
+            if (idx.awaddr >= 0) sample.awaddr = values[idx.awaddr];
+            sample.awid = idx.awid >= 0 ? values[idx.awid] : "0";
+            sample.awlen = idx.awlen >= 0 ? values[idx.awlen] : "0";
+            if (idx.awsize >= 0) sample.awsize = values[idx.awsize];
+            if (idx.awburst >= 0) sample.awburst = values[idx.awburst];
+            if (idx.awprot >= 0) sample.awprot = values[idx.awprot];
+            if (idx.awcache >= 0) sample.awcache = values[idx.awcache];
+            if (idx.awlock >= 0) sample.awlock = values[idx.awlock];
+            if (idx.awqos >= 0) sample.awqos = values[idx.awqos];
+            if (idx.awregion >= 0) sample.awregion = values[idx.awregion];
+            if (idx.awuser >= 0) sample.awuser = values[idx.awuser];
+        }
+        if (sample.w_handshake) {
+            sample.wlast = idx.wlast >= 0 ? is_active(values[idx.wlast]) : true;
+            if (idx.wdata >= 0) sample.wdata = values[idx.wdata];
+            if (idx.wstrb >= 0) sample.wstrb = values[idx.wstrb];
+            if (idx.wuser >= 0) sample.wuser = values[idx.wuser];
+        }
+        if (sample.b_handshake) {
+            sample.bid = idx.bid >= 0 ? values[idx.bid] : "0";
+            if (idx.bresp >= 0) sample.bresp = values[idx.bresp];
+            if (idx.buser >= 0) sample.buser = values[idx.buser];
+        }
+        if (sample.ar_handshake) {
+            if (idx.araddr >= 0) sample.araddr = values[idx.araddr];
+            sample.arid = idx.arid >= 0 ? values[idx.arid] : "0";
+            sample.arlen = idx.arlen >= 0 ? values[idx.arlen] : "0";
+            if (idx.arsize >= 0) sample.arsize = values[idx.arsize];
+            if (idx.arburst >= 0) sample.arburst = values[idx.arburst];
+            if (idx.arprot >= 0) sample.arprot = values[idx.arprot];
+            if (idx.arcache >= 0) sample.arcache = values[idx.arcache];
+            if (idx.arlock >= 0) sample.arlock = values[idx.arlock];
+            if (idx.arqos >= 0) sample.arqos = values[idx.arqos];
+            if (idx.arregion >= 0) sample.arregion = values[idx.arregion];
+            if (idx.aruser >= 0) sample.aruser = values[idx.aruser];
+        }
+        if (sample.r_handshake) {
+            sample.rlast = idx.rlast >= 0 ? is_active(values[idx.rlast]) : true;
+            sample.rid = idx.rid >= 0 ? values[idx.rid] : "0";
+            if (idx.rdata >= 0) sample.rdata = values[idx.rdata];
+            if (idx.rresp >= 0) sample.rresp = values[idx.rresp];
+            if (idx.ruser >= 0) sample.ruser = values[idx.ruser];
+        }
         tracker.consume(sample);
     };
 
@@ -409,7 +510,7 @@ bool AxiAnalyzer::analyze(const std::string& name, npiFsdbFileHandle file,
 
     std::shared_ptr<AxiResult> result(new AxiResult(
         tracker.finish(min_time, max_time, !truncated)));
-    decorate_result_widths(file, config, *result);
+    decorate_result_widths(config, widths, *result);
     result->diagnostics.full_scan_count = 1;
     const std::uint64_t resident_bytes = estimate_axi_result_bytes(*result);
     if (!repository_->update_canonical_build_bytes(
@@ -615,9 +716,8 @@ bool AxiAnalyzer::get_write_by_num(const std::string& name, const char* id_str,
     const AxiResult* result = get_result(name);
     const NumericIndex* index = numeric_index(name, "id");
     if (!result || !index || num == 0) return false;
-    char* end = nullptr;
-    const std::uint64_t id = std::strtoull(id_str, &end, 0);
-    if (end == id_str) return false;
+    uint64_t id = 0;
+    if (!parse_id_filter(id_str, id)) return false;
     auto found = index->find(id);
     if (found == index->end() || num > found->second.writes.size()) return false;
     out = &result->writes[found->second.writes[num - 1]];
@@ -629,9 +729,8 @@ bool AxiAnalyzer::get_write_last(const std::string& name, const char* id_str,
     const AxiResult* result = get_result(name);
     const NumericIndex* index = numeric_index(name, "id");
     if (!result || !index) return false;
-    char* end = nullptr;
-    const std::uint64_t id = std::strtoull(id_str, &end, 0);
-    if (end == id_str) return false;
+    uint64_t id = 0;
+    if (!parse_id_filter(id_str, id)) return false;
     auto found = index->find(id);
     if (found == index->end() || found->second.writes.empty()) return false;
     out = &result->writes[found->second.writes.back()];
@@ -728,9 +827,8 @@ bool AxiAnalyzer::get_read_by_num(const std::string& name, const char* id_str,
     const AxiResult* result = get_result(name);
     const NumericIndex* index = numeric_index(name, "id");
     if (!result || !index || num == 0) return false;
-    char* end = nullptr;
-    const std::uint64_t id = std::strtoull(id_str, &end, 0);
-    if (end == id_str) return false;
+    uint64_t id = 0;
+    if (!parse_id_filter(id_str, id)) return false;
     auto found = index->find(id);
     if (found == index->end() || num > found->second.reads.size()) return false;
     out = &result->reads[found->second.reads[num - 1]];
@@ -742,9 +840,8 @@ bool AxiAnalyzer::get_read_last(const std::string& name, const char* id_str,
     const AxiResult* result = get_result(name);
     const NumericIndex* index = numeric_index(name, "id");
     if (!result || !index) return false;
-    char* end = nullptr;
-    const std::uint64_t id = std::strtoull(id_str, &end, 0);
-    if (end == id_str) return false;
+    uint64_t id = 0;
+    if (!parse_id_filter(id_str, id)) return false;
     auto found = index->find(id);
     if (found == index->end() || found->second.reads.empty()) return false;
     out = &result->reads[found->second.reads.back()];
@@ -964,27 +1061,48 @@ bool AxiAnalyzer::get_outstanding_stats(const std::string& name, int filter, con
     const AxiResult* r = get_result(name);
     if (!r || r->outstanding_samples.empty()) return false;
 
+    uint64_t want = 0;
+    if (id_str && !parse_id_filter(id_str, want)) return false;
+
+    auto sum_matching = [&](const AxiOutstandingByIdMap* m) -> int {
+        if (!m) return 0;
+        int sum = 0;
+        for (const auto& kv : *m) {
+            uint64_t id_val = 0;
+            if (parse_hex_value(kv.first, id_val) && id_val == want) {
+                sum += kv.second;
+            }
+        }
+        return sum;
+    };
+
+    const AxiOutstandingByIdMap* last_write_map = nullptr;
+    int last_write_match = 0;
+    const AxiOutstandingByIdMap* last_read_map = nullptr;
+    int last_read_match = 0;
+
     bool seen = false;
     double total = 0.0;
 
     for (const auto& sample : r->outstanding_samples) {
         int value = 0;
         if (id_str) {
-            uint64_t want = 0;
-            char* end = nullptr;
-            want = strtoull(id_str, &end, 0);
-            if (end == id_str) return false;
-
-            auto add_matching = [&](const std::map<std::string, int>& m) {
-                for (const auto& kv : m) {
-                    uint64_t id_val = 0;
-                    if (parse_hex_value(kv.first, id_val) && id_val == want) {
-                        value += kv.second;
-                    }
+            if (filter == 0 || filter == 1) {
+                const AxiOutstandingByIdMap* cur = sample.write_by_id.get();
+                if (cur != last_write_map) {
+                    last_write_map = cur;
+                    last_write_match = sum_matching(cur);
                 }
-            };
-            if (filter == 0 || filter == 1) add_matching(sample.write_by_id);
-            if (filter == 0 || filter == 2) add_matching(sample.read_by_id);
+                value += last_write_match;
+            }
+            if (filter == 0 || filter == 2) {
+                const AxiOutstandingByIdMap* cur = sample.read_by_id.get();
+                if (cur != last_read_map) {
+                    last_read_map = cur;
+                    last_read_match = sum_matching(cur);
+                }
+                value += last_read_match;
+            }
         } else {
             if (filter == 0 || filter == 1) value += sample.write;
             if (filter == 0 || filter == 2) value += sample.read;
@@ -1030,25 +1148,27 @@ bool AxiAnalyzer::get_transactions_in_range(const std::string& name,
         [](const AxiTransaction& txn, npiFsdbTime t) {
             return txn.addr_time < t;
         });
-    for (; addr_it != r->all.end() && addr_it->addr_time <= end; ++addr_it) {
-        if (max_results >= 0 && static_cast<int>(out.size()) >= max_results) break;
-        emit(*addr_it, addr_it->addr_time);
-    }
-
     auto resp_it = std::lower_bound(r->all_by_resp_time.begin(), r->all_by_resp_time.end(), begin,
         [&](size_t idx, npiFsdbTime t) {
             return r->all[idx].resp_time < t;
         });
-    for (; resp_it != r->all_by_resp_time.end(); ++resp_it) {
-        if (max_results >= 0 && static_cast<int>(out.size()) >= max_results) break;
-        const AxiTransaction& txn = r->all[*resp_it];
-        if (txn.resp_time > end) break;
-        emit(txn, txn.resp_time);
+    while (max_results < 0 || static_cast<int>(out.size()) < max_results) {
+        const bool has_addr =
+            addr_it != r->all.end() && addr_it->addr_time <= end;
+        const bool has_resp =
+            resp_it != r->all_by_resp_time.end() &&
+            r->all[*resp_it].resp_time <= end;
+        if (!has_addr && !has_resp) break;
+        if (has_addr && (!has_resp ||
+                         addr_it->addr_time <= r->all[*resp_it].resp_time)) {
+            emit(*addr_it, addr_it->addr_time);
+            ++addr_it;
+        } else {
+            const AxiTransaction& txn = r->all[*resp_it];
+            emit(txn, txn.resp_time);
+            ++resp_it;
+        }
     }
-
-    std::sort(out.begin(), out.end(), [](const AxiContextTransaction& lhs, const AxiContextTransaction& rhs) {
-        return lhs.match_time < rhs.match_time;
-    });
     return true;
 }
 

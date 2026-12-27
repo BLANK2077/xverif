@@ -252,6 +252,74 @@ public:
                 : AxiDataProjection::None;
         }
 
+        auto query = args["query"];
+        const std::string channel =
+            query.value("channel", std::string());
+        const std::string handshake_text =
+            query.value("handshake_time", std::string());
+        const bool is_handshake_query =
+            !channel.empty() || !handshake_text.empty();
+        npiFsdbTime handshake_time = 0;
+        if (is_handshake_query) {
+            if (channel != "aw" && channel != "w" && channel != "b" &&
+                channel != "ar" && channel != "r") {
+                return protocol_invalid_enum_error(
+                    action_name(), "args.query.channel",
+                    "query.channel must be aw, w, b, ar, or r",
+                    Json::array({"aw", "w", "b", "ar", "r"}));
+            }
+            std::string error;
+            if (!parse_user_time(
+                    handshake_text.c_str(), false,
+                    handshake_time, error)) {
+                return protocol_invalid_arg_error(
+                    action_name(),
+                    "args.query.handshake_time",
+                    error,
+                    "canonical time string such as 120ns");
+            }
+        }
+
+        const std::string direction =
+            args.value("direction", std::string("write"));
+        Json address;
+        Json id;
+        ProtocolQueryFilter filter;
+        bool has_time_range = false;
+        npiFsdbTime time_begin = 0;
+        npiFsdbTime time_end = 0;
+        Json canonical_time_range;
+        if (!is_handshake_query) {
+            if (direction != "write" && direction != "read") {
+                return protocol_invalid_enum_error(
+                    action_name(), "args.direction",
+                    "direction must be write or read",
+                    Json::array({"write", "read"}));
+            }
+            if (args["address"].exists()) {
+                address = args["address"].consume_subtree(
+                    "axi_query_address_filter");
+            }
+            if (args["id"].exists()) {
+                id = args["id"].consume_subtree(
+                    "axi_query_id_filter");
+            }
+            ProtocolQueryFilterError filter_error;
+            if (!parse_protocol_query_filter(
+                    address, id, true, filter, filter_error)) {
+                return protocol_invalid_arg_error(
+                    action_name(), filter_error.invalid_arg,
+                    filter_error.message, filter_error.expected);
+            }
+            Json time_failure;
+            if (!parse_time_range(
+                    args, has_time_range, time_begin, time_end,
+                    canonical_time_range, time_failure,
+                    action_name())) {
+                return time_failure;
+            }
+        }
+
         AxiConfig config;
         ProtocolEnsureResult ensured = ensure_axi_analyzed(name, config);
         if (!ensured.ok()) {
@@ -273,23 +341,7 @@ public:
                 action_name(), "axi", name,
                 "canonical AXI result unavailable");
 
-        auto query = args["query"];
-        const std::string channel =
-            query.value("channel", std::string());
-        const std::string handshake_text =
-            query.value("handshake_time", std::string());
-        if (!channel.empty() || !handshake_text.empty()) {
-            npiFsdbTime handshake_time = 0;
-            std::string error;
-            if (!parse_user_time(
-                    handshake_text.c_str(), false,
-                    handshake_time, error)) {
-                return protocol_invalid_arg_error(
-                    action_name(),
-                    "args.query.handshake_time",
-                    error,
-                    "canonical time string such as 120ns");
-            }
+        if (is_handshake_query) {
             AxiHandshakeMatch match;
             const bool found = g_axi_analyzer.get_by_handshake(
                 name, channel, handshake_time, match);
@@ -331,39 +383,6 @@ public:
             return out;
         }
 
-        Json address;
-        Json id;
-        if (args["address"].exists()) {
-            address = args["address"].consume_subtree(
-                "axi_query_address_filter");
-        }
-        if (args["id"].exists()) {
-            id = args["id"].consume_subtree(
-                "axi_query_id_filter");
-        }
-        ProtocolQueryFilter filter;
-        ProtocolQueryFilterError filter_error;
-        if (!parse_protocol_query_filter(
-                address, id, true, filter, filter_error)) {
-            return protocol_invalid_arg_error(
-                action_name(), filter_error.invalid_arg,
-                filter_error.message, filter_error.expected);
-        }
-
-        bool has_time_range = false;
-        npiFsdbTime time_begin = 0;
-        npiFsdbTime time_end = 0;
-        Json canonical_time_range;
-        Json time_failure;
-        if (!parse_time_range(
-                args, has_time_range, time_begin, time_end,
-                canonical_time_range, time_failure,
-                action_name())) {
-            return time_failure;
-        }
-
-        const std::string direction =
-            args.value("direction", std::string("write"));
         const std::vector<AxiTransaction>& source =
             direction == "read" ? result->reads : result->writes;
         const int index = query.value("index", -1);

@@ -25,6 +25,7 @@ struct FsdbIdentity {
     std::uint64_t inode = 0;
     std::uint64_t size = 0;
     std::int64_t mtime = 0;
+    std::int64_t mtime_nsec = 0;
 
     bool operator==(const FsdbIdentity& other) const;
     bool operator<(const FsdbIdentity& other) const;
@@ -466,7 +467,8 @@ private:
                         AnalysisCacheError& error,
                         const AnalysisCacheKey& request_key,
                         const AnalysisCacheKey*
-                            excluded_stream_ranges_for_full = nullptr);
+                            excluded_stream_ranges_for_full = nullptr,
+                        std::uint64_t attempted_estimated_bytes = 0);
     void enforce_soft_budget(const AnalysisCacheKey* protected_canonical,
                              const IndexKey* protected_index);
     static bool is_stream_sibling_range(
@@ -478,7 +480,8 @@ private:
                                   bool invalidate_cursors);
     void emit(const AnalysisCacheEvent& event) const;
     void set_memory_error(AnalysisCacheError& error,
-                          const AnalysisCacheKey& key) const;
+                          const AnalysisCacheKey& key,
+                          std::uint64_t attempted_estimated_bytes = 0) const;
 
     AnalysisCacheConfig config_;
     AnalysisCacheEventSink event_sink_;
@@ -492,6 +495,7 @@ private:
     std::map<std::string, GenerationCursor> cursors_;
     std::map<std::string, std::uint64_t> cursor_access_sequences_;
     std::map<std::string, std::map<std::string, std::string>> stream_bindings_;
+    std::uint64_t next_generation_ = 0;
     std::uint64_t access_sequence_ = 0;
     AnalysisRepositoryStats stats_;
 };

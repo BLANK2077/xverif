@@ -21,13 +21,17 @@ nlohmann::ordered_json ahb_transaction_json(npiFsdbFileHandle fsdb,
         {"addr_time", xdebug_core::format_time(fsdb, transaction.addr_time)},
         {"direction", transaction.is_write ? "write" : "read"},
         {"addr", rendered_value(transaction.addr, transaction.addr_width)},
-        {"data", rendered_value(transaction.data, transaction.data_width)},
-        {"burst", rendered_value(transaction.burst, transaction.burst_width)},
-        {"size", rendered_value(transaction.size, transaction.size_width)},
-        {"beat_index", transaction.beat_index},
-        {"burst_length", transaction.burst_length},
-        {"wait_cycles", transaction.wait_cycles},
-        {"has_error", transaction.has_error}};
+        {"data", rendered_value(transaction.data, transaction.data_width)}};
+    if (transaction.has_burst) {
+        out["burst"] = rendered_value(transaction.burst, transaction.burst_width);
+    }
+    if (transaction.has_size) {
+        out["size"] = rendered_value(transaction.size, transaction.size_width);
+    }
+    out["beat_index"] = transaction.beat_index;
+    out["burst_length"] = transaction.burst_length;
+    out["wait_cycles"] = transaction.wait_cycles;
+    out["has_error"] = transaction.has_error;
     if (transaction.has_prot) {
         out["prot"] = rendered_value(transaction.prot, transaction.prot_width);
     }

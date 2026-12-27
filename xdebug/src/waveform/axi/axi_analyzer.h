@@ -176,6 +176,7 @@ private:
     mutable AnalysisCacheError last_cache_error_;
 
     static bool parse_hex_value(const std::string& hex_str, uint64_t& out);
+    static bool parse_id_filter(const char* id_str, uint64_t& out);
     static bool id_matches(const std::string& txn_id, const char* id_str);
     AnalysisCacheKey cache_key(const AxiConfig& config) const;
     const AxiResult* get_result_internal(const std::string& name,

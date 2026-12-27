@@ -163,9 +163,9 @@ bool AhbExporter::write_files(const std::string& output_prefix,
                 << separator
                 << csv_field(row["data"].get<std::string>(), separator)
                 << separator
-                << csv_field(row["burst"].get<std::string>(), separator)
+                << csv_field(row.value("burst", std::string()), separator)
                 << separator
-                << csv_field(row["size"].get<std::string>(), separator)
+                << csv_field(row.value("size", std::string()), separator)
                 << separator << row["beat_index"].get<std::uint32_t>()
                 << separator << row["burst_length"].get<std::uint32_t>()
                 << separator << row["wait_cycles"].get<std::uint32_t>()

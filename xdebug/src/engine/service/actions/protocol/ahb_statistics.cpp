@@ -72,8 +72,6 @@ public:
         size_t unresolved_security = 0;
         for (const AhbTransfer* transaction : result->all) {
             if (!transaction) continue;
-            if (transaction->has_error) ++error_count;
-            total_wait_cycles += transaction->wait_cycles;
             const auto security = xdebug_waveform::security_from_lsb(
                 transaction->nonsec, transaction->has_nonsec);
             if (filter.has_security &&
@@ -82,12 +80,17 @@ public:
             }
             const StatisticsMatch match = match_statistics_transaction(
                 filter, {transaction->is_write, transaction->addr,
-                         std::string(), security});
+                         std::string(), security,
+                         xdebug_waveform::AttributeState::Unknown,
+                         xdebug_waveform::AttributeState::Unknown,
+                         transaction->addr_width, 0});
             if (match == StatisticsMatch::Unresolved) {
                 ++unresolved;
             } else if (match == StatisticsMatch::Yes) {
                 if (transaction->is_write) ++matched_write;
                 else ++matched_read;
+                if (transaction->has_error) ++error_count;
+                total_wait_cycles += transaction->wait_cycles;
                 if (security == xdebug_waveform::SecurityState::Secure)
                     ++matched_secure;
                 else if (security == xdebug_waveform::SecurityState::NonSecure)

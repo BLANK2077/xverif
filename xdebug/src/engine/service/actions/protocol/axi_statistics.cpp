@@ -90,7 +90,8 @@ public:
                 ++unresolved_security;
             const StatisticsMatch match = match_statistics_transaction(
                 filter, {transaction.is_write, transaction.addr, transaction.id,
-                         security, exclusive, cacheable});
+                         security, exclusive, cacheable,
+                         transaction.addr_width, transaction.id_width});
             if (match == StatisticsMatch::Unresolved) {
                 ++unresolved;
             } else if (match == StatisticsMatch::Yes) {

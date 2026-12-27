@@ -342,6 +342,45 @@ void test_latency_outlier_selection_is_bounded_and_stable() {
     assert(ranged.transactions[2]->seq == 5);
 }
 
+void test_sticky_rresp_and_same_cycle_read() {
+    // Regression (P-P1-2): multi-beat read keeps sticky error RRESP, AR->R same-cycle
+    // triggers dependency violation, hex IDs match across leading zeros/case, and
+    // idle snapshots share COW outstanding maps without reallocating.
+    AxiTransactionTracker tracker;
+    tracker.consume(ar(10, "0A", "2"));
+    AxiSample r0 = r(20, "a", false);
+    r0.rresp = "2";  // SLVERR on beat 0
+    AxiSample r1 = r(30, "a", false);
+    r1.rresp = "0";  // OKAY on beat 1
+    AxiSample r2 = r(40, "a", true);
+    r2.rresp = "0";  // OKAY on final beat
+    tracker.consume(r0);
+    tracker.consume(r1);
+    tracker.consume(r2);
+    tracker.consume(idle(50));
+    tracker.consume(idle(60));
+    AxiResult res = tracker.finish(0, 70);
+    assert(res.reads.size() == 1);
+    assert(res.reads[0].resp == "2");
+    assert(!res.reads[0].response_dependency_violation);
+    assert(res.outstanding_samples.size() == 6);
+    assert(res.outstanding_samples[4].read_by_id == res.outstanding_samples[5].read_by_id);
+
+    AxiTransactionTracker same_cycle_rd;
+    AxiSample ar_and_r = ar(10, "1", "0");
+    ar_and_r.r_valid = true;
+    ar_and_r.r_handshake = true;
+    ar_and_r.rid = "1";
+    ar_and_r.rdata = "aa";
+    ar_and_r.rresp = "0";
+    ar_and_r.rlast = true;
+    same_cycle_rd.consume(ar_and_r);
+    AxiResult same_res = same_cycle_rd.finish(0, 20);
+    assert(same_res.reads.size() == 1);
+    assert(same_res.reads[0].response_dependency_violation);
+    assert(same_res.diagnostics.response_dependency_violation_count == 1);
+}
+
 } // namespace
 
 int main() {
@@ -355,6 +394,7 @@ int main() {
     test_working_set_estimator_includes_pending_state();
     test_fixed_seed_schedules();
     test_latency_outlier_selection_is_bounded_and_stable();
+    test_sticky_rresp_and_same_cycle_read();
     std::cout << "PASS: AXI transaction tracker unit tests\n";
     return 0;
 }

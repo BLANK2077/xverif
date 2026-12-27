@@ -31,6 +31,19 @@ public:
         std::string name = args.value("name", "");
         std::string op = args.value("op", "begin");
         if (name.empty()) return protocol_missing_name_error(action_name(), "ahb");
+        if (op != "begin" && op != "next" && op != "prev" && op != "pre" && op != "last") {
+            return protocol_invalid_enum_error(
+                action_name(), "args.op",
+                "op must be begin, next, prev, or last",
+                Json::array({"begin", "next", "prev", "last"}));
+        }
+        std::string dir = args.value("direction", "all");
+        if (dir != "all" && dir != "write" && dir != "read") {
+            return protocol_invalid_enum_error(
+                action_name(), "args.direction",
+                "direction must be all, write, or read",
+                Json::array({"all", "write", "read"}));
+        }
 
         AhbConfig config;
         ProtocolEnsureResult ensured = ensure_ahb_analyzed(name, config);
@@ -47,7 +60,6 @@ public:
                                           ensured.message);
         }
 
-        std::string dir = args.value("direction", "all");
         int filter = (dir == "write") ? 1 : (dir == "read") ? 2 : 0;
 
         const AhbTransfer* txn = nullptr;

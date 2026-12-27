@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -88,12 +89,14 @@ struct AxiTransaction {
     std::string phase_order;
 };
 
+using AxiOutstandingByIdMap = std::map<std::string, int>;
+
 struct AxiOutstandingSample {
     npiFsdbTime time = 0;
     int read = 0;
     int write = 0;
-    std::map<std::string, int> read_by_id;
-    std::map<std::string, int> write_by_id;
+    std::shared_ptr<const AxiOutstandingByIdMap> read_by_id;
+    std::shared_ptr<const AxiOutstandingByIdMap> write_by_id;
 };
 
 struct AxiChannelCounts {
@@ -229,6 +232,10 @@ private:
     int read_outstanding_ = 0;
     std::map<std::string, int> write_outstanding_by_id_;
     std::map<std::string, int> read_outstanding_by_id_;
+    std::shared_ptr<const AxiOutstandingByIdMap> cached_write_by_id_;
+    std::shared_ptr<const AxiOutstandingByIdMap> cached_read_by_id_;
+    bool write_by_id_dirty_ = true;
+    bool read_by_id_dirty_ = true;
     uint64_t next_seq_ = 0;
     npiFsdbTime aw_valid_begin_time_ = 0;
     npiFsdbTime w_valid_begin_time_ = 0;

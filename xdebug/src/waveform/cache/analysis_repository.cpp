@@ -56,12 +56,14 @@ const char* scope_text(AnalysisCacheScope scope) {
 
 bool FsdbIdentity::operator==(const FsdbIdentity& other) const {
     return device == other.device && inode == other.inode &&
-           size == other.size && mtime == other.mtime;
+           size == other.size && mtime == other.mtime &&
+           mtime_nsec == other.mtime_nsec;
 }
 
 bool FsdbIdentity::operator<(const FsdbIdentity& other) const {
-    return std::tie(device, inode, size, mtime) <
-           std::tie(other.device, other.inode, other.size, other.mtime);
+    return std::tie(device, inode, size, mtime, mtime_nsec) <
+           std::tie(other.device, other.inode, other.size, other.mtime,
+                    other.mtime_nsec);
 }
 
 bool AnalysisCacheKey::operator==(const AnalysisCacheKey& other) const {
@@ -107,7 +109,8 @@ AnalysisCacheKey make_analysis_cache_key(const std::string& protocol,
     std::ostringstream material;
     material << "analysis-key-v1\n" << protocol << '\n' << session_id << '\n'
              << fsdb.device << '\n' << fsdb.inode << '\n' << fsdb.size << '\n'
-             << fsdb.mtime << '\n' << fingerprint_version << '\n'
+             << fsdb.mtime << '\n' << fsdb.mtime_nsec << '\n'
+             << fingerprint_version << '\n'
              << key.semantic_digest << '\n' << scope_text(scope) << '\n'
              << key.range_begin << '\n' << key.range_end;
     key.digest = xdebug_core::sha256_text(material.str());
@@ -124,7 +127,8 @@ bool read_fsdb_identity(const std::string& path, FsdbIdentity& identity,
     identity.device = static_cast<std::uint64_t>(info.st_dev);
     identity.inode = static_cast<std::uint64_t>(info.st_ino);
     identity.size = static_cast<std::uint64_t>(info.st_size);
-    identity.mtime = static_cast<std::int64_t>(info.st_mtime);
+    identity.mtime = static_cast<std::int64_t>(info.st_mtim.tv_sec);
+    identity.mtime_nsec = static_cast<std::int64_t>(info.st_mtim.tv_nsec);
     return true;
 }
 
@@ -377,19 +381,32 @@ std::uint64_t AnalysisRepository::current_build_estimated_bytes() const {
     return stats_.build_estimated_bytes;
 }
 
-void AnalysisRepository::set_memory_error(AnalysisCacheError& error,
-                                          const AnalysisCacheKey& key) const {
+void AnalysisRepository::set_memory_error(
+    AnalysisCacheError& error,
+    const AnalysisCacheKey& key,
+    std::uint64_t attempted_estimated_bytes) const {
     error.code = "ANALYSIS_MEMORY_LIMIT_EXCEEDED";
     error.message = "analysis cache build exceeds the configured hard memory limit";
     error.recoverable = true;
-    error.current_estimated_bytes = current_resident_estimated_bytes();
+    error.current_estimated_bytes = saturating_add(
+        saturating_add(current_resident_estimated_bytes(),
+                       current_build_estimated_bytes()),
+        attempted_estimated_bytes);
     error.hard_max_bytes = config_.hard_max_bytes;
     error.protocol = key.protocol;
     error.key_summary = key.summary();
-    error.suggestions = {
-        "For stream analysis, explicitly retry with cache_scope=range or a smaller time_range.",
-        "If range analysis still exceeds the limit, use x-npi for one-off offline analysis.",
-    };
+    if (key.protocol == "stream") {
+        error.suggestions = {
+            "For stream analysis, explicitly retry with cache_scope=range or a smaller time_range.",
+            "If range analysis still exceeds the limit, use x-npi for one-off offline analysis.",
+        };
+    } else {
+        error.suggestions = {
+            "Increase XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES or close unused interfaces/sessions before retrying " +
+                key.protocol + " analysis.",
+            "If the waveform still exceeds the hard memory limit, use x-npi for one-off offline analysis.",
+        };
+    }
 }
 
 bool AnalysisRepository::make_hard_room(
@@ -398,7 +415,8 @@ bool AnalysisRepository::make_hard_room(
     const IndexKey* protected_index,
     AnalysisCacheError& error,
     const AnalysisCacheKey& request_key,
-    const AnalysisCacheKey* excluded_stream_ranges_for_full) {
+    const AnalysisCacheKey* excluded_stream_ranges_for_full,
+    std::uint64_t attempted_estimated_bytes) {
     const AnalysisCacheKey* preserve_stream_ranges_for_full =
         request_key.protocol == "stream" &&
         request_key.scope == AnalysisCacheScope::Full
@@ -418,7 +436,7 @@ bool AnalysisRepository::make_hard_room(
             current_charged_bytes(
                 nullptr, nullptr, excluded_stream_ranges_for_full),
             new_charge) > config_.hard_max_bytes) {
-        set_memory_error(error, request_key);
+        set_memory_error(error, request_key, attempted_estimated_bytes);
         return false;
     }
     return true;
@@ -613,7 +631,7 @@ AnalysisAcquireStatus AnalysisRepository::begin_canonical(
     CanonicalStore* store = canonical_store_for_protocol(key.protocol);
     if (store == nullptr) {
         error.code = "ANALYSIS_CACHE_PROTOCOL_UNSUPPORTED";
-        error.message = "analysis cache protocol must be apb, axi, or stream";
+        error.message = "analysis cache protocol must be apb, ahb, axi, or stream";
         return AnalysisAcquireStatus::Rejected;
     }
     auto found = store->find(key);
@@ -641,7 +659,7 @@ AnalysisAcquireStatus AnalysisRepository::begin_canonical(
     if (!make_hard_room(saturating_add(charge(build_estimated_bytes),
                                        generation_metadata),
                         nullptr, nullptr,
-                        error, key)) {
+                        error, key, nullptr, build_estimated_bytes)) {
         emit(AnalysisCacheEvent{"build_failed", key.protocol, key.session_id,
                                 key.summary(), "canonical", "hard_limit",
                                 build_estimated_bytes});
@@ -655,7 +673,8 @@ AnalysisAcquireStatus AnalysisRepository::begin_canonical(
         add_metadata_bytes(key_metadata_bytes(key));
         ++stats_.generation_count;
     }
-    object.generation = ++generation->second;
+    object.generation = ++next_generation_;
+    generation->second = object.generation;
     object.build_estimated_bytes = build_estimated_bytes;
     object.access_sequence = next_access_sequence();
     (*store)[key] = object;
@@ -693,7 +712,8 @@ bool AnalysisRepository::publish_canonical_erased(
         key.protocol == "stream" && key.scope == AnalysisCacheScope::Full
             ? &key : nullptr;
     if (!make_hard_room(charge(resident_estimated_bytes), &key, nullptr,
-                        error, key, replaced_stream_ranges)) {
+                        error, key, replaced_stream_ranges,
+                        resident_estimated_bytes)) {
         store->erase(found);
         erase_generation_if_unreferenced(key);
         emit(AnalysisCacheEvent{"build_failed", key.protocol, key.session_id,
@@ -753,7 +773,7 @@ bool AnalysisRepository::update_canonical_build_bytes(
     remove_build_bytes(found->second.build_estimated_bytes);
     found->second.build_estimated_bytes = 0;
     if (!make_hard_room(charge(build_estimated_bytes), &key, nullptr,
-                        error, key)) {
+                        error, key, nullptr, build_estimated_bytes)) {
         store->erase(found);
         erase_generation_if_unreferenced(key);
         emit(AnalysisCacheEvent{"build_failed", key.protocol, key.session_id,
@@ -815,7 +835,7 @@ AnalysisAcquireStatus AnalysisRepository::begin_index(
     CanonicalStore* store = canonical_store_for_protocol(canonical_key.protocol);
     if (store == nullptr) {
         error.code = "ANALYSIS_CACHE_PROTOCOL_UNSUPPORTED";
-        error.message = "analysis cache protocol must be apb, axi, or stream";
+        error.message = "analysis cache protocol must be apb, ahb, axi, or stream";
         return AnalysisAcquireStatus::Rejected;
     }
     auto owner = store->find(canonical_key);
@@ -849,7 +869,8 @@ AnalysisAcquireStatus AnalysisRepository::begin_index(
         return AnalysisAcquireStatus::Hit;
     }
     if (!make_hard_room(charge(build_estimated_bytes), &canonical_key, nullptr,
-                        error, canonical_key)) return AnalysisAcquireStatus::Rejected;
+                        error, canonical_key, nullptr, build_estimated_bytes))
+        return AnalysisAcquireStatus::Rejected;
     IndexObject object;
     object.type_tag = type_tag;
     object.build_estimated_bytes = build_estimated_bytes;
@@ -880,7 +901,8 @@ bool AnalysisRepository::publish_index_erased(
     remove_build_bytes(found->second.build_estimated_bytes);
     found->second.build_estimated_bytes = 0;
     if (!make_hard_room(charge(resident_estimated_bytes), &canonical_key, &key,
-                        error, canonical_key)) {
+                        error, canonical_key, nullptr,
+                        resident_estimated_bytes)) {
         indexes_.erase(found);
         return false;
     }
@@ -930,7 +952,7 @@ bool AnalysisRepository::update_index_build_bytes(
     remove_build_bytes(found->second.build_estimated_bytes);
     found->second.build_estimated_bytes = 0;
     if (!make_hard_room(charge(build_estimated_bytes), &canonical_key, &key,
-                        error, canonical_key)) {
+                        error, canonical_key, nullptr, build_estimated_bytes)) {
         indexes_.erase(found);
         emit(AnalysisCacheEvent{"build_failed", canonical_key.protocol,
                                 canonical_key.session_id,

@@ -36,9 +36,11 @@ std::vector<std::string> sorted_signals(const std::set<std::string>& signals) {
     return std::vector<std::string>(signals.begin(), signals.end());
 }
 
+#ifdef XDEBUG_STREAM_DIFFERENTIAL_TEST_BUILD
 StreamValue x_value() {
     return StreamValue{"x", false};
 }
+#endif
 
 unsigned long long parse_user_u64(const std::string& text, bool& ok, std::string& error) {
     xdebug_core::LogicValue literal =
@@ -49,9 +51,9 @@ unsigned long long parse_user_u64(const std::string& text, bool& ok, std::string
         return 0;
     }
     if (xdebug_core::logic_value_has_xz(literal) ||
-        literal.bits.size() > 63) {
+        literal.bits.size() > 64) {
         ok = false;
-        error = "match value must be a known literal up to 63 bits: " + text;
+        error = "match value must be a known literal up to 64 bits: " + text;
         return 0;
     }
     unsigned long long out = 0;
@@ -64,7 +66,7 @@ unsigned long long parse_user_u64(const std::string& text, bool& ok, std::string
 }
 
 bool value_u64(const StreamValue& value, unsigned long long& out) {
-    if (!value.known || value.bits.size() > 63) return false;
+    if (!value.known || value.bits.size() > 64) return false;
     out = 0;
     for (char c : value.bits) {
         out <<= 1ULL;
@@ -78,6 +80,7 @@ bool stream_value_equal(const StreamValue& a, const StreamValue& b) {
     return a.known == b.known && a.bits == b.bits;
 }
 
+#ifdef XDEBUG_STREAM_DIFFERENTIAL_TEST_BUILD
 ValueFilterMatch match_filter_fields(const std::map<std::string, StreamValue>& fields,
                                      const StreamFilter& filter) {
     ValueFilterMatch combined = ValueFilterMatch::Yes;
@@ -103,26 +106,46 @@ std::map<std::string, StreamValue> filter_view(const StreamRow& row) {
     fields.insert(row.packet_stable_fields.begin(), row.packet_stable_fields.end());
     return fields;
 }
+#endif
 
 std::string stream_value_key(const StreamValue& value) {
     return value.bits.empty() ? "<none>" : value.bits;
 }
 
-std::string sample_bits_from_raw(std::string text) {
-    if (text.size() >= 2 && text[0] == '\'' &&
-        (text[1] == 'b' || text[1] == 'B' || text[1] == 'h' || text[1] == 'H' ||
-         text[1] == 'd' || text[1] == 'D')) {
-        text = text.substr(2);
+void parse_sample_value(const std::string& raw, StreamValue& out) {
+    std::size_t start = 0;
+    if (raw.size() >= 2 && raw[0] == '\'' &&
+        (raw[1] == 'b' || raw[1] == 'B' || raw[1] == 'h' || raw[1] == 'H' ||
+         raw[1] == 'd' || raw[1] == 'D')) {
+        start = 2;
     }
-    std::string bits;
-    for (char c : text) {
-        if (c == '_' || std::isspace(static_cast<unsigned char>(c))) continue;
-        if (c == '0' || c == '1' || c == 'x' || c == 'X' || c == 'z' || c == 'Z') {
-            bits.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    out.bits.clear();
+    out.bits.reserve(raw.size() - start);
+    bool known = true;
+    for (std::size_t i = start; i < raw.size(); ++i) {
+        const char c = raw[i];
+        if (c == '0' || c == '1') {
+            out.bits.push_back(c);
+        } else if (c == 'x' || c == 'X' || c == 'z' || c == 'Z') {
+            out.bits.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+            known = false;
         }
     }
-    return bits.empty() ? "x" : bits;
+    if (out.bits.empty()) {
+        out.bits = "x";
+        known = false;
+    }
+    out.known = known;
+    out.width_reliable = true;
 }
+
+#ifdef XDEBUG_STREAM_DIFFERENTIAL_TEST_BUILD
+std::string sample_bits_from_raw(std::string text) {
+    StreamValue value;
+    parse_sample_value(text, value);
+    return std::move(value.bits);
+}
+#endif
 
 Json fields_json(const std::map<std::string, StreamValue>& fields) {
     Json out = Json::object();
@@ -376,23 +399,29 @@ bool StreamAnalyzer::build_base(npiFsdbFileHandle file,
     struct PacketBuildState {
         bool active = false;
         std::size_t packet_index = 0;
-        std::map<std::string, StreamValue> stable_fields;
+        std::vector<StreamValue> stable_fields;
+        std::vector<bool> has_stable_field;
     };
+    const std::size_t stable_count = base.packet_stable_field_schema.size();
     PacketBuildState single_packet;
     std::map<std::string, PacketBuildState> channel_packets;
     auto finish_packet = [&](PacketBuildState& state, bool partial_end) {
         if (!state.active) return;
         base.packets[state.packet_index].partial_end = partial_end;
-        state = PacketBuildState();
+        state.active = false;
+        state.packet_index = 0;
+        state.stable_fields.clear();
+        state.has_stable_field.clear();
     };
     auto start_packet = [&](PacketBuildState& state,
-                            const std::map<std::string, StreamValue>& stable,
+                            const std::vector<StreamValue>& stable,
                             const StreamValue& channel,
                             bool partial_begin) {
         if (state.active) finish_packet(state, true);
         state.active = true;
         state.packet_index = base.packets.size();
         state.stable_fields = stable;
+        state.has_stable_field.assign(stable_count, true);
         StreamBasePacket packet;
         packet.partial_begin = partial_begin;
         if (config.channel_id_valid == "sop" ||
@@ -405,32 +434,105 @@ bool StreamAnalyzer::build_base(npiFsdbFileHandle file,
                              std::size_t transfer_ordinal,
                              bool eop,
                              const StreamValue& channel,
-                             const std::map<std::string, StreamValue>& stable) {
+                             const std::vector<StreamValue>& stable) {
         StreamBasePacket& packet = base.packets[state.packet_index];
         packet.transfer_ordinals.push_back(transfer_ordinal);
         if (config.channel_id_valid == "eop" && eop)
             packet.channel = channel;
         if (config.channel_id_valid == "every_beat" &&
             packet.channel.bits.empty()) packet.channel = channel;
-        for (const auto& item : stable) {
-            auto expected = state.stable_fields.find(item.first);
-            if (expected == state.stable_fields.end()) {
-                state.stable_fields[item.first] = item.second;
+        for (std::size_t i = 0; i < stable_count; ++i) {
+            if (!state.has_stable_field[i]) {
+                state.stable_fields[i] = stable[i];
+                state.has_stable_field[i] = true;
                 continue;
             }
-            if (!stream_value_equal(expected->second, item.second)) {
+            if (!stream_value_equal(state.stable_fields[i], stable[i])) {
                 StreamBaseStableMismatch mismatch;
                 mismatch.transfer_ordinal = transfer_ordinal;
-                mismatch.field = item.first;
-                mismatch.expected = expected->second;
-                mismatch.actual = item.second;
+                mismatch.field = base.packet_stable_field_schema[i];
+                mismatch.expected = state.stable_fields[i];
+                mismatch.actual = stable[i];
                 packet.stable_mismatches.push_back(std::move(mismatch));
             }
         }
     };
 
-    ClockExpressionSampleScanner scanner(
-        file, clock_sample.edge, clock_sample.sample_point);
+    std::map<std::string, int> dep_index;
+    for (std::size_t i = 0; i < deps.size(); ++i) {
+        dep_index[deps[i]] = static_cast<int>(i);
+    }
+    auto plain_dep_index = [&](const StreamExpression& expr) -> int {
+        if (!expr.is_plain_signal() || expr.signals().size() != 1) return -1;
+        auto it = dep_index.find(*expr.signals().begin());
+        return it == dep_index.end() ? -1 : it->second;
+    };
+    const int reset_dep_idx = config.has_reset ? dep_index[kResetDependency] : -1;
+    const int vld_dep_idx = plain_dep_index(compiled.vld);
+    const int rdy_dep_idx = config.rdy.empty() ? -1 : plain_dep_index(compiled.rdy);
+    const int bp_dep_idx = config.bp.empty() ? -1 : plain_dep_index(compiled.bp);
+    const int sop_dep_idx = config.sop.empty() ? -1 : plain_dep_index(compiled.sop);
+    const int eop_dep_idx = config.eop.empty() ? -1 : plain_dep_index(compiled.eop);
+    const int channel_dep_idx =
+        config.channel_id.empty() ? -1 : plain_dep_index(compiled.channel);
+
+    struct BoundFieldExpr {
+        std::string label;
+        const StreamExpression* expr = nullptr;
+        int plain_idx = -1;
+        std::vector<StreamValue>* column = nullptr;
+    };
+    std::vector<BoundFieldExpr> bound_fields;
+    bound_fields.reserve(base.field_schema.size());
+    bool any_complex_expr =
+        (vld_dep_idx < 0) ||
+        (!config.rdy.empty() && rdy_dep_idx < 0) ||
+        (!config.bp.empty() && bp_dep_idx < 0) ||
+        (!config.sop.empty() && sop_dep_idx < 0) ||
+        (!config.eop.empty() && eop_dep_idx < 0) ||
+        (!config.channel_id.empty() && channel_dep_idx < 0);
+    for (const auto& name : base.field_schema) {
+        BoundFieldExpr item;
+        item.column = &base.field_columns[name];
+        auto beat_it = compiled.beat_fields.find(name);
+        if (name == "data" && beat_it == compiled.beat_fields.end()) {
+            item.label = "data";
+            item.expr = &compiled.data;
+        } else {
+            item.label = "beat_fields." + name;
+            item.expr = &beat_it->second;
+        }
+        item.plain_idx = plain_dep_index(*item.expr);
+        if (item.plain_idx < 0) any_complex_expr = true;
+        bound_fields.push_back(std::move(item));
+    }
+    std::vector<BoundFieldExpr> bound_stable_fields;
+    bound_stable_fields.reserve(stable_count);
+    for (const auto& name : base.packet_stable_field_schema) {
+        BoundFieldExpr item;
+        item.label = "packet_stable_fields." + name;
+        item.expr = &compiled.packet_stable_fields.at(name);
+        item.plain_idx = plain_dep_index(*item.expr);
+        item.column = &base.packet_stable_field_columns[name];
+        if (item.plain_idx < 0) any_complex_expr = true;
+        bound_stable_fields.push_back(std::move(item));
+    }
+
+    std::vector<StreamValue> dep_values(deps.size());
+    std::map<std::string, StreamValue> eval_values;
+    std::vector<StreamValue*> eval_value_ptrs;
+    if (any_complex_expr) {
+        eval_value_ptrs.reserve(deps.size());
+        for (const auto& dep_name : deps) {
+            eval_value_ptrs.push_back(&eval_values[dep_name]);
+        }
+    }
+    std::vector<StreamValue> edge_fields(bound_fields.size());
+    std::vector<StreamValue> edge_stable_fields(bound_stable_fields.size());
+    const StreamValue zero_val{"0", true};
+    const StreamValue one_val{"1", true};
+    const bool packet_enabled = stream_packet_enabled(config);
+
     int sample_count = 0;
     bool sample_truncated = false;
     bool budget_failed = false;
@@ -442,209 +544,249 @@ bool StreamAnalyzer::build_base(npiFsdbFileHandle file,
                              repository_stats.index_count,
                              repository_stats.resident_estimated_bytes,
                              repository_stats.build_estimated_bytes, 1});
-    const bool scan_ok = scanner.scan(
-        clock_signals, sample_signals, options.begin, options.end,
-        npiFsdbBinStrVal, 'b', -1,
-        [&](const std::map<std::string, std::string>& raw_values,
-            bool& known, bool& one, std::string& eval_error) -> bool {
-            std::map<std::string, StreamValue> clock_values;
-            for (const auto& sig_name : clock_deps) {
-                auto it = raw_values.find(sig_name);
-                if (it == raw_values.end()) {
-                    eval_error = "clock dependency missing: " + sig_name;
-                    return false;
-                }
-                const std::string bits = sample_bits_from_raw(it->second);
-                clock_values[sig_name] = StreamValue{
-                    bits, bits.find_first_of("xz") == std::string::npos};
+    auto on_sample = [&](const ClockSample& sample) -> bool {
+        for (size_t i = 0; i < deps.size(); ++i) {
+            if (i < sample.values.size()) {
+                parse_sample_value(sample.values[i], dep_values[i]);
+            } else {
+                dep_values[i] = StreamValue{"x", false};
             }
-            StreamValue clock_value;
-            std::string expr_error;
-            if (!compiled.clock.evaluate(
-                    clock_values, clock_value, expr_error)) {
-                eval_error = "clock evaluate failed: " + expr_error;
+            if (any_complex_expr) *eval_value_ptrs[i] = dep_values[i];
+        }
+        auto eval_bound = [&](const StreamExpression& expr, int plain_idx,
+                              const std::string& label,
+                              StreamValue& out) -> bool {
+            if (plain_idx >= 0) {
+                out = dep_values[static_cast<std::size_t>(plain_idx)];
+                return true;
+            }
+            if (expr.text().empty()) {
+                out = zero_val;
+                return true;
+            }
+            std::string eval_error;
+            if (!expr.evaluate(eval_values, out, eval_error)) {
+                error = label + " evaluate failed: " + eval_error;
                 return false;
             }
-            known = clock_value.known;
-            one = stream_value_truthy(clock_value, false);
             return true;
-        },
-        [&](const ClockSample& sample) -> bool {
-            std::map<std::string, StreamValue> values;
-            for (size_t i = 0; i < deps.size(); ++i) {
-                const std::string raw = i < sample.values.size()
-                    ? sample.values[i] : "'bx";
-                const std::string bits = sample_bits_from_raw(raw);
-                values[deps[i]] = StreamValue{
-                    bits, bits.find_first_of("xz") == std::string::npos};
-            }
-            auto eval = [&](StreamExpression& expr,
-                            const std::string& label) -> StreamValue {
-                if (expr.text().empty()) return StreamValue{"0", true};
-                StreamValue out;
-                std::string eval_error;
-                if (!expr.evaluate(values, out, eval_error)) {
-                    error = label + " evaluate failed: " + eval_error;
-                    return x_value();
-                }
-                return out;
-            };
+        };
 
-            StreamValue reset_v{"0", true};
-            if (config.has_reset) reset_v = values[kResetDependency];
-            const StreamValue vld_v = eval(compiled.vld, "vld");
-            if (!error.empty()) return false;
-            const StreamValue rdy_v = config.rdy.empty()
-                ? StreamValue{"1", true} : eval(compiled.rdy, "rdy");
-            if (!error.empty()) return false;
-            const StreamValue bp_v = config.bp.empty()
-                ? StreamValue{"0", true} : eval(compiled.bp, "bp");
-            if (!error.empty()) return false;
-            const StreamValue sop_v = config.sop.empty()
-                ? StreamValue{"0", true} : eval(compiled.sop, "sop");
-            if (!error.empty()) return false;
-            const StreamValue eop_v = config.eop.empty()
-                ? StreamValue{"0", true} : eval(compiled.eop, "eop");
-            if (!error.empty()) return false;
+        const StreamValue& reset_v =
+            reset_dep_idx >= 0 ? dep_values[static_cast<std::size_t>(reset_dep_idx)]
+                               : zero_val;
+        StreamValue vld_v;
+        if (!eval_bound(compiled.vld, vld_dep_idx, "vld", vld_v)) return false;
+        StreamValue rdy_v = one_val;
+        if (!config.rdy.empty() &&
+            !eval_bound(compiled.rdy, rdy_dep_idx, "rdy", rdy_v))
+            return false;
+        StreamValue bp_v = zero_val;
+        if (!config.bp.empty() &&
+            !eval_bound(compiled.bp, bp_dep_idx, "bp", bp_v))
+            return false;
+        StreamValue sop_v = zero_val;
+        if (!config.sop.empty() &&
+            !eval_bound(compiled.sop, sop_dep_idx, "sop", sop_v))
+            return false;
+        StreamValue eop_v = zero_val;
+        if (!config.eop.empty() &&
+            !eval_bound(compiled.eop, eop_dep_idx, "eop", eop_v))
+            return false;
 
-            StreamSampleMetadata metadata;
-            metadata.time = sample.time;
-            metadata.reset = config.has_reset &&
-                reset_is_active(config.reset, reset_v.bits);
-            metadata.vld = stream_value_truthy(vld_v, false);
-            metadata.rdy = stream_value_truthy(rdy_v, false);
-            metadata.bp = stream_value_truthy(bp_v, true);
-            metadata.sop = stream_value_truthy(sop_v, false);
-            metadata.eop = stream_value_truthy(eop_v, false);
-            metadata.control_xz_count =
-                (stream_value_has_xz(reset_v) ? 1 : 0) +
-                (stream_value_has_xz(vld_v) ? 1 : 0) +
-                (stream_value_has_xz(rdy_v) ? 1 : 0) +
-                (stream_value_has_xz(bp_v) ? 1 : 0) +
-                (stream_value_has_xz(sop_v) ? 1 : 0) +
-                (stream_value_has_xz(eop_v) ? 1 : 0);
-            bool flow = true;
-            if (!config.rdy.empty()) flow = flow && metadata.rdy;
-            if (!config.bp.empty()) flow = flow && !metadata.bp;
-            metadata.transfer = metadata.vld && flow && !metadata.reset;
-            if (!metadata.reset) {
-                if (!config.rdy.empty() && !config.bp.empty()) {
-                    metadata.stall = metadata.vld &&
-                        (!metadata.rdy || metadata.bp);
-                    if (!metadata.rdy && metadata.bp)
-                        metadata.stall_reason = "rdy_low_and_bp_high";
-                    else if (!metadata.rdy)
-                        metadata.stall_reason = "rdy_low";
-                    else if (metadata.bp)
-                        metadata.stall_reason = "bp_high";
-                } else if (!config.rdy.empty()) {
-                    metadata.stall = metadata.vld && !metadata.rdy;
-                    if (metadata.stall) metadata.stall_reason = "rdy_low";
-                } else if (!config.bp.empty()) {
-                    metadata.stall = metadata.vld && metadata.bp;
-                    if (metadata.stall) metadata.stall_reason = "bp_high";
-                }
+        StreamSampleMetadata metadata;
+        metadata.time = sample.time;
+        metadata.reset = config.has_reset &&
+            reset_is_active(config.reset, reset_v.bits);
+        metadata.vld = stream_value_truthy(vld_v, false);
+        metadata.rdy = stream_value_truthy(rdy_v, false);
+        metadata.bp = stream_value_truthy(bp_v, true);
+        metadata.sop = stream_value_truthy(sop_v, false);
+        metadata.eop = stream_value_truthy(eop_v, false);
+        metadata.control_xz_count =
+            (stream_value_has_xz(reset_v) ? 1 : 0) +
+            (stream_value_has_xz(vld_v) ? 1 : 0) +
+            (stream_value_has_xz(rdy_v) ? 1 : 0) +
+            (stream_value_has_xz(bp_v) ? 1 : 0) +
+            (stream_value_has_xz(sop_v) ? 1 : 0) +
+            (stream_value_has_xz(eop_v) ? 1 : 0);
+        bool flow = true;
+        if (!config.rdy.empty()) flow = flow && metadata.rdy;
+        if (!config.bp.empty()) flow = flow && !metadata.bp;
+        metadata.transfer = metadata.vld && flow && !metadata.reset;
+        if (!metadata.reset) {
+            if (!config.rdy.empty() && !config.bp.empty()) {
+                metadata.stall = metadata.vld &&
+                    (!metadata.rdy || metadata.bp);
+                if (!metadata.rdy && metadata.bp)
+                    metadata.stall_reason = "rdy_low_and_bp_high";
+                else if (!metadata.rdy)
+                    metadata.stall_reason = "rdy_low";
+                else if (metadata.bp)
+                    metadata.stall_reason = "bp_high";
+            } else if (!config.rdy.empty()) {
+                metadata.stall = metadata.vld && !metadata.rdy;
+                if (metadata.stall) metadata.stall_reason = "rdy_low";
+            } else if (!config.bp.empty()) {
+                metadata.stall = metadata.vld && metadata.bp;
+                if (metadata.stall) metadata.stall_reason = "bp_high";
             }
-            if (metadata.reset && stream_packet_enabled(config)) {
-                finish_packet(single_packet, true);
-                for (auto& kv : channel_packets) {
-                    finish_packet(kv.second, true);
-                }
+        }
+        if (metadata.reset && packet_enabled) {
+            finish_packet(single_packet, true);
+            for (auto& kv : channel_packets) {
+                finish_packet(kv.second, true);
             }
+        }
 
-            std::map<std::string, StreamValue> fields;
-            std::map<std::string, StreamValue> stable_fields;
-            if (!config.data.empty()) {
-                fields["data"] = eval(compiled.data, "data");
-                if (!error.empty()) return false;
+        for (std::size_t i = 0; i < bound_fields.size(); ++i) {
+            const BoundFieldExpr& field = bound_fields[i];
+            if (field.plain_idx >= 0) {
+                const StreamValue& v =
+                    dep_values[static_cast<std::size_t>(field.plain_idx)];
+                if (!v.known) ++metadata.data_xz_count;
+                if (metadata.transfer) edge_fields[i] = v;
+            } else {
+                if (!eval_bound(*field.expr, -1, field.label, edge_fields[i]))
+                    return false;
+                if (stream_value_has_xz(edge_fields[i])) ++metadata.data_xz_count;
             }
-            for (auto& item : compiled.beat_fields) {
-                fields[item.first] = eval(
-                    item.second, "beat_fields." + item.first);
-                if (!error.empty()) return false;
+        }
+        for (std::size_t i = 0; i < bound_stable_fields.size(); ++i) {
+            const BoundFieldExpr& field = bound_stable_fields[i];
+            if (field.plain_idx >= 0) {
+                const StreamValue& v =
+                    dep_values[static_cast<std::size_t>(field.plain_idx)];
+                if (!v.known) ++metadata.data_xz_count;
+                if (metadata.transfer) edge_stable_fields[i] = v;
+            } else {
+                if (!eval_bound(*field.expr, -1, field.label, edge_stable_fields[i]))
+                    return false;
+                if (stream_value_has_xz(edge_stable_fields[i])) ++metadata.data_xz_count;
             }
-            for (auto& item : compiled.packet_stable_fields) {
-                stable_fields[item.first] = eval(
-                    item.second, "packet_stable_fields." + item.first);
-                if (!error.empty()) return false;
+        }
+        StreamValue channel;
+        if (!config.channel_id.empty()) {
+            if (channel_dep_idx >= 0) {
+                if (metadata.transfer)
+                    channel = dep_values[static_cast<std::size_t>(channel_dep_idx)];
+            } else {
+                if (!eval_bound(compiled.channel, -1, "channel_id", channel))
+                    return false;
             }
-            StreamValue channel;
-            if (!config.channel_id.empty()) {
-                channel = eval(compiled.channel, "channel_id");
-                if (!error.empty()) return false;
-            }
-            for (const auto& item : fields)
-                if (stream_value_has_xz(item.second))
-                    ++metadata.data_xz_count;
-            for (const auto& item : stable_fields)
-                if (stream_value_has_xz(item.second))
-                    ++metadata.data_xz_count;
+        }
 
-            if (!base.has_scanned_samples) {
-                base.scanned_begin = sample.time;
-                base.has_scanned_samples = true;
+        if (!base.has_scanned_samples) {
+            base.scanned_begin = sample.time;
+            base.has_scanned_samples = true;
+        }
+        base.scanned_end = sample.time;
+        const std::size_t sample_id = base.samples.size();
+        if (metadata.transfer) {
+            const std::size_t ordinal = base.transfer_sample_ids.size();
+            metadata.transfer_ordinal = static_cast<int>(ordinal);
+            base.transfer_sample_ids.push_back(sample_id);
+            for (std::size_t i = 0; i < bound_fields.size(); ++i) {
+                bound_fields[i].column->push_back(edge_fields[i]);
             }
-            base.scanned_end = sample.time;
-            const std::size_t sample_id = base.samples.size();
-            if (metadata.transfer) {
-                const std::size_t ordinal =
-                    base.transfer_sample_ids.size();
-                metadata.transfer_ordinal = static_cast<int>(ordinal);
-                base.transfer_sample_ids.push_back(sample_id);
-                for (const auto& name : base.field_schema)
-                    base.field_columns[name].push_back(fields[name]);
-                for (const auto& name : base.packet_stable_field_schema)
-                    base.packet_stable_field_columns[name].push_back(
-                        stable_fields[name]);
-                base.channels.push_back(channel);
+            for (std::size_t i = 0; i < bound_stable_fields.size(); ++i) {
+                bound_stable_fields[i].column->push_back(edge_stable_fields[i]);
+            }
+            base.channels.push_back(channel);
 
-                if (stream_packet_enabled(config)) {
-                    PacketBuildState* state = &single_packet;
-                    if (config.allow_interleaving) {
-                        if (channel.bits.empty() ||
-                            stream_value_has_xz(channel)) {
-                            error = "interleaved packet stream requires known "
-                                    "channel_id on every transfer";
-                            return false;
-                        }
-                        state = &channel_packets[stream_value_key(channel)];
-                    } else if (config.channel_id_valid == "every_beat" &&
-                               single_packet.active &&
-                               !base.packets[single_packet.packet_index]
-                                    .channel.bits.empty() &&
-                               !stream_value_equal(
-                                    base.packets[single_packet.packet_index]
-                                        .channel,
-                                    channel)) {
-                        error = "non-interleaved packet channel_id changed "
-                                "within a packet";
+            if (packet_enabled) {
+                PacketBuildState* state = &single_packet;
+                if (config.allow_interleaving) {
+                    if (channel.bits.empty() ||
+                        stream_value_has_xz(channel)) {
+                        error = "interleaved packet stream requires known "
+                                "channel_id on every transfer";
                         return false;
                     }
-                    if (metadata.sop)
-                        start_packet(*state, stable_fields, channel, false);
-                    else if (!state->active)
-                        start_packet(*state, stable_fields, channel, true);
-                    if (state->active) {
-                        append_packet(*state, ordinal, metadata.eop,
-                                      channel, stable_fields);
-                        if (metadata.eop) finish_packet(*state, false);
-                    }
+                    state = &channel_packets[stream_value_key(channel)];
+                } else if (config.channel_id_valid == "every_beat" &&
+                           single_packet.active &&
+                           !base.packets[single_packet.packet_index]
+                                .channel.bits.empty() &&
+                           !stream_value_equal(
+                                base.packets[single_packet.packet_index]
+                                    .channel,
+                                channel)) {
+                    error = "non-interleaved packet channel_id changed "
+                            "within a packet";
+                    return false;
+                }
+                if (metadata.sop)
+                    start_packet(*state, edge_stable_fields, channel, false);
+                else if (!state->active)
+                    start_packet(*state, edge_stable_fields, channel, true);
+                if (state->active) {
+                    append_packet(*state, ordinal, metadata.eop,
+                                  channel, edge_stable_fields);
+                    if (metadata.eop) finish_packet(*state, false);
                 }
             }
-            base.samples.push_back(std::move(metadata));
-            const std::size_t observed_samples = base.samples.size();
-            if (build_key != nullptr &&
-                (observed_samples & (observed_samples - 1)) == 0 &&
-                !repository_->update_canonical_build_bytes(
-                    *build_key,
-                    estimate_stream_base_analysis_bytes(base),
-                    last_cache_error_)) {
-                budget_failed = true;
-                error = last_cache_error_.message;
-                return false;
-            }
-            return true;
-        }, error, sample_count, sample_truncated);
+        }
+        base.samples.push_back(std::move(metadata));
+        const std::size_t observed_samples = base.samples.size();
+        if (build_key != nullptr &&
+            (observed_samples & (observed_samples - 1)) == 0 &&
+            !repository_->update_canonical_build_bytes(
+                *build_key,
+                estimate_stream_base_analysis_bytes(base),
+                last_cache_error_)) {
+            budget_failed = true;
+            error = last_cache_error_.message;
+            return false;
+        }
+        return true;
+    };
+
+    bool scan_ok = false;
+    const bool use_plain_clock_scanner =
+        compiled.clock.is_plain_signal() &&
+        clock_signals.size() == 1 &&
+        fsdb_signal_width(clock_signals[0].handle).width == 1;
+    if (use_plain_clock_scanner) {
+        ClockSampleSpec plain_spec = clock_sample;
+        plain_spec.clock = clock_signals[0].path;
+        ClockSampleScanner scanner(file, plain_spec);
+        scan_ok = scanner.scan(
+            sample_signals, options.begin, options.end,
+            npiFsdbBinStrVal, '\0', -1, on_sample,
+            error, sample_count, sample_truncated);
+    } else {
+        ClockExpressionSampleScanner scanner(
+            file, clock_sample.edge, clock_sample.sample_point);
+        scan_ok = scanner.scan(
+            clock_signals, sample_signals, options.begin, options.end,
+            npiFsdbBinStrVal, '\0', -1,
+            [&](const std::map<std::string, std::string>& raw_values,
+                bool& known, bool& one, std::string& eval_error) -> bool {
+                std::map<std::string, StreamValue> clock_values;
+                for (const auto& sig_name : clock_deps) {
+                    auto it = raw_values.find(sig_name);
+                    if (it == raw_values.end()) {
+                        eval_error = "clock dependency missing: " + sig_name;
+                        return false;
+                    }
+                    StreamValue cv;
+                    parse_sample_value(it->second, cv);
+                    clock_values[sig_name] = std::move(cv);
+                }
+                StreamValue clock_value;
+                std::string expr_error;
+                if (!compiled.clock.evaluate(
+                        clock_values, clock_value, expr_error)) {
+                    eval_error = "clock evaluate failed: " + expr_error;
+                    return false;
+                }
+                known = clock_value.known;
+                one = stream_value_truthy(clock_value, false);
+                return true;
+            },
+            on_sample, error, sample_count, sample_truncated);
+    }
     if (budget_failed) return false;
     if (!scan_ok) {
         if (build_key == nullptr) {
@@ -735,21 +877,122 @@ bool StreamQueryView::materialize(StreamAnalysis& analysis,
     const std::size_t end_index =
         static_cast<std::size_t>(end_it - base_.samples.begin());
 
+    const bool packet_enabled = stream_packet_enabled(config_);
+    const int retain_limit = options_.retain_limit == 0
+        ? options_.limit : options_.retain_limit;
+    const bool query_returns_packets =
+        packet_enabled &&
+        (options_.query_kind.empty() ||
+         options_.query_kind == "first_packet" ||
+         options_.query_kind == "last_packet" ||
+         options_.query_kind == "packet_at" ||
+         options_.query_kind == "packet_window");
+    const bool need_packet_payload =
+        query_returns_packets || (packet_enabled && options_.filter.enabled);
+
+    std::vector<const std::vector<StreamValue>*> field_col_ptrs;
+    field_col_ptrs.reserve(base_.field_schema.size());
+    for (const auto& name : base_.field_schema) {
+        auto it = base_.field_columns.find(name);
+        field_col_ptrs.push_back(it == base_.field_columns.end() ? nullptr : &it->second);
+    }
+    std::vector<const std::vector<StreamValue>*> stable_col_ptrs;
+    stable_col_ptrs.reserve(base_.packet_stable_field_schema.size());
+    for (const auto& name : base_.packet_stable_field_schema) {
+        auto it = base_.packet_stable_field_columns.find(name);
+        stable_col_ptrs.push_back(
+            it == base_.packet_stable_field_columns.end() ? nullptr : &it->second);
+    }
+
+    struct FilterColBinding {
+        const std::vector<StreamValue>* col;
+        const ValueFilter* filter;
+    };
+    std::vector<FilterColBinding> filter_bindings;
+    if (options_.filter.enabled) {
+        filter_bindings.reserve(options_.filter.fields.size());
+        for (const auto& item : options_.filter.fields) {
+            const std::vector<StreamValue>* col = nullptr;
+            auto fit = base_.field_columns.find(item.first);
+            if (fit != base_.field_columns.end()) {
+                col = &fit->second;
+            } else {
+                auto sit = base_.packet_stable_field_columns.find(item.first);
+                if (sit != base_.packet_stable_field_columns.end()) col = &sit->second;
+            }
+            FilterColBinding binding;
+            binding.col = col;
+            binding.filter = &item.second;
+            filter_bindings.push_back(binding);
+        }
+    }
+    auto match_ordinal_filter = [&](std::size_t ordinal) -> ValueFilterMatch {
+        ValueFilterMatch combined = ValueFilterMatch::Yes;
+        for (const auto& b : filter_bindings) {
+            if (!b.col || ordinal >= b.col->size()) {
+                combined = value_filter_and(combined, ValueFilterMatch::Unresolved);
+                continue;
+            }
+            const StreamValue& val = (*b.col)[ordinal];
+            const xdebug_core::LogicValue logic =
+                xdebug_core::logic_value_from_bits(
+                    val.bits, static_cast<int>(val.bits.size()));
+            const ValueFilterMatch res = match_value_filter(*b.filter, logic);
+            combined = value_filter_and(combined, res);
+            if (combined == ValueFilterMatch::No) return combined;
+        }
+        return combined;
+    };
+
+    auto populate_fields_map = [&](std::size_t ordinal,
+                                   std::map<std::string, StreamValue>& dst) {
+        for (std::size_t i = 0; i < base_.field_schema.size(); ++i) {
+            if (field_col_ptrs[i] && ordinal < field_col_ptrs[i]->size()) {
+                dst[base_.field_schema[i]] = (*field_col_ptrs[i])[ordinal];
+            }
+        }
+    };
+    auto packet_before = [](const StreamPacket& a, const StreamPacket& b) {
+        if (a.start_time != b.start_time) return a.start_time < b.start_time;
+        return a.packet_index < b.packet_index;
+    };
+
     int packet_index = 0;
     StreamStallWindow current_stall;
     bool in_stall = false;
     struct PacketState {
         bool active = false;
+        bool capture_payload = false;
+        std::size_t first_ordinal = 0;
+        std::size_t last_ordinal = 0;
+        std::vector<StreamValue> expected_stable;
+        std::vector<bool> has_expected_stable;
         StreamPacket packet;
     };
     PacketState single_packet;
     std::map<std::string, PacketState> channel_packets;
+    const std::size_t stable_count = base_.packet_stable_field_schema.size();
     auto finish_stall = [&](npiFsdbTime end_time, int end_cycle) {
         if (!in_stall) return;
         current_stall.end_time = end_time;
         current_stall.end_cycle = end_cycle;
         analysis.stalls.push_back(current_stall);
         in_stall = false;
+    };
+    auto finalize_packet_maps = [&](PacketState& state) {
+        if (!state.capture_payload || state.packet.beat_count <= 0) return;
+        if (state.packet.first_fields.empty())
+            populate_fields_map(state.first_ordinal, state.packet.first_fields);
+        if (state.packet.last_fields.empty())
+            populate_fields_map(state.last_ordinal, state.packet.last_fields);
+        if (state.packet.packet_stable_fields.empty()) {
+            for (std::size_t i = 0; i < stable_count; ++i) {
+                if (state.has_expected_stable[i]) {
+                    state.packet.packet_stable_fields[base_.packet_stable_field_schema[i]] =
+                        state.expected_stable[i];
+                }
+            }
+        }
     };
     auto finish_packet = [&](PacketState& state, bool partial_end) {
         if (!state.active) return;
@@ -778,10 +1021,10 @@ bool StreamQueryView::materialize(StreamAnalysis& analysis,
                 if (missing_boundary) {
                     result = ValueFilterMatch::Unresolved;
                 } else {
-                    const auto& fields = options_.filter.position == "sop"
-                        ? state.packet.first_filter_fields
-                        : state.packet.last_filter_fields;
-                    result = match_filter_fields(fields, options_.filter);
+                    const std::size_t target_ord =
+                        options_.filter.position == "sop"
+                            ? state.first_ordinal : state.last_ordinal;
+                    result = match_ordinal_filter(target_ord);
                 }
             }
             retain = result == ValueFilterMatch::Yes;
@@ -790,103 +1033,157 @@ bool StreamQueryView::materialize(StreamAnalysis& analysis,
         }
         if (retain && (options_.filter.enabled || has_channel_filter)) {
             ++analysis.matched_packet_count;
+            if (state.capture_payload) finalize_packet_maps(state);
             if (!analysis.has_matched_packet_evidence) {
                 analysis.first_matched_packet = state.packet;
                 analysis.has_matched_packet_evidence = true;
             }
             analysis.last_matched_packet = state.packet;
         }
-        if (retain) {
-            const int retain_limit = options_.retain_limit == 0
-                ? options_.limit : options_.retain_limit;
-            if (options_.filter.enabled &&
-                (retain_limit <= 0 ||
-                 static_cast<int>(analysis.packets.size()) < retain_limit)) {
-                analysis.packets.push_back(state.packet);
-            } else if (options_.filter.enabled) {
-                analysis.response_truncated = true;
+        if (retain && query_returns_packets) {
+            if (state.capture_payload) finalize_packet_maps(state);
+            if (options_.filter.enabled) {
+                if (retain_limit <= 0 ||
+                    static_cast<int>(analysis.packets.size()) < retain_limit) {
+                    analysis.packets.push_back(std::move(state.packet));
+                } else {
+                    analysis.response_truncated = true;
+                }
             } else if (options_.query_kind.empty()) {
-                // Export and other internal callers require the complete
-                // packet table materialized in the request view.
-                analysis.packets.push_back(state.packet);
+                analysis.packets.push_back(std::move(state.packet));
             } else if (options_.query_kind == "first_packet") {
-                if (analysis.packets.empty())
-                    analysis.packets.push_back(state.packet);
+                if (analysis.packets.empty()) {
+                    analysis.packets.push_back(std::move(state.packet));
+                } else if (packet_before(state.packet, analysis.packets.front())) {
+                    analysis.packets.front() = std::move(state.packet);
+                }
             } else if (options_.query_kind == "last_packet") {
-                if (analysis.packets.empty())
-                    analysis.packets.push_back(state.packet);
-                else
-                    analysis.packets.front() = state.packet;
+                if (analysis.packets.empty()) {
+                    analysis.packets.push_back(std::move(state.packet));
+                } else if (!packet_before(state.packet, analysis.packets.front())) {
+                    analysis.packets.front() = std::move(state.packet);
+                }
             } else if (options_.query_kind == "packet_at") {
                 if (state.packet.packet_index == options_.packet_index)
-                    analysis.packets.push_back(state.packet);
-            } else if (options_.query_kind == "packet_window" &&
-                       (retain_limit <= 0 ||
-                        static_cast<int>(analysis.packets.size()) <
-                            retain_limit)) {
-                analysis.packets.push_back(state.packet);
+                    analysis.packets.push_back(std::move(state.packet));
+            } else if (options_.query_kind == "packet_window") {
+                if (retain_limit <= 0 ||
+                    static_cast<int>(analysis.packets.size()) < retain_limit) {
+                    analysis.packets.push_back(std::move(state.packet));
+                } else if (config_.allow_interleaving) {
+                    auto worst = std::max_element(
+                        analysis.packets.begin(), analysis.packets.end(),
+                        packet_before);
+                    if (worst != analysis.packets.end() &&
+                        packet_before(state.packet, *worst)) {
+                        *worst = std::move(state.packet);
+                    }
+                }
             }
         }
-        state = PacketState();
+        state.active = false;
+        state.capture_payload = false;
+        state.packet = StreamPacket();
+        state.expected_stable.clear();
+        state.has_expected_stable.clear();
     };
-    auto start_packet = [&](PacketState& state, const StreamRow& row,
-                            bool partial_begin) {
+    auto should_capture_packet = [&](int pkt_idx) -> bool {
+        if (!need_packet_payload) return false;
+        if (options_.filter.enabled) return true;
+        if (options_.query_kind == "packet_at")
+            return pkt_idx == options_.packet_index;
+        if (!has_channel_filter && !config_.allow_interleaving) {
+            if (options_.query_kind == "first_packet" &&
+                !analysis.packets.empty())
+                return false;
+            if (options_.query_kind == "packet_window" &&
+                retain_limit > 0 &&
+                static_cast<int>(analysis.packets.size()) >= retain_limit)
+                return false;
+        }
+        return true;
+    };
+    auto start_packet = [&](PacketState& state, int cycle_num,
+                            npiFsdbTime time, std::size_t ordinal,
+                            const StreamValue& ch, bool partial_begin) {
         if (state.active) finish_packet(state, true);
         state.active = true;
         state.packet = StreamPacket();
         state.packet.packet_index = packet_index++;
-        state.packet.start_cycle = row.cycle;
-        state.packet.end_cycle = row.cycle;
-        state.packet.start_time = row.time;
-        state.packet.end_time = row.time;
+        state.capture_payload = should_capture_packet(state.packet.packet_index);
+        state.first_ordinal = ordinal;
+        state.last_ordinal = ordinal;
+        state.packet.start_cycle = cycle_num;
+        state.packet.end_cycle = cycle_num;
+        state.packet.start_time = time;
+        state.packet.end_time = time;
         state.packet.partial_begin = partial_begin;
-        state.packet.packet_stable_fields = row.packet_stable_fields;
+        state.expected_stable.resize(stable_count);
+        state.has_expected_stable.assign(stable_count, false);
+        for (std::size_t i = 0; i < stable_count; ++i) {
+            if (stable_col_ptrs[i] && ordinal < stable_col_ptrs[i]->size()) {
+                state.expected_stable[i] = (*stable_col_ptrs[i])[ordinal];
+                state.has_expected_stable[i] = true;
+            }
+        }
         if (config_.channel_id_valid == "sop" ||
             config_.channel_id_valid == "every_beat")
-            state.packet.channel = row.channel;
+            state.packet.channel = ch;
     };
-    auto append_packet_beat = [&](PacketState& state, StreamRow& row) {
-        row.packet_index = state.packet.packet_index;
-        row.beat_index = state.packet.beat_count;
-        state.packet.end_cycle = row.cycle;
-        state.packet.end_time = row.time;
+    auto append_packet_beat = [&](PacketState& state, int cycle_num,
+                                  npiFsdbTime time, std::size_t ordinal,
+                                  bool is_eop, const StreamValue& ch,
+                                  int& out_pkt_idx, int& out_beat_idx) {
+        out_pkt_idx = state.packet.packet_index;
+        out_beat_idx = state.packet.beat_count;
+        state.last_ordinal = ordinal;
+        state.packet.end_cycle = cycle_num;
+        state.packet.end_time = time;
         ++state.packet.beat_count;
-        if (state.packet.first_fields.empty())
-            state.packet.first_fields = row.fields;
-        state.packet.last_fields = row.fields;
-        const auto fields = filter_view(row);
-        if (state.packet.first_filter_fields.empty())
-            state.packet.first_filter_fields = fields;
-        state.packet.last_filter_fields = fields;
-        if (config_.channel_id_valid == "eop" && row.eop)
-            state.packet.channel = row.channel;
+        if (config_.channel_id_valid == "eop" && is_eop)
+            state.packet.channel = ch;
         if (config_.channel_id_valid == "every_beat" &&
             state.packet.channel.bits.empty())
-            state.packet.channel = row.channel;
-        for (const auto& item : row.packet_stable_fields) {
-            auto expected = state.packet.packet_stable_fields.find(item.first);
-            if (expected == state.packet.packet_stable_fields.end()) {
-                state.packet.packet_stable_fields[item.first] = item.second;
+            state.packet.channel = ch;
+        for (std::size_t i = 0; i < stable_count; ++i) {
+            if (!stable_col_ptrs[i] || ordinal >= stable_col_ptrs[i]->size())
+                continue;
+            const StreamValue& actual = (*stable_col_ptrs[i])[ordinal];
+            if (!state.has_expected_stable[i]) {
+                state.expected_stable[i] = actual;
+                state.has_expected_stable[i] = true;
                 continue;
             }
-            if (!stream_value_equal(expected->second, item.second)) {
+            if (!stream_value_equal(state.expected_stable[i], actual)) {
                 StreamPacketStableMismatch mismatch;
-                mismatch.field = item.first;
-                mismatch.cycle = row.cycle;
-                mismatch.time = row.time;
-                mismatch.expected = expected->second;
-                mismatch.actual = item.second;
+                mismatch.field = base_.packet_stable_field_schema[i];
+                mismatch.cycle = cycle_num;
+                mismatch.time = time;
+                mismatch.expected = state.expected_stable[i];
+                mismatch.actual = actual;
                 state.packet.packet_stable_mismatches.push_back(
                     std::move(mismatch));
             }
         }
-        StreamBeat beat;
-        beat.cycle = row.cycle;
-        beat.time = row.time;
-        beat.beat_index = row.beat_index;
-        beat.fields = row.fields;
-        state.packet.beats.push_back(std::move(beat));
+        if (state.capture_payload) {
+            StreamBeat beat;
+            beat.cycle = cycle_num;
+            beat.time = time;
+            beat.beat_index = out_beat_idx;
+            populate_fields_map(ordinal, beat.fields);
+            state.packet.beats.push_back(std::move(beat));
+        }
     };
+
+    bool have_transfer_evidence = false;
+    std::size_t first_tr_sample_id = 0;
+    int first_tr_cycle = 0;
+    int first_tr_pkt_idx = -1;
+    int first_tr_beat_idx = 0;
+    std::size_t last_tr_sample_id = 0;
+    int last_tr_cycle = 0;
+    int last_tr_pkt_idx = -1;
+    int last_tr_beat_idx = 0;
 
     int cycle = 0;
     for (std::size_t sample_id = begin_index;
@@ -919,7 +1216,7 @@ bool StreamQueryView::materialize(StreamAnalysis& analysis,
             finish_stall(sample.time, cycle);
         }
 
-        if (sample.reset && stream_packet_enabled(config_)) {
+        if (sample.reset && packet_enabled) {
             finish_packet(single_packet, true);
             for (auto& kv : channel_packets) {
                 finish_packet(kv.second, true);
@@ -927,44 +1224,50 @@ bool StreamQueryView::materialize(StreamAnalysis& analysis,
         }
 
         if (!sample.transfer) continue;
-        StreamRow row = transfer_row(sample_id, cycle);
         ++analysis.transfer_count;
+        const std::size_t ordinal = sample.transfer_ordinal >= 0
+            ? static_cast<std::size_t>(sample.transfer_ordinal) : 0;
+        const StreamValue empty_channel;
+        const StreamValue& ch =
+            (sample.transfer_ordinal >= 0 && ordinal < base_.channels.size())
+                ? base_.channels[ordinal] : empty_channel;
         bool channel_ok = !has_channel_filter;
         if (has_channel_filter) {
             unsigned long long got = 0;
-            channel_ok = value_u64(row.channel, got) &&
+            channel_ok = value_u64(ch, got) &&
                 got == channel_filter_value;
         }
-        if (stream_packet_enabled(config_)) {
+        int row_pkt_idx = -1;
+        int row_beat_idx = 0;
+        if (packet_enabled) {
             PacketState* state = &single_packet;
             if (config_.allow_interleaving) {
-                if (row.channel.bits.empty() ||
-                    stream_value_has_xz(row.channel)) {
+                if (ch.bits.empty() || stream_value_has_xz(ch)) {
                     error = "interleaved packet stream requires known "
                             "channel_id on every transfer";
                     return false;
                 }
-                state = &channel_packets[stream_value_key(row.channel)];
+                state = &channel_packets[stream_value_key(ch)];
             } else if (config_.channel_id_valid == "every_beat" &&
                        single_packet.active &&
                        !single_packet.packet.channel.bits.empty() &&
-                       !stream_value_equal(single_packet.packet.channel,
-                                           row.channel)) {
+                       !stream_value_equal(single_packet.packet.channel, ch)) {
                 error = "non-interleaved packet channel_id changed within a packet";
                 return false;
             }
-            if (row.sop) start_packet(*state, row, false);
+            if (sample.sop) start_packet(*state, cycle, sample.time, ordinal, ch, false);
             else if (!state->active)
-                start_packet(*state, row, true);
+                start_packet(*state, cycle, sample.time, ordinal, ch, true);
             if (state->active) {
-                append_packet_beat(*state, row);
-                if (row.eop) finish_packet(*state, false);
+                append_packet_beat(*state, cycle, sample.time, ordinal,
+                                   sample.eop, ch, row_pkt_idx, row_beat_idx);
+                if (sample.eop) finish_packet(*state, false);
             }
         }
         bool selected = channel_ok;
-        if (options_.filter.enabled && !stream_packet_enabled(config_)) {
+        if (options_.filter.enabled && !packet_enabled) {
             const ValueFilterMatch result = channel_ok
-                ? match_filter_fields(filter_view(row), options_.filter)
+                ? match_ordinal_filter(ordinal)
                 : ValueFilterMatch::No;
             if (result == ValueFilterMatch::Unresolved)
                 ++analysis.unresolved_filter_count;
@@ -973,20 +1276,40 @@ bool StreamQueryView::materialize(StreamAnalysis& analysis,
         } else if (has_channel_filter && selected) {
             ++analysis.matched_transfer_count;
         }
-        if (selected &&
-            (!options_.filter.enabled || !stream_packet_enabled(config_))) {
-            if (!analysis.has_transfer_evidence) {
-                analysis.first_transfer = row;
-                analysis.has_transfer_evidence = true;
+        if (selected && (!options_.filter.enabled || !packet_enabled)) {
+            if (!have_transfer_evidence) {
+                have_transfer_evidence = true;
+                first_tr_sample_id = sample_id;
+                first_tr_cycle = cycle;
+                first_tr_pkt_idx = row_pkt_idx;
+                first_tr_beat_idx = row_beat_idx;
             }
-            analysis.last_transfer = row;
-            const int retain_limit = options_.retain_limit == 0
-                ? options_.limit : options_.retain_limit;
+            last_tr_sample_id = sample_id;
+            last_tr_cycle = cycle;
+            last_tr_pkt_idx = row_pkt_idx;
+            last_tr_beat_idx = row_beat_idx;
             if (retain_limit <= 0 ||
-                static_cast<int>(analysis.transfers.size()) < retain_limit)
-                analysis.transfers.push_back(row);
-            else
+                static_cast<int>(analysis.transfers.size()) < retain_limit) {
+                StreamRow row = transfer_row(sample_id, cycle);
+                row.packet_index = row_pkt_idx;
+                row.beat_index = row_beat_idx;
+                analysis.transfers.push_back(std::move(row));
+            } else {
                 analysis.response_truncated = true;
+            }
+        }
+    }
+    if (have_transfer_evidence) {
+        analysis.has_transfer_evidence = true;
+        analysis.first_transfer = transfer_row(first_tr_sample_id, first_tr_cycle);
+        analysis.first_transfer.packet_index = first_tr_pkt_idx;
+        analysis.first_transfer.beat_index = first_tr_beat_idx;
+        if (last_tr_sample_id == first_tr_sample_id) {
+            analysis.last_transfer = analysis.first_transfer;
+        } else {
+            analysis.last_transfer = transfer_row(last_tr_sample_id, last_tr_cycle);
+            analysis.last_transfer.packet_index = last_tr_pkt_idx;
+            analysis.last_transfer.beat_index = last_tr_beat_idx;
         }
     }
     const npiFsdbTime finish_time = begin_index == end_index
@@ -994,12 +1317,7 @@ bool StreamQueryView::materialize(StreamAnalysis& analysis,
     finish_stall(finish_time, cycle);
     finish_packet(single_packet, true);
     for (auto& item : channel_packets) finish_packet(item.second, true);
-    std::sort(analysis.packets.begin(), analysis.packets.end(),
-              [](const StreamPacket& a, const StreamPacket& b) {
-                  if (a.start_time != b.start_time)
-                      return a.start_time < b.start_time;
-                  return a.packet_index < b.packet_index;
-              });
+    std::sort(analysis.packets.begin(), analysis.packets.end(), packet_before);
     return true;
 }
 
@@ -1175,7 +1493,6 @@ bool StreamAnalyzer::analyze_legacy(npiFsdbFileHandle file,
         sample_signals.push_back({sig_name, path_it->second, sig});
     }
     std::vector<ClockSample> sampled_edges;
-    ClockExpressionSampleScanner scanner(file, clock_sample.edge, clock_sample.sample_point);
     int sample_count = 0;
     bool sample_truncated = false;
     if (record_probe) {
@@ -1183,36 +1500,57 @@ bool StreamAnalyzer::analyze_legacy(npiFsdbFileHandle file,
             "scan", "stream", config.name,
             AnalysisProbeMetrics{0, 0, 0, 0, 1});
     }
-    if (!scanner.scan(clock_signals, sample_signals, options.begin, options.end,
-        npiFsdbBinStrVal, 'b', -1,
-        [&](const std::map<std::string, std::string>& raw_values,
-            bool& known,
-            bool& one,
-            std::string& eval_error) -> bool {
-            std::map<std::string, StreamValue> clock_values;
-            for (const auto& sig_name : clock_deps) {
-                auto it = raw_values.find(sig_name);
-                if (it == raw_values.end()) {
-                    eval_error = "clock dependency missing: " + sig_name;
+    const bool use_plain_clock_scanner =
+        compiled.clock.is_plain_signal() &&
+        clock_signals.size() == 1 &&
+        fsdb_signal_width(clock_signals[0].handle).width == 1;
+    bool legacy_scan_ok = false;
+    if (use_plain_clock_scanner) {
+        ClockSampleSpec plain_spec = clock_sample;
+        plain_spec.clock = clock_signals[0].path;
+        ClockSampleScanner scanner(file, plain_spec);
+        legacy_scan_ok = scanner.scan(
+            sample_signals, options.begin, options.end,
+            npiFsdbBinStrVal, '\0', -1,
+            [&](const ClockSample& sample) -> bool {
+                sampled_edges.push_back(sample);
+                return true;
+            }, error, sample_count, sample_truncated);
+    } else {
+        ClockExpressionSampleScanner scanner(file, clock_sample.edge, clock_sample.sample_point);
+        legacy_scan_ok = scanner.scan(clock_signals, sample_signals, options.begin, options.end,
+            npiFsdbBinStrVal, '\0', -1,
+            [&](const std::map<std::string, std::string>& raw_values,
+                bool& known,
+                bool& one,
+                std::string& eval_error) -> bool {
+                std::map<std::string, StreamValue> clock_values;
+                for (const auto& sig_name : clock_deps) {
+                    auto it = raw_values.find(sig_name);
+                    if (it == raw_values.end()) {
+                        eval_error = "clock dependency missing: " + sig_name;
+                        return false;
+                    }
+                    StreamValue cv;
+                    parse_sample_value(it->second, cv);
+                    clock_values[sig_name] = std::move(cv);
+                }
+                StreamValue clock_value;
+                std::string expr_error;
+                if (!compiled.clock.evaluate(clock_values, clock_value, expr_error)) {
+                    eval_error = "clock evaluate failed: " + expr_error;
                     return false;
                 }
-                std::string bits = sample_bits_from_raw(it->second);
-                clock_values[sig_name] = StreamValue{bits, bits.find_first_of("xz") == std::string::npos};
-            }
-            StreamValue clock_value;
-            std::string expr_error;
-            if (!compiled.clock.evaluate(clock_values, clock_value, expr_error)) {
-                eval_error = "clock evaluate failed: " + expr_error;
-                return false;
-            }
-            known = clock_value.known;
-            one = stream_value_truthy(clock_value, false);
-            return true;
-        },
-        [&](const ClockSample& sample) -> bool {
-            sampled_edges.push_back(sample);
-            return true;
-        }, error, sample_count, sample_truncated)) {
+                known = clock_value.known;
+                one = stream_value_truthy(clock_value, false);
+                return true;
+            },
+            [&](const ClockSample& sample) -> bool {
+                sampled_edges.push_back(sample);
+                return true;
+            }, error, sample_count, sample_truncated);
+    }
+    if (!legacy_scan_ok) {
         if (record_probe) {
             analysis_probe().record(
                 "build_failed", "stream", config.name,

@@ -564,11 +564,21 @@ static int file_transport_loop(const std::string& file_dir) {
     if (!endpoint_ok) return 1;
 
     const std::string agent_id = current_host_name() + "-" + std::to_string(getpid());
+    const xdebug_core::Json worker = {{"agent_id", agent_id}, {"host", current_host_name()},
+                                      {"pid", static_cast<int>(getpid())}};
+    const std::string heartbeat_path = file_dir + "/heartbeat/" + agent_id + ".json";
+    const std::string tmp_dir = file_dir + "/tmp";
     xdebug_engine::SessionRegistry registry;
     time_t last_active = time(nullptr);
     touch_current_generation(registry, last_active);
     xdebug_core::log_lifecycle_event("engine", g_session_id, "transport.file_loop_begin", true,
                                      {{"file_dir", file_dir}, {"idle_timeout_sec", g_idle_timeout_sec}});
+    long long last_heartbeat_us = 0;
+    long long last_stale_scan_us = 0;
+    const int base_poll_ms = std::max(1, xdebug_core::file_exchange_poll_interval_ms());
+    const int max_idle_poll_ms = std::max(base_poll_ms, 50);
+    int current_poll_ms = base_poll_ms;
+    int consecutive_idle_polls = 0;
     while (!g_stop_requested) {
         time_t now = time(nullptr);
         if (now > last_active && static_cast<long long>(now - last_active) >= g_idle_timeout_sec) {
@@ -577,22 +587,33 @@ static int file_transport_loop(const std::string& file_dir) {
                                               {"idle_timeout_sec", g_idle_timeout_sec}});
             break;
         }
-        xdebug_core::Json worker = {{"agent_id", agent_id}, {"host", current_host_name()},
-                                    {"pid", static_cast<int>(getpid())}};
-        xdebug_core::atomic_write_json_file_ex(file_dir + "/heartbeat/" + agent_id + ".json",
-                                               {{"version", xdebug_core::kFileRpcVersion},
-                                                {"ok", true}, {"session_id", g_session_id},
-                                                {"transport", "file"}, {"worker", worker},
-                                                {"updated_at_us", xdebug_core::file_exchange_now_us()}},
-                                               xdebug_core::AtomicWriteMode::Replace,
-                                               file_dir + "/" + "tmp");
-        xdebug_core::file_exchange_scan_stale_claims(
-            file_dir, agent_id, xdebug_core::file_exchange_claim_timeout_ms(0));
+        const long long now_us = xdebug_core::file_exchange_now_us();
+        if (last_heartbeat_us == 0 || now_us - last_heartbeat_us >= 1000000LL) {
+            xdebug_core::atomic_write_json_file_ex(heartbeat_path,
+                                                   {{"version", xdebug_core::kFileRpcVersion},
+                                                    {"ok", true}, {"session_id", g_session_id},
+                                                    {"transport", "file"}, {"worker", worker},
+                                                    {"updated_at_us", now_us}},
+                                                   xdebug_core::AtomicWriteMode::Replace,
+                                                   tmp_dir);
+            last_heartbeat_us = now_us;
+        }
+        if (last_stale_scan_us == 0 || now_us - last_stale_scan_us >= 1000000LL) {
+            xdebug_core::file_exchange_scan_stale_claims(
+                file_dir, agent_id, xdebug_core::file_exchange_claim_timeout_ms(0));
+            last_stale_scan_us = now_us;
+        }
         xdebug_core::FileClaimResult claim = xdebug_core::file_exchange_claim_one(file_dir, agent_id);
         if (!claim.claimed) {
-            usleep(static_cast<useconds_t>(xdebug_core::file_exchange_poll_interval_ms()) * 1000);
+            usleep(static_cast<useconds_t>(current_poll_ms) * 1000U);
+            if (++consecutive_idle_polls >= 20 && current_poll_ms < max_idle_poll_ms) {
+                current_poll_ms = std::min(current_poll_ms * 2, max_idle_poll_ms);
+            }
             continue;
         }
+        consecutive_idle_polls = 0;
+        current_poll_ms = base_poll_ms;
+        last_heartbeat_us = 0;
         last_active = time(nullptr);
         touch_current_generation(registry, last_active);
         Json response = error_response("INVALID_REQUEST", "invalid file transport request");

@@ -71,10 +71,14 @@ Json ahb_txn_to_json(const xdebug_waveform::AhbTransfer* txn, bool include_type)
         xdebug_core::logic_value_from_fsdb_raw(txn->addr, 'h', txn->addr_width));
     j["data"] = xdebug_core::render_logic_value(
         xdebug_core::logic_value_from_fsdb_raw(txn->data, 'h', txn->data_width));
-    j["burst"] = xdebug_core::render_logic_value(
-        xdebug_core::logic_value_from_fsdb_raw(txn->burst, 'h', txn->burst_width));
-    j["size"] = xdebug_core::render_logic_value(
-        xdebug_core::logic_value_from_fsdb_raw(txn->size, 'h', txn->size_width));
+    if (txn->has_burst) {
+        j["burst"] = xdebug_core::render_logic_value(
+            xdebug_core::logic_value_from_fsdb_raw(txn->burst, 'h', txn->burst_width));
+    }
+    if (txn->has_size) {
+        j["size"] = xdebug_core::render_logic_value(
+            xdebug_core::logic_value_from_fsdb_raw(txn->size, 'h', txn->size_width));
+    }
     j["beat_index"] = txn->beat_index;
     j["burst_length"] = txn->burst_length;
     j["wait_cycles"] = txn->wait_cycles;

@@ -177,7 +177,7 @@ StatisticsMatch match_statistics_transaction(
     if (filter.address_mode != StatisticsAddressMode::None) {
         const xdebug_core::LogicValue address =
             xdebug_core::logic_value_from_fsdb_raw(
-                transaction.address, 'h');
+                transaction.address, 'h', transaction.address_width);
         const StatisticsMatch address_match = from_value_match(
             xdebug_waveform::match_value_filter(filter.address_filter, address));
         result = tri_and(result, address_match);
@@ -223,7 +223,8 @@ StatisticsMatch match_statistics_transaction(
 
     if (filter.has_ids) {
         const xdebug_core::LogicValue id =
-            xdebug_core::logic_value_from_fsdb_raw(transaction.id, 'h');
+            xdebug_core::logic_value_from_fsdb_raw(
+                transaction.id, 'h', transaction.id_width);
         const StatisticsMatch id_match = from_value_match(
             xdebug_waveform::match_value_filter(filter.id_filter, id));
         result = tri_and(result, id_match);

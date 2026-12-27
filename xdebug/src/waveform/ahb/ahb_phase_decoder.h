@@ -37,6 +37,8 @@ struct AhbTransfer {
     int nonsec_width = 0;
     bool is_write = false;
     bool has_error = false;
+    bool has_burst = false;
+    bool has_size = false;
     bool has_prot = false;
     bool has_nonsec = false;
     bool has_numeric_addr = false;

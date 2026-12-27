@@ -148,6 +148,7 @@ void test_build_state_failure_and_bad_alloc() {
     assert(error.code == "ANALYSIS_MEMORY_LIMIT_EXCEEDED");
     assert(error.recoverable);
     assert(error.suggestions.size() == 2);
+    assert(error.suggestions[0].find("axi") != std::string::npos);
     assert(repository.stats().canonical_entry_count == 0);
     assert(repository.stats().build_estimated_bytes == 0);
 }
@@ -242,7 +243,9 @@ void test_oversize_hard_limit_and_saturation() {
                                       error) == AnalysisAcquireStatus::Rejected);
     assert(error.code == "ANALYSIS_MEMORY_LIMIT_EXCEEDED");
     assert(error.recoverable && error.hard_max_bytes == 16384);
+    assert(error.current_estimated_bytes >= 32768);
     assert(error.suggestions.size() == 2);
+    assert(error.suggestions[0].find("cache_scope=range") != std::string::npos);
     assert(repository.begin_canonical(
                key("stream", "saturated"), "fake",
                std::numeric_limits<std::uint64_t>::max(), error) ==
@@ -445,10 +448,16 @@ void test_ahb_protocol_store_is_isolated_and_cached() {
     assert(repository.stats().canonical_entry_count == 4);
     assert_incremental_stats(repository);
 
-    // clear() must erase the AHB store as well.
+    // clear() must erase the AHB store while keeping generation numbers monotonic.
     repository.clear("test_clear");
     assert(repository.stats().canonical_entry_count == 0);
     assert(!repository.peek_canonical<FakeEntry>(key("ahb", "ahb0"), "fake"));
+    assert_incremental_stats(repository);
+
+    std::uint64_t generation_after_clear = 0;
+    publish(repository, key("ahb", "ahb0"), 11, 16, &generation_after_clear);
+    assert(generation_after_clear > generation_two);
+    repository.clear("test_clear_final");
     assert_incremental_stats(repository);
 }
 

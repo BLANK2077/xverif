@@ -82,7 +82,10 @@ public:
             }
             const StatisticsMatch match = match_statistics_transaction(
                 filter, {transaction->is_write, transaction->addr,
-                         std::string(), security});
+                         std::string(), security,
+                         xdebug_waveform::AttributeState::Unknown,
+                         xdebug_waveform::AttributeState::Unknown,
+                         transaction->addr_width, 0});
             if (match == StatisticsMatch::Unresolved) {
                 ++unresolved;
             } else if (match == StatisticsMatch::Yes) {

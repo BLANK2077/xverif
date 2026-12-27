@@ -61,7 +61,11 @@ Json stream_name_error(const std::string& name) {
 }
 size_t row_count_for_kind(const StreamAnalysis& analysis, const std::string& kind) {
     if (kind == "packet") return analysis.packets.size();
-    if (kind == "packet_beats") return analysis.transfer_count;
+    if (kind == "packet_beats") {
+        size_t total = 0;
+        for (const auto& packet : analysis.packets) total += packet.beats.size();
+        return total;
+    }
     return analysis.transfers.size();
 }
 Json preview_for_kind(const StreamAnalysis& analysis, const std::string& kind, int line_limit) {
@@ -70,6 +74,28 @@ Json preview_for_kind(const StreamAnalysis& analysis, const std::string& kind, i
     if (kind == "packet") {
         for (size_t i = 0; i < analysis.packets.size() && static_cast<int>(i) < limit; ++i)
             rows.push_back(xdebug_waveform::stream_packet_json(analysis.packets[i]));
+    } else if (kind == "packet_beats") {
+        for (const auto& packet : analysis.packets) {
+            for (const auto& beat : packet.beats) {
+                if (static_cast<int>(rows.size()) >= limit) return rows;
+                xdebug_waveform::StreamRow row;
+                row.cycle = beat.cycle;
+                row.time = beat.time;
+                row.vld = true;
+                row.rdy = true;
+                row.bp = false;
+                row.sop = beat.beat_index == 0 && !packet.partial_begin;
+                row.eop = (beat.beat_index + 1 == packet.beat_count) && !packet.partial_end;
+                row.transfer = true;
+                row.stall = false;
+                row.packet_index = packet.packet_index;
+                row.beat_index = beat.beat_index;
+                row.fields = beat.fields;
+                row.packet_stable_fields = packet.packet_stable_fields;
+                row.channel = packet.channel;
+                rows.push_back(xdebug_waveform::stream_row_json(row));
+            }
+        }
     } else {
         for (size_t i = 0; i < analysis.transfers.size() && static_cast<int>(i) < limit; ++i)
             rows.push_back(xdebug_waveform::stream_row_json(analysis.transfers[i]));
@@ -99,38 +125,6 @@ Json stream_analyze_error(const std::string& message) {
                 {"correct_example", stream_export_example()},
                 {"next_actions", Json::array({"Call stream.describe to inspect config signal aliases.",
                                                "Call stream.validate before exporting large stream results."})}});
-}
-bool parse_time_arg(const std::string& text, bool allow_max, npiFsdbTime& out, std::string& error) {
-    if (text.empty()) {
-        out = 0;
-        return true;
-    }
-    xdebug_core::TimeParseOptions options;
-    options.allow_max = allow_max;
-    options.use_fsdb_max = true;
-    options.default_unit = "ns";
-    return xdebug_core::parse_time(g_fsdb_file, text, options, out, error);
-}
-bool range_from_args(
-    ContractJsonView args,
-    StreamQueryOptions& options,
-    std::string& error) {
-    npiFsdbTime min_t = 0, max_t = 0;
-    npi_fsdb_min_time(g_fsdb_file, &min_t);
-    npi_fsdb_max_time(g_fsdb_file, &max_t);
-    auto time_range = args["time_range"];
-    std::string start =
-        time_range.value("begin", std::string());
-    std::string end =
-        time_range.value("end", std::string("max"));
-    if (start.empty()) options.begin = min_t;
-    else if (!parse_time_arg(start, false, options.begin, error)) return false;
-    if (end.empty() || end == "max") options.end = max_t;
-    else if (!parse_time_arg(end, true, options.end, error)) return false;
-    options.limit = args.value("line_limit", 32);
-    if (options.limit <= 0) options.limit = 32;
-    options.channel_filter = args.value("channel", std::string());
-    return true;
 }
 bool get_config(
     ContractJsonView args,
@@ -221,6 +215,36 @@ public:
             }
             return stream_time_error(error, invalid_arg);
         }
+        std::string kind = args.value("kind", std::string("transfer"));
+        if (kind != "transfer" && kind != "packet" && kind != "packet_beats")
+            return err("INVALID_ENUM", "kind must be transfer, packet, or packet_beats",
+                       {{"invalid_arg", "args.kind"},
+                        {"expected", "one of transfer, packet, packet_beats"},
+                        {"available_values", Json::array({"transfer", "packet", "packet_beats"})},
+                        {"correct_example", stream_export_example(config.name, "transfer")},
+                        {"example_note", "Example only; choose kind from available_values."}});
+        auto output_arg = args["output"];
+        std::string format = output_arg.value("file_format", std::string("tsv"));
+        if (format != "tsv" && format != "csv" && format != "xout")
+            return err("INVALID_ENUM", "output.file_format must be tsv, csv, or xout",
+                       {{"invalid_arg", "args.output.file_format"},
+                        {"expected", "one of tsv, csv, xout"},
+                        {"available_values", Json::array({"tsv", "csv", "xout"})},
+                        {"correct_example", stream_export_example(config.name)},
+                        {"example_note", "Example only; output.file_format controls exported file content, not MCP output_format."}});
+        std::string output = output_arg.value("path", std::string());
+        if (output_arg.contains("file_format") && output.empty())
+            return err(
+                "INVALID_REQUEST",
+                "stream.export output.file_format requires a non-empty output.path",
+                {{"invalid_arg", "args.output.file_format"},
+                 {"expected", "output object with both path and file_format"}});
+        if (!output.empty() && args.contains("line_limit"))
+            return err("INVALID_REQUEST",
+                       "stream.export args.line_limit only controls preview rows and is not valid for file export",
+                       {{"invalid_arg", "args.line_limit"},
+                        {"expected", "omit line_limit when args.output.path is present"}});
+
         options.limit = 0;
         StreamAnalysis analysis;
 #ifdef XDEBUG_STREAM_DIFFERENTIAL_TEST_BUILD
@@ -243,28 +267,6 @@ public:
                     xdebug_waveform::g_stream_analyzer.last_cache_error());
             return stream_analyze_error(error);
         }
-        std::string kind = args.value("kind", std::string("transfer"));
-        auto output_arg = args["output"];
-        std::string format = output_arg.value("file_format", std::string("tsv"));
-        if (format != "tsv" && format != "csv" && format != "xout")
-            return err("INVALID_ENUM", "output.file_format must be tsv, csv, or xout",
-                       {{"invalid_arg", "args.output.file_format"},
-                        {"expected", "one of tsv, csv, xout"},
-                        {"available_values", Json::array({"tsv", "csv", "xout"})},
-                        {"correct_example", stream_export_example(config.name)},
-                        {"example_note", "Example only; output.file_format controls exported file content, not MCP output_format."}});
-        std::string output = output_arg.value("path", std::string());
-        if (output_arg.contains("file_format") && output.empty())
-            return err(
-                "INVALID_REQUEST",
-                "stream.export output.file_format requires a non-empty output.path",
-                {{"invalid_arg", "args.output.file_format"},
-                 {"expected", "output object with both path and file_format"}});
-        if (!output.empty() && args.contains("line_limit"))
-            return err("INVALID_REQUEST",
-                       "stream.export args.line_limit only controls preview rows and is not valid for file export",
-                       {{"invalid_arg", "args.line_limit"},
-                        {"expected", "omit line_limit when args.output.path is present"}});
         size_t row_count = row_count_for_kind(analysis, kind);
         Json summary = xdebug_waveform::stream_summary_json(config, analysis);
         summary["status"] = output.empty() ? "preview" : "written";

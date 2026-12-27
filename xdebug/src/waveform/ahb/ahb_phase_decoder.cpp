@@ -102,6 +102,8 @@ bool AhbPhaseDecoder::on_edge(npiFsdbTime time,
         out.size = pending_.size;
         out.prot = pending_.prot;
         out.nonsec = pending_.nonsec;
+        out.has_burst = slots_.hburst >= 0;
+        out.has_size = slots_.hsize >= 0;
         out.has_prot = slots_.hprot >= 0;
         out.has_nonsec = slots_.hnonsec >= 0;
         out.prot_width = widths_.prot;

@@ -56,6 +56,8 @@ struct StatisticsTransactionView {
         xdebug_waveform::AttributeState::Unknown;
     xdebug_waveform::AttributeState cacheable =
         xdebug_waveform::AttributeState::Unknown;
+    int address_width = 0;
+    int id_width = 0;
     StatisticsTransactionView(
         bool write, std::string transaction_address, std::string transaction_id,
         xdebug_waveform::SecurityState transaction_security =
@@ -63,10 +65,14 @@ struct StatisticsTransactionView {
         xdebug_waveform::AttributeState transaction_exclusive =
             xdebug_waveform::AttributeState::Unknown,
         xdebug_waveform::AttributeState transaction_cacheable =
-            xdebug_waveform::AttributeState::Unknown)
+            xdebug_waveform::AttributeState::Unknown,
+        int transaction_address_width = 0,
+        int transaction_id_width = 0)
         : is_write(write), address(std::move(transaction_address)),
           id(std::move(transaction_id)), security(transaction_security),
-          exclusive(transaction_exclusive), cacheable(transaction_cacheable) {}
+          exclusive(transaction_exclusive), cacheable(transaction_cacheable),
+          address_width(transaction_address_width),
+          id_width(transaction_id_width) {}
 };
 
 bool parse_statistics_filter(const Json& args, bool allow_ids,

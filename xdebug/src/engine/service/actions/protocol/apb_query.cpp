@@ -73,6 +73,12 @@ public:
 
         const std::string direction =
             args.value("direction", std::string("all"));
+        if (direction != "all" && direction != "write" && direction != "read") {
+            return protocol_invalid_enum_error(
+                action_name(), "args.direction",
+                "direction must be all, write, or read",
+                Json::array({"all", "write", "read"}));
+        }
         Json address;
         if (args["address"].exists()) {
             address = args["address"].consume_subtree(
