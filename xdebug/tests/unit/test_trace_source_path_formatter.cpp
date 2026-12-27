@@ -377,6 +377,50 @@ int main() {
                "returned first 10 trace entries; increase limits.max_results to return all results") !=
            std::string::npos);
 
+    // D-P0-5: Unreadable RTL source file must preserve file/line/signal_path and emit warning.
+    const std::string missing_rtl = "/nonexistent/xdebug_missing_rtl_file.sv";
+    Json unreadable_driver = xdebug_design::simplify_trace_driver_load_payload(
+        trace_raw_with_edges(missing_rtl, 2), "trace.driver", "top.out", "driver", 10);
+    assert(unreadable_driver["summary"]["total_count"] == 2);
+    assert(unreadable_driver["summary"]["returned_count"] == 2);
+    assert(unreadable_driver["paths"].size() == 2);
+    assert(unreadable_driver["paths"][0]["file"] == missing_rtl);
+    assert(unreadable_driver["paths"][0]["line"] == 1);
+    assert(unreadable_driver["paths"][0]["source_context"].is_array());
+    assert(unreadable_driver["paths"][0]["source_context"].empty());
+    assert(unreadable_driver.contains("warnings"));
+    assert(unreadable_driver["warnings"].size() == 1);
+    assert(unreadable_driver["warnings"][0]["code"] == "SOURCE_FILE_UNREADABLE");
+
+    Json unreadable_chain_raw = {
+        {"summary", Json{{"termination", "assignment"},
+            {"termination_detail", "constant_or_no_rhs_signal"},
+            {"analysis_complete", true}}},
+        {"chain", Json{{"chain", Json::array({Json{
+            {"index", 0}, {"signal", "top.a"}, {"next", "top.b"},
+            {"time", "20ns"}, {"active_time", "20ns"},
+            {"file", missing_rtl}, {"line", 12}
+        }})}}}
+    };
+    Json unreadable_chain = xdebug_design::simplify_active_driver_chain_payload(
+        unreadable_chain_raw, "top.b", "20ns", 10);
+    assert(unreadable_chain["hops"].size() == 1);
+    assert(unreadable_chain["hops"][0]["file"] == missing_rtl);
+    assert(unreadable_chain["hops"][0]["source_context"].empty());
+    assert(unreadable_chain.contains("warnings"));
+    assert(unreadable_chain["warnings"][0]["code"] == "SOURCE_FILE_UNREADABLE");
+
+    Json unreadable_xout_resp = {
+        {"summary", unreadable_driver["summary"]},
+        {"data", Json{{"paths", unreadable_driver["paths"]}}},
+    };
+    std::string unreadable_xout = xdebug_design::render_source_path_xout(
+        "trace.driver", unreadable_xout_resp);
+    assert(unreadable_xout.find("source: " + missing_rtl + ":1-2 (source file unreadable)") !=
+           std::string::npos);
+    assert(unreadable_xout.find("active_signals:") != std::string::npos);
+    assert(unreadable_xout.find("top.src1 -> top.dst1") != std::string::npos);
+
     unlink(file.c_str());
     unsetenv("XDEBUG_TRACE_SOURCE_CONTEXT_LINES");
     unsetenv("XDEBUG_TRACE_SOURCE_MERGE_THRESHOLD_LINES");

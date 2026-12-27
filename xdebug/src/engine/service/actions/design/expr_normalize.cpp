@@ -3,6 +3,7 @@
 #include "service/engine_globals.h"
 #include "service/design_postprocess.h"
 #include "service/trace_bfs_engine.h"
+#include "design_action_helpers.h"
 
 #include "core/ai/common_blocks.h"
 
@@ -64,8 +65,16 @@ public:
                     {{"invalid_arg", "target"},
                      {"expected", "target.daidir or a design session"}});
             }
+            SignalResolveResult resolved;
+            Json failure;
+            if (!resolve_design_signal(action_name(), signal, resolved, failure)) {
+                return failure;
+            }
             TraceOptions opts = parse_trace_opts(args);
             nlohmann::json trace = trace_one_signal(signal, TraceMode::Driver, opts);
+            if (!trace.value("ok", true)) {
+                return design_signal_not_found_error(action_name(), signal);
+            }
             nlohmann::json assignment = trace.value("assignment", nlohmann::json::object());
             out["summary"] = {{"signal",signal},{"source","npi_trace_assignment"},
                 {"confidence",trace.value("confidence","unknown")}};

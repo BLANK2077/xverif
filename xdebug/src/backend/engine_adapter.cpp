@@ -276,7 +276,7 @@ bool EngineAdapter::invoke(const Json& public_request,
     try {
         const std::string action = public_request.value("action", std::string());
         Json routing = xdebug_core::internal_routing_from_target(resolved_target);
-        if (!wants_xout && action.compare(0, 8, "session.") != 0) {
+        if (!wants_xout && !routing.empty() && action.compare(0, 8, "session.") != 0) {
             routing["output_format"] = "json";
         }
         internal_request = xdebug_core::make_internal_request(

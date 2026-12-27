@@ -25,11 +25,26 @@ static std::string mode_name(TraceMode mode) {
 }
 
 static bool is_signal_type(int type) {
-    return type == npiNet || type == npiReg || type == npiBitVar || type == npiPort;
+    return type == npiNet || type == npiReg || type == npiBitVar ||
+           type == npiPort || type == npiIntegerVar ||
+           type == npiIntVar || type == npiShortIntVar ||
+           type == npiLongIntVar || type == npiByteVar ||
+           type == npiEnumVar || type == npiStructVar ||
+           type == npiUnionVar || type == npiPackedArrayVar ||
+           type == npiEnumNet || type == npiStructNet ||
+           type == npiPackedArrayNet;
 }
 
 static bool is_select_type(int type, const char* name) {
-    return type == npiPartSelect || type == npiBitSelect || (name && strchr(name, '['));
+    if (type == npiPartSelect || type == npiBitSelect ||
+        type == npiIndexedPartSelect || type == npiVarSelect ||
+        type == npiNetSelect || type == npiNetBit || type == npiRegBit) {
+        return true;
+    }
+    if (!name) return false;
+    const char* last_dot = strrchr(name, '.');
+    const char* leaf = last_dot ? (last_dot + 1) : name;
+    return strchr(leaf, '[') != NULL;
 }
 
 static void record_internal_json_failure(TraceResult& result,
@@ -210,6 +225,7 @@ TraceResult TraceEngine::trace_driver(const std::string& signal) {
             {"from", dep.signal_name},
             {"to", result.query},
             {"type", "control_dependency"},
+            {"role", "control_dependency"},
             {"relation", "controls_assignment"},
             {"file", dep.file_name},
             {"line", dep.line_no},
@@ -484,6 +500,44 @@ void TraceEngine::apply_options(TraceResult& result, const TraceOptions& options
     filter_records(result.results);
     filter_records(result.control_dependencies);
 
+    if (!options.role.empty() || options.no_statement_only || options.limit > 0) {
+        std::vector<std::string> filtered_edges;
+        filtered_edges.reserve(result.dependency_edges_json.size());
+        for (const auto& raw_edge : result.dependency_edges_json) {
+            try {
+                json edge = json::parse(raw_edge);
+                const std::string edge_role =
+                    edge.value("role", edge.value("type", std::string()));
+                const std::string edge_res =
+                    edge.value("resolution", std::string());
+                if (!options.role.empty() && edge_role != options.role) {
+                    continue;
+                }
+                if (options.no_statement_only && edge_res == "statement_only") {
+                    continue;
+                }
+                filtered_edges.push_back(raw_edge);
+            } catch (...) {
+                // Keep malformed entries so finalize/render diagnostics report them.
+                filtered_edges.push_back(raw_edge);
+            }
+        }
+        if (options.limit > 0 && (int)filtered_edges.size() > options.limit) {
+            filtered_edges.resize(options.limit);
+            result.truncated = true;
+        }
+        result.dependency_edges_json.swap(filtered_edges);
+
+        if (!options.role.empty() || options.no_statement_only) {
+            std::vector<std::string> filtered_rhs;
+            for (const auto& record : result.results) {
+                if (record.resolution != "statement_only") {
+                    add_unique_string(filtered_rhs, record.signal);
+                }
+            }
+            result.rhs_signals.swap(filtered_rhs);
+        }
+    }
 }
 
 void TraceEngine::extract_expr_signals(npiHandle expr, std::vector<std::string>& signals) const {
@@ -610,15 +664,93 @@ std::string TraceEngine::source_line(const std::string& file, int line) const {
 
 bool TraceEngine::should_skip_signal_name(const std::string& name) const {
     if (name.empty()) return true;
+    // Inspect only the leaf signal name (never parent instance names like u_clk_ctrl).
+    size_t last_dot = name.rfind('.');
+    std::string leaf = (last_dot == std::string::npos) ? name : name.substr(last_dot + 1);
+    size_t bracket = leaf.find('[');
+    if (bracket != std::string::npos) leaf = leaf.substr(0, bracket);
+    if (leaf.empty()) return true;
+
     std::string lower;
-    lower.reserve(name.size());
-    for (char c : name) {
-        lower.push_back((char)std::tolower((unsigned char)c));
+    lower.reserve(leaf.size());
+    for (char c : leaf) {
+        lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
     }
-    return lower.find("clk") != std::string::npos ||
-           lower.find("clock") != std::string::npos ||
-           lower.find("rst") != std::string::npos ||
-           lower.find("reset") != std::string::npos;
+
+    auto ends_with = [](const std::string& s, const char* suffix) {
+        const size_t n = std::strlen(suffix);
+        return s.size() >= n && s.compare(s.size() - n, n, suffix) == 0;
+    };
+
+    // Split leaf on '_' into identifier tokens.
+    std::vector<std::string> tokens;
+    size_t pos = 0;
+    while (pos < lower.size()) {
+        size_t next = lower.find('_', pos);
+        std::string tok = (next == std::string::npos) ? lower.substr(pos)
+                                                      : lower.substr(pos, next - pos);
+        if (!tok.empty()) tokens.push_back(tok);
+        if (next == std::string::npos) break;
+        pos = next + 1;
+    }
+    if (tokens.empty()) return false;
+
+    // Signals with control/data qualifiers (e.g. clk_en, rst_req, reset_status) are
+    // real logic signals, not raw clock/reset rails.
+    for (const auto& raw_tok : tokens) {
+        std::string tok = raw_tok;
+        while (!tok.empty() && std::isdigit(static_cast<unsigned char>(tok.back()))) {
+            tok.pop_back();
+        }
+        if (tok == "en" || tok == "enable" || tok == "sel" || tok == "req" ||
+            tok == "ack" || tok == "valid" || tok == "ready" || tok == "done" ||
+            tok == "err" || tok == "error" || tok == "status" || tok == "state" ||
+            tok == "cnt" || tok == "count" || tok == "div" || tok == "mask" ||
+            tok == "flag" || tok == "irq" || tok == "cfg" || tok == "ctrl" ||
+            tok == "mode" || tok == "data" || tok == "addr" || tok == "burst") {
+            return false;
+        }
+    }
+
+    for (const auto& raw_tok : tokens) {
+        std::string tok = raw_tok;
+        while (!tok.empty() && std::isdigit(static_cast<unsigned char>(tok.back()))) {
+            tok.pop_back();
+        }
+        if (tok.empty()) continue;
+
+        // Clock tokens: clk / clock / aclk / pclk / sysclk / clkn / clkb / clkp.
+        if (tok == "clk" || tok == "clock" || tok == "clkn" || tok == "clkb" ||
+            tok == "clkp" || ends_with(tok, "clk") || ends_with(tok, "clock")) {
+            return true;
+        }
+
+        // Reset tokens: reset / resetn / resetb / aresetn / presetn / hresetn ...
+        if (tok == "reset" || tok == "resetn" || tok == "resetb" ||
+            ends_with(tok, "reset") || ends_with(tok, "resetn") ||
+            ends_with(tok, "resetb")) {
+            return true;
+        }
+
+        // Short reset tokens: rst / rstn / rstb / rstl / nrst / arst / srst / prst / hrst / trst ...
+        // Explicitly avoid English/protocol words ending in 'rst' (burst, awburst, first, worst).
+        if (tok == "rst" || tok == "rstn" || tok == "rstb" || tok == "rstl") {
+            return true;
+        }
+        size_t rst_pos = std::string::npos;
+        if (ends_with(tok, "rst")) rst_pos = tok.size() - 3;
+        else if (ends_with(tok, "rstn") || ends_with(tok, "rstb") || ends_with(tok, "rstl")) {
+            rst_pos = tok.size() - 4;
+        }
+        if (rst_pos != std::string::npos && rst_pos > 0) {
+            const char prev = tok[rst_pos - 1];
+            // Preceding u/i/o/e forms words like burst/first/worst/erst; exclude them.
+            if (prev != 'u' && prev != 'i' && prev != 'o' && prev != 'e') {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 void TraceEngine::add_unique(std::vector<TraceRecord>& records, const TraceRecord& record) const {

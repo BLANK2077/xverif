@@ -7,6 +7,7 @@
 #include "combined/trace_x_origin_chain_identity.h"
 #include "core/output/completeness.h"
 #include "core/npi/time_contract.h"
+#include "core/session/request_deadline.h"
 #include "waveform/io/fsdb_scan_utils.h"
 #include "waveform/io/fsdb_value_reader.h"
 #include "core/value/logic_value.h"
@@ -16,10 +17,12 @@
 #include "npi_hdl.h"
 
 #include <algorithm>
+#include <cctype>
 #include <map>
 #include <memory>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace xdebug_design {
@@ -89,69 +92,18 @@ Json point_json(const XPoint& point, const char* time_field) {
     };
 }
 
-bool read_point(npiFsdbFileHandle fsdb,
-                const std::string& signal,
-                npiFsdbTime tick,
-                XPoint& point) {
-    npiFsdbSigHandle handle = npi_fsdb_sig_by_name(fsdb, signal.c_str(), nullptr);
-    if (!handle) return false;
-    xdebug_waveform::SignalValueReader reader(fsdb, npiFsdbBinStrVal);
-    xdebug_waveform::ReaderEntry entry;
-    entry.key = signal;
-    entry.path = signal;
-    xdebug_waveform::ReaderCell cell;
-    std::string error;
-    if (!reader.read_one(entry, tick, xdebug_waveform::ReadMode::Current, cell,
-                         error) ||
-        cell.status != xdebug_waveform::CellStatus::Ok) {
-        return false;
-    }
-    point.signal = signal;
-    point.tick = tick;
-    point.time = xdebug_core::format_time(fsdb, tick);
-    const xdebug_waveform::FsdbSignalWidth width =
-        xdebug_waveform::fsdb_signal_width(handle);
-    point.value =
-        xdebug_core::logic_value_from_fsdb_raw(
-            cell.raw, 'b', width.reliable ? width.width : 0);
-    return point.value.valid;
-}
-
-bool find_x_onset(npiFsdbFileHandle fsdb,
-                  const std::string& signal,
-                  npiFsdbTime anchor_tick,
-                  XPoint& point) {
-    XPoint anchor;
-    if (!read_point(fsdb, signal, anchor_tick, anchor) || !anchor.value.has_x) return false;
-
-    npiFsdbSigHandle handle = npi_fsdb_sig_by_name(fsdb, signal.c_str(), nullptr);
-    if (!handle) return false;
-    xdebug_waveform::SignalValueReader reader(fsdb, npiFsdbBinStrVal);
-    xdebug_waveform::ReaderEntry entry;
-    entry.key = signal;
-    entry.path = signal;
-
-    npiFsdbTime onset_tick = anchor_tick;
-    bool found_previous = false;
-    while (onset_tick > 0) {
-        xdebug_waveform::ReaderCell previous;
-        std::string error;
-        if (!reader.read_one(entry, onset_tick,
-                             xdebug_waveform::ReadMode::Before, previous,
-                             error) ||
-            previous.status != xdebug_waveform::CellStatus::Ok ||
-            !previous.has_value_time) {
-            break;
+bool has_dynamic_bracket_index(const std::string& text) {
+    size_t pos = 0;
+    while ((pos = text.find('[', pos)) != std::string::npos) {
+        size_t close = text.find(']', pos + 1);
+        if (close == std::string::npos) return false;
+        for (size_t i = pos + 1; i < close; ++i) {
+            const unsigned char ch = static_cast<unsigned char>(text[i]);
+            if (std::isalpha(ch) || ch == '_') return true;
         }
-        found_previous = true;
-        if (!has_x_bit(previous.raw)) break;
-        if (previous.value_time >= onset_tick) break;
-        onset_tick = previous.value_time;
+        pos = close + 1;
     }
-
-    if (!read_point(fsdb, signal, onset_tick, point)) point = anchor;
-    point.at_fsdb_start = !found_previous;
-    return point.value.has_x;
+    return false;
 }
 
 struct Dependency {
@@ -160,6 +112,156 @@ struct Dependency {
     std::string file;
     int line = 0;
 };
+
+struct DependencyResult {
+    std::vector<Dependency> dependencies;
+    std::string active_time;
+    std::string file;
+    int line = 0;
+    std::string driver_kind;
+    bool force = false;
+    bool is_nonblocking = false;
+    bool dynamic_select = false;
+    bool external_input = false;
+    bool had_driver_evidence = false;
+    std::vector<std::string> limitations;
+};
+
+struct XTraceContext {
+    npiFsdbFileHandle fsdb = nullptr;
+    xdebug_waveform::SignalValueReader reader;
+    std::unordered_map<std::string, npiFsdbSigHandle> sig_handles;
+    std::unordered_map<std::string, xdebug_waveform::FsdbSignalWidth> widths;
+    std::map<std::tuple<std::string, npiFsdbTime, int>, std::pair<bool, XPoint>> point_cache;
+    std::map<std::pair<std::string, npiFsdbTime>, std::pair<bool, XPoint>> onset_cache;
+    std::map<std::pair<std::string, std::string>, DependencyResult> dep_cache;
+
+    explicit XTraceContext(npiFsdbFileHandle file)
+        : fsdb(file), reader(file, npiFsdbBinStrVal) {}
+
+    npiFsdbSigHandle signal_handle(const std::string& signal) {
+        auto it = sig_handles.find(signal);
+        if (it != sig_handles.end()) return it->second;
+        npiFsdbSigHandle h = npi_fsdb_sig_by_name(fsdb, signal.c_str(), nullptr);
+        sig_handles.emplace(signal, h);
+        return h;
+    }
+
+    xdebug_waveform::FsdbSignalWidth signal_width(const std::string& signal,
+                                                  npiFsdbSigHandle handle) {
+        auto it = widths.find(signal);
+        if (it != widths.end()) return it->second;
+        xdebug_waveform::FsdbSignalWidth w = xdebug_waveform::fsdb_signal_width(handle);
+        widths.emplace(signal, w);
+        return w;
+    }
+};
+
+bool read_point_mode(XTraceContext& ctx,
+                     const std::string& signal,
+                     npiFsdbTime tick,
+                     xdebug_waveform::ReadMode mode,
+                     XPoint& point) {
+    const auto key = std::make_tuple(signal, tick, static_cast<int>(mode));
+    auto cached = ctx.point_cache.find(key);
+    if (cached != ctx.point_cache.end()) {
+        if (cached->second.first) point = cached->second.second;
+        return cached->second.first;
+    }
+    npiFsdbSigHandle handle = ctx.signal_handle(signal);
+    if (!handle) {
+        ctx.point_cache.emplace(key, std::make_pair(false, XPoint()));
+        return false;
+    }
+    xdebug_waveform::ReaderEntry entry;
+    entry.key = signal;
+    entry.path = signal;
+    xdebug_waveform::ReaderCell cell;
+    std::string error;
+    if (!ctx.reader.read_one(entry, tick, mode, cell, error) ||
+        cell.status != xdebug_waveform::CellStatus::Ok) {
+        ctx.point_cache.emplace(key, std::make_pair(false, XPoint()));
+        return false;
+    }
+    const npiFsdbTime actual_tick =
+        (mode == xdebug_waveform::ReadMode::Before && cell.has_value_time)
+            ? cell.value_time
+            : tick;
+    point.signal = signal;
+    point.tick = actual_tick;
+    point.time = xdebug_core::format_time(ctx.fsdb, actual_tick);
+    const xdebug_waveform::FsdbSignalWidth width = ctx.signal_width(signal, handle);
+    point.value = xdebug_core::logic_value_from_fsdb_raw(
+        cell.raw, 'b', width.reliable ? width.width : 0);
+    point.at_fsdb_start = false;
+    const bool ok = point.value.valid;
+    ctx.point_cache.emplace(key, std::make_pair(ok, point));
+    return ok;
+}
+
+bool read_point(XTraceContext& ctx,
+                const std::string& signal,
+                npiFsdbTime tick,
+                XPoint& point) {
+    return read_point_mode(ctx, signal, tick, xdebug_waveform::ReadMode::Current, point);
+}
+
+bool find_x_onset(XTraceContext& ctx,
+                  const std::string& signal,
+                  npiFsdbTime anchor_tick,
+                  XPoint& point) {
+    const auto key = std::make_pair(signal, anchor_tick);
+    auto cached = ctx.onset_cache.find(key);
+    if (cached != ctx.onset_cache.end()) {
+        if (cached->second.first) point = cached->second.second;
+        return cached->second.first;
+    }
+
+    XPoint anchor;
+    if (!read_point(ctx, signal, anchor_tick, anchor) || !anchor.value.has_x) {
+        ctx.onset_cache.emplace(key, std::make_pair(false, XPoint()));
+        return false;
+    }
+
+    npiFsdbSigHandle handle = ctx.signal_handle(signal);
+    if (!handle) {
+        ctx.onset_cache.emplace(key, std::make_pair(false, XPoint()));
+        return false;
+    }
+    xdebug_waveform::ReaderEntry entry;
+    entry.key = signal;
+    entry.path = signal;
+
+    npiFsdbTime onset_tick = anchor_tick;
+    bool found_non_x_before = false;
+    size_t steps = 0;
+    while (onset_tick > 0) {
+        if ((++steps & 255U) == 0U) {
+            xdebug_core::request_deadline_checkpoint();
+        }
+        xdebug_waveform::ReaderCell previous;
+        std::string error;
+        if (!ctx.reader.read_one(entry, onset_tick,
+                                 xdebug_waveform::ReadMode::Before, previous,
+                                 error) ||
+            previous.status != xdebug_waveform::CellStatus::Ok ||
+            !previous.has_value_time) {
+            break;
+        }
+        if (!has_x_bit(previous.raw)) {
+            found_non_x_before = true;
+            break;
+        }
+        if (previous.value_time >= onset_tick) break;
+        onset_tick = previous.value_time;
+    }
+
+    if (!read_point(ctx, signal, onset_tick, point)) point = anchor;
+    point.at_fsdb_start = !found_non_x_before;
+    const bool ok = point.value.has_x;
+    ctx.onset_cache.emplace(key, std::make_pair(ok, point));
+    return ok;
+}
 
 std::string relation_text(const Dependency& dependency) {
     std::string text;
@@ -186,21 +288,16 @@ void add_dependency(std::map<std::string, Dependency>& dependencies,
     }
 }
 
-struct DependencyResult {
-    std::vector<Dependency> dependencies;
-    std::string active_time;
-    std::string file;
-    int line = 0;
-    std::string driver_kind;
-    bool force = false;
-    bool dynamic_select = false;
-    bool external_input = false;
-    bool had_driver_evidence = false;
-};
-
-DependencyResult collect_dependencies(npiFsdbFileHandle fsdb,
+DependencyResult collect_dependencies(XTraceContext& ctx,
                                       const XPoint& point,
                                       std::vector<std::string>& limitations) {
+    const auto cache_key = std::make_pair(point.signal, point.time);
+    auto cached = ctx.dep_cache.find(cache_key);
+    if (cached != ctx.dep_cache.end()) {
+        for (const auto& lim : cached->second.limitations) limitations.push_back(lim);
+        return cached->second;
+    }
+
     DependencyResult result;
     result.active_time = point.time;
     std::map<std::string, Dependency> dependencies;
@@ -214,13 +311,13 @@ DependencyResult collect_dependencies(npiFsdbFileHandle fsdb,
     }
 
     if (!signal_handle) {
-        limitations.push_back("design signal not found while tracing " + point.signal);
+        result.limitations.push_back("design signal not found while tracing " + point.signal);
     } else {
         trcOption_t options = trcOptionDefault;
         options.reportControl = true;
         ActiveTraceResolveResult resolved = resolve_active_driver_precise(
-            fsdb, signal_handle.get(), point.signal, point.time, options);
-        for (const auto& limitation : resolved.limitations) limitations.push_back(limitation);
+            ctx.fsdb, signal_handle.get(), point.signal, point.time, options);
+        for (const auto& limitation : resolved.limitations) result.limitations.push_back(limitation);
         if (!resolved.active.activeTime.empty()) result.active_time = resolved.active.activeTime;
 
         bool has_active_assignment = false;
@@ -229,7 +326,8 @@ DependencyResult collect_dependencies(npiFsdbFileHandle fsdb,
         auto collect_statement = [&](const drvLoadStmt_s& statement,
                                      bool active_statement) {
             if (!statement.useHdl) return;
-            std::string kind = statement_kind(npi_get(npiType, statement.useHdl));
+            int stmt_type = npi_get(npiType, statement.useHdl);
+            std::string kind = statement_kind(stmt_type);
             std::string file = npi_string(npiFile, statement.useHdl);
             int line = npi_get(npiLineNo, statement.useHdl);
             if (!result.had_driver_evidence || kind == "assignment" || kind == "force") {
@@ -239,9 +337,15 @@ DependencyResult collect_dependencies(npiFsdbFileHandle fsdb,
             }
             result.had_driver_evidence = true;
             if (active_statement && kind == "force") result.force = true;
-            if (active_statement && kind == "assignment") has_active_assignment = true;
+            if (active_statement && kind == "assignment") {
+                has_active_assignment = true;
+                if (stmt_type == npiAssignment &&
+                    npi_get(npiBlocking, statement.useHdl) == 0) {
+                    result.is_nonblocking = true;
+                }
+            }
             if (active_statement && is_control_kind(kind)) has_active_control = true;
-            if (kind == "assignment" && driver_text(statement.useHdl, kind).find('[') != std::string::npos) {
+            if (kind == "assignment" && has_dynamic_bracket_index(driver_text(statement.useHdl, kind))) {
                 result.dynamic_select = true;
             }
 
@@ -288,6 +392,8 @@ DependencyResult collect_dependencies(npiFsdbFileHandle fsdb,
                   if (lhs.line != rhs.line) return lhs.line < rhs.line;
                   return lhs.signal < rhs.signal;
               });
+    for (const auto& lim : result.limitations) limitations.push_back(lim);
+    ctx.dep_cache.emplace(cache_key, result);
     return result;
 }
 
@@ -442,9 +548,10 @@ public:
             has_offset = true;
         }
 
+        XTraceContext trace_ctx(g_fsdb_file);
         XPoint query_point;
-        if (!read_point(g_fsdb_file, signal, requested_tick, query_point)) {
-            npiFsdbSigHandle handle = npi_fsdb_sig_by_name(g_fsdb_file, signal.c_str(), nullptr);
+        if (!read_point(trace_ctx, signal, requested_tick, query_point)) {
+            npiFsdbSigHandle handle = trace_ctx.signal_handle(signal);
             return make_handler_error(
                 handle ? "VALUE_NOT_AVAILABLE" : "SIGNAL_NOT_FOUND",
                 handle ? "failed to read signal at requested time" : "signal not found: " + signal,
@@ -473,7 +580,7 @@ public:
         }
 
         XPoint root;
-        if (!find_x_onset(g_fsdb_file, signal, requested_tick, root)) root = query_point;
+        if (!find_x_onset(trace_ctx, signal, requested_tick, root)) root = query_point;
 
         ContractJsonView limits_view = request.limits();
         Json limits_json = limits_view.exists()
@@ -512,6 +619,7 @@ public:
         };
 
         while (!stack.empty()) {
+            xdebug_core::request_deadline_checkpoint();
             size_t index = stack.back();
             stack.pop_back();
             if (index >= chains.size() || chains[index].finished) continue;
@@ -539,7 +647,7 @@ public:
             }
 
             DependencyResult dependency_result =
-                collect_dependencies(g_fsdb_file, chain.current, limitations);
+                collect_dependencies(trace_ctx, chain.current, limitations);
             Json hop = {
                 {"index", static_cast<int>(chain.hops.size())},
                 {"chain_id", chain.chain_id},
@@ -587,16 +695,47 @@ public:
             int unreadable_dependencies = 0;
             for (const auto& dependency : considered) {
                 XPoint sample;
-                if (!read_point(g_fsdb_file, dependency.signal, chain.current.tick, sample)) {
+                if (!read_point(trace_ctx, dependency.signal, chain.current.tick, sample)) {
                     unreadable_dependencies++;
                     continue;
                 }
-                if (!sample.value.has_x) continue;
+                if (!sample.value.has_x) {
+                    // For synchronous nonblocking assignments (q <= d; d <= 0;),
+                    // d may have been X immediately before the edge and cleared in NBA.
+                    if (dependency_result.is_nonblocking && chain.current.tick > 0) {
+                        XPoint pre_edge;
+                        if (read_point_mode(trace_ctx, dependency.signal, chain.current.tick,
+                                            xdebug_waveform::ReadMode::Before, pre_edge) &&
+                            pre_edge.value.has_x) {
+                            sample = pre_edge;
+                        } else {
+                            continue;
+                        }
+                    } else {
+                        continue;
+                    }
+                }
                 XPoint onset;
-                if (!find_x_onset(g_fsdb_file, dependency.signal, chain.current.tick, onset)) {
+                if (!find_x_onset(trace_ctx, dependency.signal, sample.tick, onset)) {
                     onset = sample;
                 }
                 children.push_back({dependency, onset, sample});
+            }
+            // Fallback for clocked blocking updates where Current cleared X at the exact tick:
+            if (children.empty() && !dependency_result.is_nonblocking && chain.current.tick > 0) {
+                for (const auto& dependency : considered) {
+                    XPoint pre_edge;
+                    if (!read_point_mode(trace_ctx, dependency.signal, chain.current.tick,
+                                         xdebug_waveform::ReadMode::Before, pre_edge) ||
+                        !pre_edge.value.has_x) {
+                        continue;
+                    }
+                    XPoint onset;
+                    if (!find_x_onset(trace_ctx, dependency.signal, pre_edge.tick, onset)) {
+                        onset = pre_edge;
+                    }
+                    children.push_back({dependency, onset, pre_edge});
+                }
             }
 
             if (children.empty()) {
@@ -614,12 +753,12 @@ public:
                 } else if (unreadable_dependencies > 0) {
                     detail = "undumped_boundary";
                     kind = "undumped_dependency";
-                } else if (!dependency_result.dependencies.empty()) {
-                    detail = "x_not_observable_upstream";
-                    kind = "observability_boundary";
                 } else if (dependency_result.dynamic_select) {
                     detail = "dynamic_select_x";
                     kind = "dynamic_select";
+                } else if (!dependency_result.dependencies.empty()) {
+                    detail = "x_not_observable_upstream";
+                    kind = "observability_boundary";
                 } else {
                     detail = dependency_result.had_driver_evidence
                         ? "candidate_x_source" : "x_not_observable_upstream";
@@ -718,44 +857,68 @@ public:
 
         if (static_cast<int>(effective_chains.size()) > max_chains) {
             const int effective_count = static_cast<int>(effective_chains.size());
-            ChainState& retained = effective_chains.front();
-            Json pending = Json::array();
-            int branch_hop_index = retained.hops.empty()
-                ? 0 : retained.hops.back().value("index", 0);
+            struct OwnerOmission {
+                int branch_hop_index = 0;
+                bool initialized = false;
+                Json pending = Json::array();
+                int omitted_count = 0;
+            };
+            std::map<size_t, OwnerOmission> omissions_by_owner;
             for (size_t index = static_cast<size_t>(max_chains);
                  index < effective_chains.size(); ++index) {
                 const ChainState& omitted = effective_chains[index];
-                const std::size_t common_prefix =
-                    xdebug::trace_x_origin_common_semantic_prefix(
-                        retained.semantic_hops, omitted.semantic_hops);
-                if (common_prefix > 0) {
-                    branch_hop_index = std::min(
-                        branch_hop_index,
-                        semantic_prefix_hop_index(retained, common_prefix));
+                size_t best_owner = 0;
+                std::size_t best_prefix = 0;
+                for (size_t owner = 0; owner < static_cast<size_t>(max_chains); ++owner) {
+                    const std::size_t prefix =
+                        xdebug::trace_x_origin_common_semantic_prefix(
+                            effective_chains[owner].semantic_hops,
+                            omitted.semantic_hops);
+                    if (prefix > best_prefix) {
+                        best_prefix = prefix;
+                        best_owner = owner;
+                    }
+                }
+                ChainState& retained = effective_chains[best_owner];
+                OwnerOmission& bucket = omissions_by_owner[best_owner];
+                if (!bucket.initialized) {
+                    bucket.branch_hop_index = retained.hops.empty()
+                        ? 0 : retained.hops.back().value("index", 0);
+                    bucket.initialized = true;
+                }
+                if (best_prefix > 0) {
+                    bucket.branch_hop_index = std::min(
+                        bucket.branch_hop_index,
+                        semantic_prefix_hop_index(retained, best_prefix));
                 } else {
-                    branch_hop_index = 0;
+                    bucket.branch_hop_index = 0;
                 }
                 Json item;
-                if (common_prefix < omitted.semantic_hops.size()) {
+                if (best_prefix < omitted.semantic_hops.size()) {
                     item = pending_semantic_branch(
-                        omitted, omitted.semantic_hops[common_prefix]);
+                        omitted, omitted.semantic_hops[best_prefix]);
                 } else {
                     item = point_json(omitted.current, "sample_time");
                     item["relation"] = omitted.relation;
                     item["x_onset_time"] = omitted.current.time;
                 }
-                pending.push_back(item);
+                bucket.pending.push_back(item);
+                bucket.omitted_count++;
                 retained.pending_x_dependencies.push_back(item);
             }
-            retained.branch_events.push_back({
-                {"hop_index", branch_hop_index},
-                {"reason", "max_chains"},
-                {"x_dependency_count", effective_count},
-                {"returned_x_dependency_count", max_chains},
-                {"omitted_x_dependency_count", effective_count - max_chains},
-                {"pending_x_dependencies", pending}
-            });
-            retained.complete = false;
+            for (const auto& entry : omissions_by_owner) {
+                ChainState& retained = effective_chains[entry.first];
+                const OwnerOmission& bucket = entry.second;
+                retained.branch_events.push_back({
+                    {"hop_index", bucket.branch_hop_index},
+                    {"reason", "max_chains"},
+                    {"x_dependency_count", effective_count},
+                    {"returned_x_dependency_count", max_chains},
+                    {"omitted_x_dependency_count", bucket.omitted_count},
+                    {"pending_x_dependencies", bucket.pending}
+                });
+                retained.complete = false;
+            }
             limitations.push_back(
                 "X semantic branches truncated by limits.max_chains");
             effective_chains.resize(static_cast<size_t>(max_chains));

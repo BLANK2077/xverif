@@ -7,6 +7,52 @@
 
 namespace xdebug_design {
 
+namespace {
+
+bool is_ctrl_dep_signal_type(int type) {
+    return type == npiNet || type == npiReg || type == npiBitVar ||
+           type == npiPort || type == npiIntegerVar ||
+           type == npiIntVar || type == npiShortIntVar ||
+           type == npiLongIntVar || type == npiByteVar ||
+           type == npiEnumVar || type == npiStructVar ||
+           type == npiUnionVar || type == npiPackedArrayVar ||
+           type == npiEnumNet || type == npiStructNet ||
+           type == npiPackedArrayNet;
+}
+
+bool is_ctrl_dep_select_type(int type) {
+    return type == npiPartSelect || type == npiBitSelect ||
+           type == npiIndexedPartSelect || type == npiVarSelect ||
+           type == npiNetSelect || type == npiNetBit || type == npiRegBit;
+}
+
+bool is_ctrl_dep_constant_type(int type) {
+    return type == npiConstant || type == npiParameter ||
+           type == npiEnumConst || type == npiGenVar;
+}
+
+struct ConditionStackGuard {
+    std::vector<std::pair<npiHandle, npiHandle>>& stack;
+    bool pushed = false;
+    ConditionStackGuard(std::vector<std::pair<npiHandle, npiHandle>>& s,
+                        npiHandle cond, npiHandle stmt)
+        : stack(s) {
+        if (cond) {
+            stack.emplace_back(cond, stmt);
+            pushed = true;
+        }
+    }
+    ~ConditionStackGuard() {
+        if (pushed && !stack.empty()) {
+            stack.pop_back();
+        }
+    }
+    ConditionStackGuard(const ConditionStackGuard&) = delete;
+    ConditionStackGuard& operator=(const ConditionStackGuard&) = delete;
+};
+
+}  // namespace
+
 ControlDepTracer::ControlDepTracer() {}
 
 ControlDepTracer::~ControlDepTracer() {}
@@ -47,26 +93,33 @@ bool ControlDepTracer::expr_matches_signal(npiHandle expr, const char* signal_na
     int type = npi_get(npiType, expr);
 
     // Direct signal match
-    if (type == npiNet || type == npiReg || type == npiBitVar) {
+    if (is_ctrl_dep_signal_type(type)) {
         const char* name = npi_get_str(npiFullName, expr);
         if (name && strcmp(name, signal_name) == 0) {
             return true;
         }
     }
-    // Part-select (e.g., a[3:0])
-    else if (type == npiPartSelect) {
-        npiHandle parent = npi_handle(npiParent, expr);
+    // Bit/part/indexed select (e.g., a[3:0], a[0], arr[i])
+    else if (is_ctrl_dep_select_type(type)) {
+        xdebug::NpiHandleGuard parent(npi_handle(npiParent, expr));
         if (parent) {
-            bool match = expr_matches_signal(parent, signal_name);
-            npi_release_handle(parent);
-            return match;
+            return expr_matches_signal(parent.get(), signal_name);
         }
     }
-    // Operation (e.g., interface member references like bus.ready)
+    // Operation (interface member references or LHS concatenation {a, b})
     else if (type == npiOperation) {
         const char* name = npi_get_str(npiFullName, expr);
         if (name && strcmp(name, signal_name) == 0) {
             return true;
+        }
+        xdebug::NpiIteratorGuard operand_iter(npi_iterate(npiOperand, expr));
+        if (operand_iter) {
+            while (npiHandle raw_operand = npi_scan(operand_iter.get())) {
+                xdebug::NpiHandleGuard operand(raw_operand);
+                if (expr_matches_signal(operand.get(), signal_name)) {
+                    return true;
+                }
+            }
         }
     }
 
@@ -78,9 +131,10 @@ void ControlDepTracer::extract_signals_from_expr(npiHandle expr_handle,
     if (!expr_handle) return;
 
     int type = npi_get(npiType, expr_handle);
+    if (is_ctrl_dep_constant_type(type)) return;
 
     // Simple signal reference
-    if (type == npiNet || type == npiReg || type == npiBitVar) {
+    if (is_ctrl_dep_signal_type(type)) {
         const char* name = npi_get_str(npiFullName, expr_handle);
         if (name) {
             signals.insert(name);
@@ -88,27 +142,26 @@ void ControlDepTracer::extract_signals_from_expr(npiHandle expr_handle,
         return;
     }
 
-    // Part-select (e.g., a[3:0]) - get parent signal
-    if (type == npiPartSelect) {
-        npiHandle parent = npi_handle(npiParent, expr_handle);
+    // Bit/part/indexed select (e.g., a[3:0], a[i]) - get parent signal (and index operands if dynamic)
+    if (is_ctrl_dep_select_type(type)) {
+        xdebug::NpiHandleGuard parent(npi_handle(npiParent, expr_handle));
         if (parent) {
-            const char* name = npi_get_str(npiFullName, parent);
-            if (name) {
-                signals.insert(name);
-            }
-            npi_release_handle(parent);
+            extract_signals_from_expr(parent.get(), signals);
+        }
+        xdebug::NpiHandleGuard idx(npi_handle(npiIndex, expr_handle));
+        if (idx) {
+            extract_signals_from_expr(idx.get(), signals);
         }
         return;
     }
 
-    // Operation (e.g., ==, &&, ||, +, interface member references) - try fullName first
+    // Operation (e.g., ==, &&, ||, +, concat, interface member references)
     if (type == npiOperation) {
         const char* name = npi_get_str(npiFullName, expr_handle);
         if (name) {
             signals.insert(name);
             return;
         }
-        // Fall through to operand iteration
         xdebug::NpiIteratorGuard operand_iter(npi_iterate(npiOperand, expr_handle));
         if (operand_iter) {
             while (npiHandle raw_operand = npi_scan(operand_iter.get())) {
@@ -136,12 +189,9 @@ void ControlDepTracer::analyze_stmt(npiHandle stmt, const char* target_signal,
     switch (stmt_type) {
         case npiAssignment:
         case npiContAssign: {
-            // Check if this assignment targets our signal
-            npiHandle lhs = npi_handle(npiLhs, stmt);
+            xdebug::NpiHandleGuard lhs(npi_handle(npiLhs, stmt));
             if (lhs) {
-                bool is_target = expr_matches_signal(lhs, target_signal);
-                npi_release_handle(lhs);
-
+                bool is_target = expr_matches_signal(lhs.get(), target_signal);
                 if (is_target) {
                     if (!condition_stack_.empty()) {
                         for (const auto& entry : condition_stack_) {
@@ -159,79 +209,59 @@ void ControlDepTracer::analyze_stmt(npiHandle stmt, const char* target_signal,
 
         case npiIf:
         case npiIfElse: {
-            npiHandle condition = npi_handle(npiCondition, stmt);
-            if (condition) condition_stack_.emplace_back(condition, stmt);
+            xdebug::NpiHandleGuard condition(npi_handle(npiCondition, stmt));
+            ConditionStackGuard stack_guard(condition_stack_, condition.get(), stmt);
 
-            npiHandle then_stmt = npi_handle(npiStmt, stmt);
+            xdebug::NpiHandleGuard then_stmt(npi_handle(npiStmt, stmt));
             if (then_stmt) {
-                analyze_stmt(then_stmt, target_signal, condition, results);
-                npi_release_handle(then_stmt);
+                analyze_stmt(then_stmt.get(), target_signal, condition.get(), results);
             }
 
             if (stmt_type == npiIfElse) {
-                npiHandle else_stmt = npi_handle(npiElseStmt, stmt);
+                xdebug::NpiHandleGuard else_stmt(npi_handle(npiElseStmt, stmt));
                 if (else_stmt) {
-                    analyze_stmt(else_stmt, target_signal, condition, results);
-                    npi_release_handle(else_stmt);
+                    analyze_stmt(else_stmt.get(), target_signal, condition.get(), results);
                 }
-            }
-
-            if (condition) {
-                condition_stack_.pop_back();
-                npi_release_handle(condition);
             }
             break;
         }
 
         case npiNamedBegin:
-        case npiBegin: {
+        case npiBegin:
+        case npiFork: {
             analyze_scope(stmt, target_signal, current_condition, results);
             break;
         }
 
         case npiWhile:
-        case npiDoWhile: {
-            npiHandle condition = npi_handle(npiCondition, stmt);
-            if (condition) condition_stack_.emplace_back(condition, stmt);
-            npiHandle body_stmt = npi_handle(npiStmt, stmt);
-            if (body_stmt) {
-                analyze_stmt(body_stmt, target_signal, condition, results);
-                npi_release_handle(body_stmt);
-            }
-            if (condition) {
-                condition_stack_.pop_back();
-                npi_release_handle(condition);
-            }
-            break;
-        }
-
+        case npiDoWhile:
+        case npiFor:
+        case npiRepeat:
         case npiWait: {
-            npiHandle condition = npi_handle(npiCondition, stmt);
-            if (condition) condition_stack_.emplace_back(condition, stmt);
-            npiHandle wait_stmt = npi_handle(npiStmt, stmt);
-            if (wait_stmt) {
-                analyze_stmt(wait_stmt, target_signal, condition, results);
-                npi_release_handle(wait_stmt);
-            }
-            if (condition) {
-                condition_stack_.pop_back();
-                npi_release_handle(condition);
+            xdebug::NpiHandleGuard condition(npi_handle(npiCondition, stmt));
+            ConditionStackGuard stack_guard(condition_stack_, condition.get(), stmt);
+            xdebug::NpiHandleGuard body_stmt(npi_handle(npiStmt, stmt));
+            if (body_stmt) {
+                analyze_stmt(body_stmt.get(), target_signal,
+                             condition.get() ? condition.get() : current_condition,
+                             results);
             }
             break;
         }
 
+        case npiForeachStmt:
+        case npiForever:
         case npiEventControl: {
-            npiHandle body_stmt = npi_handle(npiStmt, stmt);
+            xdebug::NpiHandleGuard body_stmt(npi_handle(npiStmt, stmt));
             if (body_stmt) {
-                analyze_stmt(body_stmt, target_signal, current_condition, results);
-                npi_release_handle(body_stmt);
+                analyze_stmt(body_stmt.get(), target_signal, current_condition, results);
             }
             break;
         }
 
         case npiCase: {
             xdebug::NpiHandleGuard case_expr(npi_handle(npiCondition, stmt));
-            if (case_expr.get()) condition_stack_.emplace_back(case_expr.get(), stmt);
+            ConditionStackGuard stack_guard(condition_stack_, case_expr.get(), stmt);
 
             xdebug::NpiIteratorGuard item_iter(npi_iterate(npiCaseItem, stmt));
             if (item_iter) {
@@ -243,12 +273,10 @@ void ControlDepTracer::analyze_stmt(npiHandle stmt, const char* target_signal,
                     }
                 }
             }
-            if (case_expr.get()) condition_stack_.pop_back();
             break;
         }
 
         default:
-            // Unknown statement type - ignore
             break;
     }
 }
@@ -260,39 +288,30 @@ void ControlDepTracer::analyze_scope(npiHandle scope, const char* target_signal,
 
     int scope_type = npi_get(npiType, scope);
 
-    // For always/initial blocks, try to get their statement directly
     if (scope_type == npiAlways || scope_type == npiInitial) {
-        npiHandle stmt = npi_handle(npiStmt, scope);
+        xdebug::NpiHandleGuard stmt(npi_handle(npiStmt, scope));
         if (stmt) {
-            int stmt_type = npi_get(npiType, stmt);
-
-            // Event control (@(posedge clk...)) contains the actual body via npiStmt
+            int stmt_type = npi_get(npiType, stmt.get());
             if (stmt_type == npiEventControl) {
-                npiHandle body_stmt = npi_handle(npiStmt, stmt);
+                xdebug::NpiHandleGuard body_stmt(npi_handle(npiStmt, stmt.get()));
                 if (body_stmt) {
-                    analyze_stmt(body_stmt, target_signal, current_condition, results);
-                    npi_release_handle(body_stmt);
+                    analyze_stmt(body_stmt.get(), target_signal, current_condition, results);
                 }
-                npi_release_handle(stmt);
             } else {
-                analyze_stmt(stmt, target_signal, current_condition, results);
-                npi_release_handle(stmt);
+                analyze_stmt(stmt.get(), target_signal, current_condition, results);
             }
         }
         return;
     }
 
-    // For named begin-end blocks, iterate internal scope
     if (scope_type == npiNamedBegin) {
-        npiHandle internal_scope = npi_handle(npiInternalScope, scope);
+        xdebug::NpiHandleGuard internal_scope(npi_handle(npiInternalScope, scope));
         if (internal_scope) {
-            analyze_scope(internal_scope, target_signal, current_condition, results);
-            npi_release_handle(internal_scope);
+            analyze_scope(internal_scope.get(), target_signal, current_condition, results);
             return;
         }
     }
 
-    // For other scopes, try iterating statements
     xdebug::NpiIteratorGuard stmt_iter(npi_iterate(npiStmt, scope));
     if (stmt_iter) {
         while (npiHandle raw_stmt = npi_scan(stmt_iter.get())) {
@@ -306,37 +325,40 @@ std::set<std::string> ControlDepTracer::trace_control_deps(const char* signal_na
     std::set<std::string> results;
 
     if (!signal_name || strlen(signal_name) == 0) {
-        fprintf(stderr, "Error: Empty signal name\n");
         return results;
     }
 
-    // Get the signal handle
-    npiHandle signal = npi_handle_by_name(signal_name, NULL);
+    xdebug::NpiHandleGuard signal(npi_handle_by_name(signal_name, NULL));
     if (!signal) {
-        fprintf(stderr, "Error: Signal '%s' not found\n", signal_name);
         return results;
     }
 
-    // Get the module/scope containing this signal
-    npiHandle module = npi_handle(npiScope, signal);
-    if (!module) {
-        fprintf(stderr, "Error: Could not find module for signal '%s'\n", signal_name);
-        npi_release_handle(signal);
+    std::vector<xdebug::NpiHandleGuard> pending_scopes;
+    pending_scopes.emplace_back(npi_handle(npiScope, signal.get()));
+    if (!pending_scopes.back()) {
         return results;
     }
 
-    // Iterate all processes (always, initial blocks) in the module
-    xdebug::NpiIteratorGuard process_iter(npi_iterate(npiProcess, module));
-    if (process_iter) {
-        while (npiHandle raw_process = npi_scan(process_iter.get())) {
-            xdebug::NpiHandleGuard process(raw_process);
-            // Analyze each process scope
-            analyze_scope(process.get(), signal_name, NULL, results);
+    for (size_t idx = 0; idx < pending_scopes.size(); ++idx) {
+        npiHandle scope = pending_scopes[idx].get();
+        if (!scope) continue;
+        xdebug::NpiIteratorGuard process_iter(npi_iterate(npiProcess, scope));
+        if (process_iter) {
+            while (npiHandle raw_process = npi_scan(process_iter.get())) {
+                xdebug::NpiHandleGuard process(raw_process);
+                analyze_scope(process.get(), signal_name, NULL, results);
+            }
+        }
+        xdebug::NpiIteratorGuard sub_iter(npi_iterate(npiInternalScope, scope));
+        if (sub_iter) {
+            while (npiHandle raw_sub = npi_scan(sub_iter.get())) {
+                xdebug::NpiHandleGuard sub(raw_sub);
+                if (npi_get(npiType, sub.get()) == npiGenScope) {
+                    pending_scopes.push_back(std::move(sub));
+                }
+            }
         }
     }
-
-    npi_release_handle(module);
-    npi_release_handle(signal);
 
     return results;
 }
@@ -386,9 +408,10 @@ void ControlDepTracer::extract_signals_from_expr_with_info(npiHandle expr_handle
     if (!expr_handle) return;
 
     int type = npi_get(npiType, expr_handle);
+    if (is_ctrl_dep_constant_type(type)) return;
 
     // Simple signal reference
-    if (type == npiNet || type == npiReg || type == npiBitVar) {
+    if (is_ctrl_dep_signal_type(type)) {
         const char* name = npi_get_str(npiFullName, expr_handle);
         if (name) {
             results.push_back(make_control_dep_info(control_stmt, type, name));
@@ -396,17 +419,20 @@ void ControlDepTracer::extract_signals_from_expr_with_info(npiHandle expr_handle
         return;
     }
 
-    // Part-select (e.g., a[3:0]) - get parent signal
-    if (type == npiPartSelect) {
-        npiHandle parent = npi_handle(npiParent, expr_handle);
+    // Bit/part/indexed select (e.g., a[3:0], a[i])
+    if (is_ctrl_dep_select_type(type)) {
+        xdebug::NpiHandleGuard parent(npi_handle(npiParent, expr_handle));
         if (parent) {
-            extract_signals_from_expr_with_info(parent, control_stmt, results);
-            npi_release_handle(parent);
+            extract_signals_from_expr_with_info(parent.get(), control_stmt, results);
+        }
+        xdebug::NpiHandleGuard idx(npi_handle(npiIndex, expr_handle));
+        if (idx) {
+            extract_signals_from_expr_with_info(idx.get(), control_stmt, results);
         }
         return;
     }
 
-    // Operation (e.g., ==, &&, ||, +, interface member references) - try fullName first
+    // Operation (e.g., ==, &&, ||, +, concat, interface member references)
     if (type == npiOperation) {
         const char* name = npi_get_str(npiFullName, expr_handle);
         if (name) {
@@ -423,14 +449,12 @@ void ControlDepTracer::extract_signals_from_expr_with_info(npiHandle expr_handle
         return;
     }
 
-    // Other expression types - try to get name if available
     const char* name = npi_get_str(npiFullName, expr_handle);
     if (name) {
         results.push_back(make_control_dep_info(control_stmt, type, name));
     }
 }
 
-// New method: analyze statement with detailed information
 void ControlDepTracer::analyze_stmt_with_info(npiHandle stmt, const char* target_signal,
                                                npiHandle current_condition, npiHandle control_stmt,
                                                std::vector<ControlDepInfo>& results) {
@@ -441,11 +465,9 @@ void ControlDepTracer::analyze_stmt_with_info(npiHandle stmt, const char* target
     switch (stmt_type) {
         case npiAssignment:
         case npiContAssign: {
-            npiHandle lhs = npi_handle(npiLhs, stmt);
+            xdebug::NpiHandleGuard lhs(npi_handle(npiLhs, stmt));
             if (lhs) {
-                bool is_target = expr_matches_signal(lhs, target_signal);
-                npi_release_handle(lhs);
-
+                bool is_target = expr_matches_signal(lhs.get(), target_signal);
                 if (is_target) {
                     if (!condition_stack_.empty()) {
                         for (const auto& entry : condition_stack_) {
@@ -463,78 +485,58 @@ void ControlDepTracer::analyze_stmt_with_info(npiHandle stmt, const char* target
 
         case npiIf:
         case npiIfElse: {
-            npiHandle condition = npi_handle(npiCondition, stmt);
-            if (condition) condition_stack_.emplace_back(condition, stmt);
-            npiHandle then_stmt = npi_handle(npiStmt, stmt);
+            xdebug::NpiHandleGuard condition(npi_handle(npiCondition, stmt));
+            ConditionStackGuard stack_guard(condition_stack_, condition.get(), stmt);
+            xdebug::NpiHandleGuard then_stmt(npi_handle(npiStmt, stmt));
             if (then_stmt) {
-                analyze_stmt_with_info(then_stmt, target_signal, condition, stmt, results);
-                npi_release_handle(then_stmt);
+                analyze_stmt_with_info(then_stmt.get(), target_signal, condition.get(), stmt, results);
             }
 
             if (stmt_type == npiIfElse) {
-                npiHandle else_stmt = npi_handle(npiElseStmt, stmt);
+                xdebug::NpiHandleGuard else_stmt(npi_handle(npiElseStmt, stmt));
                 if (else_stmt) {
-                    analyze_stmt_with_info(else_stmt, target_signal, condition, stmt, results);
-                    npi_release_handle(else_stmt);
+                    analyze_stmt_with_info(else_stmt.get(), target_signal, condition.get(), stmt, results);
                 }
-            }
-
-            if (condition) {
-                condition_stack_.pop_back();
-                npi_release_handle(condition);
             }
             break;
         }
 
         case npiNamedBegin:
-        case npiBegin: {
+        case npiBegin:
+        case npiFork: {
             analyze_scope_with_info(stmt, target_signal, current_condition, control_stmt, results);
             break;
         }
 
         case npiWhile:
-        case npiDoWhile: {
-            npiHandle condition = npi_handle(npiCondition, stmt);
-            if (condition) condition_stack_.emplace_back(condition, stmt);
-            npiHandle body_stmt = npi_handle(npiStmt, stmt);
-            if (body_stmt) {
-                analyze_stmt_with_info(body_stmt, target_signal, condition, stmt, results);
-                npi_release_handle(body_stmt);
-            }
-            if (condition) {
-                condition_stack_.pop_back();
-                npi_release_handle(condition);
-            }
-            break;
-        }
-
+        case npiDoWhile:
+        case npiFor:
+        case npiRepeat:
         case npiWait: {
-            npiHandle condition = npi_handle(npiCondition, stmt);
-            if (condition) condition_stack_.emplace_back(condition, stmt);
-            npiHandle wait_stmt = npi_handle(npiStmt, stmt);
-            if (wait_stmt) {
-                analyze_stmt_with_info(wait_stmt, target_signal, condition, stmt, results);
-                npi_release_handle(wait_stmt);
-            }
-            if (condition) {
-                condition_stack_.pop_back();
-                npi_release_handle(condition);
+            xdebug::NpiHandleGuard condition(npi_handle(npiCondition, stmt));
+            ConditionStackGuard stack_guard(condition_stack_, condition.get(), stmt);
+            xdebug::NpiHandleGuard body_stmt(npi_handle(npiStmt, stmt));
+            if (body_stmt) {
+                analyze_stmt_with_info(body_stmt.get(), target_signal,
+                                       condition.get() ? condition.get() : current_condition,
+                                       condition.get() ? stmt : control_stmt, results);
             }
             break;
         }
 
+        case npiForeachStmt:
+        case npiForever:
         case npiEventControl: {
-            npiHandle body_stmt = npi_handle(npiStmt, stmt);
+            xdebug::NpiHandleGuard body_stmt(npi_handle(npiStmt, stmt));
             if (body_stmt) {
-                analyze_stmt_with_info(body_stmt, target_signal, current_condition, control_stmt, results);
-                npi_release_handle(body_stmt);
+                analyze_stmt_with_info(body_stmt.get(), target_signal, current_condition, control_stmt, results);
             }
             break;
         }
 
         case npiCase: {
             xdebug::NpiHandleGuard case_expr(npi_handle(npiCondition, stmt));
-            if (case_expr.get()) condition_stack_.emplace_back(case_expr.get(), stmt);
+            ConditionStackGuard stack_guard(condition_stack_, case_expr.get(), stmt);
             xdebug::NpiIteratorGuard item_iter(npi_iterate(npiCaseItem, stmt));
             if (item_iter) {
                 while (npiHandle raw_item = npi_scan(item_iter.get())) {
@@ -545,7 +547,6 @@ void ControlDepTracer::analyze_stmt_with_info(npiHandle stmt, const char* target
                     }
                 }
             }
-            if (case_expr.get()) condition_stack_.pop_back();
             break;
         }
 
@@ -554,7 +555,6 @@ void ControlDepTracer::analyze_stmt_with_info(npiHandle stmt, const char* target
     }
 }
 
-// New method: analyze scope with detailed information
 void ControlDepTracer::analyze_scope_with_info(npiHandle scope, const char* target_signal,
                                                 npiHandle current_condition, npiHandle control_stmt,
                                                 std::vector<ControlDepInfo>& results) {
@@ -563,29 +563,25 @@ void ControlDepTracer::analyze_scope_with_info(npiHandle scope, const char* targ
     int scope_type = npi_get(npiType, scope);
 
     if (scope_type == npiAlways || scope_type == npiInitial) {
-        npiHandle stmt = npi_handle(npiStmt, scope);
+        xdebug::NpiHandleGuard stmt(npi_handle(npiStmt, scope));
         if (stmt) {
-            int stmt_type = npi_get(npiType, stmt);
+            int stmt_type = npi_get(npiType, stmt.get());
             if (stmt_type == npiEventControl) {
-                npiHandle body_stmt = npi_handle(npiStmt, stmt);
+                xdebug::NpiHandleGuard body_stmt(npi_handle(npiStmt, stmt.get()));
                 if (body_stmt) {
-                    analyze_stmt_with_info(body_stmt, target_signal, current_condition, control_stmt, results);
-                    npi_release_handle(body_stmt);
+                    analyze_stmt_with_info(body_stmt.get(), target_signal, current_condition, control_stmt, results);
                 }
-                npi_release_handle(stmt);
             } else {
-                analyze_stmt_with_info(stmt, target_signal, current_condition, control_stmt, results);
-                npi_release_handle(stmt);
+                analyze_stmt_with_info(stmt.get(), target_signal, current_condition, control_stmt, results);
             }
         }
         return;
     }
 
     if (scope_type == npiNamedBegin) {
-        npiHandle internal_scope = npi_handle(npiInternalScope, scope);
+        xdebug::NpiHandleGuard internal_scope(npi_handle(npiInternalScope, scope));
         if (internal_scope) {
-            analyze_scope_with_info(internal_scope, target_signal, current_condition, control_stmt, results);
-            npi_release_handle(internal_scope);
+            analyze_scope_with_info(internal_scope.get(), target_signal, current_condition, control_stmt, results);
             return;
         }
     }
@@ -599,38 +595,44 @@ void ControlDepTracer::analyze_scope_with_info(npiHandle scope, const char* targ
     }
 }
 
-// New method: trace control dependencies with detailed information
 std::vector<ControlDepInfo> ControlDepTracer::trace_control_deps_with_info(const char* signal_name) {
     std::vector<ControlDepInfo> results;
 
     if (!signal_name || strlen(signal_name) == 0) {
-        fprintf(stderr, "Error: Empty signal name\n");
         return results;
     }
 
-    npiHandle signal = npi_handle_by_name(signal_name, NULL);
+    xdebug::NpiHandleGuard signal(npi_handle_by_name(signal_name, NULL));
     if (!signal) {
-        fprintf(stderr, "Error: Signal '%s' not found\n", signal_name);
         return results;
     }
 
-    npiHandle module = npi_handle(npiScope, signal);
-    if (!module) {
-        fprintf(stderr, "Error: Could not find module for signal '%s'\n", signal_name);
-        npi_release_handle(signal);
+    std::vector<xdebug::NpiHandleGuard> pending_scopes;
+    pending_scopes.emplace_back(npi_handle(npiScope, signal.get()));
+    if (!pending_scopes.back()) {
         return results;
     }
 
-    xdebug::NpiIteratorGuard process_iter(npi_iterate(npiProcess, module));
-    if (process_iter) {
-        while (npiHandle raw_process = npi_scan(process_iter.get())) {
-            xdebug::NpiHandleGuard process(raw_process);
-            analyze_scope_with_info(process.get(), signal_name, NULL, NULL, results);
+    for (size_t idx = 0; idx < pending_scopes.size(); ++idx) {
+        npiHandle scope = pending_scopes[idx].get();
+        if (!scope) continue;
+        xdebug::NpiIteratorGuard process_iter(npi_iterate(npiProcess, scope));
+        if (process_iter) {
+            while (npiHandle raw_process = npi_scan(process_iter.get())) {
+                xdebug::NpiHandleGuard process(raw_process);
+                analyze_scope_with_info(process.get(), signal_name, NULL, NULL, results);
+            }
+        }
+        xdebug::NpiIteratorGuard sub_iter(npi_iterate(npiInternalScope, scope));
+        if (sub_iter) {
+            while (npiHandle raw_sub = npi_scan(sub_iter.get())) {
+                xdebug::NpiHandleGuard sub(raw_sub);
+                if (npi_get(npiType, sub.get()) == npiGenScope) {
+                    pending_scopes.push_back(std::move(sub));
+                }
+            }
         }
     }
-
-    npi_release_handle(module);
-    npi_release_handle(signal);
 
     // Remove duplicates based on signal_name + line_no
     std::vector<ControlDepInfo> unique_results;

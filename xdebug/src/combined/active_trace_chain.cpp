@@ -349,7 +349,9 @@ ChainResult build_chain(npiFsdbFileHandle fsdb,
         for (auto& stmt : active.drvLoadStmtVec) {
             int type = stmt.useHdl ? npi_get(npiType, stmt.useHdl) : 0;
             std::string kind = statement_kind(type);
-            if (best_kind.empty() || kind == "assignment" || kind == "force") {
+            if (kind == "force" ||
+                (best_kind != "force" &&
+                 (best_kind.empty() || kind == "assignment"))) {
                 best_kind = kind;
                 best_driver = driver_text(stmt.useHdl, kind);
                 best_file = npi_string(npiFile, stmt.useHdl);
@@ -372,14 +374,23 @@ ChainResult build_chain(npiFsdbFileHandle fsdb,
         node.driver = best_driver.empty() ? "(no driver)" : best_driver;
         node.file = best_file; node.line = best_line;
 
+        bool is_nonblocking_assign = false;
+        if (best_kind == "assignment" && best_statement && best_statement->useHdl) {
+            int stmt_type = npi_get(npiType, best_statement->useHdl);
+            if (stmt_type == npiAssignment &&
+                npi_get(npiBlocking, best_statement->useHdl) == 0) {
+                is_nonblocking_assign = true;
+            }
+        }
+
         std::string next_signal;
-        if (input_port.is_input_like && !input_port.target_signal.empty()) {
-            next_signal = input_port.target_signal;
-        } else if (best_kind == "force") {
+        if (best_kind == "force") {
             result.termination = "force";
             node.hop = "■";
             result.chain.push_back(node);
             break;
+        } else if (input_port.is_input_like && !input_port.target_signal.empty()) {
+            next_signal = input_port.target_signal;
         } else if (best_kind == "assignment" && best_statement) {
             next_signal = direct_rhs_signal_name(*best_statement);
             if (next_signal == cur_sig) next_signal.clear();
@@ -421,19 +432,45 @@ ChainResult build_chain(npiFsdbFileHandle fsdb,
         node.next = next_signal;
         result.chain.push_back(node);
 
-        if (visited.count(vkey(next_signal, active_time))) {
+        // For nonblocking assignments (ff2 <= ff1), if ff1 also updated at the exact
+        // same clock edge active_tick, ff2 sampled ff1's pre-edge value; step back to
+        // ff1's prior value-change time so pipeline stages do not skew by a cycle.
+        std::string next_time = active_time;
+        npiFsdbTime next_tick = active_tick;
+        if (is_nonblocking_assign && active_tick > 0) {
+            std::string upstream_change_time;
+            npiFsdbTime upstream_change_tick = 0;
+            if (previous_fsdb_change_time(fsdb, next_signal, active_time,
+                                          upstream_change_time, upstream_change_tick) &&
+                upstream_change_tick == active_tick) {
+                xdebug_waveform::ClockPointCell before_cell;
+                xdebug_waveform::ClockValueReader::read_before(
+                    fsdb, nullptr, next_signal, active_tick,
+                    npiFsdbBinStrVal, '\0', before_cell);
+                if (before_cell.status == "ok" && before_cell.has_value_time &&
+                    before_cell.value_time < active_tick) {
+                    next_tick = before_cell.value_time;
+                    next_time = xdebug_core::format_time(fsdb, next_tick);
+                } else {
+                    next_tick = active_tick - 1;
+                    next_time = xdebug_core::format_time(fsdb, next_tick);
+                }
+            }
+        }
+
+        if (visited.count(vkey(next_signal, next_time))) {
             result.termination = "loop_detected";
             result.limitations.push_back("loop: " + cur_sig + " -> " + next_signal);
             break;
         }
-        visited.insert(vkey(next_signal, active_time));
+        visited.insert(vkey(next_signal, next_time));
         if (depth >= max_depth) {
             stop_at_depth_frontier(
-                result, fsdb, next_signal, active_time, active_tick, max_depth);
+                result, fsdb, next_signal, next_time, next_tick, max_depth);
             break;
         }
         cur_sig = next_signal;
-        cur_time = active_time;
+        cur_time = next_time;
         depth++;
     }
 

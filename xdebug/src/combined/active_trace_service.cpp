@@ -5,6 +5,7 @@
 #include "core/ai/common_blocks.h"
 #include "core/npi/time_contract.h"
 #include "runtime/work_dir.h"
+#include "waveform/common/clock_sampling.h"
 
 #include "npi.h"
 #include "npi_fsdb.h"
@@ -548,10 +549,23 @@ TraceBuildResult build_active_trace(
     std::set<std::string> visited;
     visited.insert(vkey(root_signal, requested_time));
     std::set<std::string> visited_times;
+    std::set<std::string> traced_signals;
 
     while (!queue.empty()) {
         QueueItem current = queue.front();
         queue.erase(queue.begin());  // BFS-style pop front
+
+        // Enforce limits.max_trace_signals across distinct signals explored.
+        if (traced_signals.find(current.signal) == traced_signals.end()) {
+            if (static_cast<int>(traced_signals.size()) >= limits.max_trace_signals) {
+                result.truncated = true;
+                result.termination = "limit";
+                result.termination_detail = "max_trace_signals";
+                result.limitations.push_back("trace truncated by limits.max_trace_signals");
+                break;
+            }
+            traced_signals.insert(current.signal);
+        }
 
         // A temporal step is one distinct active-trace time point.  Count the
         // query time as the first step and stop before processing a new time
@@ -757,6 +771,14 @@ TraceBuildResult build_active_trace(
         
         // Process statements from active trace
         Json driver_item = nullptr;
+        bool has_active_force = false;
+        for (const auto& stmt : active.drvLoadStmtVec) {
+            int type = stmt.useHdl ? npi_get(npiType, stmt.useHdl) : 0;
+            if (statement_kind(type) == "force") {
+                has_active_force = true;
+                break;
+            }
+        }
 
         for (const auto& stmt : active.drvLoadStmtVec) {
             int type = stmt.useHdl ? npi_get(npiType, stmt.useHdl) : 0;
@@ -794,7 +816,8 @@ TraceBuildResult build_active_trace(
 
             TraceNode node = trace_node_from_statement(
                 stmt, node_id, role, active.activeTime, current.signal, node_value);
-            if ((kind == "assignment" || kind == "port_boundary") &&
+            if (!has_active_force &&
+                (kind == "assignment" || kind == "port_boundary") &&
                 input_port.is_input_like &&
                 !input_port.target_signal.empty()) {
                 node.next_signal = input_port.target_signal;
@@ -802,6 +825,11 @@ TraceBuildResult build_active_trace(
                               input_port.target_signal) == node.signals.end()) {
                     node.signals.push_back(input_port.target_signal);
                 }
+            }
+            if (static_cast<int>(node.signals.size()) > limits.max_trace_signals) {
+                node.signals.resize(static_cast<size_t>(limits.max_trace_signals));
+                result.truncated = true;
+                result.limitations.push_back("statement signals truncated by limits.max_trace_signals");
             }
             result.nodes.push_back(node);
             result.selected_path.push_back(node_id);
@@ -827,6 +855,8 @@ TraceBuildResult build_active_trace(
                     {"file", node.file},
                     {"line", node.line}
                 };
+            } else if (has_active_force) {
+                // Force overrides non-force drivers on the same signal.
             } else if (kind == "assignment") {
                 if (driver_item.is_null()) driver_item = to_json(node);
 
@@ -845,6 +875,34 @@ TraceBuildResult build_active_trace(
                             (next_port.target_signal.empty() && is_primary_input(next_hdl));
                         npi_release_handle(next_hdl);
                     }
+                    std::string next_time = active.activeTime;
+                    if (!next_is_input && stmt.useHdl &&
+                        npi_get(npiType, stmt.useHdl) == npiAssignment &&
+                        npi_get(npiBlocking, stmt.useHdl) == 0 &&
+                        !active.activeTime.empty()) {
+                        npiFsdbTime active_tick = 0;
+                        std::string err;
+                        xdebug_core::TimeParseOptions topts;
+                        topts.default_unit = "ns";
+                        if (xdebug_core::parse_time(fsdb, active.activeTime, topts, active_tick, err) &&
+                            active_tick > 0) {
+                            std::string up_time;
+                            npiFsdbTime up_tick = 0;
+                            if (previous_fsdb_change_time(fsdb, next, active.activeTime, up_time, up_tick) &&
+                                up_tick == active_tick) {
+                                xdebug_waveform::ClockPointCell before_cell;
+                                xdebug_waveform::ClockValueReader::read_before(
+                                    fsdb, nullptr, next, active_tick,
+                                    npiFsdbBinStrVal, '\0', before_cell);
+                                if (before_cell.status == "ok" && before_cell.has_value_time &&
+                                    before_cell.value_time < active_tick) {
+                                    next_time = xdebug_core::format_time(fsdb, before_cell.value_time);
+                                } else {
+                                    next_time = xdebug_core::format_time(fsdb, active_tick - 1);
+                                }
+                            }
+                        }
+                    }
                     if (next_is_input) {
                         // Primary input — this assignment is the root driver
                         result.termination = "assignment";
@@ -853,7 +911,7 @@ TraceBuildResult build_active_trace(
                             {"file", node.file},
                             {"line", node.line}
                         };
-                    } else if (visited.find(vkey(next, active.activeTime)) == visited.end() && current.depth < limits.max_depth) {
+                    } else if (visited.find(vkey(next, next_time)) == visited.end() && current.depth < limits.max_depth) {
                         // Pass-through: update root_driver to this assignment.
                         // If recursion stops at a primary input, this is the
                         // correct root.  If recursion finds a deeper assignment,
@@ -863,16 +921,16 @@ TraceBuildResult build_active_trace(
                             {"file", node.file},
                             {"line", node.line}
                         };
-                        visited.insert(vkey(next, active.activeTime));
+                        visited.insert(vkey(next, next_time));
                         queue.push_back({
                             next,
-                            active.activeTime,
+                            next_time,
                             current.depth + 1,
                             node_id,
                             node.next_relation.empty() ? "rhs_dependency" : node.next_relation,
                             node.next_confidence.empty() ? "high" : node.next_confidence
                         });
-                    } else if (visited.find(vkey(next, active.activeTime)) != visited.end()) {
+                    } else if (visited.find(vkey(next, next_time)) != visited.end()) {
                         result.limitations.push_back("cycle detected: " + current.signal + " → " + next);
                         result.termination = result.termination == "unresolved" ? "assignment" : result.termination;
                         result.root_driver = {
@@ -1069,6 +1127,9 @@ nlohmann::ordered_json build_active_driver_payload(const Json& request,
     value_signals.push_back(signal_name);
     for (const auto& node : trace_result.nodes) {
         if (!node.next_signal.empty()) {
+            if (static_cast<int>(value_signals.size()) >= request_options.limits.max_trace_signals) {
+                break;
+            }
             if (std::find(value_signals.begin(), value_signals.end(), node.next_signal) == value_signals.end())
                 value_signals.push_back(node.next_signal);
         }

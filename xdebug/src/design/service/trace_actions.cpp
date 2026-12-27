@@ -9,38 +9,173 @@ namespace xdebug_design {
 
 namespace {
 
+bool has_matching_outer_parens(const std::string& s) {
+    if (s.size() < 2 || s.front() != '(' || s.back() != ')') return false;
+    int paren = 0;
+    int bracket = 0;
+    int brace = 0;
+    for (size_t i = 0; i < s.size(); ++i) {
+        const char c = s[i];
+        if (c == '(') ++paren;
+        else if (c == ')') --paren;
+        else if (c == '[') ++bracket;
+        else if (c == ']') --bracket;
+        else if (c == '{') ++brace;
+        else if (c == '}') --brace;
+        if (paren == 0 && bracket == 0 && brace == 0 && i + 1 < s.size()) {
+            return false;
+        }
+    }
+    return paren == 0 && bracket == 0 && brace == 0;
+}
+
+bool is_operator_boundary_char(char c) {
+    return c == '(' || c == '[' || c == '{' || c == '?' || c == ':' ||
+           c == ',' || c == '|' || c == '&' || c == '^' || c == '=' ||
+           c == '!' || c == '<' || c == '>' || c == '+' || c == '-' ||
+           c == '*' || c == '/' || c == '%' || c == '~';
+}
+
+bool is_op_part_of_longer_op(const std::string& s, size_t pos, const std::string& op) {
+    const size_t end = pos + op.size();
+    const char prev = pos > 0 ? s[pos - 1] : '\0';
+    const char next = end < s.size() ? s[end] : '\0';
+    if (op == "|") return prev == '|' || next == '|';
+    if (op == "&") return prev == '&' || next == '&';
+    if (op == "==") return prev == '=' || prev == '!' || next == '=';
+    if (op == "!=") return next == '=';
+    if (op == ">") return prev == '>' || next == '>' || next == '=';
+    if (op == "<") return prev == '<' || next == '<' || next == '=';
+    if (op == ">>") return prev == '>' || next == '>';
+    if (op == "<<") return prev == '<' || next == '<';
+    if (op == "-" || op == "+") {
+        // Unary +/- at start or immediately following another operator is not binary.
+        size_t j = pos;
+        while (j > 0 && std::isspace(static_cast<unsigned char>(s[j - 1]))) --j;
+        if (j == 0 || is_operator_boundary_char(s[j - 1])) return true;
+    }
+    return false;
+}
+
 int find_top_level_op(const std::string& s, const std::string& op) {
-    int depth = 0;
+    int paren = 0;
+    int bracket = 0;
+    int brace = 0;
     for (int i = static_cast<int>(s.size()) - static_cast<int>(op.size()); i >= 0; --i) {
-        char c = s[i];
-        if (c == ')') depth++;
-        else if (c == '(') depth--;
-        if (depth == 0 && s.compare(i, op.size(), op) == 0) return i;
+        const char c = s[i];
+        if (c == ')') paren++;
+        else if (c == '(') paren--;
+        else if (c == ']') bracket++;
+        else if (c == '[') bracket--;
+        else if (c == '}') brace++;
+        else if (c == '{') brace--;
+        if (paren == 0 && bracket == 0 && brace == 0 &&
+            s.compare(static_cast<size_t>(i), op.size(), op) == 0 &&
+            !is_op_part_of_longer_op(s, static_cast<size_t>(i), op)) {
+            return i;
+        }
     }
     return -1;
+}
+
+int find_first_top_level_char(const std::string& s, char target) {
+    int paren = 0;
+    int bracket = 0;
+    int brace = 0;
+    for (size_t i = 0; i < s.size(); ++i) {
+        const char c = s[i];
+        if (c == '(') ++paren;
+        else if (c == ')') --paren;
+        else if (c == '[') ++bracket;
+        else if (c == ']') --bracket;
+        else if (c == '{') ++brace;
+        else if (c == '}') --brace;
+        else if (paren == 0 && bracket == 0 && brace == 0 && c == target) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+bool is_sv_const_literal(const std::string& s) {
+    if (s.empty()) return false;
+    const size_t tick = s.find('\'');
+    if (tick != std::string::npos) {
+        // Sized or unsized Verilog/SV literal: [digits]'[sS][hHbBoOdD]<digits> or '[01xXzZ]
+        for (size_t i = 0; i < tick; ++i) {
+            if (!std::isdigit(static_cast<unsigned char>(s[i])) && s[i] != '_') return false;
+        }
+        size_t pos = tick + 1;
+        if (pos >= s.size()) return false;
+        if (s.size() == pos + 1) {
+            const char v = static_cast<char>(std::tolower(static_cast<unsigned char>(s[pos])));
+            return v == '0' || v == '1' || v == 'x' || v == 'z';
+        }
+        if (s[pos] == 's' || s[pos] == 'S') ++pos;
+        if (pos >= s.size()) return false;
+        const char base = static_cast<char>(std::tolower(static_cast<unsigned char>(s[pos++])));
+        if (pos >= s.size()) return false;
+        bool saw_digit = false;
+        for (; pos < s.size(); ++pos) {
+            const char ch = static_cast<char>(std::tolower(static_cast<unsigned char>(s[pos])));
+            if (ch == '_') continue;
+            if (ch == 'x' || ch == 'z' || ch == '?') { saw_digit = true; continue; }
+            if (base == 'h' && std::isxdigit(static_cast<unsigned char>(ch))) { saw_digit = true; continue; }
+            if (base == 'd' && std::isdigit(static_cast<unsigned char>(ch))) { saw_digit = true; continue; }
+            if (base == 'o' && ch >= '0' && ch <= '7') { saw_digit = true; continue; }
+            if (base == 'b' && (ch == '0' || ch == '1')) { saw_digit = true; continue; }
+            return false;
+        }
+        return saw_digit;
+    }
+    size_t pos = 0;
+    if (s[pos] == '-' || s[pos] == '+') ++pos;
+    if (pos >= s.size()) return false;
+    bool saw_digit = false;
+    for (; pos < s.size(); ++pos) {
+        if (std::isdigit(static_cast<unsigned char>(s[pos]))) saw_digit = true;
+        else if (s[pos] != '_') return false;
+    }
+    return saw_digit;
 }
 
 json parse_atom(const std::string& text) {
     std::string s = trim(text);
     if (s.empty()) return {{"type", "unknown"}, {"text", ""}};
-    if (s.size() >= 2 && s.front() == '(' && s.back() == ')') {
+    if (has_matching_outer_parens(s)) {
         return parse_expr_ast(s.substr(1, s.size() - 2));
     }
     if (s[0] == '!') {
         return {{"op", "not"}, {"args", json::array({parse_expr_ast(s.substr(1))})}};
     }
-    bool numeric_or_const = false;
-    for (char c : s) {
-        if (std::isdigit(static_cast<unsigned char>(c)) || c == '\'' || c == 'h' || c == 'b' || c == 'd' ||
-            c == 'x' || c == 'z' || c == '_' || c == '-') {
-            numeric_or_const = true;
-        } else {
-            numeric_or_const = false;
-            break;
-        }
+    if (s[0] == '~') {
+        return {{"op", "bit_not"}, {"args", json::array({parse_expr_ast(s.substr(1))})}};
     }
-    if (numeric_or_const || s == "RUN" || s == "IDLE" || s == "BUSY") {
+    if (is_sv_const_literal(s) || s == "RUN" || s == "IDLE" || s == "BUSY") {
         return {{"type", "const"}, {"value", s}};
+    }
+    // Check trailing bit/part select such as sig[7:0] or sig[idx].
+    if (s.back() == ']') {
+        int bracket = 0;
+        int open_pos = -1;
+        for (int i = static_cast<int>(s.size()) - 1; i >= 0; --i) {
+            if (s[i] == ']') ++bracket;
+            else if (s[i] == '[') {
+                --bracket;
+                if (bracket == 0) {
+                    open_pos = i;
+                    break;
+                }
+            }
+        }
+        if (open_pos > 0) {
+            const std::string base = trim(s.substr(0, static_cast<size_t>(open_pos)));
+            const std::string sel = trim(s.substr(static_cast<size_t>(open_pos + 1),
+                                                  s.size() - static_cast<size_t>(open_pos) - 2));
+            if (!base.empty() && !sel.empty()) {
+                return {{"type", "slice"}, {"base_signal", base}, {"select", sel}, {"name", s}};
+            }
+        }
     }
     return {{"type", "signal"}, {"name", s}};
 }
@@ -107,6 +242,8 @@ ExprSyntaxValidation validate_expr_syntax(const std::string& expr) {
         return result;
     }
     int depth = 0;
+    int bracket_depth = 0;
+    int brace_depth = 0;
     int question_depth = 0;
     for (size_t i = 0; i < s.size(); ++i) {
         const char c = s[i];
@@ -119,15 +256,47 @@ ExprSyntaxValidation validate_expr_syntax(const std::string& expr) {
                 return result;
             }
             --depth;
-        } else if (c == '?') {
+        } else if (c == '[') {
+            ++bracket_depth;
+        } else if (c == ']') {
+            if (bracket_depth == 0) {
+                result.ok = false;
+                result.message = "unmatched closing bracket";
+                result.offset = i;
+                return result;
+            }
+            --bracket_depth;
+        } else if (c == '{') {
+            ++brace_depth;
+        } else if (c == '}') {
+            if (brace_depth == 0) {
+                result.ok = false;
+                result.message = "unmatched closing brace";
+                result.offset = i;
+                return result;
+            }
+            --brace_depth;
+        } else if (c == '?' && bracket_depth == 0) {
             ++question_depth;
-        } else if (c == ':' && question_depth > 0) {
+        } else if (c == ':' && bracket_depth == 0 && question_depth > 0) {
             --question_depth;
         }
     }
     if (depth != 0) {
         result.ok = false;
         result.message = "unmatched opening parenthesis";
+        result.offset = s.size() - 1;
+        return result;
+    }
+    if (bracket_depth != 0) {
+        result.ok = false;
+        result.message = "unmatched opening bracket";
+        result.offset = s.size() - 1;
+        return result;
+    }
+    if (brace_depth != 0) {
+        result.ok = false;
+        result.message = "unmatched opening brace";
         result.offset = s.size() - 1;
         return result;
     }
@@ -138,7 +307,8 @@ ExprSyntaxValidation validate_expr_syntax(const std::string& expr) {
         return result;
     }
     static const char* const dangling_ops[] = {
-        "||", "&&", "!=", "==", ">=", "<=", ">", "<", "+", "-", "*", "?", ":"
+        "||", "&&", "===", "!==", "!=", "==", ">=", "<=", ">>>", "<<<", ">>", "<<",
+        ">", "<", "|", "^", "&", "+", "-", "*", "/", "%", "?", ":"
     };
     for (const char* op : dangling_ops) {
         const size_t n = std::strlen(op);
@@ -155,31 +325,75 @@ ExprSyntaxValidation validate_expr_syntax(const std::string& expr) {
 json parse_expr_ast(const std::string& expr) {
     std::string s = trim(expr);
     if (s.empty()) return {{"type", "unknown"}, {"text", ""}};
-    int qpos = find_top_level_op(s, "?");
+    while (has_matching_outer_parens(s)) {
+        s = trim(s.substr(1, s.size() - 2));
+    }
+    if (s.empty()) return {{"type", "unknown"}, {"text", ""}};
+
+    // Right-associative ternary: match the leftmost top-level '?' with its balanced ':'.
+    int qpos = find_first_top_level_char(s, '?');
     if (qpos >= 0) {
-        int depth = 0;
-        for (size_t i = qpos + 1; i < s.size(); ++i) {
-            if (s[i] == '(') depth++;
-            else if (s[i] == ')') depth--;
-            else if (s[i] == ':' && depth == 0) {
-                return {{"op", "ternary"},
-                        {"args", json::array({parse_expr_ast(s.substr(0, qpos)),
-                                               parse_expr_ast(s.substr(qpos + 1, i - qpos - 1)),
-                                               parse_expr_ast(s.substr(i + 1))})}};
+        int paren = 0;
+        int bracket = 0;
+        int brace = 0;
+        int nested_q = 0;
+        for (size_t i = static_cast<size_t>(qpos) + 1; i < s.size(); ++i) {
+            const char c = s[i];
+            if (c == '(') ++paren;
+            else if (c == ')') --paren;
+            else if (c == '[') ++bracket;
+            else if (c == ']') --bracket;
+            else if (c == '{') ++brace;
+            else if (c == '}') --brace;
+            else if (paren == 0 && bracket == 0 && brace == 0) {
+                if (c == '?') {
+                    ++nested_q;
+                } else if (c == ':') {
+                    if (nested_q == 0) {
+                        return {{"op", "ternary"},
+                                {"args", json::array({
+                                    parse_expr_ast(s.substr(0, static_cast<size_t>(qpos))),
+                                    parse_expr_ast(s.substr(static_cast<size_t>(qpos) + 1,
+                                                            i - static_cast<size_t>(qpos) - 1)),
+                                    parse_expr_ast(s.substr(i + 1))})}};
+                    }
+                    --nested_q;
+                }
             }
         }
     }
-    const std::vector<std::pair<std::string, std::string>> ops = {
-        {"||", "or"}, {"&&", "and"}, {"!=", "neq"}, {"==", "eq"},
-        {">=", "ge"}, {"<=", "le"}, {">", "gt"}, {"<", "lt"},
-        {"+", "add"}, {"-", "sub"}, {"*", "mul"}
+
+    // Precedence levels from lowest to highest; within a level pick the rightmost op
+    // (left-associative).
+    const std::vector<std::vector<std::pair<std::string, std::string>>> levels = {
+        {{"||", "or"}},
+        {{"&&", "and"}},
+        {{"|", "bit_or"}},
+        {{"^", "bit_xor"}},
+        {{"&", "bit_and"}},
+        {{"===", "case_eq"}, {"!==", "case_neq"}, {"!=", "neq"}, {"==", "eq"}},
+        {{">=", "ge"}, {"<=", "le"}, {">", "gt"}, {"<", "lt"}},
+        {{">>>", "ashr"}, {"<<<", "ashl"}, {">>", "shr"}, {"<<", "shl"}},
+        {{"+", "add"}, {"-", "sub"}},
+        {{"*", "mul"}, {"/", "div"}, {"%", "mod"}},
     };
-    for (const auto& item : ops) {
-        int pos = find_top_level_op(s, item.first);
-        if (pos > 0) {
-            return {{"op", item.second},
-                    {"args", json::array({parse_expr_ast(s.substr(0, pos)),
-                                           parse_expr_ast(s.substr(pos + item.first.size()))})}};
+    for (const auto& level : levels) {
+        int best_pos = -1;
+        std::string best_op;
+        std::string best_name;
+        for (const auto& item : level) {
+            int pos = find_top_level_op(s, item.first);
+            if (pos > best_pos) {
+                best_pos = pos;
+                best_op = item.first;
+                best_name = item.second;
+            }
+        }
+        if (best_pos > 0) {
+            return {{"op", best_name},
+                    {"args", json::array({
+                        parse_expr_ast(s.substr(0, static_cast<size_t>(best_pos))),
+                        parse_expr_ast(s.substr(static_cast<size_t>(best_pos) + best_op.size()))})}};
         }
     }
     return parse_atom(s);

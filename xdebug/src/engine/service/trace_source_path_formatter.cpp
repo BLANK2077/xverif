@@ -18,6 +18,7 @@
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace xdebug_design {
 
@@ -149,11 +150,34 @@ int resolved_context_lines(int context_lines) {
     return context_lines >= 0 ? context_lines : xdebug_core::xdebug_trace_source_context_lines();
 }
 
+struct CachedSourceFile {
+    bool readable = false;
+    std::vector<std::string> lines;
+};
+
+using SourceFileCache = std::unordered_map<std::string, CachedSourceFile>;
+
+const CachedSourceFile& load_cached_source_file(const std::string& file,
+                                                SourceFileCache& cache) {
+    auto it = cache.find(file);
+    if (it != cache.end()) return it->second;
+    CachedSourceFile entry;
+    std::ifstream in(file);
+    if (in) {
+        entry.readable = true;
+        std::string text;
+        while (std::getline(in, text)) entry.lines.push_back(std::move(text));
+    }
+    auto inserted = cache.emplace(file, std::move(entry));
+    return inserted.first->second;
+}
+
 Json source_lines_from_file_range(const std::string& file,
                                   int first_line,
                                   int last_line,
                                   const std::set<int>& active_lines,
-                                  int context_lines);
+                                  int context_lines,
+                                  SourceFileCache* cache = nullptr);
 
 void append_unique(std::vector<std::string>& out, const std::string& value) {
     if (value.empty()) return;
@@ -203,32 +227,55 @@ std::vector<std::string> signal_path_from_record(const Json& record,
     return path;
 }
 
-void add_path_if_valid(Json& paths,
-                       std::set<std::string>& seen,
-                       const std::string& file,
-                       int line,
-                       const std::vector<std::string>& signal_path) {
+struct PendingPathCandidate {
+    std::string file;
+    int line;
+    std::vector<std::string> signal_path;
+};
+
+void add_pending_path(std::vector<PendingPathCandidate>& pending,
+                      std::set<std::string>& seen,
+                      const std::string& file,
+                      int line,
+                      const std::vector<std::string>& signal_path) {
     if (file.empty() || line <= 0 || signal_path.empty()) return;
     std::ostringstream key;
     key << file << ":" << line;
     for (const auto& signal : signal_path) key << "|" << signal;
     if (!seen.insert(key.str()).second) return;
-    Json item = make_source_path_item_from_location(file, line, signal_path);
-    if (!item.empty()) paths.push_back(item);
+    PendingPathCandidate candidate;
+    candidate.file = file;
+    candidate.line = line;
+    candidate.signal_path = signal_path;
+    pending.push_back(std::move(candidate));
+}
+
+void append_unreadable_source_warning(Json& out,
+                                      const std::vector<std::string>& unreadable_files) {
+    if (unreadable_files.empty()) return;
+    std::ostringstream msg;
+    msg << "RTL source file is unreadable on this host; returning file:line and "
+           "signal_path without source_context: ";
+    const size_t limit = std::min<size_t>(unreadable_files.size(), 5);
+    for (size_t i = 0; i < limit; ++i) {
+        if (i > 0) msg << ", ";
+        msg << unreadable_files[i];
+    }
+    if (unreadable_files.size() > limit) {
+        msg << " (+" << (unreadable_files.size() - limit) << " more)";
+    }
+    if (!out.contains("warnings") || !out["warnings"].is_array()) {
+        out["warnings"] = Json::array();
+    }
+    out["warnings"].push_back({
+        {"code", "SOURCE_FILE_UNREADABLE"},
+        {"message", msg.str()},
+        {"severity", "warning"},
+    });
 }
 
 int resolved_result_limit(int max_results) {
     return max_results > 0 ? max_results : kDefaultTraceResultLimit;
-}
-
-bool apply_result_limit(Json& items, int max_results) {
-    if (!items.is_array()) return false;
-    int limit = resolved_result_limit(max_results);
-    if (static_cast<int>(items.size()) <= limit) return false;
-    Json limited = Json::array();
-    for (int i = 0; i < limit; ++i) limited.push_back(items[static_cast<size_t>(i)]);
-    items = limited;
-    return true;
 }
 
 std::string limit_hint(int max_results) {
@@ -268,25 +315,36 @@ std::vector<std::string> trace_analysis_truncation_scopes(const Json& raw,
     return out;
 }
 
-Json source_lines_from_file(const std::string& file, int line, int context_lines) {
+Json source_lines_from_file(const std::string& file, int line, int context_lines,
+                            SourceFileCache* cache = nullptr) {
     std::set<int> active_lines;
     active_lines.insert(line);
-    return source_lines_from_file_range(file, line, line, active_lines, context_lines);
+    return source_lines_from_file_range(file, line, line, active_lines, context_lines, cache);
 }
 
 Json source_lines_from_file_range(const std::string& file,
                                   int first_line,
                                   int last_line,
                                   const std::set<int>& active_lines,
-                                  int context_lines) {
+                                  int context_lines,
+                                  SourceFileCache* cache) {
     Json context = Json::array();
     if (file.empty() || first_line <= 0 || last_line <= 0) return context;
     if (first_line > last_line) std::swap(first_line, last_line);
-    std::ifstream in(file);
-    if (!in) return context;
-    std::vector<std::string> lines;
-    std::string text;
-    while (std::getline(in, text)) lines.push_back(text);
+    const std::vector<std::string>* lines_ptr = nullptr;
+    std::vector<std::string> owned_lines;
+    if (cache) {
+        const CachedSourceFile& cached = load_cached_source_file(file, *cache);
+        if (!cached.readable) return context;
+        lines_ptr = &cached.lines;
+    } else {
+        std::ifstream in(file);
+        if (!in) return context;
+        std::string text;
+        while (std::getline(in, text)) owned_lines.push_back(std::move(text));
+        lines_ptr = &owned_lines;
+    }
+    const std::vector<std::string>& lines = *lines_ptr;
     if (first_line > static_cast<int>(lines.size())) return context;
     int begin = std::max(1, first_line - context_lines);
     int end = std::min(static_cast<int>(lines.size()), last_line + context_lines);
@@ -437,7 +495,8 @@ std::string active_signals_table(const SourceRenderGroup& group) {
     return out.str();
 }
 
-void emit_source_group_xout(std::string& text, const SourceRenderGroup& group, int context_lines) {
+void emit_source_group_xout(std::string& text, const SourceRenderGroup& group,
+                            int context_lines, SourceFileCache* cache) {
     if (group.file.empty() || group.items.empty()) return;
     std::set<int> active_lines;
     for (const auto& item : group.items) active_lines.insert(item.line);
@@ -445,14 +504,19 @@ void emit_source_group_xout(std::string& text, const SourceRenderGroup& group, i
                                                 group.first_line,
                                                 group.last_line,
                                                 active_lines,
-                                                context_lines);
-    if (context.empty()) return;
+                                                context_lines,
+                                                cache);
     if (!text.empty() && text.back() != '\n') text.push_back('\n');
     if (!text.empty()) text.push_back('\n');
     text += "source: " + group.file + ":" + std::to_string(group.first_line);
     if (group.last_line != group.first_line) text += "-" + std::to_string(group.last_line);
+    if (context.empty()) {
+        text += " (source file unreadable)";
+    }
     text += "\n";
-    append_source_context_text(text, context);
+    if (!context.empty()) {
+        append_source_context_text(text, context);
+    }
     std::string table = active_signals_table(group);
     if (!table.empty()) {
         if (!text.empty() && text.back() != '\n') text.push_back('\n');
@@ -581,8 +645,8 @@ Json make_source_path_item_from_location(const std::string& file,
                                          int line,
                                          const std::vector<std::string>& signal_path,
                                          int context_lines) {
+    if (file.empty() || line <= 0 || signal_path.empty()) return Json::object();
     Json context = source_window_from_location(file, line, context_lines);
-    if (context.empty()) return Json::object();
     Json item;
     item["file"] = file;
     item["line"] = line;
@@ -608,25 +672,45 @@ Json simplify_trace_driver_load_payload(const Json& raw,
                                         const std::string& signal,
                                         const std::string& mode,
                                         int max_results) {
-    Json paths = Json::array();
+    std::vector<PendingPathCandidate> pending;
     std::set<std::string> seen;
     Json edges = raw.value("dependency_edges", Json::array());
     if (edges.is_array()) {
         for (const auto& edge : edges) {
-            add_path_if_valid(paths, seen, scalar_text(edge, "file"), scalar_int(edge, "line"),
-                              signal_path_from_edge(edge, signal, mode));
+            add_pending_path(pending, seen, scalar_text(edge, "file"), scalar_int(edge, "line"),
+                             signal_path_from_edge(edge, signal, mode));
         }
     }
     Json results = raw.value("results", Json::array());
     if (results.is_array()) {
         for (const auto& record : results) {
-            add_path_if_valid(paths, seen, scalar_text(record, "file"), scalar_int(record, "line"),
-                              signal_path_from_record(record, signal, mode));
+            add_pending_path(pending, seen, scalar_text(record, "file"), scalar_int(record, "line"),
+                             signal_path_from_record(record, signal, mode));
         }
     }
 
-    const std::size_t total_count = paths.size();
-    const bool response_truncated = apply_result_limit(paths, max_results);
+    const std::size_t total_count = pending.size();
+    const int limit = resolved_result_limit(max_results);
+    const bool response_truncated = static_cast<int>(pending.size()) > limit;
+    if (response_truncated) {
+        pending.resize(static_cast<std::size_t>(limit));
+    }
+
+    SourceFileCache file_cache;
+    const int ctx_lines = std::max(0, resolved_context_lines(-1));
+    std::vector<std::string> unreadable_files;
+    Json paths = Json::array();
+    for (const auto& candidate : pending) {
+        Json context = source_lines_from_file(candidate.file, candidate.line, ctx_lines, &file_cache);
+        if (context.empty()) append_unique(unreadable_files, candidate.file);
+        Json item;
+        item["file"] = candidate.file;
+        item["line"] = candidate.line;
+        item["source_context"] = std::move(context);
+        item["signal_path"] = strings_to_json(candidate.signal_path);
+        paths.push_back(std::move(item));
+    }
+
     const bool scan_complete = raw.at("scan_complete").get<bool>();
     const bool analysis_complete = raw.at("analysis_complete").get<bool>();
 
@@ -648,6 +732,7 @@ Json simplify_trace_driver_load_payload(const Json& raw,
         truncation_scopes);
     add_limit_hint(out["summary"], response_truncated, max_results);
     out["paths"] = paths;
+    append_unreadable_source_warning(out, unreadable_files);
     const Json diagnostics = raw.value("diagnostics", Json::array());
     if (!diagnostics.is_array()) {
         throw std::logic_error("trace diagnostics must be an array");
@@ -685,7 +770,7 @@ Json simplify_active_driver_payload(const Json& raw,
                                     const std::string& signal,
                                     const std::string& requested_time,
                                     int max_results) {
-    Json paths = Json::array();
+    std::vector<PendingPathCandidate> pending;
     std::set<std::string> seen;
     Json raw_summary = raw.value("summary", Json::object());
     std::string active_time = raw_summary.value("active_time", std::string());
@@ -702,10 +787,10 @@ Json simplify_active_driver_payload(const Json& raw,
             append_signal(path, scalar_text(node, "next_signal"));
             append_signal(path, scalar_text(node, "signal"));
             if (active_time.empty()) active_time = scalar_text(node, "active_time");
-            add_path_if_valid(paths, seen, scalar_text(node, "file"), scalar_int(node, "line"), path);
+            add_pending_path(pending, seen, scalar_text(node, "file"), scalar_int(node, "line"), path);
         }
     }
-    if (paths.empty()) {
+    if (pending.empty()) {
         Json driver = raw.value("driver", Json::object());
         if (driver.is_object()) {
             std::vector<std::string> path;
@@ -716,12 +801,32 @@ Json simplify_active_driver_payload(const Json& raw,
                 }
             }
             append_signal(path, signal);
-            add_path_if_valid(paths, seen, scalar_text(driver, "file"), scalar_int(driver, "line"), path);
+            add_pending_path(pending, seen, scalar_text(driver, "file"), scalar_int(driver, "line"), path);
         }
     }
 
-    const std::size_t total_count = paths.size();
-    const bool response_truncated = apply_result_limit(paths, max_results);
+    const std::size_t total_count = pending.size();
+    const int limit = resolved_result_limit(max_results);
+    const bool response_truncated = static_cast<int>(pending.size()) > limit;
+    if (response_truncated) {
+        pending.resize(static_cast<std::size_t>(limit));
+    }
+
+    SourceFileCache file_cache;
+    const int ctx_lines = std::max(0, resolved_context_lines(-1));
+    std::vector<std::string> unreadable_files;
+    Json paths = Json::array();
+    for (const auto& candidate : pending) {
+        Json context = source_lines_from_file(candidate.file, candidate.line, ctx_lines, &file_cache);
+        if (context.empty()) append_unique(unreadable_files, candidate.file);
+        Json item;
+        item["file"] = candidate.file;
+        item["line"] = candidate.line;
+        item["source_context"] = std::move(context);
+        item["signal_path"] = strings_to_json(candidate.signal_path);
+        paths.push_back(std::move(item));
+    }
+
     const bool analysis_complete =
         raw_summary.at("analysis_complete").get<bool>();
 
@@ -747,6 +852,7 @@ Json simplify_active_driver_payload(const Json& raw,
         truncation_scopes);
     add_limit_hint(out["summary"], response_truncated, max_results);
     out["paths"] = paths;
+    append_unreadable_source_warning(out, unreadable_files);
     return out;
 }
 
@@ -754,7 +860,18 @@ Json simplify_active_driver_chain_payload(const Json& raw,
                                           const std::string& signal,
                                           const std::string& start_time,
                                           int max_results) {
-    Json hops = Json::array();
+    struct PendingHopCandidate {
+        std::string file;
+        int line = 0;
+        std::vector<std::string> path;
+        int index = 0;
+        std::string node_signal;
+        std::string time;
+        std::string active_time;
+        bool has_value = false;
+        Json value;
+    };
+    std::vector<PendingHopCandidate> pending;
     Json chain_object = raw.value("chain", Json::object());
     Json chain = chain_object.is_object() ? chain_object.value("chain", Json::array()) : Json::array();
     if (chain.is_array()) {
@@ -770,21 +887,50 @@ Json simplify_active_driver_chain_payload(const Json& raw,
             key << node.value("index", 0) << "|" << file << ":" << line;
             for (const auto& item : path) key << "|" << item;
             if (!seen.insert(key.str()).second) continue;
-            Json hop = make_source_path_item_from_location(file, line, path);
-            if (hop.empty()) continue;
-            hop["index"] = node.value("index", static_cast<int>(hops.size()));
-            hop["chain_id"] = "c0";
-            hop["signal"] = scalar_text(node, "signal");
-            hop["time"] = scalar_text(node, "time");
-            hop["active_time"] = scalar_text(node, "active_time");
-            if (node.contains("value")) hop["value"] = node["value"];
-            hop["relation"] = hop["index"].get<int>() == 0 ? "root" : "driver";
-            hops.push_back(hop);
+            PendingHopCandidate cand;
+            cand.file = std::move(file);
+            cand.line = line;
+            cand.path = std::move(path);
+            cand.index = node.value("index", static_cast<int>(pending.size()));
+            cand.node_signal = scalar_text(node, "signal");
+            cand.time = scalar_text(node, "time");
+            cand.active_time = scalar_text(node, "active_time");
+            if (node.contains("value")) {
+                cand.has_value = true;
+                cand.value = node["value"];
+            }
+            pending.push_back(std::move(cand));
         }
     }
 
-    const std::size_t total_count = hops.size();
-    const bool response_truncated = apply_result_limit(hops, max_results);
+    const std::size_t total_count = pending.size();
+    const int limit = resolved_result_limit(max_results);
+    const bool response_truncated = static_cast<int>(pending.size()) > limit;
+    if (response_truncated) {
+        pending.resize(static_cast<std::size_t>(limit));
+    }
+
+    SourceFileCache file_cache;
+    const int ctx_lines = std::max(0, resolved_context_lines(-1));
+    std::vector<std::string> unreadable_files;
+    Json hops = Json::array();
+    for (const auto& cand : pending) {
+        Json context = source_lines_from_file(cand.file, cand.line, ctx_lines, &file_cache);
+        if (context.empty()) append_unique(unreadable_files, cand.file);
+        Json hop;
+        hop["file"] = cand.file;
+        hop["line"] = cand.line;
+        hop["source_context"] = std::move(context);
+        hop["signal_path"] = strings_to_json(cand.path);
+        hop["index"] = cand.index;
+        hop["chain_id"] = "c0";
+        hop["signal"] = cand.node_signal;
+        hop["time"] = cand.time;
+        hop["active_time"] = cand.active_time;
+        if (cand.has_value) hop["value"] = cand.value;
+        hop["relation"] = cand.index == 0 ? "root" : "driver";
+        hops.push_back(std::move(hop));
+    }
 
     Json summary = raw.value("summary", Json::object());
     const bool analysis_complete =
@@ -811,6 +957,7 @@ Json simplify_active_driver_chain_payload(const Json& raw,
         truncation_scopes);
     add_limit_hint(out["summary"], response_truncated, max_results);
     out["hops"] = hops;
+    append_unreadable_source_warning(out, unreadable_files);
     Json depth_frontiers = chain_object.value("depth_frontiers", Json::array());
     if (depth_frontiers.is_array() && !depth_frontiers.empty()) {
         out["depth_frontiers"] = depth_frontiers;
@@ -876,16 +1023,17 @@ std::string render_source_path_xout(const std::string& action, const Json& respo
     }
     int context_lines = xdebug_core::xdebug_trace_source_context_lines();
     int merge_threshold_lines = xdebug_core::xdebug_trace_source_merge_threshold_lines();
+    SourceFileCache render_cache;
     if (paths.is_array()) {
         std::vector<SourceRenderGroup> groups =
             group_source_items(collect_source_items(paths, false), merge_threshold_lines);
-        for (const auto& group : groups) emit_source_group_xout(text, group, context_lines);
+        for (const auto& group : groups) emit_source_group_xout(text, group, context_lines, &render_cache);
     }
     const Json hops = data.value("hops", Json::array());
     if (hops.is_array()) {
         std::vector<SourceRenderGroup> groups =
             group_source_items(collect_source_items(hops, true), merge_threshold_lines);
-        for (const auto& group : groups) emit_source_group_xout(text, group, context_lines);
+        for (const auto& group : groups) emit_source_group_xout(text, group, context_lines, &render_cache);
     }
     const Json chains = data.value("chains", Json::array());
     if (chains.is_array()) {
@@ -902,7 +1050,7 @@ std::string render_source_path_xout(const std::string& action, const Json& respo
         }
         std::vector<SourceRenderGroup> groups =
             group_source_items(collect_source_items(chain_hops, true), merge_threshold_lines);
-        for (const auto& group : groups) emit_source_group_xout(text, group, context_lines);
+        for (const auto& group : groups) emit_source_group_xout(text, group, context_lines, &render_cache);
     }
     const Json ambiguity = data.value("ambiguity_evidence", Json());
     if (ambiguity.is_object()) {

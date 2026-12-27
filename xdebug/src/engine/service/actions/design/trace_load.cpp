@@ -61,11 +61,14 @@ public:
             (!trace_payload_contains_role(raw, opts.role) ||
              (out.value("paths", Json::array()).is_array() &&
               out.value("paths", Json::array()).empty()))) {
-            out["warnings"] = Json::array({{
+            if (!out.contains("warnings") || !out["warnings"].is_array()) {
+                out["warnings"] = Json::array();
+            }
+            out["warnings"].push_back({
                 {"code", "NO_TRACE_MATCHES"},
                 {"message", "no trace results matched args.role: " + opts.role},
                 {"severity", "warning"},
-            }});
+            });
         }
         xdebug::append_common_blocks_to_payload(out);
         return out;

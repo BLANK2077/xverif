@@ -1855,8 +1855,38 @@
         {
           "type": "object",
           "properties": {
+            "type": {
+              "const": "slice"
+            },
+            "base_signal": {
+              "type": "string",
+              "minLength": 1
+            },
+            "select": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "base_signal",
+            "name",
+            "select",
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "op": {
-              "const": "not"
+              "enum": [
+                "not",
+                "bit_not"
+              ]
             },
             "args": {
               "type": "array",
@@ -1880,15 +1910,26 @@
               "enum": [
                 "or",
                 "and",
+                "bit_or",
+                "bit_xor",
+                "bit_and",
+                "case_eq",
+                "case_neq",
                 "neq",
                 "eq",
                 "ge",
                 "le",
                 "gt",
                 "lt",
+                "ashr",
+                "ashl",
+                "shr",
+                "shl",
                 "add",
                 "sub",
-                "mul"
+                "mul",
+                "div",
+                "mod"
               ]
             },
             "args": {

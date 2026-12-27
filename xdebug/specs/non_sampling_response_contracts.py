@@ -268,7 +268,16 @@ def _expr_ast_schema() -> Schema:
             ),
             _closed(
                 {
-                    "op": {"const": "not"},
+                    "type": {"const": "slice"},
+                    "base_signal": _string(),
+                    "select": _string(),
+                    "name": _string(),
+                },
+                ("type", "base_signal", "select", "name"),
+            ),
+            _closed(
+                {
+                    "op": {"enum": ["not", "bit_not"]},
                     "args": _array(
                         _ref("nonSamplingExprAst"),
                         min_items=1,
@@ -283,15 +292,26 @@ def _expr_ast_schema() -> Schema:
                         "enum": [
                             "or",
                             "and",
+                            "bit_or",
+                            "bit_xor",
+                            "bit_and",
+                            "case_eq",
+                            "case_neq",
                             "neq",
                             "eq",
                             "ge",
                             "le",
                             "gt",
                             "lt",
+                            "ashr",
+                            "ashl",
+                            "shr",
+                            "shl",
                             "add",
                             "sub",
                             "mul",
+                            "div",
+                            "mod",
                         ]
                     },
                     "args": _array(
