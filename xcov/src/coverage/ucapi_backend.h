@@ -190,18 +190,30 @@ public:
                                     const std::string& reason = std::string());
     bool set_exclusion(const std::string& coverage_ref, bool excluded,
                        const std::string& reason = std::string());
+    struct ResolvedLeafInfo {
+        std::string name;
+        std::string full_name;
+        std::string object_name;
+        std::string file;
+        int line_no = 0;
+        std::string type;
+    };
+
     /// Assertions live on the test handle, not on instance regions.
     bool exclude_assertion(const std::string& full_name, bool excluded,
                            const std::string& reason,
-                           bool* changed_out = nullptr);
+                           bool* changed_out = nullptr,
+                           ResolvedLeafInfo* resolved_out = nullptr);
     bool exclude_leaf(const std::string& scope_name, const std::string& metric,
                       const std::string& name, const std::string& reason,
-                      bool* changed_out = nullptr);
+                      bool* changed_out = nullptr,
+                      ResolvedLeafInfo* resolved_out = nullptr);
     /// Set one toggle edge selected by signal name + "from->to" transition.
     bool set_toggle_edge(const std::string& scope_name,
                          const std::string& object, const std::string& edge,
                          bool excluded, const std::string& reason,
-                         bool* changed_out = nullptr);
+                         bool* changed_out = nullptr,
+                         ResolvedLeafInfo* resolved_out = nullptr);
     /// Clear one leaf's report-time exclusion (inverse of exclude_leaf).
     bool restore_leaf(const std::string& scope_name, const std::string& metric,
                       const std::string& name);
@@ -209,7 +221,8 @@ public:
     std::size_t exclude_line(const std::string& scope_name, int line_no,
                              const std::string& reason,
                              const std::string& source_file = std::string(),
-                             bool* changed_out = nullptr);
+                             bool* changed_out = nullptr,
+                             ResolvedLeafInfo* resolved_out = nullptr);
     /// Fully-qualified names of line-metric leaves at one source line.
     std::vector<std::string> line_leaf_full_names(
         const std::string& scope_name, int line_no,
@@ -247,6 +260,7 @@ public:
 
     struct DecisionNode {
         std::string expression;
+        std::string kind;
         std::string file;
         int line_no = -1;
     };
@@ -254,6 +268,7 @@ public:
     struct DecisionArm {
         std::string pattern;      // branch: "0001"; condition term: "0"
         std::string expression;   // full name, e.g. "((a)) = 0"
+        std::vector<std::string> decision_values;
         std::string file;
         int line_no = -1;
         long covered = 0;

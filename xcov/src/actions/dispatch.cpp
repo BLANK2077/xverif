@@ -1981,9 +1981,13 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                                         node_file + ":" + std::to_string(node_line);
                                     const std::string src =
                                         trimmed_source_line(node_file, node_line);
+                                    std::string inferred = infer_branch_kind(src);
+                                    if (inferred == "branch" && !node.kind.empty()) {
+                                        inferred = node.kind;
+                                    }
                                     entry["decision_path"].push_back(
                                         {{"marker", "-" + std::to_string(node_idx) + "-"},
-                                         {"kind", infer_branch_kind(src)},
+                                         {"kind", inferred},
                                          {"at", node_at},
                                          {"expression", node.expression},
                                          {"source", src.empty() ? node.expression : src}});
@@ -1999,6 +2003,26 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                                      {"source", src.empty() ? group.expression : src}});
                             }
                         }
+                        auto format_branch_condition =
+                            [&](const UcapiBackend::DecisionArm& arm) -> std::string {
+                            if (arm.decision_values.empty()) return std::string();
+                            std::string out;
+                            for (std::size_t idx = 0; idx < arm.decision_values.size();
+                                 ++idx) {
+                                const std::string& val = arm.decision_values[idx];
+                                if (val.empty() || val == "-") continue;
+                                std::string lhs;
+                                if (idx < group.decision_nodes.size() &&
+                                    !group.decision_nodes[idx].expression.empty()) {
+                                    lhs = group.decision_nodes[idx].expression;
+                                } else {
+                                    lhs = "-" + std::to_string(idx + 1) + "-";
+                                }
+                                if (!out.empty()) out += ", ";
+                                out += lhs + "=" + val;
+                            }
+                            return out;
+                        };
                         nlohmann::json terms = nlohmann::json::array();
                         nlohmann::json uncovered = nlohmann::json::array();
                         for (const auto& arm : group.arms) {
@@ -2007,8 +2031,16 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                                     arm.file.empty() ? group.file : arm.file;
                                 const std::string arm_src =
                                     trimmed_source_line(arm_file, arm.line_no);
-                                std::string arm_expr = arm_src;
-                                if (arm_expr.empty()) {
+                                const std::string branch_cond =
+                                    format_branch_condition(arm);
+                                std::string arm_expr;
+                                if (!branch_cond.empty() && !arm_src.empty()) {
+                                    arm_expr = branch_cond + " | " + arm_src;
+                                } else if (!branch_cond.empty()) {
+                                    arm_expr = branch_cond;
+                                } else if (!arm_src.empty()) {
+                                    arm_expr = arm_src;
+                                } else {
                                     arm_expr = (!arm.expression.empty() &&
                                                 arm.expression != arm.pattern)
                                                    ? arm.expression
@@ -2019,6 +2051,10 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                                     {"marker", arm.pattern},
                                     {"expression", arm_expr},
                                 };
+                                if (!arm.decision_values.empty()) {
+                                    term_obj["decision_values"] =
+                                        arm.decision_values;
+                                }
                                 if (!arm_file.empty() && arm.line_no > 0) {
                                     term_obj["at"] =
                                         arm_file + ":" + std::to_string(arm.line_no);
@@ -2044,6 +2080,10 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                                 (!arm_file.empty() && arm.line_no > 0)
                                     ? (arm_file + ":" + std::to_string(arm.line_no))
                                     : std::string();
+                            const std::string branch_cond =
+                                std::string(metric) == "branch"
+                                    ? format_branch_condition(arm)
+                                    : std::string();
                             for (long k = 0; k < missing_arms; ++k) {
                                 ++covered_object_gaps;
                                 ++arm_gaps;
@@ -2054,6 +2094,12 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                                 nlohmann::json u = {{"gap_id", gap_id},
                                                     {"values", arm.pattern},
                                                     {"status", "not_covered"}};
+                                if (!arm.decision_values.empty()) {
+                                    u["decision_values"] = arm.decision_values;
+                                }
+                                if (!branch_cond.empty()) {
+                                    u["branch_condition"] = branch_cond;
+                                }
                                 if (!arm_at.empty()) u["at"] = arm_at;
                                 attach_row_locator(u, gap_id);
                                 uncovered.push_back(std::move(u));
@@ -2194,6 +2240,9 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                             mx << "  " << u.value("gap_id", std::string()) << "  "
                                << u.value("values", std::string()) << "  "
                                << u.value("status", std::string());
+                            const std::string cond =
+                                u.value("branch_condition", std::string());
+                            if (!cond.empty()) mx << "  [" << cond << "]";
                             const std::string uat = u.value("at", std::string());
                             if (!uat.empty()) mx << "  at=" << uat;
                             mx << "\n";
@@ -2356,18 +2405,51 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
         std::ostringstream fx;
         fx << "@xcov.export.functional_coverage.v1\n\ngap_count: " << rows.size() << "\n";
         if (!rows.empty()) {
-            fx << "\ngaps:\n  gap_id  covergroup  target  bin\n";
-            for (const auto& row : rows) {
-                const std::string tgt =
-                    (row.contains("coverpoint") && row["coverpoint"].is_string())
-                        ? row["coverpoint"].get<std::string>()
-                        : ((row.contains("cross") && row["cross"].is_string())
-                               ? row["cross"].get<std::string>()
-                               : std::string());
-                fx << "  " << row.value("gap_id", std::string()) << "  "
-                   << row.value("covergroup", std::string()) << "  "
-                   << tgt << "  " << row.value("bin", std::string()) << "\n";
+            const std::array<std::string, 6> headers = {
+                "gap_id", "scope", "covergroup", "coverpoint", "cross", "bin"};
+            std::array<std::size_t, 6> widths{};
+            for (std::size_t i = 0; i < headers.size(); ++i) {
+                widths[i] = headers[i].size();
             }
+            std::vector<std::array<std::string, 6>> table;
+            table.reserve(rows.size());
+            for (const auto& row : rows) {
+                const std::string cp =
+                    (row.contains("coverpoint") && row["coverpoint"].is_string() &&
+                     !row["coverpoint"].get<std::string>().empty())
+                        ? row["coverpoint"].get<std::string>()
+                        : "-";
+                const std::string cr =
+                    (row.contains("cross") && row["cross"].is_string() &&
+                     !row["cross"].get<std::string>().empty())
+                        ? row["cross"].get<std::string>()
+                        : "-";
+                std::array<std::string, 6> cells = {
+                    row.value("gap_id", std::string()),
+                    row.value("scope", std::string()),
+                    row.value("covergroup", std::string()),
+                    cp,
+                    cr,
+                    row.value("bin", std::string()),
+                };
+                for (std::size_t i = 0; i < cells.size(); ++i) {
+                    if (cells[i].size() > widths[i]) widths[i] = cells[i].size();
+                }
+                table.push_back(std::move(cells));
+            }
+            auto emit_row = [&](const std::array<std::string, 6>& cols) {
+                fx << "  ";
+                for (std::size_t i = 0; i < cols.size(); ++i) {
+                    fx << cols[i];
+                    if (i + 1 < cols.size()) {
+                        fx << std::string(widths[i] - cols[i].size() + 2, ' ');
+                    }
+                }
+                fx << "\n";
+            };
+            fx << "\ngaps:\n";
+            emit_row(headers);
+            for (const auto& cols : table) emit_row(cols);
         }
         write_file(xout_path, fx.str());
         nlohmann::json summary_json = completeness_summary(0, 0, false, true, true, {}, false);
@@ -2515,6 +2597,11 @@ bool reapply_exclusion_record(Session& sess, const ExclusionRecord& record) {
                                            record.reason);
     }
     if (record.kind == "code") {
+        if (record.metric == "toggle" && !record.bin.empty()) {
+            return sess.backend->set_toggle_edge(record.scope, record.name,
+                                                 record.bin, true,
+                                                 record.reason);
+        }
         if (record.metric == "line" && record.name.empty() &&
             !record.line.empty()) {
             int line_no = 0;
@@ -4981,21 +5068,35 @@ nlohmann::json Dispatcher::action_csv_apply(const nlohmann::json& req) {
                 record.target_kind = row.value("assertion_kind");
                 record.name = row.value("assertion");
                 record.full_name = full_name;
-                std::string assert_type = "npiCovAssert";
-                if (record.target_kind == "cover_property") {
-                    assert_type = "npiCovCoverProperty";
-                } else if (record.target_kind == "cover_sequence") {
-                    assert_type = "npiCovCoverSequence";
+                UcapiBackend::ResolvedLeafInfo resolved;
+                row_ok = sess.backend->exclude_assertion(
+                    full_name, true, reason, &row_changed, &resolved);
+                if (row_ok) {
+                    const std::string resolved_full =
+                        resolved.full_name.empty() ? full_name
+                                                   : resolved.full_name;
+                    const std::size_t dot = resolved_full.rfind('.');
+                    const std::string assert_scope =
+                        dot == std::string::npos
+                            ? scope
+                            : resolved_full.substr(0, dot);
+                    const std::string short_name =
+                        !resolved.name.empty()
+                            ? resolved.name
+                            : (dot == std::string::npos
+                                   ? resolved_full
+                                   : resolved_full.substr(dot + 1));
+                    row_ref = coverage_ref({
+                        {"metric", "assert"},
+                        {"scope", assert_scope},
+                        {"name", short_name},
+                        {"full_name", resolved_full},
+                        {"type", "assert"},
+                    });
+                    record.coverage_ref = row_ref;
+                    sess.backend->register_ref(row_ref, assert_scope, "assert",
+                                               resolved_full);
                 }
-                row_ref = coverage_ref({
-                    {"metric", "assert"},
-                    {"scope", scope},
-                    {"type", assert_type},
-                    {"full_name", full_name},
-                    {"name", record.name},
-                });
-                row_ok = sess.backend->exclude_assertion(full_name, true, reason,
-                                                         &row_changed);
             } else {
                 const std::string metric = row.value("metric");
                 const std::string name = row.has("object")
@@ -5044,40 +5145,71 @@ nlohmann::json Dispatcher::action_csv_apply(const nlohmann::json& req) {
                     name.compare(0, prefix.size(), prefix) == 0
                         ? name
                         : scope + "." + name;
-                nlohmann::json ref_row = {
-                    {"metric", metric},
-                    {"scope", scope},
-                    {"type", coverage_type_for_metric(metric)},
-                    {"full_name", record.full_name},
-                    {"name", name},
-                };
-                if (!row.value("bin").empty() && metric == "toggle") {
-                    ref_row["toggle_transition"] = row.value("bin");
-                }
-                if (!line_text.empty() || !source_file.empty()) {
-                    int parsed_line = 0;
-                    nlohmann::json ev = nlohmann::json::object();
-                    if (!source_file.empty()) ev["file"] = source_file;
-                    if (parse_canonical_line(line_text, &parsed_line)) {
-                        ev["line"] = parsed_line;
-                    }
-                    if (!ev.empty()) ref_row["evidence"] = std::move(ev);
-                }
-                row_ref = coverage_ref(ref_row);
+                UcapiBackend::ResolvedLeafInfo resolved;
+                std::size_t line_matched_count = 0;
                 if (metric == "toggle" && !row.value("bin").empty()) {
                     row_ok = sess.backend->set_toggle_edge(
                         scope, name, row.value("bin"), true, reason,
-                        &row_changed);
+                        &row_changed, &resolved);
                 } else if (metric == "line" && name.empty() &&
                            !line_text.empty()) {
                     int line_no = 0;
-                    row_ok = parse_canonical_line(line_text, &line_no) &&
-                             sess.backend->exclude_line(scope, line_no, reason,
-                                                        row.source_file,
-                                                        &row_changed) > 0;
+                    if (parse_canonical_line(line_text, &line_no)) {
+                        line_matched_count = sess.backend->exclude_line(
+                            scope, line_no, reason, row.source_file,
+                            &row_changed, &resolved);
+                        row_ok = line_matched_count > 0;
+                    }
                 } else {
-                    row_ok = sess.backend->exclude_leaf(scope, metric, name,
-                                                        reason, &row_changed);
+                    row_ok = sess.backend->exclude_leaf(
+                        scope, metric, name, reason, &row_changed, &resolved);
+                }
+                if (row_ok) {
+                    const std::string ref_full =
+                        resolved.full_name.empty() ? record.full_name
+                                                   : resolved.full_name;
+                    const std::string ref_name =
+                        resolved.name.empty() ? name : resolved.name;
+                    const std::string ref_type =
+                        resolved.type.empty()
+                            ? coverage_type_for_metric(metric)
+                            : resolved.type;
+                    nlohmann::json ref_row = {
+                        {"metric", metric},
+                        {"scope", scope},
+                        {"type", ref_type},
+                        {"full_name", ref_full},
+                        {"name", ref_name},
+                    };
+                    if (!resolved.file.empty() || resolved.line_no > 0) {
+                        ref_row["evidence"] = {
+                            {"file", resolved.file},
+                            {"line", resolved.line_no},
+                        };
+                    }
+                    row_ref = coverage_ref(ref_row);
+                    if (!resolved.full_name.empty()) {
+                        record.full_name = resolved.full_name;
+                    }
+                    sess.backend->register_ref(row_ref, scope, metric,
+                                               ref_full);
+                    if (metric == "toggle" && !row.value("bin").empty()) {
+                        std::string normalized_edge = row.value("bin");
+                        const std::size_t arrow =
+                            normalized_edge.find(" -> ");
+                        if (arrow != std::string::npos) {
+                            normalized_edge.replace(arrow, 4, "->");
+                        }
+                        sess.backend->register_toggle_ref(
+                            row_ref, scope,
+                            resolved.object_name.empty() ? name
+                                                         : resolved.object_name,
+                            {normalized_edge});
+                        record.coverage_ref = row_ref;
+                    } else if (!(metric == "line" && name.empty() &&
+                                 line_matched_count > 1)) {
+                        record.coverage_ref = row_ref;
+                    }
                 }
             }
             if (row_ok) {

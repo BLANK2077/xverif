@@ -1344,5 +1344,116 @@ def test_cpp_export_fresh_session_navigation_branch_fsm_toggle_and_xout(
         assert unsafe["error"]["code"] == "OUTPUT_PATH_UNSAFE"
         assert unsafe["error"]["invalid_arg"] == "args.output.path"
         assert unsafe["error"]["next_actions"]
+
+        # R2-P1-1: Single-line multi-branch arms decode distinct decision_values.
+        ctl_branch = json.loads(
+            (dirs["top.u_core0.g_pipe.u_proc.u_ctl"] / "branch.json").read_text()
+        )
+        ctl_branch_xout = (
+            dirs["top.u_core0.g_pipe.u_proc.u_ctl"] / "branch.xout"
+        ).read_text()
+        ternary_dg = next(
+            dg for dg in ctl_branch["decision_groups"]
+            if any(n["kind"] == "ternary" for n in dg["decision_path"])
+        )
+        same_line_terms = [
+            t for t in ternary_dg["terms"] if "valid_in ?" in t["expression"]
+        ]
+        assert len(same_line_terms) == 2, same_line_terms
+        assert same_line_terms[0]["expression"] != same_line_terms[1]["expression"]
+        assert {t["decision_values"][-1] for t in same_line_terms} == {"0", "1"}
+        assert any("valid_in=" in u.get("branch_condition", "") for u in ternary_dg["uncovered"])
+        assert "valid_in=" in ctl_branch_xout
+
+        # R2-P1-3: functional.xout has canonical 6-column aligned table.
+        func_dir = tmp_path / "func_out"
+        func_exp = loop.call("export.functional_coverage", {
+            "output": {"path": str(func_dir), "allow_absolute_path": True},
+        })
+        assert func_exp["ok"], func_exp
+        func_xout = (func_dir / "functional.xout").read_text()
+        func_hdr = next(
+            ln.strip() for ln in func_xout.splitlines() if ln.strip().startswith("gap_id ")
+        )
+        assert func_hdr.split() == [
+            "gap_id", "scope", "covergroup", "coverpoint", "cross", "bin",
+        ]
+
+        # R2-P1-2 & R2-P0-1: exclude.csv.apply returns canonical registered
+        # toggle coverage_ref, survives exclude.instance.remove replay, and
+        # round-trips cleanly through exclude.remove(coverage_ref).
+        core0_dir = tmp_path / "core0_toggle"
+        core0_exp = loop.call("export.code_coverage", {
+            "scopes": ["top.u_core0"],
+            "metrics": ["toggle"],
+            "output": {"path": str(core0_dir), "allow_absolute_path": True},
+        })
+        assert core0_exp["ok"], core0_exp
+        core0_tgl_path = Path(core0_exp["data"]["items"][0]["directory"]) / "toggle.json"
+        core0_tgl = json.loads(core0_tgl_path.read_text())
+        single_edge_gap = next(
+            g for g in core0_tgl["gaps"] if len(g["missing_edges"]) == 1
+        )
+        canonical_ref = single_edge_gap["coverage_ref"]
+        csv_tgl_dir = tmp_path / "csv_toggle_apply"
+        csv_tgl_dir.mkdir()
+        (csv_tgl_dir / "code_exclusions.csv").write_text(
+            "# schema_version=xcov-code-exclusions.v1\n"
+            "# coverage_kind=code\n"
+            "scope,metric,line,object,bin,reason\n"
+            f"top.u_core0,toggle,,{single_edge_gap['object']},{single_edge_gap['missing_edges'][0]},csv toggle test\n",
+            encoding="utf-8",
+        )
+        (csv_tgl_dir / "functional_exclusions.csv").write_text(
+            "# schema_version=xcov-functional-exclusions.v1\n"
+            "# coverage_kind=functional\n"
+            "scope,line,covergroup,coverpoint,cross,bin,reason\n",
+            encoding="utf-8",
+        )
+        (csv_tgl_dir / "assertion_exclusions.csv").write_text(
+            "# schema_version=xcov-assertion-exclusions.v1\n"
+            "# coverage_kind=assertion\n"
+            "scope,line,assertion,assertion_kind,reason\n",
+            encoding="utf-8",
+        )
+        (csv_tgl_dir / "container_exclusions.csv").write_text(
+            "# schema_version=xcov-container-exclusions.v1\n"
+            "# coverage_kind=container\n"
+            "target_kind,scope,covergroup,item,expansion_root,reason\n",
+            encoding="utf-8",
+        )
+        applied_tgl = loop.call("exclude.csv.apply", {
+            "directory": str(csv_tgl_dir),
+        })
+        assert applied_tgl["ok"], applied_tgl
+        applied_item = applied_tgl["data"]["items"][0]
+        assert applied_item["status"] == "changed", applied_item
+        assert applied_item["coverage_ref"] == canonical_ref, (
+            applied_item["coverage_ref"], canonical_ref,
+        )
+
+        # Instance add + remove must replay CSV toggle cleanly (R2-P0-1).
+        inst_add = loop.call("exclude.instance.add", {
+            "items": [{
+                "scope": "top.u_core0.g_pipe.u_proc.u_alu",
+                "recursive": False,
+                "reason": "coexist test",
+            }],
+        })
+        assert inst_add["ok"], inst_add
+        inst_rm = loop.call("exclude.instance.remove", {
+            "items": [{
+                "scope": "top.u_core0.g_pipe.u_proc.u_alu",
+                "recursive": False,
+            }],
+        })
+        assert inst_rm["ok"], inst_rm
+
+        # Canonical ref from exclude.csv.apply round-trips through exclude.remove.
+        rm_tgl = loop.call("exclude.remove", {
+            "coverage_refs": [applied_item["coverage_ref"]],
+        })
+        assert rm_tgl["ok"], rm_tgl
+        assert rm_tgl["data"]["items"][0]["status"] == "changed", rm_tgl
     finally:
         loop.close()
