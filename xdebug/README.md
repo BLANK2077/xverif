@@ -156,13 +156,9 @@ printf '%s\n' '{"api_version":"xdebug.v1","action":"value.at","target":{"session
 ```text
 @xdebug.value.at.v1
 
-target:
-  signal: top.clk
-  time: 10ns
-
-summary:
-  value: 1
-  known: true
+values:
+  name     10ns
+  top.clk  1'h1
 ```
 
 也可以使用请求文件：
@@ -988,7 +984,7 @@ action 明确支持的有界查询/export。
 schema 生成的最小请求骨架（叠加当前合法 target），可直接用于下一次请求。公开错误默认不发布
 `allowed_values`；它只存在于 action catalog descriptor 的参数 enum 元数据中。
 
-`meta.truncated=true` 表示结果被主动截断。优先缩小查询范围或提高 action-specific `line_limit`；需要完整结果时使用对应 export action。
+完整性采用稀疏合同：完整且未截断时省略 `scan_complete`、`analysis_complete`、`response_truncated` 与 `truncation_scopes`；出现 `scan_complete=false`、`analysis_complete=false` 或 `response_truncated=true` 时表示结果未完成或被主动截断（同时携带非空 `truncation_scopes`），优先缩小查询范围或提高 action-specific `line_limit`，需要完整结果时使用对应 export action。顶层响应不再输出 `meta`、`tool` 或空默认数组；已知逻辑值在 JSON 中直接输出紧凑 SV literal 字符串，仅含 X/Z 或无效值使用对象。
 
 compact payload 优先返回 evidence，而不是大段源码：
 

@@ -107,7 +107,7 @@ def test_registry_keeps_the_python3_marker_and_execution_binds_it() -> None:
         ROOT / "testinfra/fixtures.v1.yaml",
         ROOT / "testinfra/schemas/fixtures.v1.schema.json",
     )
-    spec = registry.by_id("xdebug.stream_differential_tool")
+    spec = registry.by_id("xdebug.stream_v1")
     assert spec.builder["argv"][0] == "make"
     assert spec.probes[0]["argv"][0] == "python3"
     assert resolve_interpreter_argv(spec.probes[0]["argv"])[0] == sys.executable

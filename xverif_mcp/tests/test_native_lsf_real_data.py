@@ -85,8 +85,7 @@ def test_sdk_free_fake_lsf_real_xdebug_and_xcov(
         },
     }, env)
     value = sampled["data"]["samples"][0]["values"][0]["value"]
-    assert value["known"] is True
-    assert value["value"] == "8'h22"
+    assert value == "8'h22"
     _call("xdebug", {
         "api_version": "xdebug.v1",
         "request_id": "debug-close",

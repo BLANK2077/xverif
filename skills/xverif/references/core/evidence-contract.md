@@ -13,14 +13,16 @@
 - action-specific status、missing 和 unknown 状态。
 
 产生扫描、分析或有界 collection 的 action，只通过以下六个 canonical 字段表达
-完整性；字段位置、required 条件和 count 对象以当前 action response schema 为准：
+完整性（采用稀疏语义：完整且未截断时省略 `scan_complete`、`analysis_complete`、
+`response_truncated` 和 `truncation_scopes`，仅在异常时显式出现）；字段位置、
+required 条件和 count 对象以当前 action response schema 为准：
 
-- `summary.scan_complete`：是否扫描到合同定义的数据源终点；
-- `summary.analysis_complete`：是否完成合同定义的分析；
-- `summary.response_truncated`：response 是否只携带完整 collection 的子集；
+- `summary.scan_complete`：仅未到达合同定义的数据源终点时输出 `false`（缺省即完整）；
+- `summary.analysis_complete`：仅未完成合同定义的分析时输出 `false`（缺省即完整）；
+- `summary.response_truncated`：仅 response 只携带完整 collection 子集时输出 `true`（缺省即未截断）；
 - `summary.total_count`：当前 action 定义的完整 collection item 数；
 - `summary.returned_count`：response 实际携带的 item 数；
-- `summary.truncation_scopes`：未完成或裁剪影响的明确业务范围。
+- `summary.truncation_scopes`：仅未完成或裁剪时输出，指明受影响的明确业务范围。
 
 `scan_complete=false`、`analysis_complete=false` 或
 `response_truncated=true` 时不能作全量结论。action-specific

@@ -15,8 +15,7 @@ xdebug 有多层通信协议：用户到 frontend 的 JSON request、frontend �
     "session_id": "case_a"
   },
   "args": {},
-  "limits": {},
-  "output": {}
+  "limits": {}
 }
 ```
 
@@ -25,9 +24,9 @@ xdebug 有多层通信协议：用户到 frontend 的 JSON request、frontend �
 - `api_version` 当前为 `xdebug.v1`。
 - `action` 决定 action-specific schema。
 - `target` 选择 daidir、fsdb 或 session。
-- `args` 放 action 参数。
+- `args` 放 action 参数（含 action-specific `args.output` 等）。
 - `limits` 放通用资源限制。
-- `output` 控制 JSON/XOUT、verbosity、pretty 等输出。
+- 响应格式（XOUT 默认 vs JSON）由 CLI 标志（`-` vs `--json -`）或 MCP `output_format` 选择，顶层请求不包含 `output`。
 
 禁止：
 

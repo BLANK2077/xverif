@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import subprocess
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -14,17 +16,43 @@ from synthetic.test_stream_v1_real_waveform import (
 )
 
 
+def _make_jobs() -> int:
+    raw = os.environ.get("XVERIF_MAKE_JOBS", "").strip()
+    if raw.isdigit() and int(raw) > 0:
+        return int(raw)
+    return max(1, min(os.cpu_count() or 1, 8))
+
+
+@pytest.fixture(scope="session")
+def stream_differential_binary(repo_root: Path, xdebug_root: Path) -> Path:
+    dist_dir = xdebug_root / "build" / "tests" / "stream-differential-dist"
+    subprocess.run(
+        [
+            "make",
+            "-C",
+            str(xdebug_root),
+            f"-j{_make_jobs()}",
+            "stream-differential-test-dist",
+            f"STREAM_DIFFERENTIAL_DIST={dist_dir}",
+        ],
+        cwd=repo_root,
+        check=True,
+    )
+    binary = dist_dir / "xdebug"
+    engine = dist_dir / "libexec" / "xdebug-engine"
+    assert binary.is_file(), f"missing differential frontend: {binary}"
+    assert engine.is_file(), f"missing differential engine: {engine}"
+    return binary
+
+
 @pytest.fixture
 def differential_cli_runner(
     repo_root: Path,
     isolated_home: Path,
-    xverif_fixture: Any,
+    stream_differential_binary: Path,
 ) -> Iterator[HybridCliRunner]:
-    resources = xverif_fixture("xdebug.stream_differential_tool")
-    binary = resources / "out" / "xdebug"
-    assert binary.is_file()
     runner = HybridCliRunner(
-        binary,
+        stream_differential_binary,
         cwd=repo_root,
         base_env={
             "HOME": str(isolated_home),

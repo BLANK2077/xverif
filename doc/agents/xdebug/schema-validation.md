@@ -107,11 +107,12 @@ aggregate、单 action schema 与 helper envelope 必须由
 
 要求：
 
-- 覆盖 compact/default response 的稳定字段。
-- 错误响应字段稳定。
-- summary/data/findings/evidence 的类型明确。
+- 覆盖 compact/default response 的稳定字段，顶层已退役 `meta`、`tool` 与空默认数组。
+- 错误响应省略 `summary`/`data`/`session`，使用扁平提升错误字段（无嵌套 `error.details`）。
+- 已知逻辑值直接标量化为紧凑 SV literal 字符串，仅 X/Z 或无效值使用 `logicValue` 对象。
+- 完整性采用稀疏合同：完整且未截断时省略 `scan_complete`/`analysis_complete`/`response_truncated`/`truncation_scopes`，仅未完成或截断时显式输出；兼容字段 `truncated` 已禁止。
+- `audit_json_responses.py` 与 `audit_agent_schema_quality.py` 强制门禁零 dead `$defs`、无 `begin`/`end` 描述误拷贝、无已退役冗余字段及 schema 总字节预算。
 - 新增字段后同步 example。
-- 截断必须区分 `scan_complete`、`analysis_complete`、`response_truncated` 和 `render_truncated`；兼容字段 `truncated` 不能替代这些精确字段。
 
 ## 参数错误提示合同
 
@@ -175,7 +176,7 @@ python3 xdebug/tools/sync_action_metadata.py --check
   递归边界覆盖，也不得修改公开 schema 来换取运行时性能。
 - native `schema` action 省略 `response_detail` 时保持 `full` 兼容语义。只有
   `action=batch, kind=response` 可显式选择 `summary|child|full`：`summary` 是不读取
-  4.8 MiB full artifact 的独立紧凑 outer-envelope/selector 合同，不验证 child payload；
+  完整 full artifact（~1.3 MiB）的独立紧凑 outer-envelope/selector 合同，不验证 child payload；
   `child` 必须同时提供一个非 batch 的 `child_action` 并只读取该 action response schema；
   `full` 返回 checked-in 完整 recursive union。三者用 `relation.completeness` 明示完整性。
 - MCP 获取 batch response schema 时默认请求 `summary`；普通 action response 默认

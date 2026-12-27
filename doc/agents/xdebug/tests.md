@@ -118,8 +118,10 @@ peek、generation cursor，以及 stream full 成功替换同语义 ranges、ful
 与 transfer ordinal 对齐，并要求 base estimator 小于 legacy estimator。
 
 `xdebug.stream` 使用正式 engine 验证真实 stream v1 fixture 的公开行为和 cache 合同。
-legacy 差分由 `make -C xdebug stream-differential-test-dist` 生成的独立 test frontend/engine
-承担；test engine 在 config/query/export/dynamic validate 矩阵中始终同时执行新 QueryView
+legacy 差分由 `make -C xdebug -j<N> stream-differential-test-dist` 增量生成的独立 test frontend/engine
+承担（复用主 `build/` 中 ABI 一致的公共 `.o` 与 frontend，仅重编受 `XDEBUG_STREAM_DIFFERENTIAL_TEST_BUILD`
+影响的 5 个 `.cpp`，并由 `xdebug.stream_differential` 通过 `xdebug_build` 资源锁与 `xdebug.cpp_unit` 串行协调，
+不再作为数据 fixture 缓存）；test engine 在 config/query/export/dynamic validate 矩阵中始终同时执行新 QueryView
 与 legacy oracle，不依赖运行时环境变量。差分只比较各 action 实际消费的 packet
 projection，同时总是覆盖完整 summary、transfer/stall、matched count 和首末 evidence；
 正式 engine 不包含 oracle，也不暴露 public legacy action。Phase 4B 同时检查跨 action

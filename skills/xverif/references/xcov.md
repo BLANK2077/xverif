@@ -143,18 +143,18 @@ assert export（输出目录内保留 `asserts.txt`，并生成 `assert.json`、
 
 ## 读取规则
 
-- 先看 `ok`。
-- 看 `summary.matched_count/returned/truncated/output_path/note`。
+- 先看 `ok`。成功响应省略 `error`/`meta`/`tool` 与空 `warnings`；错误响应省略 `summary`/`data` 并使用扁平提升 `error` 字段（无嵌套 `detail`）。
+- 完整性采用稀疏语义：看 `summary.total_count`/`returned_count`，仅在未完成或截断时输出 `scan_complete=false`、`analysis_complete=false`、`response_truncated=true` 与 `truncation_scopes`。
 - coverage item 关注 action 当前返回的字段；不要假设所有 action 都输出
   `metric/type/name/full_name/covered/coverable/missing/status/evidence.file/evidence.line`。
 - coverage pct 用 `covered/coverable`，不要用 hit count 代替覆盖率。
 - 保留 `excluded/unreachable/illegal` 状态，不要误判为普通 hole。
 - 交互查询优先用 `scope.summary`、`scope.children`、`scope.search`、
   `code_coverage.summary` 看层次覆盖率。
-- `scope.summary` 返回扁平覆盖率字段；不要期待 `metrics={...}`，也不要期待
+- `scope.summary` 返回扁平非空覆盖率字段（省略冗余 `name` 和为 `null` 的 `*_pct`）；不要期待 `metrics={...}`，也不要期待
   parent/depth/type/def_name 或 summary source file/line evidence。
-- `scope.children` 和 `scope.search` 每项只返回 `name/full_name/coverage_pct`。
-- `code_coverage.summary` 不输出 `name/full_name/functional_pct`。
+- `scope.children` 和 `scope.search` 每项只返回 `full_name/coverage_pct`（省略冗余 `name`，`query.match_field="name"` 与 `sort.by="name"` 按 `full_name` 叶子名生效）。
+- `code_coverage.summary` 不输出 `name/full_name/functional_pct`，且 `group_by=scope` 时省略常量 `metric="summary"`。
 - `code_coverage.summary` 只支持 `group_by=metric|scope`；summary query 固定使用 merged
   selection，不接受 `test` selector，也不支持 source file/type 聚合。
 - `code_coverage.summary` 和 `scope.*` 支持 `query.include_patterns` /
@@ -168,12 +168,15 @@ assert export（输出目录内保留 `asserts.txt`，并生成 `assert.json`、
 - 详细 code coverage 未覆盖项使用 `export.code_coverage` 的分 metric JSON/XOUT 查看；
   functional/assertion 使用各自 export action 的 `functional.xout`/`assert.xout`，不要只读
   `grpinfo.txt`/`asserts.txt` 摘要。
-- functional/assert XOUT 第一行是字段表头，后续每行一个未覆盖 gap；用 scope、kind、name、
-  covergroup、coverpoint、cross、bin 判断具体需要补哪种激励，不要只按 gap 数压缩。
-- `export.code_coverage` 不输出 Markdown。bundle v2 为每个具体 instance 建立独立目录，
-  按 metric 输出 JSON/XOUT；所有 metric 共同引用 bundle 根目录唯一的
-  `raw/modinfo.urg.txt`，不再复制相同 URG 原文。先读 `navigation.xout` 选择子层级，再读
-  metric XOUT 获取目标 instance 自身的具体缺口。
+- functional/assert XOUT 第一行是按 metric 定制的字段表头（`assert.xout` 为 `gap_id/scope/kind/full_name`，
+  `functional.xout` 为 `gap_id/scope/covergroup/coverpoint/cross/bin`），后续每行一个未覆盖 gap；
+  对应 JSON 省略空字段、重复 `name==bin`、空 `evidence` 与常量 `covered:0, coverable:1`。用这些精确字段判断
+  具体需要补哪种激励，不要只按 gap 数压缩。
+- `export.code_coverage` 不输出 Markdown。响应 `items[]` 精简为 `{"scope","directory","metrics":[...]}`；
+  bundle v2 为每个具体 instance 建立独立目录，按 metric 输出 JSON/XOUT，所有 metric 共同引用 bundle
+  根目录唯一的 `raw/modinfo.urg.txt`，不再复制相同 URG 原文。`line`/`condition`/`branch` 的 JSON 使用
+  `xcov.code_coverage.<metric>.v2` 单一分组格式（消除 `gaps` 与 `*_groups` 双存，空 `non_actionable` 省略）。
+  先读 `navigation.xout` 选择子层级，再读 metric XOUT 获取目标 instance 自身的具体缺口。
 - branch 使用 `xcov.code_coverage.branch.v2`：相同 decision path 的缺口合并为一个 group，
   先用字段表描述 marker 对应的源码 decision，随后紧接真值表列出各 `gap_id` 的
   marker value；这些行均为未覆盖缺口，因此不重复输出固定的 status 列；`-` 表示该
@@ -212,9 +215,9 @@ assert export（输出目录内保留 `asserts.txt`，并生成 `assert.json`、
 - toggle coverage 的 NPI 对象可能没有源码行号；CSV 允许 toggle 的 `line` 为空，并通过
   `scope + signal + transition` 精确解析。其它 coverage 类型仍要求可验证的源码行号。
 - `navigation.xout` 的覆盖率是 subtree 统计；metric XOUT 的覆盖率是 self 统计，不得混用。
-- `assert.summary` 输出基础覆盖率和 attempts/real successes/without attempts；不输出
-  kind/category/severity/failures/incomplete/first_match/file/line。需要完整 assertion
-  缺口明细（`assert.json` / `assert.xout` 与 `asserts.txt`）时使用 `export.assert`。
+- `assert.summary` 精简为 `full_name`、标量 `status`（`covered|not_covered|excluded`）、
+  `attempts` 与 `real_successes`；不输出 kind/category/severity/failures/incomplete/first_match/file/line。
+  需要完整 assertion 缺口明细（`assert.json` / `assert.xout` 与 `asserts.txt`）时使用 `export.assert`。
 - 找不到 NPI API 支撑的 URG 字段时，不要做 fallback，不要要求 xcov 返回占位字段；应说明该字段做不到。
 
 ## 排障

@@ -63,9 +63,9 @@ exclusion target 必要遍历和 EL load/set/save/unload。安装、LSF/Slurm、
 5. 对关键接口或一组关键信号，先按 schema 生成 JSON config，并通过
    `list.load`、`stream.config.load`、`axi.config.load` 或 `apb.config.load`
    加载，再用对应 list/get/show/validate/describe 确认解析结果。
-6. config load 成功后读取响应中的 `recommended_actions`，第一项应为
-   `value.at`；它接受 `signal`、`list`、`apb`、`stream`、`axi` 中恰好一个
-   selector，以及 `time` 或有序且不重复的 `times`。多个时间点一次提交。
+6. config load 成功后可直接使用 `value.at` 读取采样现场；它接受
+   `signal`、`list`、`apb`、`stream`、`axi` 中恰好一个 selector，以及 `time` 或
+   有序且不重复的 `times`。多个时间点一次提交。
 7. 先执行最小受限查询，再根据证据扩展。
 8. 输出结论、signal/path、time/range、value、file:line、action/tool、error/finding；
    同时报告 canonical 完整性字段并保留 action-specific status 与 unknowns。
@@ -78,7 +78,7 @@ exclusion target 必要遍历和 EL load/set/save/unload。安装、LSF/Slurm、
 - 不因失败自动切换 surface、环境、transport、backend、数据源或测试层级。MCP 由 `mcp_ssh`
   远端注入时，远端不可达就报错并交用户决定，不改走本地 CLI、本地 MCP 或 SDK-free。
 - `scan_complete=false`、`analysis_complete=false` 或
-  `response_truncated=true` 时不作全量结论。
+  `response_truncated=true` 时（完整且未截断时默认省略这些标记）不作全量结论。
 - 不把波形图片当唯一证据；图片用于宏观观察，结论回到确定性 action 验证。
 - 不为多个信号或多个时间点反复调用 `xverif_batch`。`xverif_batch` 只用于彼此
   不同的 MCP tool/action 组成的严格串行工作流；多个时间点统一使用一次 `value.at`。

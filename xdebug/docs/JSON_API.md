@@ -341,7 +341,7 @@ slice 信号会先校验完整路径；若 FSDB signal lookup 不接受 slice，
   },
   "args": {
     "signal": "top.u.ready",
-    "requested_time": "120ns"
+    "time": "120ns"
   }
 }
 ```
@@ -355,9 +355,14 @@ slice 信号会先校验完整路径；若 FSDB signal lookup 不接受 slice，
 - `INVALID_TARGET`
 - `SESSION_NOT_FOUND`
 - `SIGNAL_NOT_FOUND`
+- `SIGNAL_NOT_LEAF`
 - `TIME_SPEC_INVALID`
 - `WAVE_QUERY_FAILED`
+- `REQUEST_TOO_LARGE`
+- `INVALID_CONFIG`
 - `INTERNAL_ERROR`
+
+错误响应省略 `summary`/`data`/`session`，直接在扁平 `error` 对象上提供 `code`/`message`/`recoverable`/`error_layer` 及按需提升的可恢复字段（如 `invalid_arg`/`expected`/`available_values`/`did_you_mean`/`correct_example`/`validation_issues`/`next_actions`）。
 
 compact payload 优先返回 evidence，而不是大段源码文本：
 
@@ -370,4 +375,4 @@ compact payload 优先返回 evidence，而不是大段源码文本：
 }
 ```
 
-`meta.truncated=true` 表示结果被主动截断。需要更多明细时，使用精确 include 开关并设置限制。
+完整性采用稀疏合同：完整且未截断时省略 `scan_complete`/`analysis_complete`/`response_truncated`/`truncation_scopes`；出现 `scan_complete=false`、`analysis_complete=false` 或 `response_truncated=true` 时表示结果未完成或被主动截断，应按对应 action schema 缩小查询范围、调整 `line_limit` 或改用 export action。

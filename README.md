@@ -36,7 +36,7 @@ Except for explicit machine protocols, xverif commands emit compact `xout` struc
 @xdebug.trace.driver.v1
 ```
 
-XOUT uses a small set of stable sections such as `target:`, `summary:`, `data:`, `evidence:`, and `next:`. Use `--json` when a script needs the complete JSON response or schema validation. Internal agent stdio and hook protocols remain JSON.
+XOUT uses domain-specific compact sections (such as headers, matrices, tables, and source windows) with sparse completeness markers so AI agents avoid JSON syntax and boilerplate overhead. Use `--json` when a script needs the complete JSON response (scalar literals for known logic values, sparse completeness, flat promoted errors) or schema validation. Internal agent stdio and hook protocols remain JSON (compact single-payload in MCP and `xcov --stdio-loop`).
 
 ### xdebug
 

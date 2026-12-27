@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -45,12 +46,22 @@ RETIRED_RESPONSE_FIELDS = {
     "all_passed",
     "always_matched",
     "time_semantics",
+    "wave_roots",
+    "design_roots",
+    "first_fields",
+    "last_fields",
+    "pairing_rule",
+    "read_event",
+    "write_event",
+    "is_write",
 }
 RETIRED_ERROR_SUGGESTION_FIELDS = {
     "allowed_values",
     "candidates",
     "suggested_actions",
     "suggestions",
+    "details",
+    "suggestion",
 }
 SESSION_ACTIONS = {
     "session.open",
@@ -514,6 +525,190 @@ def _audit_signal_stability(
     return errors
 
 
+SIZED_KNOWN_LITERAL_RE = re.compile(r"^[1-9][0-9]*'[hbdHBD][0-9a-fA-F_]+$")
+
+
+def _known_logic_value_object_paths(
+    value: Any,
+    pointer: str = "",
+) -> list[str]:
+    paths: list[str] = []
+    if isinstance(value, dict):
+        if (
+            value.get("known") is True
+            and set(value) <= {"value", "known", "has_x", "has_z"}
+            and isinstance(value.get("value"), str)
+            and SIZED_KNOWN_LITERAL_RE.match(value["value"])
+        ):
+            paths.append(pointer)
+        for key, child in value.items():
+            paths.extend(
+                _known_logic_value_object_paths(child, f"{pointer}/{key}")
+            )
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            paths.extend(
+                _known_logic_value_object_paths(child, f"{pointer}/{index}")
+            )
+    return paths
+
+
+def _audit_action_specific_slimness(
+    path: Path,
+    response: dict[str, Any],
+) -> list[str]:
+    if response.get("ok") is not True:
+        return []
+    action = response.get("action")
+    summary = response.get("summary")
+    data = response.get("data")
+    if not isinstance(summary, dict) or not isinstance(data, dict):
+        return []
+    errors: list[str] = []
+
+    if action == "actions":
+        if "modes" in data:
+            errors.append(f"{path}: actions data.modes is retired from JSON")
+        if data.get("filters") == {}:
+            errors.append(f"{path}: actions empty data.filters={{}} must be omitted")
+    elif action == "list.load":
+        if "lists" in data:
+            errors.append(f"{path}: list.load data.lists duplicates data.validation")
+    elif action == "scope.list":
+        for key in ("include_patterns", "exclude_patterns"):
+            if summary.get(key) == []:
+                errors.append(f"{path}: scope.list empty summary.{key}=[] must be omitted")
+        for key in (
+            "modules", "ports", "signals", "interfaces", "interface_arrays",
+            "gen_scopes", "internal_scopes", "modports", "mpports",
+        ):
+            if data.get(key) == []:
+                errors.append(f"{path}: scope.list empty data.{key}=[] must be omitted")
+    elif action == "expr.normalize":
+        asgn = data.get("assignment")
+        if isinstance(asgn, dict):
+            for key in ("rhs", "rhs_signals"):
+                if key in asgn:
+                    errors.append(
+                        f"{path}: expr.normalize data.assignment.{key} duplicates top-level data"
+                    )
+    elif action == "axi.export":
+        for key in ("row_count", "format"):
+            if key in summary:
+                errors.append(f"{path}: axi.export summary.{key} is retired")
+    elif action == "axi.analysis":
+        for container in ("latency", "osd"):
+            obj = data.get(container)
+            if isinstance(obj, dict) and "definitions" in obj:
+                errors.append(
+                    f"{path}: axi.analysis data.{container}.definitions is retired"
+                )
+    elif action == "axi.config.load":
+        val = data.get("validation")
+        if isinstance(val, dict):
+            if "status" in val:
+                errors.append(f"{path}: axi.config.load data.validation.status is retired")
+            clk = val.get("clock")
+            if isinstance(clk, dict) and "status" in clk:
+                errors.append(f"{path}: axi.config.load data.validation.clock.status is retired")
+    elif action == "trace.x_origin":
+        for i, chain in enumerate(data.get("chains", [])):
+            if not isinstance(chain, dict):
+                continue
+            cur = chain.get("current")
+            if isinstance(cur, dict) and "x_mask" in cur:
+                errors.append(f"{path}: trace.x_origin chains[{i}].current.x_mask is retired")
+            for j, hop in enumerate(chain.get("hops", [])):
+                if isinstance(hop, dict):
+                    if "x_mask" in hop:
+                        errors.append(f"{path}: trace.x_origin chains[{i}].hops[{j}].x_mask is retired")
+                    if "signal_path" in hop:
+                        errors.append(f"{path}: trace.x_origin chains[{i}].hops[{j}].signal_path is retired")
+    elif action in ("apb.query", "apb.transaction.cursor", "apb.transfer_window", "apb.export"):
+        txns = list(data.get("transactions", [])) + list(data.get("preview", []))
+        if isinstance(data.get("transaction"), dict):
+            txns.append(data["transaction"])
+        for txn in txns:
+            if not isinstance(txn, dict):
+                continue
+            if txn.get("type") in ("WR", "RD"):
+                errors.append(f"{path}: {action} transaction.type WR/RD is retired; use direction")
+            if txn.get("has_error") is False:
+                errors.append(f"{path}: {action} transaction.has_error=false must be omitted")
+            if txn.get("security") == "unknown":
+                errors.append(f"{path}: {action} transaction.security=unknown must be omitted")
+    elif action in ("ahb.query", "ahb.transaction.cursor", "ahb.transfer_window", "ahb.export"):
+        txns = list(data.get("transactions", [])) + list(data.get("preview", []))
+        if isinstance(data.get("transaction"), dict):
+            txns.append(data["transaction"])
+        for txn in txns:
+            if not isinstance(txn, dict):
+                continue
+            if txn.get("type") in ("WR", "RD"):
+                errors.append(f"{path}: {action} transaction.type WR/RD is retired; use direction")
+            if txn.get("has_error") is False:
+                errors.append(f"{path}: {action} transaction.has_error=false must be omitted")
+            if txn.get("wait_cycles") == 0:
+                errors.append(f"{path}: {action} transaction.wait_cycles=0 must be omitted")
+            if txn.get("security") == "unknown":
+                errors.append(f"{path}: {action} transaction.security=unknown must be omitted")
+    elif action in (
+        "axi.query",
+        "axi.transaction.cursor",
+        "axi.request_response_pair",
+        "axi.latency_outlier",
+    ):
+        txns = list(data.get("transactions", [])) + list(data.get("outliers", []))
+        if isinstance(data.get("transaction"), dict):
+            txns.append(data["transaction"])
+        for txn in txns:
+            if not isinstance(txn, dict):
+                continue
+            for key in ("response_dependency_violation", "crosses_4kb", "is_narrow", "is_unaligned"):
+                if txn.get(key) is False:
+                    errors.append(f"{path}: {action} transaction.{key}=false must be omitted")
+            for key in ("security", "privileged", "instruction"):
+                if txn.get(key) == "unknown":
+                    errors.append(f"{path}: {action} transaction.{key}=unknown must be omitted")
+            for sub in ("address", "data", "response"):
+                if isinstance(txn.get(sub), dict) and "channel" in txn[sub]:
+                    errors.append(f"{path}: {action} transaction.{sub}.channel is retired")
+    elif action in ("stream.query", "stream.export"):
+        rows = list(data.get("rows", []))
+        if isinstance(data.get("row"), dict):
+            rows.append(data["row"])
+        if action == "stream.export" and summary.get("kind") != "packet":
+            rows.extend(data.get("preview", []))
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            for key in ("vld", "rdy", "bp"):
+                if key in row:
+                    errors.append(f"{path}: {action} row.{key} is retired")
+            if row.get("transfer") is True:
+                errors.append(f"{path}: {action} row.transfer=true must be omitted")
+            for key in ("sop", "eop", "stall"):
+                if row.get(key) is False:
+                    errors.append(f"{path}: {action} row.{key}=false must be omitted")
+        pkts = list(data.get("packets", []))
+        if isinstance(data.get("packet"), dict):
+            pkts.append(data["packet"])
+        if action == "stream.export" and summary.get("kind") == "packet":
+            pkts.extend(data.get("preview", []))
+        for pkt in pkts:
+            if not isinstance(pkt, dict):
+                continue
+            for key in ("partial_begin", "partial_end"):
+                if pkt.get(key) is False:
+                    errors.append(f"{path}: {action} packet.{key}=false must be omitted")
+            if pkt.get("packet_stable_mismatches") == []:
+                errors.append(f"{path}: {action} packet.packet_stable_mismatches=[] must be omitted")
+            bfp = pkt.get("beat_fields_preview")
+            if isinstance(bfp, dict) and bfp.get("tail") == []:
+                errors.append(f"{path}: {action} packet.beat_fields_preview.tail=[] must be omitted")
+    return errors
+
+
 def audit_response(path: Path, response: dict[str, Any]) -> list[str]:
     errors: list[str] = []
 
@@ -525,6 +720,13 @@ def audit_response(path: Path, response: dict[str, Any]) -> list[str]:
 
     errors.extend(_audit_session_success(path, response))
     errors.extend(_audit_signal_stability(path, response))
+    errors.extend(_audit_action_specific_slimness(path, response))
+
+    if isinstance(data, dict) and response.get("action") != "schema":
+        for pointer in _known_logic_value_object_paths(data, "/data"):
+            errors.append(
+                f"{path}: known logicValue object at {pointer} must be scalar string"
+            )
 
     if isinstance(data, dict) and "summary" in data:
         errors.append(f"{path}: public data.summary is forbidden")

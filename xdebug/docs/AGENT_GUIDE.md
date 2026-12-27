@@ -1,86 +1,43 @@
 # xdebug Agent 使用指南
 
-xdebug 用于从设计数据库、波形数据库，或两者联合视图中获取结构化 JSON 事实。
+xdebug 用于从设计数据库、波形数据库，或两者联合视图中获取确定性事实。默认输出面向 AI token 效率优化的 XOUT；仅在需要稳定字段编程、schema 校验或读取未投影嵌套字段时显式请求 JSON（`tools/xdebug --json -` 或 MCP `output_format="json"`）。
 
 ## 第一原则
 
-先查 compact，再按需打开细节。
-
-```json
-{
-  "output": {"verbosity": "compact"}
-}
-```
-
-只有在 compact 结果缺少继续推理所需字段时，才使用具体 `include_*`。`full/debug` 主要用于维护工具或排查工具本身。
+1. 先完整读取一次 action guide（MCP 调无参数 `xverif_tools`，CLI 调 `actions` 且 `args.output.view="guide"`），再按需查询选定 action 的 schema，不凭记忆猜字段。
+2. 遵循最小受限查询：先查 summary / 受限 `line_limit`，再按 schema 明确支持的范围、预算或 export 参数扩展。
+3. 完整性采用稀疏合同：`scan_complete=false`、`analysis_complete=false` 或 `response_truncated=true` 仅在未完成或截断时出现（伴随 `truncation_scopes`）；出现时不得作全量结论。
 
 ## Target 选择
 
-- `target.daidir`：设计因果关系，如 driver/load、graph、path、source、FSM/counter/sequential。
-- `target.fsdb`：波形事实，如 value、event、protocol transaction、window、anomaly、handshake。
-- 两者同时提供：把波形现象连接到设计因果。
-
-如果只提供一个资源，xdebug 会回退到对应的原 xtrace 或 xwave 能力边界。
+- `target.daidir`：设计因果关系，如 `trace.driver`/`trace.load`、`signal.resolve`/`canonicalize`、`expr.normalize(signal)`。
+- `target.fsdb`：波形事实，如 `value.at`、`signal.*`、`event.*`、`list.*`、`window.verify`、`protocol.handshake.inspect`、`stream.*`、`apb.*`、`ahb.*`、`axi.*`。
+- 两者同时提供：combined 会话，通过 `trace.active_driver`、`trace.active_driver_chain`、`trace.x_origin` 把波形现象连接到设计因果。
+- 持久会话用 `session.open` 创建，后续在 CLI 通过 `target.session_id`（或在 MCP 通过顶层 `session_id`）引用。
 
 ## 信号发现
 
-xdebug 负责 exact resolve 和事实查询。候选信号名应先用外部 `rg` 或 grep 在 RTL/日志中发现，再把精确路径传给 xdebug。
-
-不要把 broad fuzzy search 当作 xdebug 的第一步。
+xdebug 负责 exact resolve 和事实查询。先用 `scope.roots` / `scope.list` 或外部 grep 在 RTL/日志中确认精确 leaf signal path，再传给 `value.at` 或协议/流配置。聚合根（packed/unpacked array 或 struct）会返回 `SIGNAL_NOT_LEAF`，需展开到常量元素或成员路径。
 
 ## 推荐调试流程
 
-1. 用 `value.at`、`signal.statistics`、`counter.statistics`、`signal.changes` 或 `window.verify` 确认波形症状：周期统计用 `signal.statistics`，counter min/max/average 用 `counter.statistics`，跳变时间线用 `signal.changes`，窗口保持用 `window.verify`。
-2. 对精确信号执行 `trace.driver` 或 `trace.load`。
-3. 用 `trace.driver` 或 `trace.load` 连接关键依赖。
-4. 只有在最终取证时，对 `source.context` 打开 `include_source=true`。
-5. 只有 compact findings 不够时，才请求 `include_trace`、`include_rows` 或 `include_transactions`。
+1. 先用 `signal.statistics`、`counter.statistics`、`signal.changes`、`event.find` 或 `window.verify` 定位异常时间窗口。
+2. 多信号/多时间点现场通过 `list.load` + 一次 `value.at(list, times)` 获取（需要采样沿上下文时传 `clock`，相对拍数偏移用 `offset`）。
+3. 查静态驱动/负载用 `trace.driver` / `trace.load`；combined 会话下查当前生效驱动用 `trace.active_driver` / `trace.active_driver_chain`；查 X 来源用 `trace.x_origin`。
+4. 协议与数据流优先加载命名配置（`stream.config.load`、`apb.config.load`、`ahb.config.load`、`axi.config.load`），再用对应 query/statistics/analysis/export 复用单次全扫描缓存。
 
-## Payload 纪律
+## 报错与恢复
 
-默认不要请求：
-
-- `expanded_queries`
-- `all_samples`
-- `all_events`
-- `all_changes`
-- `normal_transactions`
-- `timeline`
-- `source_text`
-- `module_body`
-
-优先使用：
-
-- `summary`
-- `findings`
-- `examples`
-- `evidence.file`
-- `evidence.line`
-- top abnormal items
-
-## 恢复更多证据
-
-如果 compact 输出被截断，用精确 include 开关和限制重试：
-
-```json
-{
-  "args": {
-    "include_rows": true,
-    "max_items": 100
-  }
-}
-```
-
-如果 `SIGNAL_NOT_FOUND`，先在外部确认层级路径再重试。如果时间解析失败，使用明确时间如 `100ns`，或先做 time resolve。
+错误响应省略 `summary`/`data`/`session`，直接在扁平 `error` 对象上提供 `code`、`message`、`recoverable`、`error_layer` 及按需提升的 `invalid_arg`、`expected`、`available_values`、`did_you_mean`、`required_any_of`、`mutually_exclusive`、`requires`、`correct_example`、`validation_issues` 与 `next_actions`。参数写错时直接按这些字段修正并重试。
 
 ## 工具问题排障
 
-xdebug 会静默写结构化日志，不会污染 JSON 输出。遇到工具自身问题时按这个顺序看日志：
+xdebug 会静默写结构化日志，不会污染 stdout 输出。遇到工具自身问题时按这个顺序看日志：
 
-1. public action log：`~/.xdebug/sessions/<session_id>/logs/actions.ndjson`
-2. 无 session 或 JSON parse/validate 失败：`~/.xdebug/sessions/adhoc/logs/actions.ndjson`
-3. 后端生命周期：`~/.xdebug/engine/sessions/<hashed-session>/logs/lifecycle.ndjson`
-4. 后端连接请求：`~/.xdebug/engine/sessions/<hashed-session>/logs/transport.ndjson`
-5. daemon 文本细节：对应 session 目录下的 `debug.log`
+1. public action log：`~/.xverif/xdebug/sessions/<session_id>/owners/<owner>/logs/actions.ndjson`
+2. 无 session 或 JSON parse/validate 失败：`~/.xverif/xdebug/sessions/adhoc/owners/<owner>/logs/actions.ndjson`
+3. 后端生命周期：`~/.xverif/xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/lifecycle.ndjson`
+4. 后端连接请求：`~/.xverif/xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/transport.ndjson`
+5. NPI 启动诊断：`~/.xverif/xdebug/engine/sessions/<hashed-session>/owners/<owner>/logs/npi_startup.log`
 
-重点看 `phase` 字段。启动服务、NPI 初始化、FSDB 打开、wait ready、connect/ping、自动 restart、gc/kill 都会形成 lifecycle 或 transport event。
+重点看 `phase` 字段。启动服务、NPI 初始化、FSDB 打开、wait ready、connect/ping、timeout 与 gc/kill 都会形成 lifecycle 或 transport event。

@@ -26,10 +26,7 @@
       {
         "time": "100ns",
         "signals": {
-          "valid": {
-            "value": "1'h1",
-            "known": true
-          }
+          "valid": "1'h1"
         },
         "fields": {}
       }

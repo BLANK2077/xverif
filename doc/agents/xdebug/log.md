@@ -189,3 +189,12 @@
   byte hard limit。
 - MCP `xverif_tools` 改为原样返回 native guide；SDK-free LSF/Slurm CLI 透明转发相同
   envelope，不新增 wrapper 参数或格式化逻辑。
+
+## 2026-12-27：xdebug/xcov/MCP 输出与 Schema 全面瘦身（批次 1–6）
+
+- 批次 1：修复 XOUT 渲染保真与冗余、MCP 改为紧凑 JSON 序列化、`xcov --stdio-loop` 升级为按 `payload_format` 单路负载传输。
+- 批次 2：消除 `xdebug`/`xcov` schema 重复定义与死 `$defs`，精简 MCP action 发现与 session 生命周期输出。
+- 批次 3：统一 `xdebug`/`xcov` 扁平提升错误合同（退役嵌套 `error.details`/`detail.*`），精简顶层响应信封（退役 `meta`/`tool`/空默认数组）。
+- 批次 4：已知 `logicValue` 标量化为 SV literal 字符串，完整性标记稀疏化，时钟采样扁平化，精简样板字段。
+- 批次 5：统一 APB/AHB/AXI `direction: read|write` 与稀疏异常标记，精简 Stream 行/包、非协议动作及 `xcov` 行级/v2 导出产物。
+- 批次 6：升级 `audit_json_responses.py`、`audit_agent_schema_quality.py` 与 `xcov` schema 回归守卫，同步全部 `skills/*`、`README` 与 `doc/agents/xdebug/*`。

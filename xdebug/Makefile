@@ -35,10 +35,6 @@ CONDA_PYTHON = $(abspath $(TOP)/.conda-xverif/bin/python)
 PYTHON ?= $(if $(wildcard $(CONDA_PYTHON)),$(CONDA_PYTHON),python3)
 PYTHON_MIN_VERSION = 3.7
 
-ifeq ($(XDEBUG_STREAM_DIFFERENTIAL_TEST_BUILD),1)
-CXXFLAGS += -DXDEBUG_STREAM_DIFFERENTIAL_TEST_BUILD -Itests
-endif
-
 CORE_SRCS = src/core/common/tool_config.cpp \
             src/core/common/env_config.cpp \
             src/core/common/path_utils.cpp \
@@ -260,10 +256,6 @@ WAVEFORM_SRCS = src/waveform/service/action_support.cpp \
                 src/waveform/stream/stream_analyzer.cpp \
                 src/waveform/stream/stream_exporter.cpp
 
-ifeq ($(XDEBUG_STREAM_DIFFERENTIAL_TEST_BUILD),1)
-WAVEFORM_SRCS += tests/stream_differential/legacy_stream_oracle.cpp
-endif
-
 CORE_OBJS = $(CORE_SRCS:%.cpp=$(BUILD)/%.o)
 CORE_NPI_OBJS = $(CORE_NPI_SRCS:%.cpp=$(BUILD)/%.o)
 SESSION_CLIENT_OBJS = $(SESSION_CLIENT_SRCS:%.cpp=$(BUILD)/%.o)
@@ -272,6 +264,15 @@ APP_OBJS = $(APP_SRCS:%.cpp=$(BUILD)/%.o)
 ENGINE_OBJS = $(ENGINE_SRCS:%.cpp=$(BUILD)/%.o)
 DESIGN_OBJS = $(DESIGN_SRCS:%.cpp=$(BUILD)/%.o)
 WAVEFORM_OBJS = $(WAVEFORM_SRCS:%.cpp=$(BUILD)/%.o)
+STREAM_DIFFERENTIAL_DIST ?= $(abspath build/tests/stream-differential-dist)
+STREAM_DIFF_OBJ_DIR = $(STREAM_DIFFERENTIAL_DIST)/obj
+STREAM_DIFF_SPECIAL_SRCS = \
+	src/engine/service/actions/stream/stream_query.cpp \
+	src/engine/service/actions/stream/stream_export.cpp \
+	src/engine/service/actions/stream/stream_validate.cpp \
+	src/waveform/stream/stream_analyzer.cpp \
+	tests/stream_differential/legacy_stream_oracle.cpp
+STREAM_DIFF_SPECIAL_OBJS = $(STREAM_DIFF_SPECIAL_SRCS:%.cpp=$(STREAM_DIFF_OBJ_DIR)/%.o)
 DEPS = $(sort $(CORE_OBJS:.o=.d) \
        $(CORE_NPI_OBJS:.o=.d) \
        $(SESSION_CLIENT_OBJS:.o=.d) \
@@ -279,7 +280,8 @@ DEPS = $(sort $(CORE_OBJS:.o=.d) \
        $(APP_OBJS:.o=.d) \
        $(ENGINE_OBJS:.o=.d) \
        $(DESIGN_OBJS:.o=.d) \
-       $(WAVEFORM_OBJS:.o=.d))
+       $(WAVEFORM_OBJS:.o=.d) \
+       $(STREAM_DIFF_SPECIAL_OBJS:.o=.d))
 
 .PHONY: all internal-engines npi-toolchain-check python-toolchain-check stream-differential-test-dist cpp-unit-binaries clean FORCE
 
@@ -323,17 +325,31 @@ npi-toolchain-check: python-toolchain-check
 internal-engines: npi-toolchain-check $(LIBEXEC)/xdebug-engine
 
 # Test-only distribution with the legacy stream differential oracle compiled
-# into an isolated frontend/engine layout. The production targets above never
-# enable or link the oracle.
-STREAM_DIFFERENTIAL_DIST ?= $(abspath build/tests/stream-differential-dist)
-stream-differential-test-dist:
-	$(MAKE) BUILD=$(STREAM_DIFFERENTIAL_DIST)/obj \
-		LIBEXEC=$(STREAM_DIFFERENTIAL_DIST)/libexec \
-		EXE=$(STREAM_DIFFERENTIAL_DIST)/xdebug \
-		XDEBUG_STREAM_DIFFERENTIAL_TEST_BUILD=1 all
+# into an isolated frontend/engine layout. Only the five translation units that
+# depend on XDEBUG_STREAM_DIFFERENTIAL_TEST_BUILD are compiled into the isolated
+# obj tree; all ABI-identical objects and the frontend binary are reused from
+# the regular incremental build. The production targets above never enable or
+# link the oracle.
+UNIFIED_OBJS = $(ENGINE_OBJS) $(DESIGN_OBJS) $(WAVEFORM_OBJS)
+STREAM_DIFF_COMMON_ENGINE_OBJS = $(filter-out $(STREAM_DIFF_SPECIAL_SRCS:%.cpp=$(BUILD)/%.o),$(CORE_OBJS) $(CORE_NPI_OBJS) $(UNIFIED_OBJS))
+
+stream-differential-test-dist: python-toolchain-check npi-toolchain-check \
+	$(STREAM_DIFFERENTIAL_DIST)/xdebug \
+	$(STREAM_DIFFERENTIAL_DIST)/libexec/xdebug-engine
+
+$(STREAM_DIFFERENTIAL_DIST)/xdebug: $(EXE)
+	mkdir -p $(dir $@)
+	cp -f $< $@
+
+$(STREAM_DIFFERENTIAL_DIST)/libexec/xdebug-engine: $(STREAM_DIFF_COMMON_ENGINE_OBJS) $(STREAM_DIFF_SPECIAL_OBJS) | npi-toolchain-check
+	mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -DXDEBUG_INTERNAL_ENGINE -DXDEBUG_STREAM_DIFFERENTIAL_TEST_BUILD -Itests -o $@ $^ $(LDFLAGS)
+
+$(STREAM_DIFF_OBJ_DIR)/%.o: %.cpp
+	mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -DXDEBUG_STREAM_DIFFERENTIAL_TEST_BUILD -Itests $(DEPFLAGS) -DXDEBUG_INTERNAL_ENGINE -c -o $@ $<
 
 # Unified engine: engine + design helper + waveform helper objects.
-UNIFIED_OBJS = $(ENGINE_OBJS) $(DESIGN_OBJS) $(WAVEFORM_OBJS)
 $(LIBEXEC)/xdebug-engine: $(CORE_OBJS) $(CORE_NPI_OBJS) $(UNIFIED_OBJS)
 	mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -DXDEBUG_INTERNAL_ENGINE -o $@ $^ $(LDFLAGS)

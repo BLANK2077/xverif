@@ -36,7 +36,7 @@
 @xdebug.trace.driver.v1
 ```
 
-`xout` 使用少量固定区块，例如 `target:`、`summary:`、`data:`、`evidence:`、`next:`，目的是让 AI 少读无用 JSON envelope。需要脚本解析、schema 校验或完整字段时，显式加 `--json`；内部 agent stdio/hook 协议仍保持 JSON。
+`xout` 使用领域化紧凑区块（例如 header、矩阵、表格与源码窗口）与稀疏完整性标记，目的是让 AI 少读无用 JSON envelope 与样板字段。需要脚本解析、schema 校验或完整字段时，显式加 `--json`（已知逻辑值标量化、完整性稀疏化、错误扁平提升）；内部 agent stdio/hook 协议仍保持紧凑 JSON（MCP 与 `xcov --stdio-loop` 采用单路负载传输）。
 
 ### xdebug
 
@@ -175,7 +175,7 @@ tools/xsva explain --file xsva/tests/golden_ir/path_expand/input.sva --property 
 - 按 hierarchy scope 查看 summary、children 排名和 scope search。
 - 查 coverage holes，并保留 `file/line` evidence。
 - 根据源码 `file/line/window` 反查 coverage item。
-- 导出 summary/holes/scope_tree/functional 为 `json/ndjson/csv/md`。
+- 导出 code/functional/assert 缺口为结构化 JSON/XOUT/raw URG bundle，以及可持久化的 CSV/EL exclusion。
 
 入口示例：
 
@@ -191,7 +191,7 @@ MCP 工具入口使用对称的 `xverif_cov_session_open/list/doctor/close/kill/
 ## Agent 与 MCP 接入
 
 `tools/xverif-mcp` 是统一 stdio MCP server（`python -m xverif_mcp.server`），xdebug 作为设计/波形 stateful backend，xcov 作为 coverage stateful backend，xbit/xentry/xloc/xsva 以 stateless CLI adapter 接入。
-如果 AI 客户端在登录机、NPI/FSDB 查询需要跑到 LSF 计算节点，可以设置 `XVERIF_MCP_BACKEND=lsf`，让 MCP wrapper 通过 `bsub -I` 启动集群内 per-session stdio-loop 进程。不同 session 并行，同一 session 串行。
+如果 AI 客户端在登录机、NPI/FSDB 查询需要跑到 LSF 或 Slurm 计算节点，可以设置 `XVERIF_MCP_BACKEND=lsf`（经 `bsub -I`）或 `XVERIF_MCP_BACKEND=slurm`（经 `salloc`），让 MCP wrapper 启动集群内 per-session stdio-loop 进程。不同 session 并行，同一 session 串行。
 MCP 始终提供全部工具组、状态修改和文件输出能力；配置项与旧版本迁移见 [MCP README](xverif_mcp/README.md)。
 如果不走 MCP 且本机无法直连计算节点 TCP 端口，xdebug 原生支持 `transport:"file"`，通过共享文件系统在 session 目录下交换 request/response。
 

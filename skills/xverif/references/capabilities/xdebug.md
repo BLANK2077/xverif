@@ -116,7 +116,7 @@ zero-wait 或 no-error。
 完整 `time_range.begin/end`，顶层 `direction` 与 `address` exact/range/mask 取 AND；不传
 `output.path` 时只返回固定最多 8 行 `data.preview`，传 path 时写一个按时间排序、混合读写的
 TSV/CSV data artifact 及 meta。用 `scanned_transaction_count`、
-`in_range_transaction_count`、`matched_transaction_count`、`preview_row_count`、
+`in_range_transaction_count`、`matched_transaction_count`、preview 模式的 `preview_row_count`、
 `artifact_bytes` 和 canonical completeness 判断结果，不能把 preview 当作完整导出。
 
 只需要计数时使用 `apb.statistics`：`filter.direction` 与 `filter.address` 取 AND，address
@@ -126,11 +126,12 @@ TSV/CSV data artifact 及 meta。用 `scanned_transaction_count`、
 原始信号现场时使用 `apb.transfer_window`。
 
 AHB 用 `ahb.*`，语义与 APB 对齐但保留 AHB 自身的流水特征：`ahb.config.load` 必选
-`haddr/htrans/hwrite/hready/hresp/hwdata/hrdata`，`hburst/hsize` 可选；
-HPROT/HMASTER/HWSTRB 等 AHB5 属性信号当前不在公开配置里，不要臆造。`htrans` 只把 NONSEQ/SEQ
-当作地址相位，`hready` 为 X/Z 时不推进数据相位。每笔 transfer 同时给出 `addr_time`
-（地址相位接受拍）和 `time`（数据相位完成拍），并按 `hburst` 给出 `beat_index` 与
-`burst_length`，`wait_cycles` 记录数据相位等待拍数。不要用 `apb.query` 或
+`haddr/htrans/hwrite/hready/hresp/hwdata/hrdata`，`hburst/hsize/hprot/hnonsec` 可选；
+`HMASTER`/`HWSTRB` 等其它 AHB5 属性信号当前不在公开配置里，不要臆造。`htrans` 只把 NONSEQ/SEQ
+当作地址相位，`hready` 为 X/Z 时不推进数据相位。APB/AHB/AXI 事务统一使用 `direction: "read"|"write"`。
+每笔 AHB transfer 同时给出 `addr_time`（地址相位接受拍）和 `time`（数据相位完成拍），
+多拍 burst 给出 `beat_index` 与 `burst_length`（单拍省略），`wait_cycles` 仅大于 0 时记录等待拍数，
+`has_error` 仅出错时为 `true`。不要用 `apb.query` 或
 `stream.query` 去解释 AHB burst；AHB 的统计还会报告 `error_transaction_count`、
 `total_wait_cycles` 和 `dropped_pending_count`。
 
@@ -171,8 +172,8 @@ HPROT/HMASTER/HWSTRB 等 AHB5 属性信号当前不在公开配置里，不要�
   只遍历缓存中的 completed transaction，不返回 payload，也不处理 pending。
   逐笔 transaction/channel/beat 使用 `axi.query`，pending/latency/outstanding 使用
   `axi.analysis`，持久化事务证据使用 `axi.export`。
-- 两个 statistics action 的 `unresolved_transaction_count` 只统计最终 AND 谓词仍无法
-  判断的事务；XOUT `notes` block 会固定说明它是“被引用的 address/ID 含 X/Z 或不可解析”
+- 三个协议 statistics action 的 `unresolved_transaction_count` 只统计最终 AND 谓词仍无法
+  判断的事务；当该计数大于 0 时，响应会附带 `notes` 说明它是“被引用的 address/ID 含 X/Z 或不可解析”
   导致的计数，不应自行猜测其含义。
 
 ## Common failures

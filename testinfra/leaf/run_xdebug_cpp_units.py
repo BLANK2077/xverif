@@ -60,7 +60,9 @@ def main() -> int:
     env = os.environ.copy()
     env["XVERIF_HOME"] = str(root)
     env["XVERIF_TEST_TMPDIR"] = str(root / "tmp")
-    subprocess.run(["make", "-C", "xdebug", "cpp-unit-binaries"], cwd=root, env=env, check=True)
+    raw_jobs = env.get("XVERIF_MAKE_JOBS", "").strip()
+    jobs = int(raw_jobs) if raw_jobs.isdigit() and int(raw_jobs) > 0 else max(1, min(os.cpu_count() or 1, 8))
+    subprocess.run(["make", "-C", "xdebug", f"-j{jobs}", "cpp-unit-binaries"], cwd=root, env=env, check=True)
     for name in BINARIES:
         subprocess.run([str(xdebug_root / "build/tests" / name)], cwd=xdebug_root, env=env, check=True)
     return 0

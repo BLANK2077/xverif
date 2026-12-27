@@ -21,10 +21,7 @@
     "changes": [
       {
         "time": "0ns",
-        "value": {
-          "value": "1'h1",
-          "known": true
-        }
+        "value": "1'h1"
       }
     ],
     "includes_initial_value": true

@@ -112,7 +112,7 @@ server/client、不指定 socket，也不传 `--stdio-loop`。没有 LSF 限制�
 
 `tools/xdebug_slurm` / `tools/xcov_slurm` 是 Slurm 侧的平行入口，只用于
 “没有 MCP 且必须经 Slurm”的场景。它们透明启动
-`salloc -- … tools/xdebug|x|cov --stdio-loop`，不读取 `xverif_lsf.env.json`，
+`salloc -- … tools/xdebug|xcov --stdio-loop`，不读取 `xverif_lsf.env.json`，
 也不做环境指纹；环境由 Slurm 继承。`tools/xverif-slurm-doctor --fake` 可做本地自检。
 
 ## MCP 配置
@@ -231,6 +231,7 @@ session 空闲最长存活时间看 `XDEBUG_SESSION_IDLE_TIMEOUT_SEC`（默认 8
 `XVERIF_MCP_BACKEND` 可选值：
 - `direct`：本机启动 `tools/xdebug --stdio-loop` 或 `tools/xcov --stdio-loop`
 - `lsf`：通过 `bsub -I tools/<backend> --stdio-loop` 提交到 LSF
+- `slurm`：通过 `salloc -- ... tools/<backend> --stdio-loop` 提交到 Slurm
 
 每个 managed xdebug/xcov session 对应一个独立 stdio-loop 进程；LSF 模式下也对应一个
 独立 interactive job。xcov native loop 本身只允许一个 live VDB session，多 VDB 并发由
@@ -258,8 +259,8 @@ LSF queue/resource 的解析优先级固定为 session open 显式参数、
 示例：
 ```python
 # 文件写入 MCP server 工作目录；也可显式使用绝对路径
-xverif_cov_query(action="code_coverage.holes", args={...},
-                 xverif_output_path="holes.json")
+xverif_cov_query(session_id="uart0", action="code_coverage.summary", args={"group_by": "metric"},
+                 xverif_output_path="cov_summary.json")
 
 # 追加模式
 xverif_debug_query(session_id="case_a", action="value.at", args={...},
@@ -299,8 +300,8 @@ resource-free one-shot 支持 `xout` 和 `json`；`envelope` 只用于 managed s
 ```bash
 cat > <repo>/tmp/batch_requests.ndjson << 'EOF'
 {"tool": "xverif_cov_session_open", "args": {"name": "uart0", "vdb": "/path/to/merged.vdb"}}
-{"tool": "xverif_cov_query", "args": {"session_id": "uart0", "action": "code_coverage.holes", "args": {"metrics": ["line"], "limits": {"max_items": 5}}, "output_format": "json"}}
-{"tool": "xverif_cov_query", "args": {"session_id": "uart0", "action": "code_coverage.holes", "args": {"metrics": ["toggle"], "limits": {"max_items": 5}}, "output_format": "json"}}
+{"tool": "xverif_cov_query", "args": {"session_id": "uart0", "action": "code_coverage.summary", "args": {"group_by": "metric", "metrics": ["line"]}, "output_format": "json"}}
+{"tool": "xverif_cov_query", "args": {"session_id": "uart0", "action": "code_coverage.summary", "args": {"group_by": "scope", "metrics": ["toggle"]}, "output_format": "json"}}
 {"tool": "xverif_cov_session_close", "args": {"session_id": "uart0"}}
 EOF
 ```
@@ -311,8 +312,8 @@ EOF
 import json
 requests = [
     {"tool": "xverif_cov_session_open", "args": {"name": "uart0", "vdb": "/path/to/merged.vdb"}},
-    {"tool": "xverif_cov_query", "args": {"session_id": "uart0", "action": "code_coverage.holes",
-        "args": {"metrics": ["line"], "limits": {"max_items": 5}}, "output_format": "json"}},
+    {"tool": "xverif_cov_query", "args": {"session_id": "uart0", "action": "code_coverage.summary",
+        "args": {"group_by": "metric", "metrics": ["line"]}, "output_format": "json"}},
     {"tool": "xverif_cov_session_close", "args": {"session_id": "uart0"}},
 ]
 with open("<repo>/tmp/batch_requests.ndjson", "w") as f:
@@ -468,10 +469,12 @@ AI MCP client
        -> McpSessionManager
        -> DirectLauncher:  tools/xdebug --stdio-loop  (direct)
        -> LsfLauncher:     bsub -I tools/xdebug --stdio-loop  (LSF)
+       -> SlurmLauncher:   salloc -- ... tools/xdebug --stdio-loop  (Slurm)
   -> XverifCoverageAdapter (xcov)
        -> McpSessionManager
        -> DirectLauncher:  tools/xcov --stdio-loop  (direct)
        -> LsfLauncher:     bsub -I tools/xcov --stdio-loop  (LSF)
+       -> SlurmLauncher:   salloc -- ... tools/xcov --stdio-loop  (Slurm)
   -> In-process adapters (xbit/xentry/xloc)
        -> import corresponding public Python APIs in the MCP server process
   -> Stateless CLI adapter (xsva)
@@ -521,7 +524,7 @@ symlink、非当前用户 owner 和非 `0600` 文件。
 | 变量 | 说明 |
 | --- | --- |
 | `XVERIF_HOME` | 仓库根目录 |
-| `XVERIF_MCP_BACKEND` | 只接受 `direct`（默认）或 `lsf` |
+| `XVERIF_MCP_BACKEND` | 只接受 `direct`（默认）、`lsf` 或 `slurm` |
 | `XVERIF_MCP_TIMEOUT_SEC` | one-shot 请求超时（默认 360s） |
 | `XVERIF_MCP_STARTUP_TIMEOUT_SEC` | session open 超时（默认 180s） |
 | `XVERIF_MCP_REQUEST_TIMEOUT_SEC` | query 请求超时（默认 360s） |
@@ -652,7 +655,10 @@ xcov exclusion reason 只由 CSV sidecar 持久化。reason revision 尚未经
 
 common/debug/cov/bit/entry/loc/sva 全部注册；session 生命周期、配置/list/cursor、
 coverage exclusion 和 batch 均可调用。工具目录的 group/mutation/artifact_write 是
-描述性元数据，不是权限开关。工具帮助的 policy 只包含 batch_limits。
+描述性元数据，不是权限开关。工具帮助的 policy 只包含 batch_limits。MCP 层 JSON
+输出统一使用紧凑单行序列化，session 生命周期响应与 `xverif_debug_list_actions` 均采用
+精简扁平合同（省略 `meta`/`tool`/空 `warnings` 与重复 `modes`），`xcov --stdio-loop`
+使用单路负载 IPC（不重复传 `xout` 与 `json`）。
 
 MCP 自身的 batch 输出和通用响应文件相对 server 工作目录解析，不限制输出根目录。
 batch 保留输入冻结、三项上限、同 inode 检查及原子 no-clobber 发布；通用响应文件

@@ -16,7 +16,9 @@
   使用 `list.load` + `value.at(list="<name>", times=[...])`，不要用 batch 重复点读。
 - MCP/AI 查询默认使用 token-efficient XOUT。adapter 原样传递 native XOUT，不反
   解析、不重编码、不添加 `XOUT_BEGIN/XOUT_END`；稳定字段编程、schema 校验、
-  结构化持久化、读取未投影字段或用户明确要求时才使用 JSON。
+  结构化持久化、读取未投影字段或用户明确要求时才使用 JSON。MCP 层 JSON 输出默认使用紧凑
+  单行序列化；session 生命周期响应（open/list/doctor/close）与 `xverif_debug_list_actions`
+  均采用精简扁平合同（省略 `meta`/`tool`/空 `warnings` 与重复 `modes`），错误对象与 native 统一。
 
 ## Schema discovery
 
@@ -69,5 +71,3 @@ server。两者对 agent 呈现同一份工具面（`mcp_ssh` 只转发 schema �
 - **不得静默换路**：远端不可达时报错并交用户决定，不自动改走本地 CLI、本地 MCP 或 SDK-free。
 
 细则与排障顺序见 `xverif-admin` 的 `references/mcp/overview.md`。
-
-## Schema discovery

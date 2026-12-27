@@ -41,7 +41,7 @@
 ## Builtin Actions
 | action | status | resource | purpose | how it works | objective | args contract |
 | --- | --- | --- | --- | --- | --- | --- |
-| `actions` | stable | none | 列出当前运行时公开 action catalog。 | 默认返回 compact action names；`args.output.verbose=true` 时返回 descriptors，并同时返回按资源类别划分的 modes。 | 让 agent 在调用前发现真实可用能力。 | no required args |
+| `actions` | stable | none | 列出当前运行时公开 action catalog。 | 默认返回 compact action names；`args.output.verbose=true` 时返回 descriptors；XOUT 按资源类别分组展示，JSON 省略重复 modes 与空 filters。 | 让 agent 在调用前发现真实可用能力。 | no required args |
 | `batch` | stable | none | 批量执行多个 xdebug request。 | 按 requests 顺序复用同一入口逐条调度，汇总每条响应。 | 减少多轮 IPC 和保持一组查询的上下文一致。 | required: requests |
 | `schema` | stable | none | 返回指定 action 的 request/response JSON schema。 | 按 action/kind 查 checked-in schema 文件并原样返回。 | 让调用方先校验参数和响应结构。 | none |
 ## Session Actions
@@ -64,7 +64,7 @@
 | action | status | resource | purpose | how it works | objective | args contract |
 | --- | --- | --- | --- | --- | --- | --- |
 | `ahb.config.list` | stable | waveform | 列出 AHB 配置。 | 读取 AHB 配置存储；`args:{}` 列全部，`args.name` 显示单个配置详情。 | 查看可用 AHB interface 名称。 | args:{} list all; optional name shows one config |
-| `ahb.config.load` | stable | waveform | 加载 AHB 配置。 | 保存 AHB interface 信号映射；haddr/htrans/hwrite/hready/hresp/hwdata/hrdata 必选，hburst/hsize 可选；其它 AHB5 属性信号暂不接受。 | 定义后续 AHB 查询对象。 | required: name; also one of: config / config_path |
+| `ahb.config.load` | stable | waveform | 加载 AHB 配置。 | 保存 AHB interface 信号映射；haddr/htrans/hwrite/hready/hresp/hwdata/hrdata 必选，hburst/hsize/hprot/hnonsec 可选；其它 AHB5 属性信号暂不接受。 | 定义后续 AHB 查询对象。 | required: name; also one of: config / config_path |
 | `ahb.transaction.cursor` | stable | waveform | 在 AHB transfer 间移动游标。 | 基于 AHB canonical 结果按 op/direction 定位 begin/next/prev/last。 | 交互式浏览 AHB 事务。 | required: name, op |
 | `ahb.export` | stable | waveform | 预览或导出 AHB 事务。 | 必须给出完整 time_range；direction 与顶层 address exact/range/mask 取 AND。无 output.path 时固定最多返回 8 行 data.preview；有 path 时写一个按时间排序的 TSV/CSV data artifact 和 meta。 | 把完整过滤结果交给外部表格或脚本，并保留扫描、匹配、字节数与完整性证据。 | required: name, time_range.begin/end<br>optional: direction, address, render_time_unit, value_format, output<br>output.file_format: tsv/csv; file_format requires path |
 | `ahb.query` | stable | waveform | 查询 AHB transfer。 | direction 与 address exact/range/mask 取 AND；先过滤再应用 1-based `query.index`、`query.line_limit` 或 last。 | 抽取标准 AHB completed transfer。 | required: name<br>address is exact/range/mask object |

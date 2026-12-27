@@ -140,7 +140,7 @@
   "additionalProperties": false,
   "description": "List the public xdebug action catalog.",
   "x-purpose": "列出当前运行时公开 action catalog。",
-  "x-how_it_works": "默认返回 compact action names；args.output.verbose=true 时返回 descriptors，并同时返回按资源类别划分的 modes。",
+  "x-how_it_works": "默认返回 compact action names；args.output.verbose=true 时返回 descriptors；XOUT 按资源类别分组展示，JSON 省略重复 modes 与空 filters。",
   "x-when_to_use": "让 agent 在调用前发现真实可用能力。",
   "x-arg_contract_notes": "no required args",
   "x-description-zh": "列出当前运行时公开 action catalog。",

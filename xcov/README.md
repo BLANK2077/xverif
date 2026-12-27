@@ -67,7 +67,8 @@ tools/xcov --stdio-loop
 ```
 
 stdio-loop 启动后输出 `protocol:"xcov-stdio-loop"` ready 行，后续每行接收一个
-JSON request，并返回包含 `xout` 和 `json` payload 的 JSONL envelope。stdio 请求
+JSON request（支持可选 `payload_format:"xout"|"json"`），并返回单路负载 JSONL envelope
+（按 `payload_format` 仅携带 `xout` 或 `json` 其中之一，不重复双传）。stdio 请求
 一个 native stdio-loop 进程最多拥有一个 live xcov session；第二个不同 name 的
 `session.open` 返回 `SESSION_CAPACITY_EXCEEDED`。MCP 多 session 由 manager 为每个 session
 分别启动独立 `tools/xcov --stdio-loop`，不在同一 native loop 内复用多个 VDB。
@@ -113,7 +114,10 @@ XVERIF_TEST_EXECUTION_ENV=host .conda-xverif/bin/pytest --xverif-gate nightly --
 ```text
 xverif_cov_session_open
 xverif_cov_session_list
+xverif_cov_session_doctor
 xverif_cov_session_close
+xverif_cov_session_kill
+xverif_cov_session_gc
 xverif_cov_query
 xverif_cov_list_actions
 xverif_cov_get_schema
@@ -325,7 +329,6 @@ CSV export/compile/apply 成功才把 reason revision 标记为已持久化。
 ```json
 {"api_version":"xcov.v1","action":"exclude.csv.export","target":{"session_id":"cov0"},"args":{"directory":"coverage_exclusions"}}
 ```
-```
 
 导出 JSON 只保存 `xcov.urg_semantic.v1` 语义身份，不启动 NPI，也不泄露或持久化
 NPI traversal path/handle。`exclude.add` 首先用 URG hierarchy 拒绝未知 scope，随后才
@@ -378,15 +381,14 @@ dispatcher 在填充 `request_id/target/args` 默认值前，先使用 action-sp
 schema 校验原始请求；top-level、`target`、`args`、`query`、`sort`、`limits` 和
 export `args.output` 的未知字段都会返回 `SCHEMA_INVALID`。handler 返回后、公开输出
 前还会使用同一 action 的严格 response schema 校验结果。普通查询只在 `args.limits`
-控制 inline 数量；三个 coverage report export 写 Markdown，`export.exclude` 写原生
-EL。
+控制 inline 数量；三个 coverage report export 输出结构化 JSON/XOUT 与 URG 原文（不写 Markdown），
+`export.exclude` 写原生 EL。
 
 惰性 Python NPI exclusion backend 在初始化时绑定唯一的已声明 method/signature 合同，并且每次
 调用只执行该签名一次。缺失方法、参数不匹配、调用异常、遍历返回非 iterable，
 以及必需事实类型错误都会返回 `NPI_CONTRACT_VIOLATION`，错误中包含 operation、
 method、expected_signature 和 cause；不会改用零参数签名，也不会把异常转换成
-`None` 或空列表。此类错误响应的 `scan_complete` 和 `analysis_complete` 均为
-`false`，不能被当作完整 coverage 结果。
+`None` 或空列表。错误响应省略 `summary`/`data`，不能被当作完整 coverage 结果。
 
 `SessionManager` 会强制把真实 NPI、测试 Fake 和 factory 注入 backend 包装成同一个
 严格 adapter。`summary/tests/scopes/items` 在 action 可见前统一校验；coverage item
@@ -398,18 +400,19 @@ backend/action 合同不接受 `-1` score/count sentinel；不适用值必须是
 Python NPI 层只把文档定义的 SDK “不适用”返回值映射为 `null`，未知或位置错误的
 负值仍由统一边界拒绝。
 
-- `scope.summary`：返回当前层次的扁平覆盖率字段，例如
-  `coverage_pct`、`line_pct`、`toggle_pct`、`branch_pct`、`condition_pct`、
-  `fsm_pct`、`assert_pct`、`functional_pct`；不输出 summary XML 无法稳定提供的
+- `scope.summary`：返回当前层次的扁平非空覆盖率字段（省略冗余 `name` 与为 `null` 的
+  `*_pct`），例如 `full_name`、`coverage_pct`、`line_pct`、`toggle_pct`、`branch_pct`、
+  `condition_pct`、`fsm_pct`、`assert_pct`、`functional_pct`；不输出 summary XML 无法稳定提供的
   file/line evidence，也不输出 parent/depth/type/def_name。
-- `scope.children` / `scope.search`：只返回 `name/full_name/coverage_pct`，用于定位
-  hierarchy 名称和快速查看当前覆盖率。
+- `scope.children` / `scope.search`：只返回 `full_name/coverage_pct`（省略冗余 `name`，
+  `query.match_field="name"` 与 `sort.by="name"` 按 `full_name` 叶子名生效），用于定位
+  hierarchy 路径和快速查看当前覆盖率。
 - `code_coverage.summary`：只支持按 `metric` 或 `scope` 汇总代码覆盖率；不输出
-  name/full_name/functional_pct，不支持 source file/type summary。
+  name/full_name/functional_pct，且 `group_by=scope` 省略常量 `metric="summary"`；不支持 source file/type summary。
 - `export.code_coverage`：详细 code coverage 导出；首次读取同一内容身份时生成 URG
-  summary，后续命中缓存。尽量一次提交多个要查看的 instance。按 scope 分目录、按 metric
-  输出 JSON/XOUT；完整 URG 原文只在
-  bundle 根目录的 `raw/modinfo.urg.txt` 保存一份，各 metric 通过相对路径引用。
+  summary，后续命中缓存。尽量一次提交多个要查看的 instance。响应 `items[]` 精简为
+  `{"scope","directory","metrics":[...]}`；按 scope 分目录、按 metric 输出 JSON/XOUT，
+  完整 URG 原文只在 bundle 根目录的 `raw/modinfo.urg.txt` 保存一份。
 - `functional_coverage.summary`：按 covergroup、coverpoint 或 cross 汇总功能覆盖率，
   不输出 metric/name/full_name/score_basis/score_item_count/raw_* 字段，包括
   raw_coverage_pct；summary 不提供 bin 级结构。
@@ -420,8 +423,8 @@ Python NPI 层只把文档定义的 SDK “不适用”返回值映射为 `null`
   fsm/assert；functional metric 只能通过 `functional_coverage.*` 查询。
 
 
-- `assert.summary`：输出 assert/cover property/cover sequence 的基础覆盖率和
-  attempts/real successes/without attempts；不输出 kind/category/severity/failures/
+- `assert.summary`：精简输出 `full_name`、标量 `status`（`covered|not_covered|excluded`）、
+  `attempts` 与 `real_successes`；不输出 kind/category/severity/failures/
   incomplete/first_match/file/line。详细报告请使用 `export.assert`。
 
 ## 文件导出
@@ -432,14 +435,18 @@ instance，在 `output.path` 下建立秒级时间戳目录，并为每个 insta
 `raw/modinfo.urg.txt`。`navigation.json/xout` 使用总体 `session.xml`
 提供直接子实例的 subtree 统计；metric detail 严格只表示所选 instance 自身。
 
-Line 与 condition detail 使用 v2 分组合同：line 只列出存在缺口的过程块，以 context 表
+Line、condition 与 branch detail 均使用 `xcov.code_coverage.<metric>.v2` 单一分组合同
+（消除 `gaps` 与 `*_groups` 双存，`coverage_ref`/`name`/`full_name` 直接附着在分组
+`uncovered` 条目上，空 `non_actionable` 省略）：line 只列出存在缺口的过程块，以 context 表
 发布局部覆盖率并紧接 uncovered statement 表；condition 按源码位置和 marker term 分组，
 同一 values 的 EXPRESSION/SUB-EXPRESSION 合并为一个语义 gap。Condition 的
 `coverage_object_gap_count` 对应 URG 原始 missing，`gap_count` 对应实际需要补的语义
 组合。Branch v2 支持 if/case/casez/casex/ternary decision，连续赋值三目可独立成组，
 过程内三目保留在所属 decision path。三类 XOUT 的 uncovered 表都不重复输出固定 status。
 
-`export.functional_coverage` 与 `export.assert` 保持各自既有合同。
+`export.functional_coverage` 与 `export.assert` 保留 URG 原文并导出精简 JSON（省略空字段、
+重复 `name==bin`、空 `evidence` 与常量 `covered:0, coverable:1`）和按 metric 定制的紧凑 `.xout`
+列（`assert.xout`: `gap_id/scope/kind/full_name`；`functional.xout`: `gap_id/scope/covergroup/coverpoint/cross/bin`）。
 
 ## XOUT 输出
 
@@ -452,8 +459,8 @@ summary:
   total_count: 2
 
 items:
-  name  coverage_pct
-  top   95.0
+  full_name  coverage_pct
+  top        95.0
 ```
 
 renderer 不使用隐藏行数上限，也不输出 `XOUT_BEGIN/XOUT_END`。XOUT 首先用于减少
@@ -463,16 +470,16 @@ envelope 负责 framing。
 stdio-loop 外层承载 `request_id/api_version/action/ok`；内层 XOUT payload 不重复这些
 framing 字段，header 仍保留 action 合同标识。
 
-所有成功与错误响应都使用统一完整性字段：
-`total_count/returned_count/response_truncated/scan_complete/analysis_complete/`
-`truncation_scopes`。普通成功响应不再生成 `output_path:null` 等无意义 summary 字段。
+所有列表/扫描成功响应使用稀疏完整性合同：`total_count`/`returned_count` 保留，仅在未完成
+或截断时显式输出 `scan_complete=false`、`analysis_complete=false`、`response_truncated=true`
+与 `truncation_scopes`。顶层响应已退役 `meta`、`tool` 与空 `warnings`，成功响应省略 `error`，
+错误响应省略 `summary`/`data`。
 
-错误对象统一返回 `code/message/recoverable/error_layer`，并向 xdebug 字段口径对齐：
-按需附 `invalid_arg/expected/received/received_type/available_values/did_you_mean/`
+错误对象统一采用扁平提升合同（与 xdebug 对齐，已退役嵌套 `detail` / `detail.*` 影子键）：
+基础字段为 `code/message/recoverable/error_layer`，按需附
+`invalid_arg/expected/received/received_type/available_values/did_you_mean/`
 `required_any_of/mutually_exclusive/requires/correct_example/missing_name/missing_resource/`
-`next_actions/cause_code`；`detail.*` 扁平键作为兼容字段保留，路径错误使用精确
-`detail.path` 并避免回显不必要的宿主根路径。JSON 解析错误附 `detail.line/detail.column/`
-`detail.cause`。XOUT 与 JSON 投影使用同一 error 字段集合。
+`next_actions/cause_code` 及路径/解析/URG 诊断字段。XOUT 与 JSON 投影使用同一 error 字段集合。
 
 导出路径使用 `args.output.path`：
 

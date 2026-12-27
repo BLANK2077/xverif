@@ -232,7 +232,7 @@
   "additionalProperties": false,
   "description": "Load and validate an AHB interface configuration.",
   "x-purpose": "加载 AHB 配置。",
-  "x-how_it_works": "保存 AHB interface 信号映射；haddr/htrans/hwrite/hready/hresp/hwdata/hrdata 必选，hburst/hsize 可选；其它 AHB5 属性信号暂不接受。",
+  "x-how_it_works": "保存 AHB interface 信号映射；haddr/htrans/hwrite/hready/hresp/hwdata/hrdata 必选，hburst/hsize/hprot/hnonsec 可选；其它 AHB5 属性信号暂不接受。",
   "x-when_to_use": "定义后续 AHB 查询对象。",
   "x-arg_contract_notes": "required: name; also one of: config / config_path",
   "x-description-zh": "加载 AHB 配置。",

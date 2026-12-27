@@ -29,12 +29,15 @@ required/conditional-required、enum、unknown-field 和 resource variant 的唯
 
 ## Response
 
-JSON response 必须通过对应 action response schema；XOUT 是同一 action 的
+JSON response 必须通过对应 action response schema；顶层已退役 `meta`、`tool` 和空默认数组
+（`warnings:[]`/`findings:[]`/`suggested_next_actions:[]`），成功响应省略 `error`，错误响应省略
+`summary`/`data`/`session` 并采用扁平提升错误字段（无嵌套 `error.details`）。XOUT 是同一 action 的
 token-efficient 核心证据投影，不是 JSON 的可逆编码。adapter 原样透传 native XOUT，
 不反解析、不重排、不重编码，也不添加 `XOUT_BEGIN` / `XOUT_END`。
 
-扫描或有界 collection 的结论必须读取 `scan_complete`、`analysis_complete`、
-`response_truncated`、`total_count`、`returned_count`、`truncation_scopes`。
+扫描或有界 collection 的结论必须读取 canonical 完整性字段（稀疏语义：`total_count`/
+`returned_count` 保留，仅在未完成或截断时显式输出 `scan_complete=false`、
+`analysis_complete=false`、`response_truncated=true` 与 `truncation_scopes`）。
 `status:partial` 是 action-specific 业务状态，不能替代这些字段。
 
 ## 相关资料

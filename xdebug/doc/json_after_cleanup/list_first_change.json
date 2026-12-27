@@ -33,14 +33,8 @@
           "signal": "top.u.ready",
           "before_time": "100ns",
           "change_time": "120ns",
-          "before": {
-            "value": "'h0",
-            "known": true
-          },
-          "after": {
-            "value": "'h1",
-            "known": true
-          }
+          "before": "1'h0",
+          "after": "1'h1"
         }
       ]
     }

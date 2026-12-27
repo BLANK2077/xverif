@@ -29,7 +29,8 @@ Request / output contract
 
     summary:
       signal         : top.u.ready
-      analysis_complete: true
+      total_count    : 1
+      returned_count : 1
 
   The handler base class renders ordinary summary/data blocks. Trace, value,
   scope and protocol handlers add source windows or domain tables. XOUT is a

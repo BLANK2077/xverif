@@ -6,7 +6,9 @@ XOUT 是 xverif 面向 AI/LLM 上下文效率设计的默认响应格式。它�
 
 ## 默认选择
 
-- AI agent、MCP 查询和交互式 CLI 默认使用 XOUT。
+- AI agent、MCP 查询和交互式 CLI 默认使用 XOUT。MCP 层 JSON 输出默认使用紧凑
+  单行序列化；`xcov --stdio-loop` 采用单路负载传输（按请求 `payload_format` 仅返回
+  `xout` 或 `json`，不重复同时传输两份）。
 - XOUT 保留 action 定义的核心证据、错误和公开完整性状态，但不承担 JSON 的
   可逆编码或逐字段复制合同。
 - transport sideband 可单独承载 request id、状态和 framing；不得向 native XOUT
@@ -27,12 +29,14 @@ JSON”。需要更多证据时，先按 action schema 调整查询范围、line
 
 ## LogicValue 紧凑规则
 
-- 未指定 `value_format` 时显示真实位宽的紧凑十六进制，例如 `8'h8f`、`8'h0`；
-  不重复输出可由 literal 推导的 `known`、`width` 或 `bits`。
+- 无论是 XOUT 还是 JSON，已知值（不含 X/Z 且有效）均直接输出真实位宽的紧凑
+  SystemVerilog literal 字符串，例如 `"8'h8f"`、`"8'h0"`；不重复包装
+  `{"value":...,"known":true}`，也不重复输出可由 literal 推导的 `width` 或 `bits`。
 - 显式指定 `bin` 或 `dec` 时服从请求。十进制无法表达逐 bit X/Z 时改用二进制
-  literal，并只附简短的 requested/effective 说明。
-- 只有十六进制值含 X/Z 时补充逐 bit 诊断，例如
-  `8'hx bits=x01x_x10x`；不再重复 `has_x`、`has_z` 或 `width`。
+  literal，并在异常对象中附简短的 requested/effective 说明。
+- 只有含 X/Z 或无效采样时，JSON 才使用对象形态（`{"value":...,"known":false,"has_x":...,"has_z":...}`
+  等）；XOUT 对十六进制含 X/Z 值补充逐 bit 诊断，例如 `8'hx bits=x01x_x10x`，不再重复
+  `has_x`、`has_z` 或 `width`。
 - 无法解析的采样不是真实 X/Z：点级 action（`value.at`、`signal.changes`）返回
   `status="invalid_value"` 且不带 `value`；必须携带值对象的路径用
   `valid:false` + `error` 标记，`has_x`、`has_z` 保持 false。
@@ -55,8 +59,10 @@ JSON”。需要更多证据时，先按 action schema 调整查询范围、line
 
 ## 完整性
 
-无论选择 XOUT 还是 JSON，都必须读取 action 发布的
-`scan_complete`、`analysis_complete`、`response_truncated`、`total_count`、
-`returned_count` 和 `truncation_scopes`。XOUT renderer 不得私自隐藏 action 已返回
-的行；action 自身通过公开合同决定分析和响应边界。首段可以省略重复计数，但不能省略
-会改变结论可信度的 incomplete/truncated 状态及其 scope。
+完整性字段采用稀疏语义：当扫描与分析完整且未截断时，省略 `scan_complete`、
+`analysis_complete`、`response_truncated` 和 `truncation_scopes`，仅保留
+`total_count` 与 `returned_count`；只要存在未完成或截断，就必须显式输出
+`scan_complete=false`、`analysis_complete=false` 或 `response_truncated=true` 及非空
+`truncation_scopes`。无论选择 XOUT 还是 JSON，都必须读取这些完整性状态。XOUT
+renderer 不得私自隐藏 action 已返回的行；action 自身通过公开合同决定分析和响应边界。
+首段可以省略重复计数，但不能省略会改变结论可信度的 incomplete/truncated 状态及其 scope。

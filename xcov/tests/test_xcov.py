@@ -3063,3 +3063,49 @@ def test_scope_actions_default_to_top_and_report_missing_scope():
     })
     assert missing["ok"] is False
     assert missing["error"]["code"] == "SCOPE_NOT_FOUND"
+
+
+def test_exported_schemas_have_no_dead_defs_and_stay_within_size_budget():
+    schema_dir = Path(__file__).resolve().parents[1] / "xcov" / "schemas_data" / "v1" / "actions"
+
+    def _collect_refs(node, refs):
+        if isinstance(node, dict):
+            ref = node.get("$ref")
+            if isinstance(ref, str) and ref.startswith("#/$defs/"):
+                refs.add(ref[len("#/$defs/"):])
+            for key, child in node.items():
+                if key != "$defs":
+                    _collect_refs(child, refs)
+        elif isinstance(node, list):
+            for child in node:
+                _collect_refs(child, refs)
+
+    response_total_bytes = 0
+    for path in sorted(schema_dir.glob("*.schema.json")):
+        raw = path.read_bytes()
+        if path.name.endswith(".response.schema.json"):
+            response_total_bytes += len(raw)
+        schema = json.loads(raw.decode("utf-8"))
+        defs = schema.get("$defs")
+        if isinstance(defs, dict) and defs:
+            reachable = set()
+            _collect_refs(schema, reachable)
+            frontier = list(reachable)
+            while frontier:
+                name = frontier.pop()
+                sub = defs.get(name)
+                if sub is None:
+                    continue
+                found = set()
+                _collect_refs(sub, found)
+                for target in found:
+                    if target not in reachable:
+                        reachable.add(target)
+                        frontier.append(target)
+            assert set(defs) == reachable, f"{path.name} has dead $defs: {sorted(set(defs) - reachable)}"
+        error_props = schema.get("$defs", {}).get("error", {}).get("properties", {})
+        assert "detail" not in error_props, f"{path.name} re-introduced nested error.detail"
+        assert "details" not in error_props, f"{path.name} re-introduced nested error.details"
+
+    assert response_total_bytes <= 160_000, f"xcov response schemas grew to {response_total_bytes} bytes"
+

@@ -155,7 +155,7 @@ def test_xdebug_discovery_and_loaded_config_workflow_are_mandatory() -> None:
         "先读取一次完整 action guide", "MCP 调用无参数", "`xverif_tools`",
         "`args.output.view=\"guide\"`", "不含 status", "list.load",
         "stream.config.load", "axi.config.load", "apb.config.load",
-        "`signal`、`list`、`apb`、`stream`、`axi`", "recommended_actions",
+        "`signal`、`list`、`apb`、`stream`、`axi`", "`value.at`",
         "不为多个信号或多个时间点反复调用 `xverif_batch`",
     ):
         assert term in combined
