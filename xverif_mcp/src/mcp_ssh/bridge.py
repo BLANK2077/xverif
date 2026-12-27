@@ -38,7 +38,7 @@ from .config import (
 )
 
 SERVER_NAME = "xverif-mcp-ssh"
-SERVER_VERSION = "1.0.13"
+SERVER_VERSION = "1.0.14"
 
 
 def _stderr(message: str) -> None:
