@@ -1,8 +1,6 @@
 #include "service/engine_action_handler.h"
 #include "service/engine_action_registry.h"
 #include "service/engine_globals.h"
-#include "service/design_postprocess.h"
-#include "service/trace_bfs_engine.h"
 #include "service/trace_source_path_formatter.h"
 #include "design_action_helpers.h"
 

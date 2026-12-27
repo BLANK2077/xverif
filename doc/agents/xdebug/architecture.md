@@ -9,7 +9,7 @@ xdebug 是统一 JSON request 入口。它把设计数据库能力、波形数�
 - `xdebug/xdebug`：frontend CLI/API 进程。
 - `xdebug/libexec/xdebug-engine`：内部 unified engine 进程，包含 design、waveform、combined service handler。
 
-frontend 不直接承载 NPI 重逻辑；NPI/FSDB/engine 能力集中在内部 engine 和相关 service 中。`src/core/` 中的通用组件同时被 frontend 和 engine 复用。
+frontend 不链接也不加载 `libNPI.so` / `libnpiL1.so`；所有 NPI/FSDB/engine 能力集中在 `xdebug/libexec/xdebug-engine` 中。`src/core/` 中的通用组件同时被 frontend 和 engine 复用。对热态 `target.session_id` 的只读/查询转发，frontend 的 `EngineAdapter` 在进程内通过 UDS/TCP/file transport 直连 session engine（复用既有 session/transport/timeout 合同并保持 LSF/Slurm 无缝兼容），仅在 `session.*` 生命周期动作和无 `session_id` 的直连资源查询时拉起短命 `xdebug-engine` helper 子进程。
 
 ## CLI/API 层
 
@@ -150,8 +150,6 @@ frontend 不直接承载 NPI 重逻辑；NPI/FSDB/engine 能力集中在内部 e
 - `src/engine/service/engine_action_registry.*`
 - `src/engine/service/engine_action_handler.*`
 - `src/engine/service/actions/**`
-- `src/engine/service/design_postprocess.*`
-- `src/engine/service/trace_bfs_engine.*`
 
 职责：
 

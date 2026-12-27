@@ -76,12 +76,12 @@ frontend CLI 接受单个 JSON request，输出 JSON 或 XOUT。
 
 流程：
 
-1. frontend 根据 target/action 判定需要 engine。
-2. engine adapter 打开或复用 backend session。
-3. transport 层等待 engine ready。
-4. frontend 发送 action query。
+1. frontend 根据 target/action 判定需要 engine，并在输出格式为 JSON 且存在 `routing` 时附加 `routing.output_format="json"`，避免 engine 侧冗余构建 XOUT 文本。
+2. 对已打开的 `target.session_id` 普通查询，`EngineAdapter` 通过进程内 UDS/TCP/file transport 快路径直接复用既有 session endpoint 与 `limits.timeout_ms` deadline，免去每次请求的 helper fork+exec；对 `session.*` 生命周期或无 `session_id` 的直连资源查询则通过 `xdebug-engine` 子进程执行。
+3. transport 层等待或连接已 ready 的 engine。
+4. frontend 发送 compact IPC JSON action query。
 5. engine service dispatch handler。
-6. response 返回 frontend，再渲染给用户。
+6. response 返回 frontend，按请求输出格式渲染给用户。
 
 要求：
 

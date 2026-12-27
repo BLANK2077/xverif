@@ -135,16 +135,5 @@ bool build_signal_alias_handles(const Json& signals, std::vector<std::string>& a
                                 std::vector<std::string>& paths, fsdbSigVec_t& handles,
                                 std::string& error);
 Json resolved_time_json(const std::string& spec, npiFsdbTime time);
-void handle_axi_rw(int client_fd, const char* name, bool is_write, const char* addr_str,
-                   const char* id_str, int num, bool last_flag, bool json);
-void handle_axi_transaction_cursor(int client_fd, const char* name,
-                                   int cmd_type, int filter, bool json);
-void handle_axi_stat(int client_fd, const char* name, bool latency, int filter,
-                     const char* id_str, bool json);
-void handle_event_query(int client_fd, const char* name, npiFsdbTime begin_time,
-                        npiFsdbTime end_time, int limit, bool use_json, bool fast_find,
-                        const char* expr, const char* axi_context_name = nullptr,
-                        const char* apb_context_name = nullptr,
-                        npiFsdbTime context_window = 0);
 
 }  // namespace xdebug_waveform

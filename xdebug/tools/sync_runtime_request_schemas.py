@@ -126,7 +126,6 @@ ADDITIONAL_ARG_SCHEMAS: dict[str, dict[str, Any]] = {
     "expected_state": {
         "type": "string",
         "enum": ["x", "z"],
-        "description": PARAM_DESCRIPTIONS["expected_state"],
     },
     "host": {"type": "string", "minLength": 1},
     "id": {"type": "string"},
@@ -140,12 +139,11 @@ ADDITIONAL_ARG_SCHEMAS: dict[str, dict[str, Any]] = {
     "level": {"type": "integer", "minimum": 0, "default": 0},
     "line_limit": {"type": "integer", "minimum": 1},
     "list": {"type": "string", "minLength": 1},
-    "method": {"type": "string", "enum": ["top_n", "threshold"]},
+    "method": {"type": "string", "enum": ["top_n", "threshold"], "default": "top_n"},
     "match_mode": {
         "type": "string",
         "enum": ["exact", "contains"],
         "default": "exact",
-        "description": PARAM_DESCRIPTIONS["match_mode"],
     },
     "protocol_query": {
         "type": "object",
@@ -193,7 +191,7 @@ ADDITIONAL_ARG_SCHEMAS: dict[str, dict[str, Any]] = {
             "never log or publish either form."
         ),
     },
-    "packet_index": {"type": "integer"},
+    "packet_index": {"type": "integer", "minimum": 0},
     "path": {"type": "string"},
     "retire_unreachable": {
         "type": "boolean",
@@ -212,7 +210,24 @@ ADDITIONAL_ARG_SCHEMAS: dict[str, dict[str, Any]] = {
     "reset": reset_schema(),
     "sample_point": {"type": "string", "enum": ["before", "after"]},
     "signal": {"type": "string", "minLength": 1},
-    "slice_hint": {"type": "object"},
+    "slice_hint": {
+        "type": "object",
+        "required": ["chunk_width"],
+        "properties": {
+            "chunk_width": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Width in bits of each deterministic xbit slice.",
+            },
+            "count": {
+                "type": "integer",
+                "minimum": 1,
+                "default": 1,
+                "description": "Number of consecutive chunks starting at bit zero.",
+            },
+        },
+        "additionalProperties": False,
+    },
     "source": {"type": "string"},
     "time_range": {
         "type": "object",
@@ -237,14 +252,14 @@ ADDITIONAL_ARG_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "threshold": {"type": "string"},
     "time": {"type": "string", "minLength": 1},
-    "top_n": {"type": "integer", "minimum": 1},
+    "top_n": {"type": "integer", "minimum": 1, "default": 10},
     "transport": {"type": "string", "enum": ["uds", "tcp", "file"]},
     "axi": {"type": "string", "minLength": 1},
     "stream": {"type": "string", "minLength": 1},
     "value_format": {
         "type": "string",
         "enum": ["hex", "bin", "dec"],
-        "description": "仅控制响应中信号值的显示格式；不影响采样、时间或导出文件格式。",
+        "default": "hex",
     },
 }
 
@@ -1203,32 +1218,25 @@ def collect_arg_schemas(specs: list[dict[str, Any]]) -> dict[str, dict[str, Any]
                         continue
                     if key not in arg_schemas:
                         arg_schemas[key] = copy.deepcopy(value)
+    # ADDITIONAL_ARG_SCHEMAS is authoritative over harvested checked-in
+    # templates so updates to generator definitions are never silently shadowed
+    # by previously generated schema artifacts.  Preserve harvested descriptions
+    # when ADDITIONAL_ARG_SCHEMAS does not declare one, except for 'channel'
+    # whose generic description must not inherit an AXI-specific wording.
     for key, value in ADDITIONAL_ARG_SCHEMAS.items():
-        arg_schemas.setdefault(key, copy.deepcopy(value))
-    # Sensitive conditional-cleanup semantics must come from the generator,
-    # never from a previously checked-in schema artifact.  Otherwise the
-    # first schema encountered can keep stale managed-wrapper wording alive.
-    arg_schemas["ownership_token"] = copy.deepcopy(
-        ADDITIONAL_ARG_SCHEMAS["ownership_token"]
-    )
-    # Keep generic channel open for stream/APB-style uses; action-specific
-    # channel enums are applied in sync_schema().
-    arg_schemas["channel"] = copy.deepcopy(ADDITIONAL_ARG_SCHEMAS["channel"])
-    # list.delete owns the only top-level args.index contract.  Do not let a
-    # previously generated string-compatible schema re-enter the source
-    # templates: the canonical index is a one-based positive integer.
-    arg_schemas["index"] = copy.deepcopy(ADDITIONAL_ARG_SCHEMAS["index"])
-    arg_schemas["output"] = copy.deepcopy(ADDITIONAL_ARG_SCHEMAS["output"])
-    arg_schemas["time_range"] = copy.deepcopy(ADDITIONAL_ARG_SCHEMAS["time_range"])
-    arg_schemas["render_time_unit"] = copy.deepcopy(
-        ADDITIONAL_ARG_SCHEMAS["render_time_unit"]
-    )
-    arg_schemas["edge"] = copy.deepcopy(ADDITIONAL_ARG_SCHEMAS["edge"])
-    for authoritative_key in ("bind_host", "host"):
-        if authoritative_key in ADDITIONAL_ARG_SCHEMAS:
-            arg_schemas[authoritative_key] = copy.deepcopy(
-                ADDITIONAL_ARG_SCHEMAS[authoritative_key]
-            )
+        merged = copy.deepcopy(value)
+        harvested = arg_schemas.get(key)
+        if key != "channel" and isinstance(harvested, dict):
+            if "description" in harvested and "description" not in merged:
+                merged["description"] = harvested["description"]
+            if (
+                isinstance(merged.get("items"), dict)
+                and isinstance(harvested.get("items"), dict)
+                and "description" in harvested["items"]
+                and "description" not in merged["items"]
+            ):
+                merged["items"]["description"] = harvested["items"]["description"]
+        arg_schemas[key] = merged
     # scope.list documents empty-string path as top-level scopes; the generic
     # non-empty-string tightening must not leak back from a prior schema.
     if "path" in arg_schemas:

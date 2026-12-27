@@ -15,7 +15,6 @@
 #include "../design/protocol/protocol.h"
 #include "../design/service/action_support.h"
 #include "service/contract_bound_request.h"
-#include "service/design_postprocess.h"
 
 #include "json.hpp"
 

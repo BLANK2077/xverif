@@ -187,8 +187,6 @@ ENGINE_SRCS = src/engine/main.cpp \
               src/engine/service/actions/waveform/value_at.cpp \
               src/engine/service/actions/waveform/verify_conditions.cpp \
               src/engine/service/actions/waveform/window_verify.cpp \
-              src/engine/service/design_postprocess.cpp \
-              src/engine/service/trace_bfs_engine.cpp \
               src/api/response.cpp \
               src/api/text_response_builder.cpp \
               src/runtime/work_dir.cpp \
@@ -215,7 +213,6 @@ WAVEFORM_SRCS = src/waveform/service/action_support.cpp \
                 src/waveform/server/service/signal_inspect.cpp \
                 src/waveform/server/service/query_actions.cpp \
                 src/waveform/server/service/value_scope.cpp \
-                src/waveform/server/service/event_handlers.cpp \
                 src/waveform/io/fsdb_value_reader.cpp \
                 src/waveform/io/fsdb_scan_utils.cpp \
                 src/waveform/io/offset.cpp \

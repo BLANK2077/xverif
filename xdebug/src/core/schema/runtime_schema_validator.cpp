@@ -1088,17 +1088,6 @@ const CachedValidator* get_cached_validator(const std::string& action,
     return out;
 }
 
-std::string plain_type_name(const PlainJson& value) {
-    if (value.is_null()) return "null";
-    if (value.is_boolean()) return "boolean";
-    if (value.is_number_integer() || value.is_number_unsigned()) return "integer";
-    if (value.is_number()) return "number";
-    if (value.is_string()) return "string";
-    if (value.is_array()) return "array";
-    if (value.is_object()) return "object";
-    return "unknown";
-}
-
 std::string pointer_to_arg_path(const std::string& pointer) {
     if (pointer.empty()) return "$";
     std::string out;
@@ -1151,42 +1140,9 @@ std::string pointer_to_arg_path(const std::string& pointer) {
     return out.empty() ? "$" : out;
 }
 
-std::string parse_quoted_property(const std::string& message) {
-    size_t begin = message.find('\'');
-    if (begin == std::string::npos) begin = message.find('"');
-    if (begin == std::string::npos) return "";
-    char quote = message[begin];
-    size_t end = message.find(quote, begin + 1);
-    if (end == std::string::npos || end <= begin + 1) return "";
-    return message.substr(begin + 1, end - begin - 1);
-}
-
-bool is_required_error(const std::string& message) {
-    return message.find("required") != std::string::npos &&
-           (message.find("not found") != std::string::npos ||
-            message.find("missing") != std::string::npos);
-}
-
-bool is_additional_property_error(const std::string& message) {
-    return message.find("additional property") != std::string::npos;
-}
-
 bool is_legacy_clock_sampling_field(const std::string& field) {
     return field == "clk" || field == "sampling" ||
            field == "clock_edge" || field == "posedge";
-}
-
-bool plain_pointer_get(const PlainJson& root, const std::string& pointer, PlainJson& out) {
-    try {
-        if (pointer.empty()) {
-            out = root;
-            return true;
-        }
-        out = root.at(PlainJson::json_pointer(pointer));
-        return true;
-    } catch (...) {
-        return false;
-    }
 }
 
 std::string child_pointer(const std::string& parent, const std::string& child) {
@@ -1200,51 +1156,8 @@ std::string child_pointer(const std::string& parent, const std::string& child) {
     return parent + "/" + escaped;
 }
 
-const PlainJson* schema_for_pointer(const PlainJson& schema, const std::string& pointer) {
-    const PlainJson* node = &schema;
-    size_t i = 0;
-    while (i < pointer.size()) {
-        if (pointer[i] == '/') ++i;
-        size_t slash = pointer.find('/', i);
-        std::string token = pointer.substr(i, slash == std::string::npos ? std::string::npos : slash - i);
-        std::string decoded;
-        for (size_t j = 0; j < token.size(); ++j) {
-            if (token[j] == '~' && j + 1 < token.size()) {
-                if (token[j + 1] == '0') { decoded.push_back('~'); ++j; continue; }
-                if (token[j + 1] == '1') { decoded.push_back('/'); ++j; continue; }
-            }
-            decoded.push_back(token[j]);
-        }
-        bool numeric = !decoded.empty();
-        for (size_t j = 0; j < decoded.size(); ++j) {
-            if (decoded[j] < '0' || decoded[j] > '9') {
-                numeric = false;
-                break;
-            }
-        }
-        if (node->is_object() && !numeric && node->contains("properties") &&
-            (*node)["properties"].is_object() && (*node)["properties"].contains(decoded)) {
-            node = &(*node)["properties"][decoded];
-        } else if (numeric && node->is_object() && node->contains("items") && (*node)["items"].is_object()) {
-            node = &(*node)["items"];
-        } else {
-            return nullptr;
-        }
-        if (slash == std::string::npos) break;
-        i = slash + 1;
-    }
-    return node;
-}
-
 OrderedJson plain_to_ordered(const PlainJson& value) {
     return plain_to_ordered_json(value);
-}
-
-OrderedJson enum_values_from_schema(const PlainJson* schema) {
-    if (!schema || !schema->is_object() || !schema->contains("enum") || !(*schema)["enum"].is_array()) {
-        return OrderedJson();
-    }
-    return plain_to_ordered((*schema)["enum"]);
 }
 
 OrderedJson compact_correct_example(const OrderedJson& example) {
@@ -1259,21 +1172,6 @@ OrderedJson compact_correct_example(const OrderedJson& example) {
     return out;
 }
 
-OrderedJson required_any_of_for(const std::string& action, const std::string& invalid_arg) {
-    if (invalid_arg != "args" && invalid_arg != "$") return OrderedJson();
-    if (action == "event.find" || action == "event.export")
-        return OrderedJson::array({"args.name", "args.clock + args.signals"});
-    if (action == "apb.config.load" || action == "axi.config.load")
-        return OrderedJson::array({"args.config", "args.config_path"});
-    if (action == "stream.config.load")
-        return OrderedJson::array({"args.config", "args.config_path"});
-    if (action == "axi.export")
-        return OrderedJson::array({"args.time_range"});
-    if (action == "list.delete")
-        return OrderedJson::array({"args.signal", "args.index"});
-    return OrderedJson();
-}
-
 std::string join_json_array(const OrderedJson& values) {
     if (!values.is_array()) return "";
     std::ostringstream oss;
@@ -1283,36 +1181,6 @@ std::string join_json_array(const OrderedJson& values) {
         else oss << values[i].dump();
     }
     return oss.str();
-}
-
-std::string friendly_validation_message(const std::string& raw,
-                                        const std::string& invalid_arg,
-                                        const std::string& expected,
-                                        const OrderedJson& available,
-                                        const OrderedJson& required_any_of) {
-    std::ostringstream oss;
-    oss << "invalid parameter " << invalid_arg << ": " << raw;
-    if (required_any_of.is_array() && !required_any_of.empty())
-        oss << "; provide one of: " << join_json_array(required_any_of);
-    else if (!expected.empty())
-        oss << "; expected " << expected;
-    if (available.is_array() && !available.empty())
-        oss << "; available values: " << available.dump();
-    return oss.str();
-}
-
-std::string expected_from_schema(const PlainJson* schema, const std::string& fallback_message) {
-    if (!schema || !schema->is_object()) return fallback_message;
-    if (schema->contains("type")) {
-        return "type " + (*schema)["type"].dump();
-    }
-    if (schema->contains("enum")) {
-        return "one of " + (*schema)["enum"].dump();
-    }
-    if (schema->contains("oneOf")) return "oneOf schema";
-    if (schema->contains("anyOf")) return "anyOf schema";
-    if (schema->contains("allOf")) return "allOf schema";
-    return fallback_message;
 }
 
 class CollectingErrorHandler : public nlohmann::json_schema::error_handler {
@@ -1328,73 +1196,6 @@ public:
         issues.push_back(issue);
     }
 };
-
-RuntimeSchemaValidationResult make_validation_error(const CachedValidator& cached,
-                                                    const PlainJson& instance,
-                                                    const std::string& action,
-                                                    const ValidationIssue& issue) {
-    RuntimeSchemaValidationResult result;
-    result.ok = false;
-    result.code = "INVALID_REQUEST";
-    result.message = issue.message;
-
-    std::string pointer = issue.pointer;
-    std::string missing_property;
-    std::string extra_property;
-    bool additional_property = false;
-    if (is_required_error(issue.message)) {
-        missing_property = parse_quoted_property(issue.message);
-        if (!missing_property.empty()) pointer = child_pointer(pointer, missing_property);
-    } else if (is_additional_property_error(issue.message)) {
-        extra_property = parse_quoted_property(issue.message);
-        if (!extra_property.empty()) pointer = child_pointer(pointer, extra_property);
-        additional_property = true;
-    }
-
-    const PlainJson* schema_node = schema_for_pointer(cached.schema, pointer);
-    PlainJson received;
-    bool has_received = plain_pointer_get(instance, pointer, received);
-    std::string invalid_arg = pointer_to_arg_path(pointer);
-    if (missing_property == "stream" && action.compare(0, 7, "stream.") == 0 &&
-        instance.is_object() && instance.contains("args") && instance["args"].is_object() &&
-        instance["args"].contains("name")) {
-        invalid_arg = "args.name";
-        pointer = "/args/name";
-        has_received = plain_pointer_get(instance, pointer, received);
-    }
-    std::string expected = additional_property ? "no additional properties allowed" :
-                                                 expected_from_schema(schema_node, issue.message);
-    if (additional_property && is_legacy_clock_sampling_field(extra_property)) {
-        expected = "use clock, edge, and sample_point";
-    }
-    DiagnosticErrorBuilder builder =
-        DiagnosticErrorBuilder::schema(result.code, result.message)
-            .invalid_arg(invalid_arg)
-            .expected(expected)
-            .schema_path(cached.schema_path);
-    if (has_received) {
-        builder.received_type(plain_type_name(received));
-    } else if (!missing_property.empty()) {
-        builder.received_type("missing");
-    }
-    OrderedJson available = enum_values_from_schema(schema_node);
-    if (!available.is_null()) builder.available_values(available);
-    OrderedJson correct_example = compact_correct_example(cached.example);
-    if (!correct_example.is_null()) builder.correct_example(correct_example);
-    OrderedJson required_any_of = required_any_of_for(action, invalid_arg);
-    if (!required_any_of.is_null()) builder.required_any_of(required_any_of);
-    result.message = sensitive_diagnostic_path(invalid_arg)
-        ? "sensitive request field failed validation"
-        : friendly_validation_message(
-              issue.message,
-              invalid_arg,
-              expected,
-              available,
-              required_any_of);
-    result.error = builder.to_json();
-    result.error["message"] = result.message;
-    return result;
-}
 
 // ---------------------------------------------------------------------------
 // Structured request diagnostics
@@ -1445,23 +1246,6 @@ int max_suggestion_distance(const std::string& value) {
     if (value.size() <= 1) return 1;
     const int half = static_cast<int>(value.size() / 2);
     return std::min<int>(3, std::max<int>(1, half));
-}
-
-std::string closest_property_name(const std::string& value,
-                                  const PlainJson& properties) {
-    if (!properties.is_object()) return std::string();
-    std::string best;
-    const int limit = max_suggestion_distance(value);
-    int best_distance = limit + 1;
-    for (auto it = properties.begin(); it != properties.end(); ++it) {
-        if (it.key() == value) continue;
-        int distance = string_edit_distance(value, it.key());
-        if (distance < best_distance) {
-            best_distance = distance;
-            best = it.key();
-        }
-    }
-    return best;
 }
 
 // Collect property names allowed on THIS object level (including allOf/anyOf/oneOf
@@ -1766,81 +1550,6 @@ std::string expected_for_schema(const PlainJson& schema) {
     if (schema.contains("oneOf") || schema.contains("anyOf"))
         return "one of the allowed forms";
     return "valid value";
-}
-
-std::string pointer_parent(const std::string& pointer) {
-    if (pointer.empty()) return std::string();
-    size_t slash = pointer.rfind('/');
-    if (slash == std::string::npos) return std::string();
-    return pointer.substr(0, slash);
-}
-
-const PlainJson* schema_node_for_pointer(const PlainJson& schema,
-                                         const std::string& pointer) {
-    // Walk through properties/items and also through allOf/oneOf/anyOf branch
-    // containers so constraints declared inside a branch are discoverable.
-    std::vector<const PlainJson*> nodes = {&schema};
-    size_t i = 0;
-    while (i < pointer.size()) {
-        if (pointer[i] == '/') ++i;
-        size_t slash = pointer.find('/', i);
-        std::string token = pointer.substr(
-            i, slash == std::string::npos ? std::string::npos : slash - i);
-        std::string decoded;
-        for (size_t j = 0; j < token.size(); ++j) {
-            if (token[j] == '~' && j + 1 < token.size()) {
-                if (token[j + 1] == '0') { decoded.push_back('~'); ++j; continue; }
-                if (token[j + 1] == '1') { decoded.push_back('/'); ++j; continue; }
-            }
-            decoded.push_back(token[j]);
-        }
-        bool numeric = !decoded.empty();
-        for (char ch : decoded)
-            if (ch < '0' || ch > '9') { numeric = false; break; }
-
-        std::vector<const PlainJson*> next;
-        std::vector<const PlainJson*> queue = nodes;
-        size_t guard = 0;
-        while (!queue.empty() && guard++ < 128) {
-            const PlainJson* node = queue.back();
-            queue.pop_back();
-            if (!node || !node->is_object()) continue;
-            if (!numeric && node->contains("properties") &&
-                (*node)["properties"].is_object() &&
-                (*node)["properties"].contains(decoded)) {
-                next.push_back(&(*node)["properties"][decoded]);
-            } else if (numeric && node->contains("items") &&
-                       (*node)["items"].is_object()) {
-                next.push_back(&(*node)["items"]);
-            }
-            for (const char* key : {"allOf", "anyOf", "oneOf"}) {
-                if (node->contains(key) && (*node)[key].is_array()) {
-                    for (const auto& sub : (*node)[key])
-                        if (sub.is_object()) queue.push_back(&sub);
-                }
-            }
-            if (node->contains("if") && (*node)["if"].is_object())
-                queue.push_back(&(*node)["if"]);
-            if (node->contains("then") && (*node)["then"].is_object())
-                queue.push_back(&(*node)["then"]);
-            if (node->contains("else") && (*node)["else"].is_object())
-                queue.push_back(&(*node)["else"]);
-        }
-        nodes = next;
-        if (nodes.empty()) return nullptr;
-        if (slash == std::string::npos) break;
-        i = slash + 1;
-    }
-    // Prefer the deepest/richest schema node.
-    const PlainJson* best = nodes.front();
-    size_t best_size = 0;
-    for (const PlainJson* node : nodes) {
-        if (node && node->size() > best_size) {
-            best = node;
-            best_size = node->size();
-        }
-    }
-    return best;
 }
 
 std::string join_paths(const std::vector<std::string>& paths) {
@@ -2522,10 +2231,7 @@ OrderedJson trigger_rule(const PlainJson& rule, const PlainJson& instance,
 
 RuntimeSchemaValidationResult make_diagnostic_error(
     const CachedValidator& cached,
-    const PlainJson& instance,
-    const std::string& action,
-    const std::vector<ValidationIssue>& raw_issues) {
-    (void)action;
+    const PlainJson& instance) {
     RuntimeSchemaValidationResult result;
     result.ok = false;
     result.code = "INVALID_REQUEST";
@@ -2701,7 +2407,6 @@ RuntimeSchemaValidationResult make_diagnostic_error(
         error["issues_truncated"] = rendered < total_issues;
     }
     result.error = error;
-    (void)raw_issues;
     return result;
 }
 
@@ -2744,7 +2449,7 @@ RuntimeSchemaValidationResult validate_with_cached_schema(
         return result;
     }
     if (!handler.issues.empty()) {
-        return make_diagnostic_error(cached, instance, action, handler.issues);
+        return make_diagnostic_error(cached, instance);
     }
     return result;
 }

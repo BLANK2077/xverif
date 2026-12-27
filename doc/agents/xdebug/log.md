@@ -1,5 +1,12 @@
 # xdebug 架构说明书维护日志
 
+## 2026-12-27 全仓全面审查与分层整改落地
+
+- **架构低延迟化（方案 2）**：`xdebug/xdebug` 前端彻底剥离 `libNPI.so`/`libnpiL1.so` 动态依赖，`EngineAdapter` 为热态 `target.session_id` 查询增加进程内 UDS/TCP/file RPC 快路径（保留完整前后端分离与 LSF/Slurm 兼容），增加 `routing.output_format="json"` 跳过 JSON 模式冗余 XOUT 构建，消除 `json_convert.h` 序列化往返并改用 compact IPC JSON，压缩 `batch.response.schema.json`（5.48 MB → 2.06 MB）。
+- **核心/波形/协议/Stream/设计追踪缺陷修复与性能提速**：修复 session 生命周期/flock/auth_token/`ProcessRunner` 超时与多处波形/时间/光标/表达式/APB/AHB/AXI/Stream/Design/Combined Trace 缺陷；AXI 引入位宽缓存与 COW outstanding map、Stream 改走 `ClockSampleScanner` 单次扫描与零 map 构造、scanner 复用单 `ClockSample` 增量更新、`trace.x_origin` 复用 `SignalValueReader` 与缓存并补齐 deadline checkpoint。
+- **XOUT 保真与 AI 报错准确度**：修复 `batch` 混合结果、`schema` 嵌套展开、`signal.statistics`/`stream.query`/`axi.query` XOUT 投影及 `CLOCK_NOT_FOUND`、`oneOf` discriminator、严格 `did_you_mean`、`correct_example` 合法性校验。
+- **可维护性清理**：删除死文件 `event_handlers.cpp`、`design_postprocess.*`、`trace_bfs_engine.*` 及 `runtime_schema_validator.cpp` 遗留未使用函数；修复 `sync_runtime_request_schemas.py` 中 `ADDITIONAL_ARG_SCHEMAS` 被历史 schema 覆盖的自遮蔽问题。
+
 ## 2026-12-06 取值中间件 S5：区间扫描与 trace/list 收口
 
 - `ClockSampleScanner`/`ClockExpressionSampleScanner` 改为
