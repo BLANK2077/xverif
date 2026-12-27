@@ -33,12 +33,17 @@ public:
 
 protected:
     Json project_xout_summary(const Json& summary) const override {
-        return project_xout_summary_fields(
+        return project_xout_summary_fields_with_nonzero(
             summary,
             {"name", "status", "write_count", "read_count", "output",
              "requested_range", "scanned_range", "scan_complete",
              "analysis_complete", "response_truncated", "total_count",
-             "returned_count", "truncation_scopes"});
+             "returned_count", "truncation_scopes"},
+            {"incomplete_write_count", "incomplete_read_count",
+             "buffered_w_beat_count", "buffered_w_burst_count",
+             "orphan_w_beat_count", "orphan_b_count", "orphan_r_beat_count",
+             "response_dependency_violation_count",
+             "beat_count_mismatch_count"});
     }
 
 public:

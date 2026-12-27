@@ -1,4 +1,6 @@
 #include "axi_exporter.h"
+#include "../common/security_state.h"
+#include "core/value/logic_value.h"
 #include "waveform/common/atomic_artifact_publisher.h"
 
 #include <algorithm>
@@ -30,25 +32,82 @@ std::string sv_hex(const std::string& value) {
     return "'h" + value;
 }
 
-void write_header(std::ostream& out, char sep) {
+std::string sv_sized(const std::string& value, int width) {
+    if (value.empty()) return std::string();
+    if (width <= 0) return sv_hex(value);
+    return xdebug_core::render_logic_value(
+        xdebug_core::logic_value_from_fsdb_raw(value, 'h', width));
+}
+
+struct AxiOptionalColumns {
+    bool prot = false;
+    bool security = false;
+    bool cache = false;
+    bool lock = false;
+    bool qos = false;
+    bool region = false;
+    bool addr_user = false;
+    bool resp_user = false;
+};
+
+AxiOptionalColumns detect_optional_columns(
+    const std::vector<AxiExportTransaction>& txns) {
+    AxiOptionalColumns cols;
+    for (const auto& txn : txns) {
+        if (txn.has_prot) cols.prot = true;
+        if (!txn.security.empty()) cols.security = true;
+        if (txn.has_cache) cols.cache = true;
+        if (txn.has_lock) cols.lock = true;
+        if (txn.has_qos) cols.qos = true;
+        if (txn.has_region) cols.region = true;
+        if (txn.has_addr_user) cols.addr_user = true;
+        if (txn.has_resp_user) cols.resp_user = true;
+    }
+    return cols;
+}
+
+void write_header(std::ostream& out, char sep, const AxiOptionalColumns& opt) {
     out << "seq" << sep << "completion_time" << sep << "addr_time" << sep
         << "first_data_time" << sep << "last_data_time" << sep << "latency" << sep
         << "phase_order" << sep << "response_dependency_violation" << sep
         << "id" << sep << "addr" << sep << "len" << sep << "size" << sep
         << "burst" << sep << "resp" << sep << "beat_count" << sep
-        << "expected_beat_count" << "\n";
+        << "expected_beat_count";
+    if (opt.prot) out << sep << "prot";
+    if (opt.security) out << sep << "security";
+    if (opt.cache) out << sep << "cache";
+    if (opt.lock) out << sep << "lock";
+    if (opt.qos) out << sep << "qos";
+    if (opt.region) out << sep << "region";
+    if (opt.addr_user) out << sep << "addr_user";
+    if (opt.resp_user) out << sep << "resp_user";
+    out << "\n";
 }
 
-void write_txn(std::ostream& out, char sep, const AxiExportTransaction& txn) {
+void write_txn(std::ostream& out, char sep, const AxiExportTransaction& txn,
+               const AxiOptionalColumns& opt) {
     npiFsdbTime latency = txn.completion_time >= txn.addr_time
         ? txn.completion_time - txn.addr_time : 0;
     out << txn.seq << sep << format_time(txn.completion_time) << sep
         << format_time(txn.addr_time) << sep << format_time(txn.first_data_time) << sep
         << format_time(txn.last_data_time) << sep << format_duration(latency) << sep
         << txn.phase_order << sep << (txn.response_dependency_violation ? "true" : "false") << sep
-        << sv_hex(txn.id) << sep << sv_hex(txn.addr) << sep << sv_hex(txn.len) << sep
-        << sv_hex(txn.size) << sep << sv_hex(txn.burst) << sep << sv_hex(txn.resp) << sep
-        << txn.beat_count << sep << txn.expected_beat_count << "\n";
+        << sv_sized(txn.id, txn.id_width) << sep
+        << sv_sized(txn.addr, txn.addr_width) << sep
+        << sv_sized(txn.len, txn.len_width) << sep
+        << sv_sized(txn.size, txn.size_width) << sep
+        << sv_sized(txn.burst, txn.burst_width) << sep
+        << sv_sized(txn.resp, txn.resp_width) << sep
+        << txn.beat_count << sep << txn.expected_beat_count;
+    if (opt.prot) out << sep << (txn.has_prot ? sv_sized(txn.prot, txn.prot_width) : std::string());
+    if (opt.security) out << sep << txn.security;
+    if (opt.cache) out << sep << (txn.has_cache ? sv_sized(txn.cache, txn.cache_width) : std::string());
+    if (opt.lock) out << sep << (txn.has_lock ? sv_sized(txn.lock, txn.lock_width) : std::string());
+    if (opt.qos) out << sep << (txn.has_qos ? sv_sized(txn.qos, txn.qos_width) : std::string());
+    if (opt.region) out << sep << (txn.has_region ? sv_sized(txn.region, txn.region_width) : std::string());
+    if (opt.addr_user) out << sep << (txn.has_addr_user ? sv_sized(txn.addr_user, txn.addr_user_width) : std::string());
+    if (opt.resp_user) out << sep << (txn.has_resp_user ? sv_sized(txn.resp_user, txn.resp_user_width) : std::string());
+    out << "\n";
 }
 
 Json map_to_json(const std::map<std::string, int>& values) {
@@ -77,6 +136,35 @@ AxiExportTransaction export_txn(const AxiTransaction& txn) {
     out.size = txn.size;
     out.burst = txn.burst;
     out.resp = txn.resp;
+    out.id_width = txn.id_width;
+    out.addr_width = txn.addr_width;
+    out.len_width = txn.len_width;
+    out.size_width = txn.size_width;
+    out.burst_width = txn.burst_width;
+    out.resp_width = txn.resp_width;
+    out.has_prot = txn.has_prot;
+    out.has_cache = txn.has_cache;
+    out.has_lock = txn.has_lock;
+    out.has_qos = txn.has_qos;
+    out.has_region = txn.has_region;
+    out.has_addr_user = txn.has_addr_user;
+    out.has_resp_user = txn.has_resp_user;
+    out.prot = txn.prot;
+    const auto sec = security_from_bit(txn.prot, txn.has_prot, txn.security_bit);
+    if (sec != SecurityState::Unknown) out.security = security_state_text(sec);
+    out.cache = txn.cache;
+    out.lock = txn.lock;
+    out.qos = txn.qos;
+    out.region = txn.region;
+    out.addr_user = txn.addr_user;
+    out.resp_user = txn.resp_user;
+    out.prot_width = txn.prot_width;
+    out.cache_width = txn.cache_width;
+    out.lock_width = txn.lock_width;
+    out.qos_width = txn.qos_width;
+    out.region_width = txn.region_width;
+    out.addr_user_width = txn.addr_user_width;
+    out.resp_user_width = txn.resp_user_width;
     out.beat_count = txn.data.size();
     out.expected_beat_count = txn.expected_beat_count;
     out.phase_order = txn.phase_order;
@@ -153,14 +241,16 @@ bool AxiExporter::write_files(const std::string& output_prefix,
     meta_file = output_prefix + ".meta.json";
     char sep = sep_for(result.format);
     std::vector<AtomicArtifact> artifacts;
+    const AxiOptionalColumns write_opt = detect_optional_columns(result.writes);
+    const AxiOptionalColumns read_opt = detect_optional_columns(result.reads);
     artifacts.emplace_back(write_file, [&](std::ostream& out, std::string&) {
-        write_header(out, sep);
-        for (const auto& txn : result.writes) write_txn(out, sep, txn);
+        write_header(out, sep, write_opt);
+        for (const auto& txn : result.writes) write_txn(out, sep, txn, write_opt);
         return true;
     });
     artifacts.emplace_back(read_file, [&](std::ostream& out, std::string&) {
-        write_header(out, sep);
-        for (const auto& txn : result.reads) write_txn(out, sep, txn);
+        write_header(out, sep, read_opt);
+        for (const auto& txn : result.reads) write_txn(out, sep, txn, read_opt);
         return true;
     });
     artifacts.emplace_back(meta_file, [&](std::ostream& out, std::string&) {

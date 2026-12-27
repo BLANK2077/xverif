@@ -103,15 +103,19 @@ public:
 
 protected:
     Json project_xout_summary(const Json& summary) const override {
-        return project_xout_summary_fields(
+        return project_xout_summary_fields_with_nonzero(
             summary,
             {"name", "analysis", "direction", "completed_read_count",
              "completed_write_count", "incomplete_read_count",
-             "incomplete_write_count", "samples", "min", "max", "avg",
-             "p50", "p95", "p99", "finding_count", "scanned_range",
-             "scan_complete", "analysis_complete", "response_truncated",
-             "total_count", "returned_count", "truncation_scopes",
-             "value_width_complete"});
+             "incomplete_write_count", "channel_handshakes", "samples", "min",
+             "max", "avg", "p50", "p95", "p99", "finding_count",
+             "scanned_range", "scan_complete", "analysis_complete",
+             "response_truncated", "total_count", "returned_count",
+             "truncation_scopes", "value_width_complete"},
+            {"buffered_w_beat_count", "buffered_w_burst_count",
+             "orphan_w_beat_count", "orphan_b_count", "orphan_r_beat_count",
+             "response_dependency_violation_count",
+             "beat_count_mismatch_count"});
     }
 
 public:

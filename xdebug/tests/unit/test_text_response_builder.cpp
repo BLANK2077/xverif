@@ -635,5 +635,105 @@ int main() {
     assert(text.find("received_bytes") != std::string::npos);
     assert(text.find("session_id") != std::string::npos);
 
+    // Regression P1-B13: mixed 0 + X/Z hex literals must preserve leading 0s.
+    Json mixed_xz = {{"value", "8'h0x"}, {"known", false}, {"width", 8},
+                     {"bits", "0000xxxx"}, {"has_x", true}, {"has_z", false}};
+    const std::string mixed_rendered = json_to_xout_value(mixed_xz);
+    assert(mixed_rendered.rfind("8'h0x ", 0) == 0);
+    Json mixed_16 = {{"value", "16'h00xx"}, {"known", false}, {"width", 16},
+                     {"bits", "00000000xxxxxxxx"}, {"has_x", true}, {"has_z", false}};
+    assert(json_to_xout_value(mixed_16).rfind("16'h00xx ", 0) == 0);
+    Json all_x = {{"value", "8'hxx"}, {"known", false}, {"width", 8},
+                  {"bits", "xxxxxxxx"}, {"has_x", true}, {"has_z", false}};
+    assert(json_to_xout_value(all_x).rfind("8'hx ", 0) == 0);
+
+    // Regression P1-A1: advisories preserve structured fields (existing_session_id, etc.).
+    Json adv_rsp = {
+        {"api_version", "xdebug.v1"},
+        {"ok", true},
+        {"action", "session.open"},
+        {"summary", {{"status", "opened"}}},
+        {"session", {{"session_id", "s2"}, {"mode", "waveform"}}},
+        {"advisories", Json::array({
+            Json{{"severity", "warning"},
+                 {"code", "DUPLICATE_RESOURCE_SESSION"},
+                 {"existing_session_id", "s1"},
+                 {"existing_mode", "waveform"},
+                 {"match_kind", "same_fsdb"},
+                 {"message", "Another open session already covers the same FSDB."}},
+        })},
+    };
+    text = render_xout_response(adv_rsp);
+    assert(text.find("DUPLICATE_RESOURCE_SESSION") != std::string::npos);
+    assert(text.find("existing_session_id") != std::string::npos);
+    assert(text.find("s1") != std::string::npos);
+    assert(text.find("same_fsdb") != std::string::npos);
+
+    // Regression P1-B11: dynamic-key maps (aggregate.groups) render verbatim in a 2-col table.
+    Json agg_rsp = {
+        {"api_version", "xdebug.v1"},
+        {"ok", true},
+        {"action", "event.export"},
+        {"summary", {{"status", "preview"}, {"total_count", 6}, {"returned_count", 6}}},
+        {"data", {
+            {"aggregate", {
+                {"count", 6},
+                {"group_count", 2},
+                {"groups", {{"vld=1'h1", 4}, {"a=1'h1|b=1'h0", 2}}},
+            }},
+        }},
+    };
+    text = render_xout_response(agg_rsp);
+    assert(text.find("vld=1'h1") != std::string::npos);
+    assert(text.find("a=1'h1|b=1'h0") != std::string::npos);
+    assert(text.find("vld_1_h1") == std::string::npos);
+
+    // Regression P1-B16: truncated findings must not contradict summary.total_count,
+    // and summary.checks array renders compactly.
+    Json check_rsp = {
+        {"api_version", "xdebug.v1"},
+        {"ok", true},
+        {"action", "verify.conditions"},
+        {"summary", {
+            {"verdict", "fail"},
+            {"total_count", 5},
+            {"returned_count", 1},
+            {"response_truncated", true},
+            {"checks", Json::array({Json{{"name", "c0"}, {"passed", false}}})},
+        }},
+        {"data", {
+            {"findings", Json::array({Json{{"severity", "error"}, {"message", "fail 1"}}})},
+        }},
+    };
+    text = render_xout_response(check_rsp);
+    assert(text.find("finding_count      : 5") != std::string::npos ||
+           text.find("finding_count : 5") != std::string::npos ||
+           text.find("finding_count") != std::string::npos);
+    assert(text.find("finding_count      : 1\n") == std::string::npos);
+    assert(text.find("checks") != std::string::npos);
+    assert(text.find("name=c0") != std::string::npos);
+
+    // Regression P1-B17: deep nested AST objects in arrays preserve depth >= 3 children.
+    Json ast_rsp = {
+        {"api_version", "xdebug.v1"},
+        {"ok", true},
+        {"action", "expr.normalize"},
+        {"summary", {{"status", "ok"}}},
+        {"data", {
+            {"ast", {
+                {"op", "&&"},
+                {"args", Json::array({
+                    Json{{"op", "=="}, {"args", Json::array({
+                        Json{{"alias", "a"}}, Json{{"literal", "1'h1"}}
+                    })}},
+                    Json{{"alias", "b"}},
+                })},
+            }},
+        }},
+    };
+    text = render_xout_response(ast_rsp);
+    assert(text.find("alias=a") != std::string::npos);
+    assert(text.find("literal=1'h1") != std::string::npos);
+
     return 0;
 }

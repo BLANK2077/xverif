@@ -84,6 +84,7 @@
             "negedge",
             "dual"
           ],
+          "default": "posedge",
           "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
         },
         "line_limit": {
@@ -116,8 +117,8 @@
         },
         "signal": {
           "type": "string",
-          "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
-          "minLength": 1
+          "minLength": 1,
+          "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
         },
         "time_range": {
           "type": "object",

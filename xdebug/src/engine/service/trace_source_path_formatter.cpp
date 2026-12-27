@@ -70,28 +70,92 @@ std::string ambiguous_xout_value(const Json& value) {
 
 std::string render_ambiguous_rhs_xout(const Json& ambiguity) {
     if (!ambiguity.is_object()) return std::string();
-    std::vector<std::vector<std::string>> rows;
     const std::string active_time = ambiguity.value("active_time", std::string());
     const Json statements = ambiguity.value("statements", Json::array());
+    const bool multi_statement = statements.is_array() && statements.size() > 1;
+    bool has_before_time = false;
     if (statements.is_array()) {
         for (const auto& statement : statements) {
             const Json samples = statement.value("rhs_samples", Json::array());
             if (!samples.is_array()) continue;
             for (const auto& sample : samples) {
                 const Json before = sample.value("before", Json::object());
+                if (before.is_object() && before.contains("time") &&
+                    before["time"].is_string() &&
+                    !before["time"].get<std::string>().empty()) {
+                    has_before_time = true;
+                    break;
+                }
+            }
+            if (has_before_time) break;
+        }
+    }
+    std::vector<std::vector<std::string>> rows;
+    if (statements.is_array()) {
+        for (const auto& statement : statements) {
+            const Json samples = statement.value("rhs_samples", Json::array());
+            if (!samples.is_array()) continue;
+            std::string stmt_loc;
+            if (multi_statement) {
+                const std::string file = statement.value("file", std::string());
+                const int line = statement.value("line", 0);
+                if (!file.empty()) {
+                    const size_t slash = file.rfind('/');
+                    const std::string base =
+                        slash == std::string::npos ? file : file.substr(slash + 1);
+                    stmt_loc = line > 0 ? (base + ":" + std::to_string(line)) : base;
+                } else {
+                    stmt_loc = statement.value("driver", std::string());
+                }
+            }
+            for (const auto& sample : samples) {
+                const Json before = sample.value("before", Json::object());
                 const Json after = sample.value("after", Json::object());
-                rows.push_back({
-                    sample.value("signal", std::string()),
-                    active_time,
-                    ambiguous_xout_value(before.value("value", Json())),
-                    ambiguous_xout_value(after.value("value", Json()))
-                });
+                const std::string before_time =
+                    before.is_object() ? before.value("time", std::string()) : std::string();
+                const std::string after_time =
+                    (after.is_object() && after.contains("time") && after["time"].is_string())
+                        ? after["time"].get<std::string>()
+                        : active_time;
+                std::string changed_text = "unknown";
+                if (sample.contains("changed") && sample["changed"].is_boolean()) {
+                    changed_text = sample["changed"].get<bool>() ? "true" : "false";
+                }
+                std::vector<std::string> row;
+                if (multi_statement) row.push_back(stmt_loc);
+                row.push_back(sample.value("signal", std::string()));
+                if (has_before_time) row.push_back(before_time);
+                row.push_back(after_time);
+                row.push_back(ambiguous_xout_value(before.value("value", Json())));
+                row.push_back(ambiguous_xout_value(after.value("value", Json())));
+                row.push_back(changed_text);
+                rows.push_back(std::move(row));
             }
         }
     }
     xdebug::TextResponseBuilder out("xdebug");
     out.emit_section("ambiguous_rhs_samples");
-    out.emit_table({"signal", "time", "before", "after"}, rows);
+    const bool complete = ambiguity.value("analysis_complete", true);
+    const int omitted = ambiguity.value("omitted_rhs_signal_count", 0);
+    if (!complete || omitted > 0) {
+        out.emit_kv("analysis_complete", complete);
+        if (ambiguity.contains("rhs_signal_count")) {
+            out.emit_kv("rhs_signal_count", ambiguity["rhs_signal_count"]);
+        }
+        if (ambiguity.contains("returned_rhs_signal_count")) {
+            out.emit_kv("returned_rhs_signal_count", ambiguity["returned_rhs_signal_count"]);
+        }
+        if (omitted > 0) out.emit_kv("omitted_rhs_signal_count", omitted);
+    }
+    std::vector<std::string> headers;
+    if (multi_statement) headers.push_back("statement");
+    headers.push_back("signal");
+    if (has_before_time) headers.push_back("before_time");
+    headers.push_back("time");
+    headers.push_back("before");
+    headers.push_back("after");
+    headers.push_back("changed");
+    out.emit_table(headers, rows);
     return out.str();
 }
 

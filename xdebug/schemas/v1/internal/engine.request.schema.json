@@ -8138,6 +8138,7 @@
                 "negedge",
                 "dual"
               ],
+              "default": "posedge",
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "line_limit": {
@@ -8843,6 +8844,7 @@
                 "negedge",
                 "dual"
               ],
+              "default": "posedge",
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "expr": {
@@ -9295,6 +9297,7 @@
                 "negedge",
                 "dual"
               ],
+              "default": "posedge",
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "expr": {
@@ -9680,6 +9683,7 @@
                 "negedge",
                 "dual"
               ],
+              "default": "posedge",
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "edge_semantics": {
@@ -9935,8 +9939,8 @@
             },
             "time": {
               "type": "string",
-              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds.",
-              "minLength": 1
+              "minLength": 1,
+              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds."
             },
             "value_format": {
               "type": "string",
@@ -12441,6 +12445,7 @@
                 "negedge",
                 "dual"
               ],
+              "default": "posedge",
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "line_limit": {
@@ -14908,6 +14913,7 @@
                 "negedge",
                 "dual"
               ],
+              "default": "posedge",
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "line_limit": {
@@ -15432,6 +15438,7 @@
                 "negedge",
                 "dual"
               ],
+              "default": "posedge",
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "line_limit": {
@@ -15464,8 +15471,8 @@
             },
             "signal": {
               "type": "string",
-              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
-              "minLength": 1
+              "minLength": 1,
+              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
             },
             "time_range": {
               "type": "object",
@@ -16345,6 +16352,7 @@
                           "negedge",
                           "dual"
                         ],
+                        "default": "posedge",
                         "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
                       },
                       "sample_point": {
@@ -19378,6 +19386,7 @@
                 "negedge",
                 "dual"
               ],
+              "default": "posedge",
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "edge_semantics": {
@@ -19618,8 +19627,8 @@
             },
             "signal": {
               "type": "string",
-              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
-              "minLength": 1
+              "minLength": 1,
+              "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
             },
             "slice_hint": {
               "type": "object",
@@ -19644,13 +19653,13 @@
             },
             "stream": {
               "type": "string",
-              "description": "已加载的 stream 配置名称。",
-              "minLength": 1
+              "minLength": 1,
+              "description": "已加载的 stream 配置名称。"
             },
             "time": {
               "type": "string",
-              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds.",
-              "minLength": 1
+              "minLength": 1,
+              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds."
             },
             "times": {
               "type": "array",
@@ -20092,8 +20101,8 @@
                   },
                   "name": {
                     "type": "string",
-                    "minLength": 1,
-                    "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+                    "description": "Optional label for this condition in results and XOUT output.",
+                    "minLength": 1
                   }
                 },
                 "additionalProperties": false,
@@ -20108,6 +20117,7 @@
                 "negedge",
                 "dual"
               ],
+              "default": "posedge",
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "edge_semantics": {
@@ -20359,8 +20369,8 @@
             },
             "time": {
               "type": "string",
-              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds.",
-              "minLength": 1
+              "minLength": 1,
+              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds."
             },
             "value_format": {
               "type": "string",
@@ -21568,6 +21578,7 @@
                 "negedge",
                 "dual"
               ],
+              "default": "posedge",
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "line_limit": {

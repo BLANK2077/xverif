@@ -244,6 +244,7 @@ int main() {
     assert(ambiguity_pos != std::string::npos);
     assert(ambiguity_pos > active_signals_pos);
     assert(ambiguous_text.find("signal            time  before", ambiguity_pos) != std::string::npos);
+    assert(ambiguous_text.find("changed", ambiguity_pos) != std::string::npos);
     assert(ambiguous_text.find("top.raw_bin       10ns  4'ha", ambiguity_pos) != std::string::npos);
     assert(ambiguous_text.find("4'h3", ambiguity_pos) != std::string::npos);
     assert(ambiguous_text.find("top.raw_xz        10ns  8'hx2", ambiguity_pos) != std::string::npos);
@@ -253,7 +254,6 @@ int main() {
     assert(ambiguous_text.find("8'd160", ambiguity_pos) != std::string::npos);
     assert(ambiguous_text.find("null", ambiguity_pos) != std::string::npos);
     assert(ambiguous_text.find("statement", ambiguity_pos) == std::string::npos);
-    assert(ambiguous_text.find("changed", ambiguity_pos) == std::string::npos);
     assert(ambiguous_text.find("status", ambiguity_pos) == std::string::npos);
 
     Json canonical_raw = {

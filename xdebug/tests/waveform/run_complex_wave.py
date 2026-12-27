@@ -294,8 +294,8 @@ def time_ns(value):
 
 def normalize_sv_hex(value):
     text = str(value).strip().lower().replace("_", "")
-    if text.startswith("'h"):
-        text = text[2:]
+    if "'h" in text:
+        text = text.split("'h", 1)[1]
     elif text.startswith("0x"):
         text = text[2:]
     if text == "":

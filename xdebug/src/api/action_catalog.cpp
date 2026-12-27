@@ -253,6 +253,15 @@ std::string schema_property_notes(const Json& raw_property, const Json& root_sch
         if (!notes.empty()) notes += " ";
         notes += "default=" + xdebug::json_to_xout_value(property["default"]);
     }
+    if ((!property.contains("properties") || !property["properties"].is_object() ||
+         property["properties"].empty()) &&
+        property.contains("additionalProperties") &&
+        property["additionalProperties"].is_object()) {
+        const std::string val_type =
+            schema_type_text(property["additionalProperties"], root_schema);
+        if (!notes.empty()) notes += " ";
+        notes += "map<string," + val_type + ">";
+    }
     return notes;
 }
 
@@ -260,11 +269,21 @@ void emit_schema_properties(xdebug::TextResponseBuilder& out,
                             const std::string& section,
                             const Json& raw_object_schema,
                             const Json& root_schema,
-                            int depth = 0) {
-    if (depth > 3) return;
+                            int depth,
+                            std::set<std::string>& seen_refs) {
+    if (depth > 4) return;
+    if (raw_object_schema.is_object() && raw_object_schema.contains("$ref") &&
+        raw_object_schema["$ref"].is_string()) {
+        const std::string ref_key = raw_object_schema["$ref"].get<std::string>();
+        if (!seen_refs.insert(ref_key).second) return;
+    }
     const Json& object_schema = resolve_local_schema_ref(raw_object_schema, root_schema);
     if (!object_schema.is_object()) return;
 
+    const bool is_data_branch =
+        section == "fields.data" || section.rfind("fields.data.", 0) == 0 ||
+        section.rfind("fields.alt_", 0) == 0;
+    const int max_nested_depth = is_data_branch ? 3 : 2;
     const Json properties = object_schema.value("properties", Json::object());
     if (properties.is_object() && !properties.empty()) {
         std::set<std::string> required;
@@ -281,17 +300,22 @@ void emit_schema_properties(xdebug::TextResponseBuilder& out,
                             required.count(it.key()) ? "yes" : "no",
                             schema_property_notes(it.value(), root_schema)});
             const Json& resolved = resolve_local_schema_ref(it.value(), root_schema);
-            if (depth < 2 && resolved.is_object()) {
+            if (depth < max_nested_depth && resolved.is_object()) {
+                // Avoid emitting duplicate error sub-schema when already emitted
+                // at top-level or inside a prior response oneOf branch.
+                if (it.key() == "error" && !seen_refs.insert("__section_error__").second) {
+                    continue;
+                }
                 if ((resolved.contains("properties") && resolved["properties"].is_object() &&
                      !resolved["properties"].empty()) ||
                     (resolved.contains("oneOf") && resolved["oneOf"].is_array()) ||
                     (resolved.contains("anyOf") && resolved["anyOf"].is_array())) {
-                    nested.push_back({section + "." + it.key(), resolved});
+                    nested.push_back({section + "." + it.key(), it.value()});
                 } else if (resolved.contains("items") && resolved["items"].is_object()) {
                     const Json& item_schema = resolve_local_schema_ref(resolved["items"], root_schema);
                     if (item_schema.is_object() && item_schema.contains("properties") &&
                         item_schema["properties"].is_object() && !item_schema["properties"].empty()) {
-                        nested.push_back({section + "." + it.key() + "[]", item_schema});
+                        nested.push_back({section + "." + it.key() + "[]", resolved["items"]});
                     }
                 }
             }
@@ -299,19 +323,34 @@ void emit_schema_properties(xdebug::TextResponseBuilder& out,
         out.emit_section(section);
         out.emit_table({"name", "type", "required", "description"}, rows);
         for (const auto& sub : nested) {
-            emit_schema_properties(out, sub.first, sub.second, root_schema, depth + 1);
+            emit_schema_properties(out, sub.first, sub.second, root_schema,
+                                   depth + 1, seen_refs);
         }
     }
 
     for (const char* comb : {"oneOf", "anyOf"}) {
         if (!object_schema.contains(comb) || !object_schema[comb].is_array()) continue;
         const Json& branches = object_schema[comb];
-        if (branches.size() > 6) continue;
+        if (branches.size() > 8) continue;
+        std::vector<std::vector<std::string> > constraint_rows;
         size_t branch_idx = 0;
         for (const auto& raw_branch : branches) {
             const Json& branch = resolve_local_schema_ref(raw_branch, root_schema);
             if (branch.is_object() && branch.contains("properties") &&
                 branch["properties"].is_object() && !branch["properties"].empty()) {
+                // Skip pure error response alternative if top-level error was already emitted.
+                const bool is_error_only_alt =
+                    branch["properties"].contains("error") &&
+                    branch["properties"].contains("ok") &&
+                    branch["properties"]["ok"].is_object() &&
+                    branch["properties"]["ok"].contains("const") &&
+                    branch["properties"]["ok"]["const"].is_boolean() &&
+                    !branch["properties"]["ok"]["const"].get<bool>() &&
+                    seen_refs.count("__section_error__") > 0;
+                if (is_error_only_alt) {
+                    ++branch_idx;
+                    continue;
+                }
                 std::string label = section + ".alt_" + std::to_string(branch_idx);
                 if (branch["properties"].contains("mode") &&
                     branch["properties"]["mode"].is_object() &&
@@ -320,9 +359,29 @@ void emit_schema_properties(xdebug::TextResponseBuilder& out,
                     label = section + "." +
                             branch["properties"]["mode"]["const"].get<std::string>();
                 }
-                emit_schema_properties(out, label, branch, root_schema, depth + 1);
+                emit_schema_properties(out, label, raw_branch, root_schema,
+                                       depth + 1, seen_refs);
+            } else if (branch.is_object() &&
+                       (branch.contains("required") || branch.contains("description"))) {
+                std::string req_list;
+                if (branch.contains("required") && branch["required"].is_array()) {
+                    for (const auto& req : branch["required"]) {
+                        if (!req.is_string()) continue;
+                        if (!req_list.empty()) req_list += ",";
+                        req_list += req.get<std::string>();
+                    }
+                }
+                constraint_rows.push_back({
+                    std::string(comb) + "[" + std::to_string(branch_idx) + "]",
+                    req_list,
+                    branch.value("description", std::string()),
+                });
             }
             ++branch_idx;
+        }
+        if (!constraint_rows.empty()) {
+            out.emit_section(section + "." + std::string(comb));
+            out.emit_table({"variant", "required", "description"}, constraint_rows);
         }
     }
 }
@@ -341,19 +400,29 @@ std::string render_catalog_schema_xout(const Json& response) {
     if (summary.contains("selected_child") && !summary["selected_child"].is_null())
         out.emit_kv("selected_child", summary["selected_child"]);
     if (data.contains("schema_path")) out.emit_kv("schema_path", data["schema_path"]);
-    for (const char* key : {"x-purpose", "x-how_it_works", "x-when_to_use"}) {
-        if (schema.contains(key) && schema[key].is_string())
+    for (const char* key : {"x-purpose", "x-how_it_works", "x-when_to_use", "x-output_notes"}) {
+        if (!schema.contains(key)) continue;
+        if (schema[key].is_string()) {
             out.emit_kv(key, schema[key]);
+        } else if (schema[key].is_array() && !schema[key].empty()) {
+            std::string joined;
+            for (const auto& note : schema[key]) {
+                if (!joined.empty()) joined += "; ";
+                joined += xdebug::json_to_xout_value(note);
+            }
+            if (!joined.empty()) out.emit_kv(key, joined);
+        }
     }
+    std::set<std::string> seen_refs;
     const Json top_properties = schema.value("properties", Json::object());
     if (top_properties.is_object() && top_properties.contains("target"))
-        emit_schema_properties(out, "target", top_properties["target"], schema, 0);
+        emit_schema_properties(out, "target", top_properties["target"], schema, 0, seen_refs);
     if (top_properties.is_object() && top_properties.contains("args"))
-        emit_schema_properties(out, "arguments", top_properties["args"], schema, 0);
+        emit_schema_properties(out, "arguments", top_properties["args"], schema, 0, seen_refs);
     else
-        emit_schema_properties(out, "fields", schema, schema, 0);
+        emit_schema_properties(out, "fields", schema, schema, 0, seen_refs);
     if (top_properties.is_object() && top_properties.contains("limits"))
-        emit_schema_properties(out, "limits", top_properties["limits"], schema, 0);
+        emit_schema_properties(out, "limits", top_properties["limits"], schema, 0, seen_refs);
     const Json constraints = data.value("constraints", Json::array());
     if (constraints.is_array() && !constraints.empty()) {
         out.emit_section("constraints");

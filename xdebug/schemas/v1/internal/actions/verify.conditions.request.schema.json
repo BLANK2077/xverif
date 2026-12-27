@@ -206,8 +206,8 @@
                   },
                   "name": {
                     "type": "string",
-                    "minLength": 1,
-                    "description": "Saved-object name in this action namespace; do not assume names are shared by cursors, lists, and protocol configs."
+                    "description": "Optional label for this condition in results and XOUT output.",
+                    "minLength": 1
                   }
                 },
                 "additionalProperties": false,
@@ -222,6 +222,7 @@
                 "negedge",
                 "dual"
               ],
+              "default": "posedge",
               "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
             },
             "edge_semantics": {
@@ -473,8 +474,8 @@
             },
             "time": {
               "type": "string",
-              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds.",
-              "minLength": 1
+              "minLength": 1,
+              "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds."
             },
             "value_format": {
               "type": "string",

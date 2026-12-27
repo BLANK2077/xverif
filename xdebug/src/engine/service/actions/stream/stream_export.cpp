@@ -159,12 +159,16 @@ public:
 
 protected:
     Json project_xout_summary(const Json& summary) const override {
-        return project_xout_summary_fields(
+        return project_xout_summary_fields_with_nonzero(
             summary,
             {"stream", "kind", "status", "clock", "edge", "sample_point",
-             "row_count", "output", "requested_range", "scanned_range",
-             "scan_complete", "analysis_complete", "response_truncated",
-             "total_count", "returned_count", "truncation_scopes"});
+             "row_count", "transfer_count", "complete_packet_count",
+             "stall_cycles", "stall_windows", "output", "requested_range",
+             "scanned_range", "scan_complete", "analysis_complete",
+             "response_truncated", "total_count", "returned_count",
+             "truncation_scopes"},
+            {"partial_packet_count", "control_xz_count", "data_xz_count",
+             "ready_bp_conflict_count", "packet_stable_mismatch_count"});
     }
 
 public:

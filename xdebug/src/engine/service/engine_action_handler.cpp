@@ -214,6 +214,24 @@ Json project_xout_summary_fields(
     return projected;
 }
 
+Json project_xout_summary_fields_with_nonzero(
+    const Json& summary,
+    std::initializer_list<const char*> always_keys,
+    std::initializer_list<const char*> nonzero_keys) {
+    Json projected = project_xout_summary_fields(summary, always_keys);
+    if (!summary.is_object()) return projected;
+    for (const char* key : nonzero_keys) {
+        if (!summary.contains(key)) continue;
+        const Json& val = summary[key];
+        bool is_nonzero = false;
+        if (val.is_number_integer()) is_nonzero = val.get<long long>() > 0;
+        else if (val.is_number_unsigned()) is_nonzero = val.get<unsigned long long>() > 0;
+        else if (val.is_number_float()) is_nonzero = val.get<double>() > 0.0;
+        if (is_nonzero) projected[key] = val;
+    }
+    return projected;
+}
+
 // Helper: recursively render a JSON value.
 static void render_data_value(xdebug::TextResponseBuilder& out,
                               const std::string& key, const Json& val) {
@@ -230,6 +248,37 @@ static void render_data_value(xdebug::TextResponseBuilder& out,
         out.emit_section(key);
         out.emit_json_table(val, static_cast<int>(val.size()));
     } else if (val.is_object()) {
+        // Dynamic maps whose keys contain characters mangled by
+        // sanitize_xout_key (e.g. "vld=1'h1", "a=1'h1|b=1'h0") are rendered
+        // as a 2-column value table so keys are preserved verbatim.
+        bool all_scalar_values = !val.empty();
+        bool has_non_identifier_key = false;
+        for (auto it = val.begin(); it != val.end(); ++it) {
+            if (!xdebug::is_xout_scalar_json(it.value())) {
+                all_scalar_values = false;
+                break;
+            }
+            if (xdebug::sanitize_xout_key(it.key()) != it.key()) {
+                has_non_identifier_key = true;
+            }
+        }
+        if (all_scalar_values && has_non_identifier_key) {
+            const bool is_groups =
+                key == "groups" ||
+                (key.size() > 7 && key.compare(key.size() - 7, 7, ".groups") == 0);
+            out.emit_section(key);
+            std::vector<std::vector<std::string>> rows;
+            rows.reserve(val.size());
+            for (auto it = val.begin(); it != val.end(); ++it) {
+                rows.push_back({xdebug::sanitize_xout_value(it.key()),
+                                xdebug::json_to_xout_value(it.value())});
+            }
+            out.emit_table(
+                is_groups ? std::vector<std::string>{"group", "count"}
+                          : std::vector<std::string>{"key", "value"},
+                rows);
+            return;
+        }
         bool has_direct_fields = false;
         for (auto it = val.begin(); it != val.end(); ++it) {
             if (is_omitted_scalar_key(it.key(), it.value())) continue;
@@ -252,90 +301,47 @@ static void render_data_value(xdebug::TextResponseBuilder& out,
     }
 }
 
-std::string EngineActionHandler::render_xout(const Json& response) const {
-    xdebug::TextResponseBuilder out("xdebug");
-    out.emit_header(action_name());
+namespace {
 
-    static const Json kEmptyObj = Json::object();
-    const Json& raw_summary =
-        (response.contains("summary") && response["summary"].is_object())
-            ? response["summary"] : kEmptyObj;
-    const Json& data =
-        (response.contains("data") && response["data"].is_object())
-            ? response["data"] : kEmptyObj;
-
-    // ── summary ── avoid deep-copying `response["data"]` just to project summary.
-    if (include_xout_summary()) {
-        xdebug::emit_xout_summary(out, project_xout_summary(raw_summary));
-        const auto findings_it = data.find("findings");
-        if (findings_it != data.end() && findings_it->is_array() && !findings_it->empty()) {
-            const Json& findings = *findings_it;
-            out.emit_kv("finding_count", Json(findings.size()));
-            std::string highest;
-            for (const char* severity : {"error", "warning", "info"}) {
-                for (const auto& finding : findings) {
-                    if (finding.is_object() &&
-                        finding.value("severity", std::string()) == severity) {
-                        highest = severity;
-                        break;
-                    }
-                }
-                if (!highest.empty()) break;
-            }
-            if (!highest.empty()) out.emit_kv("highest_severity", highest);
-        }
+void emit_derived_finding_summary(xdebug::TextResponseBuilder& out,
+                                  const Json& summary,
+                                  const Json& data) {
+    const auto findings_it = data.find("findings");
+    if (findings_it == data.end() || !findings_it->is_array() ||
+        findings_it->empty()) {
+        return;
     }
-
-    // ── data ── two-pass so top-level scalars stay under data: instead of bleeding
-    // into a preceding nested section such as sampling.effective:.
-    // When summary is intentionally omitted (e.g. stream.describe, *.config.list),
-    // keep the primary nested object section first and defer empty arrays so a
-    // synthetic `data: issues: [empty]` block does not displace `config:`.
-    if (data.is_object() && !data.empty()) {
-        const bool hoist_empty_arrays = include_xout_summary();
-        bool emitted_top_scalar = false;
-        for (auto it = data.begin(); it != data.end(); ++it) {
-            if (it.key() == "summary" || it.key() == "common_blocks" ||
-                it.key() == "warnings" || it.key() == "suggested_next_actions") {
-                continue;
-            }
-            const bool is_empty_array =
-                it.value().is_array() && it.value().empty();
-            if (should_emit_scalar_key(it.key(), it.value()) ||
-                (hoist_empty_arrays && is_empty_array)) {
-                if (!emitted_top_scalar) out.emit_section("data");
-                render_data_value(out, it.key(), it.value());
-                emitted_top_scalar = true;
-            }
+    const Json& findings = *findings_it;
+    if (!summary.contains("finding_count")) {
+        Json effective_count(findings.size());
+        if (summary.contains("total_count") &&
+            summary["total_count"].is_number_unsigned() &&
+            summary.contains("returned_count") &&
+            summary["returned_count"].is_number_unsigned() &&
+            summary["returned_count"].get<std::size_t>() == findings.size()) {
+            effective_count = summary["total_count"];
         }
-        for (auto it = data.begin(); it != data.end(); ++it) {
-            if (it.key() == "summary" || it.key() == "common_blocks" ||
-                it.key() == "warnings" || it.key() == "suggested_next_actions") {
-                continue;
-            }
-            if (is_omitted_scalar_key(it.key(), it.value()) ||
-                should_emit_scalar_key(it.key(), it.value()) ||
-                (it.value().is_array() && it.value().empty())) {
-                continue;
-            }
-            render_data_value(out, it.key(), it.value());
-        }
-        if (!hoist_empty_arrays) {
-            bool emitted_deferred_empty = false;
-            for (auto it = data.begin(); it != data.end(); ++it) {
-                if (it.key() == "summary" || it.key() == "common_blocks" ||
-                    it.key() == "warnings" || it.key() == "suggested_next_actions") {
-                    continue;
-                }
-                if (it.value().is_array() && it.value().empty()) {
-                    if (!emitted_deferred_empty) out.emit_section("data");
-                    render_data_value(out, it.key(), it.value());
-                    emitted_deferred_empty = true;
-                }
-            }
-        }
+        out.emit_kv("finding_count", effective_count);
     }
+    if (!summary.contains("highest_severity")) {
+        std::string highest;
+        for (const char* severity : {"error", "warning", "info"}) {
+            for (const auto& finding : findings) {
+                if (finding.is_object() &&
+                    finding.value("severity", std::string()) == severity) {
+                    highest = severity;
+                    break;
+                }
+            }
+            if (!highest.empty()) break;
+        }
+        if (!highest.empty()) out.emit_kv("highest_severity", highest);
+    }
+}
 
+void emit_trailing_response_sections(xdebug::TextResponseBuilder& out,
+                                     const Json& response,
+                                     const Json& data) {
     // ── findings ──
     if (response.contains("findings") && response["findings"].is_array() &&
         !response["findings"].empty()) {
@@ -364,6 +370,31 @@ std::string EngineActionHandler::render_xout(const Json& response) const {
         out.emit_table({"code", "message"}, rows);
     }
 
+    // ── advisories ──
+    const Json* advisories_ptr = nullptr;
+    if (response.contains("advisories") && response["advisories"].is_array() &&
+        !response["advisories"].empty()) {
+        advisories_ptr = &response["advisories"];
+    } else if (data.is_object() && data.contains("advisories") &&
+               data["advisories"].is_array() && !data["advisories"].empty()) {
+        advisories_ptr = &data["advisories"];
+    }
+    if (advisories_ptr != nullptr) {
+        out.emit_section("advisories");
+        bool all_objects = true;
+        for (const auto& item : *advisories_ptr) {
+            if (!item.is_object()) { all_objects = false; break; }
+        }
+        if (all_objects) {
+            out.emit_json_table(*advisories_ptr,
+                                static_cast<int>(advisories_ptr->size()));
+        } else {
+            for (const auto& item : *advisories_ptr) {
+                out.emit_row({xdebug::json_to_xout_value(item)});
+            }
+        }
+    }
+
     // ── suggested_next_actions ──
     const Json* next_ptr = nullptr;
     if (response.contains("suggested_next_actions") &&
@@ -385,7 +416,84 @@ std::string EngineActionHandler::render_xout(const Json& response) const {
             }
         }
     }
+}
 
+} // namespace
+
+std::string EngineActionHandler::render_xout(const Json& response) const {
+    xdebug::TextResponseBuilder out("xdebug");
+    out.emit_header(action_name());
+
+    static const Json kEmptyObj = Json::object();
+    const Json& raw_summary =
+        (response.contains("summary") && response["summary"].is_object())
+            ? response["summary"] : kEmptyObj;
+    const Json& data =
+        (response.contains("data") && response["data"].is_object())
+            ? response["data"] : kEmptyObj;
+
+    // ── summary ── avoid deep-copying `response["data"]` just to project summary.
+    const bool show_summary = include_xout_summary(response);
+    if (show_summary) {
+        const Json projected = project_xout_summary(raw_summary);
+        xdebug::emit_xout_summary(out, projected);
+        emit_derived_finding_summary(out, projected, data);
+    }
+
+    // ── data ── two-pass so top-level scalars stay under data: instead of bleeding
+    // into a preceding nested section such as sampling.effective:.
+    // When summary is intentionally omitted (e.g. stream.describe, *.config.list),
+    // keep the primary nested object section first and defer empty arrays so a
+    // synthetic `data: issues: [empty]` block does not displace `config:`.
+    if (data.is_object() && !data.empty()) {
+        const bool hoist_empty_arrays = show_summary;
+        bool emitted_top_scalar = false;
+        for (auto it = data.begin(); it != data.end(); ++it) {
+            if (it.key() == "summary" || it.key() == "common_blocks" ||
+                it.key() == "warnings" || it.key() == "advisories" ||
+                it.key() == "suggested_next_actions") {
+                continue;
+            }
+            const bool is_empty_array =
+                it.value().is_array() && it.value().empty();
+            if (should_emit_scalar_key(it.key(), it.value()) ||
+                (hoist_empty_arrays && is_empty_array)) {
+                if (!emitted_top_scalar) out.emit_section("data");
+                render_data_value(out, it.key(), it.value());
+                emitted_top_scalar = true;
+            }
+        }
+        for (auto it = data.begin(); it != data.end(); ++it) {
+            if (it.key() == "summary" || it.key() == "common_blocks" ||
+                it.key() == "warnings" || it.key() == "advisories" ||
+                it.key() == "suggested_next_actions") {
+                continue;
+            }
+            if (is_omitted_scalar_key(it.key(), it.value()) ||
+                should_emit_scalar_key(it.key(), it.value()) ||
+                (it.value().is_array() && it.value().empty())) {
+                continue;
+            }
+            render_data_value(out, it.key(), it.value());
+        }
+        if (!hoist_empty_arrays) {
+            bool emitted_deferred_empty = false;
+            for (auto it = data.begin(); it != data.end(); ++it) {
+                if (it.key() == "summary" || it.key() == "common_blocks" ||
+                    it.key() == "warnings" || it.key() == "advisories" ||
+                    it.key() == "suggested_next_actions") {
+                    continue;
+                }
+                if (it.value().is_array() && it.value().empty()) {
+                    if (!emitted_deferred_empty) out.emit_section("data");
+                    render_data_value(out, it.key(), it.value());
+                    emitted_deferred_empty = true;
+                }
+            }
+        }
+    }
+
+    emit_trailing_response_sections(out, response, data);
     return append_common_blocks_xout(out.str(), response);
 }
 
@@ -397,28 +505,55 @@ std::string render_tabular_xout(const std::string& action,
     const Json summary = response.contains("summary")
         ? response["summary"] : data.value("summary", Json::object());
     xdebug::emit_xout_summary(out, summary);
-    if (!data.is_object()) return out.str();
-    for (auto it = data.begin(); it != data.end(); ++it) {
-        if (it.key() == "summary") continue;
-        if (it.value().is_array()) {
-            if (it.value().empty()) continue;
-            out.emit_section(it.key());
-            bool all_objects = true;
-            for (const auto& item : it.value()) {
-                all_objects = all_objects && item.is_object();
+    emit_derived_finding_summary(out, summary, data);
+    if (data.is_object()) {
+        // Isolate top-level scalar metadata (e.g. hint:) into its own section
+        // so scalars never bleed into a preceding rows:/packets: table.
+        bool emitted_top_scalar = false;
+        for (auto it = data.begin(); it != data.end(); ++it) {
+            if (it.key() == "summary" || it.key() == "common_blocks" ||
+                it.key() == "warnings" || it.key() == "advisories" ||
+                it.key() == "suggested_next_actions") {
+                continue;
             }
-            if (all_objects) {
-                out.emit_json_table(
-                    it.value(), static_cast<int>(it.value().size()));
+            if (should_emit_scalar_key(it.key(), it.value())) {
+                if (!emitted_top_scalar) out.emit_section("data");
+                render_data_value(out, it.key(), it.value());
+                emitted_top_scalar = true;
             }
-            else for (const auto& item : it.value()) {
-                out.emit_row({xdebug::json_to_xout_value(item)});
+        }
+        for (auto it = data.begin(); it != data.end(); ++it) {
+            if (it.key() == "summary" || it.key() == "common_blocks" ||
+                it.key() == "warnings" || it.key() == "advisories" ||
+                it.key() == "suggested_next_actions") {
+                continue;
             }
-        } else {
-            render_data_value(out, it.key(), it.value());
+            if (is_omitted_scalar_key(it.key(), it.value()) ||
+                should_emit_scalar_key(it.key(), it.value())) {
+                continue;
+            }
+            if (it.value().is_array()) {
+                if (it.value().empty()) continue;
+                out.emit_section(it.key());
+                bool all_objects = true;
+                for (const auto& item : it.value()) {
+                    all_objects = all_objects && item.is_object();
+                }
+                if (all_objects) {
+                    out.emit_json_table(
+                        it.value(), static_cast<int>(it.value().size()));
+                } else {
+                    for (const auto& item : it.value()) {
+                        out.emit_row({xdebug::json_to_xout_value(item)});
+                    }
+                }
+            } else {
+                render_data_value(out, it.key(), it.value());
+            }
         }
     }
-    return out.str();
+    emit_trailing_response_sections(out, response, data);
+    return append_common_blocks_xout(out.str(), response);
 }
 
 } // namespace xdebug_design

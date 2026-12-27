@@ -115,7 +115,11 @@ ADDITIONAL_ARG_SCHEMAS: dict[str, dict[str, Any]] = {
         ]
     },
     "dynamic": {"type": "boolean"},
-    "edge": {"type": "string", "enum": ["posedge", "negedge", "dual"]},
+    "edge": {
+        "type": "string",
+        "enum": ["posedge", "negedge", "dual"],
+        "default": "posedge",
+    },
     "edge_semantics": {"type": "string", "enum": ["strict", "level1"]},
     "entry_offsets": {
         "type": "object",
@@ -1786,7 +1790,11 @@ def sync_schema(schema: dict[str, Any], spec: dict[str, Any], arg_schemas: dict[
                     },
                 },
                 "clock": {"type": "string", "minLength": 1},
-                "edge": {"type": "string", "enum": ["posedge", "negedge", "dual"]},
+                "edge": {
+        "type": "string",
+        "enum": ["posedge", "negedge", "dual"],
+        "default": "posedge",
+    },
                 "sample_point": {"type": "string", "enum": ["before", "after"]},
                 "reset": reset_schema(),
                 "vld": {"type": "string", "minLength": 1},
@@ -1954,7 +1962,10 @@ def sync_schema(schema: dict[str, Any], spec: dict[str, Any], arg_schemas: dict[
             },
         }
         if action == "verify.conditions":
-            condition_properties["name"] = {"type": "string"}
+            condition_properties["name"] = {
+                "type": "string",
+                "description": "Optional label for this condition in results and XOUT output.",
+            }
         else:
             condition_properties["mode"] = {
                 "type": "string",

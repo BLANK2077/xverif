@@ -69,25 +69,34 @@ void emit_suggestions(TextResponseBuilder& out, const Json& response) {
     }
 }
 
-void emit_advisories(TextResponseBuilder& out, const Json& response) {
-    if (!response.contains("advisories") || !response["advisories"].is_array() ||
-        response["advisories"].empty()) {
-        return;
-    }
-    out.emit_section("advisories");
-    for (const auto& item : response["advisories"]) {
-        if (item.is_string()) {
-            out.emit_row({item.get<std::string>()});
-        } else if (item.is_object()) {
-            std::string code = scalar_text(item, "code");
-            std::string message = scalar_text(item, "message");
-            if (code.empty() && message.empty()) {
-                out.emit_row({item.dump()});
-            } else {
-                out.emit_row({code, message});
-            }
+void emit_advisories_section(TextResponseBuilder& out,
+                             const std::string& title,
+                             const Json& advisories) {
+    if (!advisories.is_array() || advisories.empty()) return;
+    out.emit_section(title);
+    bool all_objects = true;
+    for (const auto& item : advisories) {
+        if (!item.is_object()) {
+            all_objects = false;
+            break;
         }
     }
+    if (all_objects) {
+        out.emit_json_table(advisories, static_cast<int>(advisories.size()));
+        return;
+    }
+    for (const auto& item : advisories) {
+        if (item.is_string()) {
+            out.emit_row({item.get<std::string>()});
+        } else {
+            out.emit_row({json_to_xout_value(item)});
+        }
+    }
+}
+
+void emit_advisories(TextResponseBuilder& out, const Json& response) {
+    if (!response.contains("advisories")) return;
+    emit_advisories_section(out, "advisories", response["advisories"]);
 }
 
 void emit_common_blocks(TextResponseBuilder& out, const Json& response) {
@@ -123,6 +132,34 @@ void render_data_value(TextResponseBuilder& out, const std::string& key,
         out.emit_section(key);
         out.emit_json_table(value, static_cast<int>(value.size()));
     } else if (value.is_object()) {
+        bool all_scalar_values = !value.empty();
+        bool has_non_identifier_key = false;
+        for (auto it = value.begin(); it != value.end(); ++it) {
+            if (!is_xout_scalar_json(it.value())) {
+                all_scalar_values = false;
+                break;
+            }
+            if (sanitize_xout_key(it.key()) != it.key()) {
+                has_non_identifier_key = true;
+            }
+        }
+        if (all_scalar_values && has_non_identifier_key) {
+            const bool is_groups =
+                key == "groups" ||
+                (key.size() > 7 && key.compare(key.size() - 7, 7, ".groups") == 0);
+            out.emit_section(key);
+            std::vector<std::vector<std::string>> rows;
+            rows.reserve(value.size());
+            for (auto it = value.begin(); it != value.end(); ++it) {
+                rows.push_back({sanitize_xout_value(it.key()),
+                                json_to_xout_value(it.value())});
+            }
+            out.emit_table(
+                is_groups ? std::vector<std::string>{"group", "count"}
+                          : std::vector<std::string>{"key", "value"},
+                rows);
+            return;
+        }
         bool has_direct_fields = false;
         for (auto it = value.begin(); it != value.end(); ++it) {
             if (is_omitted_scalar_key(it.key(), it.value())) continue;
@@ -265,17 +302,8 @@ void render_generic(TextResponseBuilder& out, const Json& response) {
                 }
                 if (item.contains("advisories") && item["advisories"].is_array() &&
                     !item["advisories"].empty()) {
-                    out.emit_section(prefix + ".advisories");
-                    for (const auto& adv : item["advisories"]) {
-                        if (adv.is_string()) out.emit_row({adv.get<std::string>()});
-                        else if (adv.is_object()) {
-                            std::string code = scalar_text(adv, "code");
-                            std::string msg = scalar_text(adv, "message");
-                            out.emit_row((code.empty() && msg.empty())
-                                ? std::vector<std::string>{adv.dump()}
-                                : std::vector<std::string>{code, msg});
-                        }
-                    }
+                    emit_advisories_section(
+                        out, prefix + ".advisories", item["advisories"]);
                 }
                 if (item.contains("suggested_next_actions") &&
                     item["suggested_next_actions"].is_array() &&

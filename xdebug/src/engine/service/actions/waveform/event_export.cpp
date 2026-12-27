@@ -75,10 +75,10 @@ protected:
         if (!export_mode_) return summary;
         return project_xout_summary_fields(
             summary,
-            {"status", "clock", "first", "last", "output",
-             "scan_complete", "analysis_complete", "response_truncated",
-             "total_count", "returned_count", "truncation_scopes",
-             "value_width_complete"});
+            {"status", "clock", "begin", "end", "first", "last", "sample_count",
+             "output", "scan_complete", "analysis_complete",
+             "response_truncated", "total_count", "returned_count",
+             "truncation_scopes", "value_width_complete"});
     }
 
 public:

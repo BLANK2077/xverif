@@ -871,37 +871,108 @@ public:
         out.emit_section("values");
         out.emit_table(columns, rows);
         std::vector<std::string> notes;
+        std::vector<std::vector<std::string>> xbit_hint_rows;
+        const Json& summary_obj =
+            (response.contains("summary") && response["summary"].is_object())
+                ? response["summary"] : Json::object();
+        if (summary_obj.contains("value_width_complete") &&
+            summary_obj["value_width_complete"].is_boolean() &&
+            !summary_obj["value_width_complete"].get<bool>()) {
+            notes.push_back(
+                "value_width_complete=false (one or more signal widths could not be resolved)");
+        }
         for (const auto& sample : samples) {
             if (!sample.is_object()) continue;
             const std::string t = sample.value("time", std::string());
-            bool sample_clamped = sample.value("clamped", false);
-            std::string clamped_origin;
+            bool sample_has_miss = false;
+            bool sample_had_cell_clamp = false;
             if (sample.contains("values") && sample["values"].is_array()) {
-                for (const auto& cell : sample["values"]) {
+                const Json& vals = sample["values"];
+                for (size_t idx = 0; idx < vals.size(); ++idx) {
+                    const Json& cell = vals[idx];
                     if (!cell.is_object()) continue;
+                    std::string label = cell.value("key", std::string());
+                    if (label.empty() && idx < entries.size() && entries[idx].is_object()) {
+                        label = entries[idx].value("key", entries[idx].value("path", std::string()));
+                    }
+                    const std::string status = cell.value("status", std::string("missing_value"));
+                    if (status != "ok") sample_has_miss = true;
                     if (cell.value("clamped", false)) {
-                        sample_clamped = true;
-                        if (clamped_origin.empty() &&
-                            cell.contains("origin_time") &&
-                            cell["origin_time"].is_string()) {
-                            clamped_origin = cell["origin_time"].get<std::string>();
+                        sample_had_cell_clamp = true;
+                        const std::string orig =
+                            (cell.contains("origin_time") && cell["origin_time"].is_string())
+                                ? cell["origin_time"].get<std::string>()
+                                : std::string();
+                        std::string note = label.empty()
+                            ? ("time " + t + " clamped to waveform boundary")
+                            : (label + " at " + t + " clamped to waveform boundary");
+                        if (!orig.empty()) note += " (origin_time=" + orig + ")";
+                        notes.push_back(std::move(note));
+                    } else if (cell.contains("origin_time") && cell["origin_time"].is_string()) {
+                        const std::string orig = cell["origin_time"].get<std::string>();
+                        if (!orig.empty() && orig != t) {
+                            notes.push_back(
+                                (label.empty() ? ("time " + t) : (label + " at " + t)) +
+                                " sampled at origin_time=" + orig);
                         }
+                    }
+                    if (cell.contains("origin_times") && cell["origin_times"].is_object() &&
+                        !cell["origin_times"].empty()) {
+                        std::string joined;
+                        for (auto it = cell["origin_times"].begin();
+                             it != cell["origin_times"].end(); ++it) {
+                            if (!joined.empty()) joined += ", ";
+                            joined += it.key() + "=" + xdebug::json_to_xout_value(it.value());
+                        }
+                        notes.push_back(
+                            (label.empty() ? ("time " + t) : (label + " at " + t)) +
+                            " origin_times={" + joined + "}");
+                    }
+                    if (cell.contains("missing_dependencies") &&
+                        cell["missing_dependencies"].is_array() &&
+                        !cell["missing_dependencies"].empty()) {
+                        std::string deps;
+                        for (const auto& dep : cell["missing_dependencies"]) {
+                            if (!deps.empty()) deps += ",";
+                            deps += xdebug::json_to_xout_value(dep);
+                        }
+                        notes.push_back(
+                            (label.empty() ? ("time " + t) : (label + " at " + t)) +
+                            " missing_dependencies=" + deps);
+                    }
+                    if (cell.contains("xbit_hints") && !cell["xbit_hints"].is_null()) {
+                        xbit_hint_rows.push_back({
+                            label,
+                            t,
+                            xdebug::json_to_xout_value(cell["xbit_hints"]),
+                        });
                     }
                 }
             }
-            if (sample_clamped) {
-                notes.push_back(
-                    clamped_origin.empty()
-                        ? ("time " + t + " clamped to waveform boundary")
-                        : ("time " + t + " clamped to waveform boundary (origin_time=" +
-                           clamped_origin + ")"));
+            if (!sample_had_cell_clamp && sample.value("clamped", false)) {
+                notes.push_back("time " + t + " clamped to waveform boundary");
             }
             if (sample.contains("clock_context") && sample["clock_context"].is_object()) {
                 const Json& cc = sample["clock_context"];
                 if (cc.value("sample_point_ignored_for_negedge", false)) {
                     notes.push_back("time " + t + ": sample_point ignored for negedge");
                 }
+                if (sample_has_miss) {
+                    std::string ctx_summary;
+                    for (auto it = cc.begin(); it != cc.end(); ++it) {
+                        if (!xdebug::is_xout_scalar_json(it.value())) continue;
+                        if (!ctx_summary.empty()) ctx_summary += " ";
+                        ctx_summary += it.key() + "=" + xdebug::json_to_xout_value(it.value());
+                    }
+                    if (!ctx_summary.empty()) {
+                        notes.push_back("time " + t + " clock_context: " + ctx_summary);
+                    }
+                }
             }
+        }
+        if (!xbit_hint_rows.empty()) {
+            out.emit_section("xbit_hints");
+            out.emit_table({"name", "time", "hints"}, xbit_hint_rows);
         }
         if (!notes.empty()) {
             out.emit_section("notes");

@@ -100,6 +100,12 @@ std::string compact_hex_body(std::string body) {
         return value == 'z' || value == 'Z';
     });
     if (all_z) return "z";
+    // In IEEE 1800 SystemVerilog, a sized hex literal whose MSB digit is X/Z
+    // left-extends X/Z into upper bits, while a leading '0' zero-extends.
+    // Never strip leading '0' digits when mixed with X/Z nibbles (e.g. 8'h0x).
+    if (body.find_first_of("xXzZ") != std::string::npos) {
+        return body;
+    }
     const size_t first = body.find_first_not_of('0');
     return first == std::string::npos ? "0" : body.substr(first);
 }
@@ -297,6 +303,46 @@ struct TableColumn {
     std::string key;
 };
 
+std::string compact_json_inline(const Json& value, int depth = 0) {
+    if (value.is_null()) return "null";
+    if (is_xout_scalar_json(value)) return json_to_xout_value(value);
+    if (depth >= 8) return sanitize_xout_value(value.dump());
+    if (value.is_array()) {
+        if (value.empty()) return "[]";
+        std::string out = "[";
+        const size_t limit = std::min<size_t>(value.size(), 8);
+        for (size_t i = 0; i < limit; ++i) {
+            if (i > 0) out += "; ";
+            out += compact_json_inline(value[i], depth + 1);
+        }
+        if (value.size() > limit) {
+            out += " (+" + std::to_string(value.size() - limit) + " more)";
+        }
+        out += "]";
+        return out;
+    }
+    if (value.is_object()) {
+        if (value.empty()) return "{}";
+        // Compact signal/key=value pair (e.g. value.at samples[].values)
+        if (value.contains("value") &&
+            (value.contains("key") || value.contains("signal")) &&
+            value.size() <= 3) {
+            const std::string label = value.contains("key")
+                ? json_to_xout_value(value["key"])
+                : json_to_xout_value(value["signal"]);
+            return label + "=" + json_to_xout_value(value["value"]);
+        }
+        std::string out;
+        for (auto it = value.begin(); it != value.end(); ++it) {
+            if (!out.empty()) out += " ";
+            out += sanitize_xout_key(it.key()) + "=" +
+                   compact_json_inline(it.value(), depth + 1);
+        }
+        return out;
+    }
+    return sanitize_xout_value(value.dump());
+}
+
 std::string compact_object_array(const Json& values) {
     if (!values.is_array() || values.empty()) return std::string();
     std::string out;
@@ -305,22 +351,7 @@ std::string compact_object_array(const Json& values) {
         const Json& item = values[i];
         if (!item.is_object()) return std::string();
         if (!out.empty()) out += "; ";
-        // Compact signal/key=value pair (e.g. value.at samples[].values)
-        if (item.contains("value") &&
-            (item.contains("key") || item.contains("signal"))) {
-            const std::string label = item.contains("key")
-                ? json_to_xout_value(item["key"])
-                : json_to_xout_value(item["signal"]);
-            out += label + "=" + json_to_xout_value(item["value"]);
-            continue;
-        }
-        std::string entry;
-        for (auto it = item.begin(); it != item.end(); ++it) {
-            if (!is_xout_scalar_json(it.value())) continue;
-            if (!entry.empty()) entry += " ";
-            entry += sanitize_xout_key(it.key()) + "=" + json_to_xout_value(it.value());
-        }
-        out += entry.empty() ? json_to_xout_value(item) : entry;
+        out += compact_json_inline(item, 0);
     }
     if (values.size() > limit) {
         out += " (+" + std::to_string(values.size() - limit) + " more)";
@@ -330,13 +361,7 @@ std::string compact_object_array(const Json& values) {
 
 std::string compact_nested_object(const Json& value) {
     if (!value.is_object() || value.empty()) return std::string();
-    std::string out;
-    for (auto it = value.begin(); it != value.end(); ++it) {
-        if (!is_xout_scalar_json(it.value())) continue;
-        if (!out.empty()) out += " ";
-        out += sanitize_xout_key(it.key()) + "=" + json_to_xout_value(it.value());
-    }
-    return out;
+    return compact_json_inline(value, 0);
 }
 
 void collect_table_columns_from_item(const Json& item,
@@ -798,6 +823,12 @@ void emit_xout_summary_fields(TextResponseBuilder& out, const Json& summary) {
             continue;
         }
         if (it.key() == "width_diagnostics") continue;
+        if (it.value().is_array() && !it.value().empty()) {
+            std::string compact = compact_scalar_array(it.value());
+            if (compact.empty()) compact = compact_object_array(it.value());
+            if (!compact.empty()) out.emit_kv(it.key(), compact);
+            continue;
+        }
         if (it.value().is_object() && !it.value().empty()) {
             for (auto child = it.value().begin(); child != it.value().end(); ++child) {
                 if (is_xout_scalar_json(child.value())) {
@@ -817,10 +848,10 @@ void emit_xout_summary(TextResponseBuilder& out, const Json& summary) {
 void emit_xout_first_section(TextResponseBuilder& out, const Json& response,
                              bool include_summary) {
     static const Json kEmptyObj = Json::object();
+    const Json& summary =
+        (response.contains("summary") && response["summary"].is_object())
+            ? response["summary"] : kEmptyObj;
     if (include_summary) {
-        const Json& summary =
-            (response.contains("summary") && response["summary"].is_object())
-                ? response["summary"] : kEmptyObj;
         emit_xout_summary(out, summary);
     }
     const Json& data = (response.contains("data") && response["data"].is_object())
@@ -829,19 +860,31 @@ void emit_xout_first_section(TextResponseBuilder& out, const Json& response,
     if (include_summary && findings_it != data.end() &&
         findings_it->is_array() && !findings_it->empty()) {
         const Json& findings = *findings_it;
-        out.emit_kv("finding_count", Json(findings.size()));
-        std::string highest;
-        for (const char* severity : {"error", "warning", "info"}) {
-            for (const auto& finding : findings) {
-                if (finding.is_object() &&
-                    finding.value("severity", std::string()) == severity) {
-                    highest = severity;
-                    break;
-                }
+        if (!summary.contains("finding_count")) {
+            Json effective_count(findings.size());
+            if (summary.contains("total_count") &&
+                summary["total_count"].is_number_unsigned() &&
+                summary.contains("returned_count") &&
+                summary["returned_count"].is_number_unsigned() &&
+                summary["returned_count"].get<std::size_t>() == findings.size()) {
+                effective_count = summary["total_count"];
             }
-            if (!highest.empty()) break;
+            out.emit_kv("finding_count", effective_count);
         }
-        if (!highest.empty()) out.emit_kv("highest_severity", highest);
+        if (!summary.contains("highest_severity")) {
+            std::string highest;
+            for (const char* severity : {"error", "warning", "info"}) {
+                for (const auto& finding : findings) {
+                    if (finding.is_object() &&
+                        finding.value("severity", std::string()) == severity) {
+                        highest = severity;
+                        break;
+                    }
+                }
+                if (!highest.empty()) break;
+            }
+            if (!highest.empty()) out.emit_kv("highest_severity", highest);
+        }
     }
     const std::string action = response.value("action", std::string());
     if (action == "session.open" || action == "session.doctor") {

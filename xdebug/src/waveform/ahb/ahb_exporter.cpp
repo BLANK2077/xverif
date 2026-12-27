@@ -146,14 +146,31 @@ bool AhbExporter::write_files(const std::string& output_prefix,
     const char separator = result.format == "csv" ? ',' : '\t';
     std::vector<AtomicArtifact> artifacts;
     artifacts.emplace_back(data_path, [&](std::ostream& out, std::string&) {
+        bool has_prot = false;
+        bool has_nonsec = false;
+        bool has_security = false;
+        std::vector<Json> rows;
+        rows.reserve(result.transactions.size());
+        for (const AhbTransfer* transaction : result.transactions) {
+            xdebug_core::request_deadline_checkpoint();
+            Json row = ahb_export_transaction_json(fsdb, *transaction);
+            if (row.contains("prot")) has_prot = true;
+            if (row.contains("nonsec")) has_nonsec = true;
+            if (row.contains("security")) has_security = true;
+            rows.push_back(std::move(row));
+        }
         out << "time" << separator << "addr_time" << separator << "direction"
             << separator << "addr" << separator << "data" << separator
             << "burst" << separator << "size" << separator << "beat_index"
             << separator << "burst_length" << separator << "wait_cycles"
-            << separator << "has_error\n";
-        for (const AhbTransfer* transaction : result.transactions) {
-            xdebug_core::request_deadline_checkpoint();
-            const Json row = ahb_export_transaction_json(fsdb, *transaction);
+            << separator << "has_error";
+        if (has_prot) out << separator << "prot";
+        if (has_nonsec) out << separator << "nonsec";
+        if (has_security) out << separator << "security";
+        out << '\n';
+        for (size_t idx = 0; idx < result.transactions.size(); ++idx) {
+            const AhbTransfer* transaction = result.transactions[idx];
+            const Json& row = rows[idx];
             out << csv_field(row["time"].get<std::string>(), separator)
                 << separator
                 << csv_field(row["addr_time"].get<std::string>(), separator)
@@ -170,7 +187,14 @@ bool AhbExporter::write_files(const std::string& output_prefix,
                 << separator << transaction->burst_length
                 << separator << transaction->wait_cycles
                 << separator
-                << (transaction->has_error ? "true" : "false") << '\n';
+                << (transaction->has_error ? "true" : "false");
+            if (has_prot)
+                out << separator << csv_field(row.value("prot", std::string()), separator);
+            if (has_nonsec)
+                out << separator << csv_field(row.value("nonsec", std::string()), separator);
+            if (has_security)
+                out << separator << csv_field(row.value("security", std::string()), separator);
+            out << '\n';
         }
         return true;
     });

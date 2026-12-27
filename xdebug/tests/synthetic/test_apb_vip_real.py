@@ -105,24 +105,28 @@ def _apb_export_preview_row(transaction: dict[str, Any]) -> dict[str, Any]:
 
 
 def _apb_export_artifact_row(transaction: dict[str, Any]) -> dict[str, str]:
-    # The tabular artifact keeps the stable five-column contract; the rich
-    # attribute projection is published by the JSON preview only.
-    return {
+    row = {
         "time": transaction["time"],
         "direction": transaction["direction"],
         "addr": transaction["addr"],
         "data": transaction["data"],
         "has_error": "true" if transaction.get("has_error") else "false",
     }
+    for key in ("pstrb", "pprot", "security"):
+        if key in transaction:
+            row[key] = str(transaction[key])
+    return row
 
 
 def _read_apb_export(path: Path, file_format: str) -> list[dict[str, str]]:
     delimiter = "\t" if file_format == "tsv" else ","
     with path.open("r", encoding="utf-8", newline="") as stream:
         reader = csv.DictReader(stream, delimiter=delimiter)
-        assert reader.fieldnames == [
-            "time", "direction", "addr", "data", "has_error"
-        ]
+        base = ["time", "direction", "addr", "data", "has_error"]
+        assert reader.fieldnames is not None
+        assert reader.fieldnames[:5] == base
+        extra = reader.fieldnames[5:]
+        assert all(col in ("pstrb", "pprot", "security") for col in extra), reader.fieldnames
         return list(reader)
 
 

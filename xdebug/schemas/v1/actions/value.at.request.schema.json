@@ -92,6 +92,7 @@
             "negedge",
             "dual"
           ],
+          "default": "posedge",
           "description": "Clock sampling edge. The schema default is authoritative; negedge often matches monitor semantics."
         },
         "edge_semantics": {
@@ -332,8 +333,8 @@
         },
         "signal": {
           "type": "string",
-          "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically.",
-          "minLength": 1
+          "minLength": 1,
+          "description": "Final leaf signal path. Aggregate, array, and struct roots are not expanded automatically."
         },
         "slice_hint": {
           "type": "object",
@@ -358,13 +359,13 @@
         },
         "stream": {
           "type": "string",
-          "description": "已加载的 stream 配置名称。",
-          "minLength": 1
+          "minLength": 1,
+          "description": "已加载的 stream 配置名称。"
         },
         "time": {
           "type": "string",
-          "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds.",
-          "minLength": 1
+          "minLength": 1,
+          "description": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds."
         },
         "times": {
           "type": "array",

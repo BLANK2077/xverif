@@ -468,7 +468,8 @@ def test_active_trace_semantic_branches_and_gates(
             ambiguity_section,
         )
         assert "\nambiguity:\n" not in ambiguous_xout
-        for removed_column in ("statement", "changed", "status"):
+        assert "changed" in ambiguity_section
+        for removed_column in ("statement", "status"):
             assert removed_column not in ambiguity_section
         for removed_metadata in (
             "kind", "complete", "rhs_signal_count", "returned_rhs_signal_count",

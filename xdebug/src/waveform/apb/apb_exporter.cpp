@@ -145,16 +145,38 @@ bool ApbExporter::write_files(
     const char separator = result.format == "csv" ? ',' : '\t';
     std::vector<AtomicArtifact> artifacts;
     artifacts.emplace_back(data_path, [&](std::ostream& out, std::string&) {
-        out << "time" << separator << "direction" << separator << "addr"
-            << separator << "data" << separator << "has_error\n";
+        bool has_pstrb = false;
+        bool has_pprot = false;
+        bool has_security = false;
+        std::vector<Json> rows;
+        rows.reserve(result.transactions.size());
         for (const ApbTransaction* transaction : result.transactions) {
             xdebug_core::request_deadline_checkpoint();
-            const Json row = apb_export_transaction_json(fsdb, *transaction);
+            Json row = apb_export_transaction_json(fsdb, *transaction);
+            if (row.contains("pstrb")) has_pstrb = true;
+            if (row.contains("pprot")) has_pprot = true;
+            if (row.contains("security")) has_security = true;
+            rows.push_back(std::move(row));
+        }
+        out << "time" << separator << "direction" << separator << "addr"
+            << separator << "data" << separator << "has_error";
+        if (has_pstrb) out << separator << "pstrb";
+        if (has_pprot) out << separator << "pprot";
+        if (has_security) out << separator << "security";
+        out << '\n';
+        for (const Json& row : rows) {
             out << csv_field(row["time"].get<std::string>(), separator) << separator
                 << row["direction"].get<std::string>() << separator
                 << csv_field(row["addr"].get<std::string>(), separator) << separator
                 << csv_field(row["data"].get<std::string>(), separator) << separator
-                << (row.value("has_error", false) ? "true" : "false") << '\n';
+                << (row.value("has_error", false) ? "true" : "false");
+            if (has_pstrb)
+                out << separator << csv_field(row.value("pstrb", std::string()), separator);
+            if (has_pprot)
+                out << separator << csv_field(row.value("pprot", std::string()), separator);
+            if (has_security)
+                out << separator << csv_field(row.value("security", std::string()), separator);
+            out << '\n';
         }
         return true;
     });

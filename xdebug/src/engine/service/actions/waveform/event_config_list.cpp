@@ -38,6 +38,15 @@ public:
     bool needs_design() const override { return false; }
     bool needs_waveform() const override { return true; }
     bool include_xout_summary() const override { return false; }
+    bool include_xout_summary(const Json& response) const override {
+        if (response.contains("summary") && response["summary"].is_object() &&
+            response["summary"].value("response_truncated", false)) {
+            return true;
+        }
+        return response.contains("data") && response["data"].is_object() &&
+               response["data"].contains("events") &&
+               response["data"]["events"].is_array();
+    }
     Json run(ContractBoundRequest& request, EngineActionContext& ctx) const override {
         using namespace xdebug_waveform;
         auto args = request.args();
