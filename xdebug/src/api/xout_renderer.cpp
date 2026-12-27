@@ -16,8 +16,12 @@ bool has_scalar(const Json& object, const std::string& key) {
            xdebug::is_xout_scalar_json(object[key]);
 }
 
+bool is_omitted_scalar_key(const std::string& key, const Json& value) {
+    return key == "known" && value.is_boolean() && value.get<bool>();
+}
+
 bool should_emit_scalar_key(const std::string& key, const Json& value) {
-    if (key == "known" && value.is_boolean() && value.get<bool>()) return false;
+    if (is_omitted_scalar_key(key, value)) return false;
     return xdebug::is_xout_scalar_json(value);
 }
 
@@ -121,6 +125,7 @@ void render_data_value(TextResponseBuilder& out, const std::string& key,
     } else if (value.is_object()) {
         bool has_direct_fields = false;
         for (auto it = value.begin(); it != value.end(); ++it) {
+            if (is_omitted_scalar_key(it.key(), it.value())) continue;
             if (should_emit_scalar_key(it.key(), it.value()) ||
                 (it.value().is_array() && it.value().empty())) {
                 if (!has_direct_fields) out.emit_section(key);
@@ -132,7 +137,8 @@ void render_data_value(TextResponseBuilder& out, const std::string& key,
             }
         }
         for (auto it = value.begin(); it != value.end(); ++it) {
-            if (should_emit_scalar_key(it.key(), it.value()) ||
+            if (is_omitted_scalar_key(it.key(), it.value()) ||
+                should_emit_scalar_key(it.key(), it.value()) ||
                 (it.value().is_array() && it.value().empty())) continue;
             render_data_value(out, key + "." + it.key(), it.value());
         }
@@ -191,55 +197,142 @@ void render_generic(TextResponseBuilder& out, const Json& response) {
         for (std::size_t index = 0; index < results.size(); ++index) {
             const Json& item = results[index];
             if (!item.is_object()) continue;
+            const std::string prefix = "result[" + std::to_string(index) + "]";
             if (item.value("ok", false)) {
-                out.emit_section("result[" + std::to_string(index) + "]");
+                out.emit_section(prefix);
                 if (item.contains("action")) out.emit_kv("action", item["action"]);
                 const Json& child_summary =
                     (item.contains("summary") && item["summary"].is_object())
                         ? item["summary"] : kEmptyObj;
                 if (!child_summary.empty()) {
-                    for (auto it = child_summary.begin(); it != child_summary.end(); ++it) {
-                        if (is_xout_scalar_json(it.value())) {
-                            out.emit_kv(it.key(), it.value());
-                        }
-                    }
+                    emit_xout_summary_fields(out, child_summary);
                 }
                 const Json& child_data =
                     (item.contains("data") && item["data"].is_object())
                         ? item["data"] : kEmptyObj;
                 if (!child_data.empty()) {
                     for (auto it = child_data.begin(); it != child_data.end(); ++it) {
-                        if (it.key() == "common_blocks" || it.key() == "summary") continue;
+                        if (it.key() == "common_blocks" || it.key() == "summary" ||
+                            is_omitted_scalar_key(it.key(), it.value())) continue;
                         if (should_emit_scalar_key(it.key(), it.value())) {
                             out.emit_kv(it.key(), it.value());
                         }
                     }
                     for (auto it = child_data.begin(); it != child_data.end(); ++it) {
-                        if (it.key() == "common_blocks" || it.key() == "summary") continue;
-                        if (should_emit_scalar_key(it.key(), it.value())) continue;
+                        if (it.key() == "common_blocks" || it.key() == "summary" ||
+                            is_omitted_scalar_key(it.key(), it.value()) ||
+                            should_emit_scalar_key(it.key(), it.value())) continue;
                         render_data_value(
-                            out, "result[" + std::to_string(index) + "]." + it.key(),
+                            out, prefix + "." + it.key(),
                             it.value());
+                    }
+                    if (child_data.contains("common_blocks") &&
+                        child_data["common_blocks"].is_array() &&
+                        !child_data["common_blocks"].empty()) {
+                        out.emit_section(prefix + ".common_blocks");
+                        for (const auto& cb : child_data["common_blocks"]) {
+                            if (!cb.is_object()) continue;
+                            std::string msg = scalar_text(cb, "message");
+                            std::string file = scalar_text(cb, "file");
+                            std::string card = scalar_text(cb, "card");
+                            if (!msg.empty()) out.emit_row({msg});
+                            if (!file.empty()) out.emit_kv("file", file);
+                            if (!card.empty()) out.emit_kv("card", card);
+                        }
+                    }
+                }
+                if (item.contains("findings") && item["findings"].is_array() &&
+                    !item["findings"].empty()) {
+                    render_data_value(out, prefix + ".findings", item["findings"]);
+                }
+                if (item.contains("warnings") && item["warnings"].is_array() &&
+                    !item["warnings"].empty()) {
+                    std::vector<std::vector<std::string>> wrows;
+                    for (const auto& warning : item["warnings"]) {
+                        if (warning.is_string()) {
+                            wrows.push_back({"warning", warning.get<std::string>()});
+                        } else if (warning.is_object()) {
+                            wrows.push_back({
+                                scalar_text(warning, "code").empty() ? "warning" : scalar_text(warning, "code"),
+                                scalar_text(warning, "message").empty() ? warning.dump() : scalar_text(warning, "message")
+                            });
+                        }
+                    }
+                    if (!wrows.empty()) {
+                        out.emit_section(prefix + ".warnings");
+                        out.emit_table({"code", "message"}, wrows);
+                    }
+                }
+                if (item.contains("advisories") && item["advisories"].is_array() &&
+                    !item["advisories"].empty()) {
+                    out.emit_section(prefix + ".advisories");
+                    for (const auto& adv : item["advisories"]) {
+                        if (adv.is_string()) out.emit_row({adv.get<std::string>()});
+                        else if (adv.is_object()) {
+                            std::string code = scalar_text(adv, "code");
+                            std::string msg = scalar_text(adv, "message");
+                            out.emit_row((code.empty() && msg.empty())
+                                ? std::vector<std::string>{adv.dump()}
+                                : std::vector<std::string>{code, msg});
+                        }
+                    }
+                }
+                if (item.contains("suggested_next_actions") &&
+                    item["suggested_next_actions"].is_array() &&
+                    !item["suggested_next_actions"].empty()) {
+                    out.emit_section(prefix + ".next");
+                    for (const auto& next : item["suggested_next_actions"]) {
+                        if (next.is_string()) out.emit_row({next.get<std::string>()});
+                        else if (next.is_object()) {
+                            std::string act = scalar_text(next, "action");
+                            std::string reason = scalar_text(next, "reason");
+                            out.emit_row({act.empty() ? next.dump() : act, reason});
+                        }
                     }
                 }
                 continue;
             }
             Json error = item.value("error", Json());
             if (!error.is_object()) continue;
-            out.emit_section("error[" + std::to_string(index) + "]");
+            const std::string err_prefix = "error[" + std::to_string(index) + "]";
+            out.emit_section(err_prefix);
             out.emit_error(error);
             if (error.contains("validation_issues") &&
                 error["validation_issues"].is_array() &&
                 !error["validation_issues"].empty()) {
                 const Json& issues = error["validation_issues"];
                 const std::size_t rendered = std::min<size_t>(5, issues.size());
+                out.emit_section(err_prefix + ".validation_issues");
+                const unsigned long long total_issues =
+                    error.contains("issue_count") && error["issue_count"].is_number_unsigned()
+                        ? error["issue_count"].get<unsigned long long>()
+                        : static_cast<unsigned long long>(issues.size());
+                out.emit_kv("issue_count", Json(total_issues));
+                const bool truncated =
+                    error.contains("issues_truncated") &&
+                            error["issues_truncated"].is_boolean()
+                        ? error["issues_truncated"].get<bool>()
+                        : rendered < issues.size();
+                out.emit_kv("issues_truncated", truncated);
                 std::vector<std::vector<std::string>> issue_rows;
                 for (std::size_t i = 0; i < rendered; ++i) {
                     issue_rows.push_back({scalar_text(issues[i], "path"),
                                           scalar_text(issues[i], "message")});
                 }
-                out.emit_section("error[" + std::to_string(index) + "].validation_issues");
                 out.emit_table({"path", "message"}, issue_rows);
+            }
+            if (error.contains("candidates") && error["candidates"].is_array() &&
+                !error["candidates"].empty()) {
+                out.emit_section(err_prefix + ".candidates");
+                for (const auto& cand : error["candidates"])
+                    out.emit_row({json_to_xout_value(cand)});
+            }
+            if (error.contains("suggested_actions") &&
+                error["suggested_actions"].is_array() &&
+                !error["suggested_actions"].empty()) {
+                out.emit_section(err_prefix + ".next");
+                for (const auto& sug : error["suggested_actions"])
+                    out.emit_row({json_to_xout_value(sug)});
             }
         }
         return;
@@ -247,7 +340,8 @@ void render_generic(TextResponseBuilder& out, const Json& response) {
     if (data.is_object() && !data.empty()) {
         bool emitted_top_scalar = false;
         for (auto it = data.begin(); it != data.end(); ++it) {
-            if (it.key() == "common_blocks") continue;
+            if (it.key() == "common_blocks" ||
+                is_omitted_scalar_key(it.key(), it.value())) continue;
             if (should_emit_scalar_key(it.key(), it.value()) ||
                 (it.value().is_array() && it.value().empty())) {
                 if (!emitted_top_scalar) out.emit_section("data");
@@ -256,7 +350,8 @@ void render_generic(TextResponseBuilder& out, const Json& response) {
             }
         }
         for (auto it = data.begin(); it != data.end(); ++it) {
-            if (it.key() == "common_blocks") continue;
+            if (it.key() == "common_blocks" ||
+                is_omitted_scalar_key(it.key(), it.value())) continue;
             if (should_emit_scalar_key(it.key(), it.value()) ||
                 (it.value().is_array() && it.value().empty())) continue;
             render_data_value(out, it.key(), it.value());

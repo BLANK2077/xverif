@@ -56,12 +56,32 @@ bool is_value_literal_string(const Json& value) {
         value.get_ref<const std::string&>(), width, radix, body);
 }
 
+bool is_logic_value_key(const std::string& key) {
+    return key == "value" || key == "known" || key == "has_x" ||
+           key == "has_z" || key == "width" || key == "width_reliable" ||
+           key == "bits" || key == "requested_value_format" ||
+           key == "effective_value_format" || key == "value_format_reason" ||
+           key == "valid" || key == "error" || key == "opaque_aggregate" ||
+           key == "radix";
+}
+
 bool is_value_object(const Json& value) {
     if (!value.is_object() || !value.contains("value") ||
         !value["value"].is_string() ||
         !(value.contains("known") || value.contains("bits") ||
-          value.contains("width"))) {
+          value.contains("width") || value.contains("valid") ||
+          value.contains("opaque_aggregate"))) {
         return false;
+    }
+    for (auto it = value.begin(); it != value.end(); ++it) {
+        if (!is_logic_value_key(it.key())) return false;
+    }
+    if (value.contains("valid") && value["valid"].is_boolean() &&
+        !value["valid"].get<bool>()) {
+        return true;
+    }
+    if (value.value("opaque_aggregate", false)) {
+        return true;
     }
     std::string width, body;
     char radix = 0;
@@ -110,6 +130,18 @@ std::string logic_value_xout(const Json& value) {
         return literal;
     }
     const std::string literal = value["value"].get<std::string>();
+    if (value.contains("valid") && value["valid"].is_boolean() &&
+        !value["valid"].get<bool>()) {
+        const std::string err =
+            (value.contains("error") && value["error"].is_string())
+                ? value["error"].get<std::string>()
+                : std::string();
+        return err.empty() ? (literal + " invalid")
+                           : (literal + " invalid(" + err + ")");
+    }
+    if (value.value("opaque_aggregate", false)) {
+        return literal;
+    }
     split_logic_literal(literal, width, radix, body);
     std::string out = width + "'" + radix +
         (radix == 'h' ? compact_hex_body(body) : body);
@@ -189,8 +221,10 @@ bool omit_redundant_summary_key(const Json& summary, const std::string& key,
 
 std::string compact_range(const Json& range) {
     if (!range.is_object()) return std::string();
-    std::string begin = range.value("begin", std::string());
-    std::string end = range.value("end", std::string());
+    std::string begin = (range.contains("begin") && range["begin"].is_string())
+        ? range["begin"].get<std::string>() : std::string();
+    std::string end = (range.contains("end") && range["end"].is_string())
+        ? range["end"].get<std::string>() : std::string();
     if (begin.empty() || end.empty()) return std::string();
     return begin + ".." + end;
 }
@@ -554,16 +588,25 @@ void TextResponseBuilder::emit_error(const Json& error) {
     if (error.contains("diagnostic_log")) emit_kv("diagnostic_log", error["diagnostic_log"]);
     if (error.contains("native_error_summary"))
         emit_kv("native_error_summary", error["native_error_summary"]);
-    // Emit structured config/memory/limit/provenance diagnostics that previously vanished in XOUT.
+    // Emit structured config/memory/limit/provenance/session/context diagnostics.
     for (const char* key : {
              "config_key", "config_source",
              "current_estimated_bytes", "hard_max_bytes", "protocol", "key_summary",
-             "limit_name", "max_bytes", "actual_bytes",
+             "limit_name", "max_bytes", "received_bytes", "transport", "phase",
              "manifest_path", "manifest_schema_version", "manifest_state",
-             "expected_fsdb_path", "actual_fsdb_path",
-             "expected_fsdb_sha256", "actual_fsdb_sha256",
-             "expected_daidir_path", "actual_daidir_path",
-             "expected_daidir_sha256", "actual_daidir_sha256"}) {
+             "resource", "expected_path", "actual_path",
+             "expected_size_bytes", "actual_size_bytes",
+             "expected_sha256", "actual_sha256",
+             "session_id", "session_mode", "session_transport",
+             "health_status", "backend_error_code", "unreachable",
+             "change_kind", "resource_path", "idle_sec", "idle_timeout_sec",
+             "exit_status", "cleanup_succeeded", "compensation_status",
+             "cancel_state", "session_state", "termination_confirmed",
+             "timeout_ms", "requested_count", "removed_count", "retained_count",
+             "failed_session_ids", "signal", "time", "query",
+             "total_count", "returned_count", "scan_complete",
+             "analysis_complete", "truncation_scopes",
+             "stream", "entry", "expression", "cause"}) {
         if (error.contains(key)) emit_kv(key, error[key]);
     }
     // Emit schema_path only for internal/config schema failures (not ordinary INVALID_REQUEST).
@@ -727,9 +770,8 @@ bool is_xout_field_map_json(const Json& value) {
     return is_field_map(value);
 }
 
-void emit_xout_summary(TextResponseBuilder& out, const Json& summary) {
+void emit_xout_summary_fields(TextResponseBuilder& out, const Json& summary) {
     if (!summary.is_object() || summary.empty()) return;
-    out.emit_section("summary");
     for (auto it = summary.begin(); it != summary.end(); ++it) {
         if (omit_redundant_summary_key(summary, it.key(), it.value())) continue;
         if (is_xout_scalar_json(it.value())) {
@@ -764,6 +806,12 @@ void emit_xout_summary(TextResponseBuilder& out, const Json& summary) {
             }
         }
     }
+}
+
+void emit_xout_summary(TextResponseBuilder& out, const Json& summary) {
+    if (!summary.is_object() || summary.empty()) return;
+    out.emit_section("summary");
+    emit_xout_summary_fields(out, summary);
 }
 
 void emit_xout_first_section(TextResponseBuilder& out, const Json& response,

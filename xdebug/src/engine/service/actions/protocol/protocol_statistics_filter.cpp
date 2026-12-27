@@ -323,8 +323,22 @@ std::string render_statistics_xout(const std::string& action,
         }
     }
 
-    out.emit_section("notes");
-    out.emit_kv("unresolved_transaction_count", statistics_unresolved_note());
+    if (filter.contains("security"))
+        out.emit_kv("security", filter["security"]);
+    if (filter.contains("exclusive"))
+        out.emit_kv("exclusive", filter["exclusive"]);
+    if (filter.contains("cacheable"))
+        out.emit_kv("cacheable", filter["cacheable"]);
+
+    const bool has_notes =
+        (data.contains("notes") && data["notes"].is_object() && !data["notes"].empty()) ||
+        (summary.contains("unresolved_transaction_count") &&
+         summary["unresolved_transaction_count"].is_number() &&
+         summary["unresolved_transaction_count"].get<long long>() > 0);
+    if (has_notes) {
+        out.emit_section("notes");
+        out.emit_kv("unresolved_transaction_count", statistics_unresolved_note());
+    }
     return out.str();
 }
 

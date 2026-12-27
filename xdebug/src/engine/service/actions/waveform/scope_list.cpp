@@ -501,7 +501,16 @@ public:
                             : ("design scope not found: " + requested_path),
                         {{"invalid_arg", "args.path"},
                          {"missing_name", requested_path},
-                         {"missing_resource", want_wave ? "scope" : "design scope"}});
+                         {"missing_resource", want_wave ? "scope" : "design scope"},
+                         {"expected", want_wave
+                             ? "existing waveform or design scope path; use an empty path only for roots"
+                             : "existing design scope path; use an empty path only for roots"},
+                         {"correct_example", {{"api_version", "xdebug.v1"},
+                                               {"action", "scope.list"},
+                                               {"target", {{"session_id", "wave0"}}},
+                                               {"args", {{"path", "top"},
+                                                         {"level", 0}}}}},
+                         {"next_actions", Json::array({"Call scope.roots to discover valid root paths."})}});
                 }
             }
             for (const auto& item : design_result.items) {

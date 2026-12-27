@@ -727,6 +727,10 @@ def error_schema(action: str) -> dict[str, Any]:
         "next_actions": array({"type": "string", "minLength": 1}),
         "correct_example": JSON_VALUE_REF,
         "cause_code": {"type": "string"},
+        "cause": {"type": "string"},
+        "entry": {"type": "string", "minLength": 1},
+        "expression": {"type": "string"},
+        "stream": {"type": "string", "minLength": 1},
         "validation": JSON_VALUE_REF,
         "current_estimated_bytes": {"type": "integer", "minimum": 0},
         "hard_max_bytes": {"type": "integer", "minimum": 0},
@@ -784,6 +788,7 @@ def error_schema(action: str) -> dict[str, Any]:
         "cancel_state": {"enum": ["confirmed", "unknown"]},
         "session_state": {
             "enum": [
+                "active",
                 "cleanup_failed",
                 "terminated_on_timeout",
             ]

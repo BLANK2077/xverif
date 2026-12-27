@@ -518,5 +518,122 @@ int main() {
     assert(text.find("offset.value") != std::string::npos);
     assert(text.find("offset.unit") != std::string::npos);
 
+    // Regression P0-3: verify.conditions check object with scalarized value + known=true
+    // must NOT be misclassified as a logicValue object and must render as a full table.
+    Json verify_cond_rsp = {
+        {"api_version", "xdebug.v1"},
+        {"ok", true},
+        {"action", "verify.conditions"},
+        {"summary", {{"verdict", "fail"}, {"condition_count", 1}}},
+        {"data", {
+            {"checks", Json::array({
+                Json{{"expr", "a == 8'hff"}, {"known", true}, {"pass", false},
+                     {"status", "fail"}, {"time", "95ns"}, {"value", "1'h0"}}
+            })}
+        }}
+    };
+    text = render_xout_response(verify_cond_rsp);
+    assert(text.find("checks:\n") != std::string::npos);
+    assert(text.find("expr") != std::string::npos);
+    assert(text.find("a == 8'hff") != std::string::npos);
+    assert(text.find("fail") != std::string::npos);
+    assert(text.find("95ns") != std::string::npos);
+    assert(text.find("1'h0") != std::string::npos);
+
+    // Regression P0-5: null scanned_range (e.g. window.verify zero clock edges) must not throw.
+    Json null_range_rsp = {
+        {"api_version", "xdebug.v1"},
+        {"ok", true},
+        {"action", "window.verify"},
+        {"summary", {
+            {"verdict", "inconclusive"},
+            {"scanned_range", {{"begin", nullptr}, {"end", nullptr}}},
+        }},
+        {"data", Json::object()}
+    };
+    text = render_xout_response(null_range_rsp);
+    assert(text.find("verdict: inconclusive") != std::string::npos);
+
+    // Regression P1-1 & P1-6: batch XOUT keeps child non-scalar summary (output.*,
+    // truncation_scopes, requested_range), warnings, common_blocks, and child error candidates.
+    Json batch_rich_rsp = {
+        {"api_version", "xdebug.v1"},
+        {"ok", true},
+        {"action", "batch"},
+        {"summary", {{"count", 2}, {"all_ok", false}, {"failed_count", 1}}},
+        {"data", {
+            {"results", Json::array({
+                Json{
+                    {"ok", true},
+                    {"action", "apb.export"},
+                    {"summary", {
+                        {"status", "written"},
+                        {"truncation_scopes", Json::array({"response_preview"})},
+                        {"requested_range", {{"begin", "0ns"}, {"end", "100ns"}}},
+                        {"output", {{"path", "/tmp/apb"}, {"data_path", "/tmp/apb.tsv"}, {"file_format", "tsv"}}},
+                    }},
+                    {"data", {
+                        {"nested", {{"known", true}, {"name", "item0"}}},
+                        {"common_blocks", Json::array({Json{{"file", "rtl/cb.sv"}, {"message", "cb hint"}}})},
+                    }},
+                    {"warnings", Json::array({Json{{"code", "W1"}, {"message", "child warn"}}})},
+                },
+                Json{
+                    {"ok", false},
+                    {"action", "signal.canonicalize"},
+                    {"error", {
+                        {"code", "AMBIGUOUS_SIGNAL"},
+                        {"message", "ambiguous"},
+                        {"candidates", Json::array({"top.a", "top.b"})},
+                        {"suggested_actions", Json::array({"signal.resolve"})},
+                    }},
+                },
+            })}
+        }}
+    };
+    text = render_xout_response(batch_rich_rsp);
+    assert(text.find("output.data_path") != std::string::npos);
+    assert(text.find("/tmp/apb.tsv") != std::string::npos);
+    assert(text.find("truncation_scopes") != std::string::npos);
+    assert(text.find("response_preview") != std::string::npos);
+    assert(text.find("0ns..100ns") != std::string::npos);
+    assert(text.find("child warn") != std::string::npos);
+    assert(text.find("cb hint") != std::string::npos);
+    assert(text.find("top.a") != std::string::npos);
+    assert(text.find("signal.resolve") != std::string::npos);
+    // Regression P1-10: nested object with known=true must NOT leak "<prefix>.known : true".
+    assert(text.find(".known") == std::string::npos);
+
+    // Regression P1-4: valid=false and opaque_aggregate logicValue objects.
+    Json invalid_lv = {{"value", "'bx"}, {"known", false}, {"has_x", false},
+                       {"has_z", false}, {"valid", false}, {"error", "empty raw"}};
+    assert(is_xout_scalar_json(invalid_lv));
+    assert(json_to_xout_value(invalid_lv).find("invalid(empty raw)") != std::string::npos);
+
+    Json opaque_agg = {{"value", "'b{0101,00xx}"}, {"known", false},
+                       {"has_x", true}, {"has_z", false}, {"opaque_aggregate", true}};
+    assert(is_xout_scalar_json(opaque_agg));
+    assert(json_to_xout_value(opaque_agg) == "'b{0101,00xx}");
+
+    // Regression P1-6: emit_error renders received_bytes, manifest expected_path/actual_path, session_id.
+    Json prov_error = {
+        {"ok", false},
+        {"action", "session.open"},
+        {"error", {
+            {"code", "RESOURCE_PROVENANCE_MISMATCH"},
+            {"message", "mismatch"},
+            {"resource", "fsdb"},
+            {"expected_path", "/a/waves.fsdb"},
+            {"actual_path", "/b/waves.fsdb"},
+            {"received_bytes", 999999},
+            {"session_id", "s0"},
+        }}
+    };
+    text = render_xout_response(prov_error);
+    assert(text.find("expected_path") != std::string::npos);
+    assert(text.find("actual_path") != std::string::npos);
+    assert(text.find("received_bytes") != std::string::npos);
+    assert(text.find("session_id") != std::string::npos);
+
     return 0;
 }

@@ -333,14 +333,21 @@ public:
                     for (const auto& field : group_by) {
                         std::string name = field.get<std::string>();
                         Json value;
-                        if (event["fields"].contains(name) &&
-                            event["fields"][name].is_object() &&
-                            event["fields"][name].contains("value")) {
-                            value = event["fields"][name]["value"];
-                        } else if (event["signals"].contains(name) &&
-                                   event["signals"][name].is_object() &&
-                                   event["signals"][name].contains("value")) {
-                            value = event["signals"][name]["value"];
+                        auto extract_event_val = [&](const Json& container) -> bool {
+                            if (!container.is_object() || !container.contains(name)) return false;
+                            const Json& item = container[name];
+                            if (item.is_string()) {
+                                value = item;
+                                return true;
+                            }
+                            if (item.is_object() && item.contains("value")) {
+                                value = item["value"];
+                                return true;
+                            }
+                            return false;
+                        };
+                        if (!extract_event_val(event["fields"])) {
+                            extract_event_val(event["signals"]);
                         }
                         if (!key.empty()) key += "|";
                         const std::string value_text =

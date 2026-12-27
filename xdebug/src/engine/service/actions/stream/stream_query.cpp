@@ -188,7 +188,7 @@ std::string render_stream_query_xout(const Json& response) {
         }
         for (const char* key : {
                  "control_xz_count", "data_xz_count",
-                 "ready_bp_conflict_count"}) {
+                 "ready_bp_conflict_count", "packet_stable_mismatch_count"}) {
             if (summary.contains(key) && summary[key].is_number() &&
                 summary[key].get<long long>() > 0) {
                 copy_summary(key);

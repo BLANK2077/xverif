@@ -492,7 +492,15 @@ Json pending_semantic_branch(const ChainState& chain,
             raw_hop.value("x_onset_time", std::string()) == hop.x_onset_time &&
             xdebug::trace_x_origin_semantic_relation(
                 raw_hop.value("relation", std::string())) == hop.relation) {
-            if (raw_hop.contains("value")) pending["value"] = raw_hop["value"];
+            if (raw_hop.contains("value")) {
+                pending["value"] = raw_hop["value"];
+                if (raw_hop["value"].is_object() &&
+                    raw_hop["value"].contains("bits") &&
+                    raw_hop["value"]["bits"].is_string()) {
+                    pending["x_mask"] = x_mask_from_bits(
+                        raw_hop["value"]["bits"].get<std::string>());
+                }
+            }
             if (raw_hop.contains("x_mask")) pending["x_mask"] = raw_hop["x_mask"];
             break;
         }

@@ -154,7 +154,7 @@ bool ApbExporter::write_files(
                 << row["direction"].get<std::string>() << separator
                 << csv_field(row["addr"].get<std::string>(), separator) << separator
                 << csv_field(row["data"].get<std::string>(), separator) << separator
-                << (row["has_error"].get<bool>() ? "true" : "false") << '\n';
+                << (row.value("has_error", false) ? "true" : "false") << '\n';
         }
         return true;
     });

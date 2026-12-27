@@ -125,6 +125,9 @@ int main() {
                 {"ids", Json::array({"4'h1", "4'h3"})},
                 {"address", {{"mode", "range"}, {"begin", "16'h1000"},
                              {"end", "16'h1fff"}}},
+                {"security", "secure"},
+                {"exclusive", true},
+                {"cacheable", false},
             }},
         }},
     };
@@ -135,11 +138,21 @@ int main() {
     assert(xout.find("direction    : all") != std::string::npos);
     assert(xout.find("ids          : [4'h1, 4'h3]") != std::string::npos);
     assert(xout.find("address_begin: 16'h1000") != std::string::npos);
-    assert(xout.find(std::string("notes:\n  unresolved_transaction_count: ") +
-                     statistics_unresolved_note()) != std::string::npos);
+    assert(xout.find("security     : secure") != std::string::npos);
+    assert(xout.find("exclusive    : true") != std::string::npos);
+    assert(xout.find("cacheable    : false") != std::string::npos);
+    assert(xout.find("notes:") == std::string::npos);
     assert(xout.find("pointer\tkind\tvalue") == std::string::npos);
     assert(xout.find("XOUT_BEGIN") == std::string::npos);
     assert(xout.find("XOUT_END") == std::string::npos);
+
+    response["summary"]["unresolved_transaction_count"] = 2;
+    response["data"]["notes"] = {
+        {"unresolved_transaction_count", statistics_unresolved_note()},
+    };
+    const std::string xout_with_notes = render_statistics_xout("axi.statistics", response);
+    assert(xout_with_notes.find(std::string("notes:\n  unresolved_transaction_count: ") +
+                                statistics_unresolved_note()) != std::string::npos);
 
     // Regression: filter.security = "all" must match Secure, NonSecure, and Unknown.
     {

@@ -166,11 +166,11 @@ bool AhbExporter::write_files(const std::string& output_prefix,
                 << csv_field(row.value("burst", std::string()), separator)
                 << separator
                 << csv_field(row.value("size", std::string()), separator)
-                << separator << row["beat_index"].get<std::uint32_t>()
-                << separator << row["burst_length"].get<std::uint32_t>()
-                << separator << row["wait_cycles"].get<std::uint32_t>()
+                << separator << transaction->beat_index
+                << separator << transaction->burst_length
+                << separator << transaction->wait_cycles
                 << separator
-                << (row["has_error"].get<bool>() ? "true" : "false") << '\n';
+                << (transaction->has_error ? "true" : "false") << '\n';
         }
         return true;
     });

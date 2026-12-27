@@ -151,7 +151,10 @@ std::string render_axi_query_xout(const Json& response) {
     if (txns_it != data.end() && txns_it->is_array() && !txns_it->empty()) {
         const Json& transactions = *txns_it;
         bool has_phase = false, has_match = false, has_dep_viol = false,
-             has_sec = false, has_priv = false, has_excl = false, has_4kb = false;
+             has_sec = false, has_priv = false, has_instr = false,
+             has_buf = false, has_cache = false, has_ra = false,
+             has_wa = false, has_excl = false, has_4kb = false,
+             has_unaligned = false, has_narrow = false;
         for (const auto& item : transactions) {
             if (!item.is_object()) continue;
             if (item.contains("phase_order")) has_phase = true;
@@ -159,8 +162,15 @@ std::string render_axi_query_xout(const Json& response) {
             if (item.contains("response_dependency_violation")) has_dep_viol = true;
             if (item.contains("security")) has_sec = true;
             if (item.contains("privileged")) has_priv = true;
+            if (item.contains("instruction")) has_instr = true;
+            if (item.contains("bufferable")) has_buf = true;
+            if (item.contains("cacheable")) has_cache = true;
+            if (item.contains("read_allocate")) has_ra = true;
+            if (item.contains("write_allocate")) has_wa = true;
             if (item.contains("exclusive")) has_excl = true;
             if (item.contains("crosses_4kb")) has_4kb = true;
+            if (item.contains("is_unaligned")) has_unaligned = true;
+            if (item.contains("is_narrow")) has_narrow = true;
         }
         std::vector<std::string> cols = {
             "index", "direction", "id", "addr", "handshake_time", "beats", "resp", "latency"};
@@ -169,8 +179,15 @@ std::string render_axi_query_xout(const Json& response) {
         if (has_dep_viol) cols.push_back("response_dependency_violation");
         if (has_sec) cols.push_back("security");
         if (has_priv) cols.push_back("privileged");
+        if (has_instr) cols.push_back("instruction");
+        if (has_buf) cols.push_back("bufferable");
+        if (has_cache) cols.push_back("cacheable");
+        if (has_ra) cols.push_back("read_allocate");
+        if (has_wa) cols.push_back("write_allocate");
         if (has_excl) cols.push_back("exclusive");
         if (has_4kb) cols.push_back("crosses_4kb");
+        if (has_unaligned) cols.push_back("is_unaligned");
+        if (has_narrow) cols.push_back("is_narrow");
         std::vector<std::vector<std::string>> rows;
         rows.reserve(transactions.size());
         for (size_t i = 0; i < transactions.size(); ++i) {
@@ -195,8 +212,15 @@ std::string render_axi_query_xout(const Json& response) {
             if (has_dep_viol) row.push_back(xout_scalar(item, "response_dependency_violation"));
             if (has_sec) row.push_back(xout_scalar(item, "security"));
             if (has_priv) row.push_back(xout_scalar(item, "privileged"));
+            if (has_instr) row.push_back(xout_scalar(item, "instruction"));
+            if (has_buf) row.push_back(xout_scalar(item, "bufferable"));
+            if (has_cache) row.push_back(xout_scalar(item, "cacheable"));
+            if (has_ra) row.push_back(xout_scalar(item, "read_allocate"));
+            if (has_wa) row.push_back(xout_scalar(item, "write_allocate"));
             if (has_excl) row.push_back(xout_scalar(item, "exclusive"));
             if (has_4kb) row.push_back(xout_scalar(item, "crosses_4kb"));
+            if (has_unaligned) row.push_back(xout_scalar(item, "is_unaligned"));
+            if (has_narrow) row.push_back(xout_scalar(item, "is_narrow"));
             rows.push_back(std::move(row));
         }
         out.emit_section("transactions");

@@ -1195,6 +1195,8 @@ def run_nonaxi(xdebug, fsdb):
         agg = r.query("event.export", args={"name": "evt0", "expr": "vld && !rdy", "time_range": {"begin": "0ns", "end": "200ns"}, "aggregate": {"group_by": ["payload_lo"], "events": False}})
         require("events" not in agg["data"] and agg["data"]["aggregate"]["count"] >= 1, "event aggregate count failed")
         require(agg["data"]["aggregate"]["group_count"] >= 1, "event aggregate group failed")
+        require(all(not k.endswith("=null") for k in agg["data"]["aggregate"]["groups"]),
+                f"event aggregate collapsed scalar values to null: {agg['data']['aggregate']['groups']}")
         no_xz = r.query("event.export", args={"name": "evt0", "expr": "xz != 0", "time_range": {"begin": "0ns", "end": "200ns"}, "line_limit": 5})
         require(len(no_xz["data"]["events"]) == 0, "x/z event comparison matched unexpectedly")
         no_xz_order = r.query("event.export", args={"name": "evt0", "expr": "xz >= 1", "time_range": {"begin": "0ns", "end": "200ns"}, "line_limit": 5})

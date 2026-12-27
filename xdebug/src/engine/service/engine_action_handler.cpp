@@ -13,8 +13,12 @@ namespace xdebug_design {
 
 namespace {
 
+bool is_omitted_scalar_key(const std::string& key, const Json& value) {
+    return key == "known" && value.is_boolean() && value.get<bool>();
+}
+
 bool should_emit_scalar_key(const std::string& key, const Json& value) {
-    if (key == "known" && value.is_boolean() && value.get<bool>()) return false;
+    if (is_omitted_scalar_key(key, value)) return false;
     return xdebug::is_xout_scalar_json(value);
 }
 
@@ -228,6 +232,7 @@ static void render_data_value(xdebug::TextResponseBuilder& out,
     } else if (val.is_object()) {
         bool has_direct_fields = false;
         for (auto it = val.begin(); it != val.end(); ++it) {
+            if (is_omitted_scalar_key(it.key(), it.value())) continue;
             if (should_emit_scalar_key(it.key(), it.value()) ||
                 (it.value().is_array() && it.value().empty())) {
                 if (!has_direct_fields) out.emit_section(key);
@@ -239,7 +244,8 @@ static void render_data_value(xdebug::TextResponseBuilder& out,
             }
         }
         for (auto it = val.begin(); it != val.end(); ++it) {
-            if (should_emit_scalar_key(it.key(), it.value()) ||
+            if (is_omitted_scalar_key(it.key(), it.value()) ||
+                should_emit_scalar_key(it.key(), it.value()) ||
                 (it.value().is_array() && it.value().empty())) continue;
             render_data_value(out, key + "." + it.key(), it.value());
         }
@@ -282,15 +288,21 @@ std::string EngineActionHandler::render_xout(const Json& response) const {
 
     // ── data ── two-pass so top-level scalars stay under data: instead of bleeding
     // into a preceding nested section such as sampling.effective:.
+    // When summary is intentionally omitted (e.g. stream.describe, *.config.list),
+    // keep the primary nested object section first and defer empty arrays so a
+    // synthetic `data: issues: [empty]` block does not displace `config:`.
     if (data.is_object() && !data.empty()) {
+        const bool hoist_empty_arrays = include_xout_summary();
         bool emitted_top_scalar = false;
         for (auto it = data.begin(); it != data.end(); ++it) {
             if (it.key() == "summary" || it.key() == "common_blocks" ||
                 it.key() == "warnings" || it.key() == "suggested_next_actions") {
                 continue;
             }
+            const bool is_empty_array =
+                it.value().is_array() && it.value().empty();
             if (should_emit_scalar_key(it.key(), it.value()) ||
-                (it.value().is_array() && it.value().empty())) {
+                (hoist_empty_arrays && is_empty_array)) {
                 if (!emitted_top_scalar) out.emit_section("data");
                 render_data_value(out, it.key(), it.value());
                 emitted_top_scalar = true;
@@ -301,11 +313,26 @@ std::string EngineActionHandler::render_xout(const Json& response) const {
                 it.key() == "warnings" || it.key() == "suggested_next_actions") {
                 continue;
             }
-            if (should_emit_scalar_key(it.key(), it.value()) ||
+            if (is_omitted_scalar_key(it.key(), it.value()) ||
+                should_emit_scalar_key(it.key(), it.value()) ||
                 (it.value().is_array() && it.value().empty())) {
                 continue;
             }
             render_data_value(out, it.key(), it.value());
+        }
+        if (!hoist_empty_arrays) {
+            bool emitted_deferred_empty = false;
+            for (auto it = data.begin(); it != data.end(); ++it) {
+                if (it.key() == "summary" || it.key() == "common_blocks" ||
+                    it.key() == "warnings" || it.key() == "suggested_next_actions") {
+                    continue;
+                }
+                if (it.value().is_array() && it.value().empty()) {
+                    if (!emitted_deferred_empty) out.emit_section("data");
+                    render_data_value(out, it.key(), it.value());
+                    emitted_deferred_empty = true;
+                }
+            }
         }
     }
 

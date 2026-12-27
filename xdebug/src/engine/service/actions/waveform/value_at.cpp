@@ -459,7 +459,10 @@ ObservedValue observed_from_json(const Json& cell) {
         }
     } else if (observed.value.is_object()) {
         known = observed.value.value("known", false);
-        width_reliable = observed.value.value("width_reliable", true);
+        width_reliable =
+            observed.value.contains("width") &&
+            observed.value["width"].is_number_integer() &&
+            observed.value["width"].get<int>() > 0;
         if (observed.value.contains("bits") &&
             observed.value["bits"].is_string()) {
             bits = observed.value["bits"].get<std::string>();
@@ -871,8 +874,27 @@ public:
         for (const auto& sample : samples) {
             if (!sample.is_object()) continue;
             const std::string t = sample.value("time", std::string());
-            if (sample.value("clamped", false)) {
-                notes.push_back("time " + t + " clamped to waveform boundary");
+            bool sample_clamped = sample.value("clamped", false);
+            std::string clamped_origin;
+            if (sample.contains("values") && sample["values"].is_array()) {
+                for (const auto& cell : sample["values"]) {
+                    if (!cell.is_object()) continue;
+                    if (cell.value("clamped", false)) {
+                        sample_clamped = true;
+                        if (clamped_origin.empty() &&
+                            cell.contains("origin_time") &&
+                            cell["origin_time"].is_string()) {
+                            clamped_origin = cell["origin_time"].get<std::string>();
+                        }
+                    }
+                }
+            }
+            if (sample_clamped) {
+                notes.push_back(
+                    clamped_origin.empty()
+                        ? ("time " + t + " clamped to waveform boundary")
+                        : ("time " + t + " clamped to waveform boundary (origin_time=" +
+                           clamped_origin + ")"));
             }
             if (sample.contains("clock_context") && sample["clock_context"].is_object()) {
                 const Json& cc = sample["clock_context"];

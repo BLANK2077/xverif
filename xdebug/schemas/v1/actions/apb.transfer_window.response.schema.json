@@ -267,6 +267,20 @@
         "cause_code": {
           "type": "string"
         },
+        "cause": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expression": {
+          "type": "string"
+        },
+        "stream": {
+          "type": "string",
+          "minLength": 1
+        },
         "validation": {
           "$ref": "#/$defs/jsonValue"
         },
@@ -420,6 +434,7 @@
         },
         "session_state": {
           "enum": [
+            "active",
             "cleanup_failed",
             "terminated_on_timeout"
           ]

@@ -736,7 +736,7 @@ void apply_value_width_summary(LogicJson& response) {
     collect_width_diagnostics(
         response, role_path, root_signal, default_reason,
         diagnostics, seen, found_value);
-    if (!found_value || diagnostics.empty()) {
+    if (diagnostics.empty()) {
         if (response.contains("summary") && response["summary"].is_object()) {
             response["summary"].erase("value_width_complete");
             response["summary"].erase("width_diagnostics");

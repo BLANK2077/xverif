@@ -364,7 +364,7 @@ def test_all_runtime_actions_emit_native_xout(
                         )
             if runner.phase == "final":
                 for redundant in (
-                    " known=", " has_x=", " has_z=", " width=",
+                    " known=", " has_x=", " has_z=",
                     " width_unknown",
                 ):
                     if redundant in text:
@@ -372,6 +372,10 @@ def test_all_runtime_actions_emit_native_xout(
                             f"{case.action}: retained redundant value token "
                             f"{redundant!r}"
                         )
+                if re.search(r"(?:'[hbd][0-9a-fA-FxXzZ_]+|\bunknown)\s+width=", text):
+                    semantic_failures.append(
+                        f"{case.action}: retained redundant value token ' width='"
+                    )
                 if re.search(r"\bbits=[01_]+\b", text):
                     semantic_failures.append(
                         f"{case.action}: retained redundant known-value bits"
@@ -447,7 +451,7 @@ def test_all_runtime_actions_emit_native_xout(
                         continue
                     text = result.stdout_text()
                     for redundant in (
-                        " known=false", " known=true", " width=",
+                        " known=false", " known=true",
                         " has_x=", " has_z=", " width_unknown",
                     ):
                         if redundant in text:
@@ -455,6 +459,11 @@ def test_all_runtime_actions_emit_native_xout(
                                 f"{case.action}: redundant value token "
                                 f"{redundant!r} for value_format={value_format}"
                             )
+                    if re.search(r"(?:'[hbd][0-9a-fA-FxXzZ_]+|\bunknown)\s+width=", text):
+                        semantic_failures.append(
+                            f"{case.action}: redundant value token ' width=' "
+                            f"for value_format={value_format}"
+                        )
 
             x_session = runtime.session("X")
             for value_format, expected, forbidden in (

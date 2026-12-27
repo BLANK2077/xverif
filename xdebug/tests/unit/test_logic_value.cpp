@@ -327,5 +327,23 @@ int main() {
         assert(z_ext.bits == "zzzzzzz1");
     }
 
+    // Regression P1-3: pre-populated summary width_diagnostics (e.g. apb/ahb.export
+    // written mode where data has no inline value cells) must be preserved.
+    {
+        Json written_export = {
+            {"summary", {
+                {"status", "written"},
+                {"value_width_complete", false},
+                {"width_diagnostics", Json::array({
+                    {{"signal", "top.paddr"}, {"role", "artifact.addr"},
+                     {"reason", "npi_range_size_unavailable"}}
+                })},
+            }},
+        };
+        apply_value_width_summary(written_export);
+        assert(written_export["summary"]["value_width_complete"] == false);
+        assert(written_export["summary"]["width_diagnostics"].size() == 1);
+    }
+
     return 0;
 }

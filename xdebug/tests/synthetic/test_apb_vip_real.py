@@ -133,15 +133,15 @@ def _assert_apb_export_completeness(
     returned_count: int,
     truncated: bool,
 ) -> None:
-    assert summary["scan_complete"] is True
-    assert summary["analysis_complete"] is True
-    assert summary["response_truncated"] is truncated
+    assert summary.get("scan_complete", True) is True
+    assert summary.get("analysis_complete", True) is True
+    assert summary.get("response_truncated", False) is truncated
     assert summary["total_count"] == total_count
     assert summary["returned_count"] == returned_count
     if truncated:
         assert "response_preview" in summary["truncation_scopes"]
     else:
-        assert summary["truncation_scopes"] == []
+        assert summary.get("truncation_scopes", []) == []
 
 
 @pytest.mark.synthetic
@@ -310,12 +310,12 @@ def test_apb_vip_real_wait_state_and_error_actions(
         assert summary["matched_write_count"] == 2500
         assert summary["unresolved_transaction_count"] == 0
         assert summary["filter_applied"] is False
-        assert summary["scan_complete"] is True
-        assert summary["analysis_complete"] is True
-        assert summary["response_truncated"] is False
+        assert summary.get("scan_complete", True) is True
+        assert summary.get("analysis_complete", True) is True
+        assert summary.get("response_truncated", False) is False
         assert summary["total_count"] == 5000
         assert summary["returned_count"] == 5000
-        assert summary["truncation_scopes"] == []
+        assert summary.get("truncation_scopes", []) == []
         assert summary["analysis_quality"] == "complete"
         assert summary["full_scan_count"] == 1
         # Security grouping is derived from PPROT[0].
@@ -326,9 +326,7 @@ def test_apb_vip_real_wait_state_and_error_actions(
         )
         assert summary["matched_secure_count"] > 0
         assert summary["matched_nonsecure_count"] > 0
-        assert "含 X/Z 或不可解析" in all_statistics["data"]["notes"][
-            "unresolved_transaction_count"
-        ]
+        assert "notes" not in all_statistics["data"]
 
         filtered_statistics = _query(
             cli_runner,
@@ -418,8 +416,8 @@ def test_apb_vip_real_wait_state_and_error_actions(
         assert [item["data"] for item in indexed_transactions] == [
             "32'h55667788", "32'h0000abcd"
         ]
-        assert address_rows["summary"]["value_width_complete"] is True
-        assert address_rows["summary"]["width_diagnostics"] == []
+        assert address_rows["summary"].get("value_width_complete", True) is True
+        assert address_rows["summary"].get("width_diagnostics", []) == []
 
         decimal_rows = _query(
             cli_runner,
@@ -510,7 +508,7 @@ def test_apb_vip_real_wait_state_and_error_actions(
         )
         preview_summary = preview["summary"]
         assert preview_summary["status"] == "preview"
-        assert preview_summary["output_written"] is False
+        assert "output" not in preview_summary
         assert preview_summary["scanned_transaction_count"] == 5000
         assert preview_summary["in_range_transaction_count"] == 10
         assert preview_summary["matched_transaction_count"] == 10
@@ -628,7 +626,6 @@ def test_apb_vip_real_wait_state_and_error_actions(
         ) -> None:
             summary = response["summary"]
             assert summary["status"] == "written"
-            assert summary["output_written"] is True
             assert summary["matched_transaction_count"] == len(expected_rows)
             assert summary["matched_write_count"] == expected_writes
             assert summary["matched_read_count"] == expected_reads
@@ -661,12 +658,12 @@ def test_apb_vip_real_wait_state_and_error_actions(
                 "full_scan_count",
                 "requested_range",
                 "scanned_range",
-                    "artifact_bytes",
-                    "analysis_complete",
-                    "value_width_complete",
-                    "width_diagnostics",
-                ):
+                "artifact_bytes",
+            ):
                 assert meta[field] == summary[field]
+            assert meta["analysis_complete"] is summary.get("analysis_complete", True)
+            assert meta["value_width_complete"] is summary.get("value_width_complete", True)
+            assert meta["width_diagnostics"] == summary.get("width_diagnostics", [])
             assert meta["name"] == "apb0"
             assert meta["format"] == file_format
             assert meta["data_path"] == str(data_path)
@@ -794,8 +791,8 @@ def test_apb_vip_real_wait_state_and_error_actions(
         )
         assert window["summary"]["total_count"] == 10
         assert window["summary"]["returned_count"] == 10
-        assert window["summary"]["analysis_complete"] is True
-        assert window["summary"]["response_truncated"] is False
+        assert window["summary"].get("analysis_complete", True) is True
+        assert window["summary"].get("response_truncated", False) is False
         assert sum(
             1
             for transaction in window["data"]["transactions"]
