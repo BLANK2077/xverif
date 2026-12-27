@@ -371,3 +371,181 @@ def test_functional_exclusion_reference_round_trip(xverif_fixture):
     finally:
         backend.close()
 
+
+def test_npi_set_exclusion_targets_single_scope_and_metric_without_global_scan(
+    xverif_fixture,
+):
+    """NpiCoverageBackend.set_exclusion must locate only the target scope/metric in one pass."""
+    vdb = xverif_fixture("xcov.comprehensive") / "comprehensive.vdb"
+    from xcov.backend import NpiCoverageBackend
+
+    backend = NpiCoverageBackend(str(vdb))
+    try:
+        rows = backend.items(metrics=["line"], scope="top.u_core0")
+        target = next(
+            row for row in rows
+            if row["type"] == "npiCovStmtBin" and (row.get("coverable") or 0) > 0
+        )
+        # Prime the one-time merged assertion count sync before recording.
+        backend._merged_only("merged")
+
+        global_scans: list[bool] = []
+        walk_calls: list[tuple[list[str], str | None, bool]] = []
+        orig_scan = backend._scan_score_handles
+        orig_walk = backend._walk_items
+
+        def observe_scan(*args, **kwargs):
+            global_scans.append(True)
+            return orig_scan(*args, **kwargs)
+
+        def observe_walk(inst, test_hdl, wanted, scope, out_rows, handle_callback=None, recurse_instances=True):
+            walk_calls.append((list(wanted), scope, recurse_instances))
+            return orig_walk(
+                inst, test_hdl, wanted, scope, out_rows,
+                handle_callback=handle_callback,
+                recurse_instances=recurse_instances,
+            )
+
+        backend._scan_score_handles = observe_scan
+        backend._walk_items = observe_walk
+
+        added = backend.set_exclusion(target["coverage_ref"], True)
+        assert added["status"] == "changed", added
+        assert global_scans == []
+        assert walk_calls == [(["line"], target["scope"], False)]
+        assert not backend._pinned_handle_ids
+
+        walk_calls.clear()
+        removed = backend.set_exclusion(target["coverage_ref"], False)
+        assert removed["status"] == "changed", removed
+        assert global_scans == []
+        assert walk_calls == [(["line"], target["scope"], False)]
+        assert not backend._pinned_handle_ids
+    finally:
+        backend.close()
+
+
+def test_npi_resolve_gap_payload_prunes_covergroups_and_scopes(xverif_fixture):
+    """resolve_gap_payload must skip empty gaps and prune functional covergroups / assert scopes."""
+    vdb = xverif_fixture("xcov.comprehensive") / "comprehensive.vdb"
+    from xcov.backend import NpiCoverageBackend
+
+    backend = NpiCoverageBackend(str(vdb))
+    try:
+        func_rows = backend.items(metrics=["functional"])
+        func_gap = next(
+            row for row in func_rows
+            if row["type"] == "npiCovCoverBin"
+            and (row.get("coverable") or 0) > (row.get("covered") or 0)
+        )
+        assert_rows = backend.items(metrics=["assert"])
+        assert_gap = next(
+            row for row in assert_rows
+            if row["type"] in {"npiCovAssert", "npiCovCoverProperty", "npiCovCoverSequence"}
+        )
+
+        observed: list[tuple[str, str | None, set[str] | None, set[str] | None]] = []
+        orig_gap_items = backend.gap_items
+
+        def observe_gap_items(metric, scope=None, test="merged", covergroups=None, scopes=None):
+            observed.append((metric, scope, covergroups, scopes))
+            return orig_gap_items(
+                metric, scope=scope, test=test, covergroups=covergroups, scopes=scopes,
+            )
+
+        backend.gap_items = observe_gap_items
+
+        # Empty gaps skip gap_items completely.
+        backend.resolve_gap_payload({"metric": "functional", "gaps": []})
+        assert observed == []
+
+        # Functional payload passes covergroup and scope pruning.
+        func_payload = {
+            "metric": "functional",
+            "gaps": [{
+                "scope": func_gap["scope"],
+                "covergroup": func_gap["covergroup"],
+                "coverpoint": func_gap.get("coverpoint"),
+                "cross": func_gap.get("cross"),
+                "bin": func_gap.get("bin"),
+                "name": func_gap["name"],
+            }],
+        }
+        backend.resolve_gap_payload(func_payload)
+        assert len(observed) == 1
+        assert observed[0][0] == "functional"
+        assert observed[0][1] == func_gap["scope"]
+        assert func_gap["covergroup"] in (observed[0][2] or set())
+        assert len(func_payload["gaps"][0]["_exclude_targets"]) == 1
+
+        # Assert payload passes scope pruning.
+        assert_payload = {
+            "metric": "assert",
+            "gaps": [{
+                "scope": assert_gap["scope"],
+                "kind": assert_gap["type"],
+                "full_name": assert_gap["full_name"],
+            }],
+        }
+        backend.resolve_gap_payload(assert_payload)
+        assert len(observed) == 2
+        assert observed[1][0] == "assert"
+        assert observed[1][3] == {assert_gap["scope"]}
+        assert len(assert_payload["gaps"][0]["_exclude_targets"]) == 1
+    finally:
+        backend.close()
+
+
+def test_npi_cross_auto_bins_have_unique_identities_and_single_target_exclusion(
+    xverif_fixture,
+):
+    """Real VDB cross auto bins must have unique identities and support single-bin exclusion + locator round-trip."""
+    vdb = xverif_fixture("xcov.exclusion") / "exclusion.vdb"
+    from xcov.backend import NpiCoverageBackend
+    from xcov.coverage_contract import coverage_identity_for_row
+
+    backend = NpiCoverageBackend(str(vdb))
+    try:
+        rows = backend.items(metrics=["functional"])
+        identities = [
+            json.dumps(coverage_identity_for_row(row), sort_keys=True)
+            for row in rows
+        ]
+        assert len(set(identities)) == len(rows), "all functional rows must have unique identities"
+
+        cross_bins = [
+            row for row in rows
+            if row["type"] == "npiCovCoverBin" and row.get("cross") == "sel_en_cross"
+        ]
+        assert len(cross_bins) == 6
+        covered_bins = [row for row in cross_bins if (row.get("covered") or 0) > 0]
+        assert len(covered_bins) == 4
+        assert len({row["bin"] for row in covered_bins}) == 4
+
+        target = covered_bins[1]
+        added = backend.set_exclusion(target["coverage_ref"], True)
+        assert added["status"] == "changed", added
+
+        after = [
+            row for row in backend.items(metrics=["functional"])
+            if row["type"] == "npiCovCoverBin"
+            and row.get("cross") == "sel_en_cross"
+            and "excluded_at_report_time" in row["status"]
+        ]
+        assert [row["bin"] for row in after] == [target["bin"]]
+
+        # Verify locator target still matches raw NPI handle name for set_exclusion_locator.
+        gap_rows = backend.gap_items("functional", covergroups={"top::behavior_cg"})
+        target_gap = next(
+            row for row in gap_rows
+            if row["type"] == "npiCovCoverBin"
+            and row.get("cross") == "sel_en_cross"
+            and row.get("bin") == target["bin"]
+        )
+        loc_removed = backend.set_exclusion_locator(
+            target_gap["_exclude_targets"][0], False,
+        )
+        assert loc_removed["status"] == "changed", loc_removed
+    finally:
+        backend.close()
+
