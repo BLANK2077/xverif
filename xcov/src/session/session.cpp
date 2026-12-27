@@ -109,7 +109,15 @@ Session& SessionManager::get(const std::string& session_id) {
     auto it = sessions_.find(session_id);
     if (it == sessions_.end()) {
         throw Error("SESSION_NOT_FOUND", "coverage session not found",
-                    {{"session_id", session_id}});
+                    {{"session_id", session_id},
+                     {"invalid_arg", "target.session_id"},
+                     {"expected", "active session_id returned by session.open"},
+                     {"received", session_id},
+                     {"next_actions",
+                      nlohmann::json::array({
+                          "Call session.open to create a coverage session, "
+                          "or pass an active target.session_id."
+                      })}});
     }
     return *it->second;
 }
@@ -118,7 +126,15 @@ void SessionManager::close(const std::string& session_id) {
     auto it = sessions_.find(session_id);
     if (it == sessions_.end()) {
         throw Error("SESSION_NOT_FOUND", "coverage session not found",
-                    {{"session_id", session_id}});
+                    {{"session_id", session_id},
+                     {"invalid_arg", "target.session_id"},
+                     {"expected", "active session_id returned by session.open"},
+                     {"received", session_id},
+                     {"next_actions",
+                      nlohmann::json::array({
+                          "Call session.open to create a coverage session, "
+                          "or pass an active target.session_id."
+                      })}});
     }
     sessions_.erase(it);
 }

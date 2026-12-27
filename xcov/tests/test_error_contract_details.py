@@ -167,3 +167,46 @@ def test_error_schema_accepts_operational_detail_keys() -> None:
         key="k1",
     )
     validate_response("export.code_coverage", rsp)
+
+
+def test_filesystem_path_detail_is_not_promoted_to_invalid_arg() -> None:
+    from xcov.query import resolve_artifact_path
+    from xcov.schemas import validate_response
+
+    # Raw filesystem path inside detail.path must never be promoted to invalid_arg.
+    io_rsp = error_response(
+        "export.exclude", "req-io", "IO_ERROR", "cannot open file",
+        path="out/missing.el",
+    )
+    assert "invalid_arg" not in io_rsp["error"]
+    assert io_rsp["error"]["detail.path"] == "out/missing.el"
+    validate_response("export.exclude", io_rsp)
+
+    # resolve_artifact_path reports explicit schema argument name in invalid_arg.
+    with pytest.raises(XcovError) as raised:
+        resolve_artifact_path("../escape.el", False, invalid_arg="args.output.path")
+    err = raised.value.to_json()
+    assert err["code"] == "OUTPUT_PATH_UNSAFE"
+    assert err["invalid_arg"] == "args.output.path"
+    assert err["received"] == "../escape.el"
+    assert err["next_actions"]
+
+
+def test_session_not_found_includes_invalid_arg_and_recovery() -> None:
+    from xcov.schemas import validate_response
+
+    rsp = Dispatcher().dispatch({
+        "api_version": "xcov.v1",
+        "request_id": "req-no-sess",
+        "action": "metrics.list",
+        "target": {"session_id": "no_such_session"},
+        "args": {},
+    })
+    assert rsp["ok"] is False
+    err = rsp["error"]
+    assert err["code"] == "SESSION_NOT_FOUND"
+    assert err["invalid_arg"] == "target.session_id"
+    assert err["received"] == "no_such_session"
+    assert err["expected"]
+    assert err["next_actions"]
+    validate_response("metrics.list", rsp)

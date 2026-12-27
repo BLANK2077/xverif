@@ -321,8 +321,18 @@ class SessionManager:
     def get(self, session_id: str) -> XcovSession:
         sess = self.sessions.get(session_id)
         if not sess or sess.state != "alive":
-            raise XcovError("SESSION_NOT_FOUND", "coverage session not found",
-                            session_id=session_id)
+            raise XcovError(
+                "SESSION_NOT_FOUND",
+                "coverage session not found",
+                session_id=session_id,
+                invalid_arg="target.session_id",
+                expected="active session_id returned by session.open",
+                received=session_id,
+                next_actions=[
+                    "Call session.open to create a coverage session, "
+                    "or pass an active target.session_id.",
+                ],
+            )
         return sess
 
     def close(

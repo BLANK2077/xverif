@@ -34,9 +34,8 @@ class XcovError(Exception):
                 err[key] = self.detail[key]
         if "invalid_arg" not in err and isinstance(self.detail.get("path"), str):
             path = self.detail["path"]
-            arg = path[2:] if path.startswith("$.") else path
-            if arg and arg != "$":
-                err["invalid_arg"] = arg
+            if path.startswith("$.") and len(path) > 2:
+                err["invalid_arg"] = path[2:]
         if isinstance(self.detail.get("expected"), str):
             err["expected"] = self.detail["expected"]
         promoted = set(structured) | {"error_layer", "recoverable"}

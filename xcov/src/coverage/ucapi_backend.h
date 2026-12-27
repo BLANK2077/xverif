@@ -192,20 +192,24 @@ public:
                        const std::string& reason = std::string());
     /// Assertions live on the test handle, not on instance regions.
     bool exclude_assertion(const std::string& full_name, bool excluded,
-                           const std::string& reason);
+                           const std::string& reason,
+                           bool* changed_out = nullptr);
     bool exclude_leaf(const std::string& scope_name, const std::string& metric,
-                      const std::string& name, const std::string& reason);
+                      const std::string& name, const std::string& reason,
+                      bool* changed_out = nullptr);
     /// Set one toggle edge selected by signal name + "from->to" transition.
     bool set_toggle_edge(const std::string& scope_name,
                          const std::string& object, const std::string& edge,
-                         bool excluded, const std::string& reason);
+                         bool excluded, const std::string& reason,
+                         bool* changed_out = nullptr);
     /// Clear one leaf's report-time exclusion (inverse of exclude_leaf).
     bool restore_leaf(const std::string& scope_name, const std::string& metric,
                       const std::string& name);
     /// Exclude every line-metric leaf in one instance whose source line matches.
     std::size_t exclude_line(const std::string& scope_name, int line_no,
                              const std::string& reason,
-                             const std::string& source_file = std::string());
+                             const std::string& source_file = std::string(),
+                             bool* changed_out = nullptr);
     /// Fully-qualified names of line-metric leaves at one source line.
     std::vector<std::string> line_leaf_full_names(
         const std::string& scope_name, int line_no,
@@ -241,9 +245,16 @@ public:
     void load_exclusions(const std::string& path);
     void unload_exclusions();
 
+    struct DecisionNode {
+        std::string expression;
+        std::string file;
+        int line_no = -1;
+    };
+
     struct DecisionArm {
         std::string pattern;      // branch: "0001"; condition term: "0"
         std::string expression;   // full name, e.g. "((a)) = 0"
+        std::string file;
         int line_no = -1;
         long covered = 0;
         long coverable = 0;
@@ -256,6 +267,7 @@ public:
         long covered = 0;
         long coverable = 0;
         long missing_gaps = 0;   // sum of (coverable-covered) over all leaves
+        std::vector<DecisionNode> decision_nodes;
         std::vector<DecisionArm> arms;
     };
 
@@ -275,6 +287,8 @@ public:
         std::string metric;
         std::string name;
         std::string full_name;
+        std::string object_name;
+        std::string object_kind;
         std::string file;
         int line_no = -1;
         long coverable = 0;

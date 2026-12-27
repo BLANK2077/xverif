@@ -381,7 +381,17 @@ class Dispatcher:
     def _session(self, req: Json):
         sid = req.get("target", {}).get("session_id")
         if not sid:
-            raise XcovError("SESSION_NOT_FOUND", "target.session_id is required")
+            raise XcovError(
+                "SESSION_NOT_FOUND",
+                "target.session_id is required",
+                invalid_arg="target.session_id",
+                expected="active session_id returned by session.open",
+                received_type="missing",
+                next_actions=[
+                    "Call session.open to create a coverage session, "
+                    "or pass an active target.session_id.",
+                ],
+            )
         return self.sessions.get(str(sid))
 
     def _actions(self, req: Json) -> Json:
@@ -1655,6 +1665,7 @@ class Dispatcher:
         output_dir = _prepare_output_directory(
             str(args.get("output_directory", _csv_directory(req))),
             bool(args.get("allow_absolute_path", False)),
+            invalid_arg="args.output_directory" if "output_directory" in args else "args.directory",
         )
         published: List[Json] = []
         with tempfile.TemporaryDirectory(
@@ -2680,28 +2691,41 @@ def _fsync_tree(root: Path) -> None:
         _fsync_directory(directory)
 
 
-def _prepare_publish_parent(target: Path, output: Json) -> None:
+def _prepare_publish_parent(
+    target: Path,
+    output: Json,
+    *,
+    invalid_arg: str = "args.output.path",
+) -> None:
     original = str(output.get("path") or target)
     allow_absolute = bool(output.get("allow_absolute_path", False))
-    expected = Path(resolve_artifact_path(original, allow_absolute))
+    expected = Path(resolve_artifact_path(original, allow_absolute, invalid_arg=invalid_arg))
     if expected != target:
-        raise XcovError("OUTPUT_PATH_UNSAFE", "output path changed during resolution")
+        raise XcovError("OUTPUT_PATH_UNSAFE", "output path changed during resolution",
+                        invalid_arg=invalid_arg, path=original)
     target.parent.mkdir(parents=True, exist_ok=True)
-    confirmed = Path(resolve_artifact_path(original, allow_absolute))
+    confirmed = Path(resolve_artifact_path(original, allow_absolute, invalid_arg=invalid_arg))
     if confirmed != target:
-        raise XcovError("OUTPUT_PATH_UNSAFE", "output path changed while creating its parent")
+        raise XcovError("OUTPUT_PATH_UNSAFE", "output path changed while creating its parent",
+                        invalid_arg=invalid_arg, path=original)
 
 
-def _prepare_output_directory(path: str, allow_absolute_path: bool) -> Path:
-    target = Path(resolve_artifact_path(path, allow_absolute_path))
+def _prepare_output_directory(
+    path: str,
+    allow_absolute_path: bool,
+    *,
+    invalid_arg: str = "args.directory",
+) -> Path:
+    target = Path(resolve_artifact_path(path, allow_absolute_path, invalid_arg=invalid_arg))
     _prepare_publish_parent(target, {
         "path": path,
         "allow_absolute_path": allow_absolute_path,
-    })
+    }, invalid_arg=invalid_arg)
     target.mkdir(parents=True, exist_ok=True)
-    confirmed = Path(resolve_artifact_path(path, allow_absolute_path))
+    confirmed = Path(resolve_artifact_path(path, allow_absolute_path, invalid_arg=invalid_arg))
     if confirmed != target or target.is_symlink() or not target.is_dir():
-        raise XcovError("OUTPUT_PATH_UNSAFE", "output directory is not a safe directory")
+        raise XcovError("OUTPUT_PATH_UNSAFE", "output directory is not a safe directory",
+                        invalid_arg=invalid_arg, path=path)
     return target
 
 

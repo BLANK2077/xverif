@@ -473,6 +473,10 @@ void collect_toggle_node(const UcapiLibrary& api, ucapi::Handle obj,
                                 ? scope_name + "." + name
                                 : scope_name + "." + parent_path + "." + name;
             gap.metric = "toggle";
+            gap.object_kind = (parent_path == "port" ||
+                               parent_path.rfind("port.", 0) == 0)
+                                  ? "port"
+                                  : "signal";
             if (!inherited_file.empty()) {
                 gap.file = inherited_file;
             } else {
@@ -547,6 +551,12 @@ void collect_fsm_node(const UcapiLibrary& api, ucapi::Handle obj,
                                 ? scope_name + "." + name
                                 : scope_name + "." + parent_path + "." + name;
             gap.metric = "fsm";
+            const bool is_state =
+                object_type == ucapi::kFsmStateObject ||
+                parent_path == "states" ||
+                (parent_path.size() > 7 &&
+                 parent_path.compare(parent_path.size() - 7, 7, ".states") == 0);
+            gap.object_kind = is_state ? "state" : "transition";
             gap.file = safe_str(api.get_str(obj, ucapi::kFileName));
             int line_no = is_fsm_located_object(object_type)
                               ? api.get(obj, region, test, ucapi::kLineNo)
@@ -759,6 +769,7 @@ void collect_branch_node(const UcapiLibrary& api, ucapi::Handle obj,
                 UcapiBackend::DecisionArm arm;
                 arm.pattern = safe_str(api.get_str(kid, ucapi::kName));
                 arm.expression = safe_str(api.get_str(kid, ucapi::kFullName));
+                arm.file = safe_str(api.get_str(kid, ucapi::kFileName));
                 arm.line_no = is_branch_located_object(kid_ot)
                                   ? api.get(kid, region, test, ucapi::kLineNo)
                                   : 0;
@@ -806,6 +817,30 @@ void collect_branch_node(const UcapiLibrary& api, ucapi::Handle obj,
             group.covered = c_cov;
             group.coverable = c_able;
             group.missing_gaps = missing_gaps;
+            // Extract nested branch decision expressions via kComponents.
+            // UCAPI branch component handles (ot=0) only allow kName,
+            // kFileName, and kLineNo; never query kCovered/kCoverable on them.
+            ucapi::Handle comps = api.iterate(obj, ucapi::kComponents);
+            if (comps != nullptr) {
+                ucapi::Handle comp;
+                while ((comp = api.scan(comps)) != nullptr) {
+                    UcapiBackend::DecisionNode node;
+                    node.expression = safe_str(api.get_str(comp, ucapi::kName));
+                    const std::string comp_file =
+                        safe_str(api.get_str(comp, ucapi::kFileName));
+                    if (!comp_file.empty() &&
+                        comp_file.rfind("File name not available", 0) != 0) {
+                        node.file = comp_file;
+                    }
+                    const int comp_line =
+                        api.get(comp, region, test, ucapi::kLineNo);
+                    node.line_no = comp_line > 0 ? comp_line : raw_line;
+                    if (!node.expression.empty()) {
+                        group.decision_nodes.push_back(std::move(node));
+                    }
+                }
+                api.release(comps);
+            }
             group.arms = std::move(arms);
             scan->branch_groups.push_back(std::move(group));
         }
@@ -2502,7 +2537,9 @@ bool UcapiBackend::set_exclusion(const std::string& coverage_ref_value,
 }
 
 bool UcapiBackend::exclude_assertion(const std::string& full_name,
-                                     bool excluded, const std::string& reason) {
+                                     bool excluded, const std::string& reason,
+                                     bool* changed_out) {
+    if (changed_out != nullptr) *changed_out = false;
     const UcapiLibrary& api = UcapiLibrary::instance();
     ucapi::Handle assert_metric = metric_handle(MetricKind::Assert);
     if (assert_metric == nullptr) return false;
@@ -2541,6 +2578,7 @@ bool UcapiBackend::exclude_assertion(const std::string& full_name,
                                                 reason, true);
                 }
                 if (updated != status) {
+                    if (changed_out != nullptr) *changed_out = true;
                     const std::size_t dot = full_name.rfind('.');
                     const std::string as_scope =
                         dot == std::string::npos ? std::string()
@@ -2567,7 +2605,9 @@ bool UcapiBackend::exclude_assertion(const std::string& full_name,
 bool UcapiBackend::exclude_leaf(const std::string& scope_name,
                                 const std::string& metric,
                                 const std::string& name,
-                                const std::string& reason) {
+                                const std::string& reason,
+                                bool* changed_out) {
+    if (changed_out != nullptr) *changed_out = false;
     const UcapiLibrary& api = UcapiLibrary::instance();
     const ScopeInfo* scope = find_scope(scope_name);
     if (scope == nullptr || scope->handle == nullptr) return false;
@@ -2598,7 +2638,10 @@ bool UcapiBackend::exclude_leaf(const std::string& scope_name,
             write_persistent_annotation(api, object, region, test_, reason,
                                         true);
         }
-        if (updated != status) mark_scope_dirty(scope->index);
+        if (updated != status) {
+            if (changed_out != nullptr) *changed_out = true;
+            mark_scope_dirty(scope->index);
+        }
     }
     api.release(object);
     api.release(region);
@@ -2608,7 +2651,9 @@ bool UcapiBackend::exclude_leaf(const std::string& scope_name,
 bool UcapiBackend::set_toggle_edge(const std::string& scope_name,
                                    const std::string& object,
                                    const std::string& edge, bool excluded,
-                                   const std::string& reason) {
+                                   const std::string& reason,
+                                   bool* changed_out) {
+    if (changed_out != nullptr) *changed_out = false;
     const UcapiLibrary& api = UcapiLibrary::instance();
     const ScopeInfo* scope = find_scope(scope_name);
     ucapi::Handle tgl_metric = metric_handle(MetricKind::Toggle);
@@ -2707,7 +2752,10 @@ bool UcapiBackend::set_toggle_edge(const std::string& scope_name,
         api.release(objects);
     }
     api.release(region);
-    if (mutated) mark_scope_dirty(scope->index);
+    if (mutated) {
+        if (changed_out != nullptr) *changed_out = true;
+        mark_scope_dirty(scope->index);
+    }
     return handled;
 }
 
@@ -2739,7 +2787,9 @@ bool UcapiBackend::restore_leaf(const std::string& scope_name,
 
 std::size_t UcapiBackend::exclude_line(const std::string& scope_name,
                                        int line_no, const std::string& reason,
-                                       const std::string& source_file) {
+                                       const std::string& source_file,
+                                       bool* changed_out) {
+    if (changed_out != nullptr) *changed_out = false;
     const UcapiLibrary& api = UcapiLibrary::instance();
     const ScopeInfo* scope = find_scope(scope_name);
     ucapi::Handle line_metric = metric_handle(MetricKind::Line);
@@ -2819,7 +2869,10 @@ std::size_t UcapiBackend::exclude_line(const std::string& scope_name,
         }
     }
     api.release(region);
-    if (changed > 0) mark_scope_dirty(scope->index);
+    if (changed > 0) {
+        if (changed_out != nullptr) *changed_out = true;
+        mark_scope_dirty(scope->index);
+    }
     if (strict_skipped) return 0;
     return changed > 0 ? changed : matched;
 }
@@ -3581,13 +3634,23 @@ UcapiBackend::CodeScan UcapiBackend::scan_code(
                                suffix) == 0) {
                 signal.resize(signal.size() - suffix.size());
             }
+            const std::size_t dot = signal.rfind('.');
+            const std::string bit_leaf =
+                dot == std::string::npos ? signal : signal.substr(dot + 1);
             auto it = by_signal.find(signal);
             if (it == by_signal.end()) {
                 by_signal[signal] = grouped.size();
+                gap.object_name = bit_leaf;
                 gap.missing_edges.push_back(gap.name);
                 grouped.push_back(std::move(gap));
             } else {
-                grouped[it->second].missing_edges.push_back(gap.name);
+                auto& target = grouped[it->second];
+                target.missing_edges.push_back(gap.name);
+                target.coverable += gap.coverable;
+                if (target.missing_edges.size() > 1) {
+                    target.full_name = signal;
+                    target.name = bit_leaf;
+                }
             }
         }
         scan.gaps = std::move(grouped);

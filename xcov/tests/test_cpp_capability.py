@@ -39,7 +39,7 @@ class Loop:
                            target={"vdb": str(vdb)})
         assert opened["ok"], opened
 
-    def call(self, action: str, args=None, target=None):
+    def call_frame(self, action: str, args=None, target=None):
         request = {
             "api_version": "xcov.v1", "request_id": "r",
             "action": action,
@@ -50,7 +50,10 @@ class Loop:
         self.proc.stdin.flush()
         line = self.proc.stdout.readline()
         assert line.strip(), "stdio-loop closed without a response"
-        return json.loads(line)["json"]
+        return json.loads(line)
+
+    def call(self, action: str, args=None, target=None):
+        return self.call_frame(action, args=args, target=target)["json"]
 
     def close(self):
         try:
@@ -1224,5 +1227,122 @@ def test_ucapi_cross_auto_bin_export_exclude_remove_and_csv_roundtrip(
         # Idempotent second apply succeeds via functional_target_exists.
         applied2 = loop2.call("exclude.csv.apply", {"directory": str(el_csv_dir)})
         assert applied2["ok"], applied2
+        assert applied1["data"]["items"][0]["coverage_ref"] is not None
+        assert applied1["data"]["items"][0]["status"] == "changed"
+        assert applied2["data"]["items"][0]["status"] == "already_in_state"
     finally:
         loop2.close()
+
+
+def test_cpp_export_fresh_session_navigation_branch_fsm_toggle_and_xout(
+    xverif_fixture, tmp_path, monkeypatch,
+):
+    """Covers P0-1 & Pillars 1-2 root-cause contracts on comprehensive.vdb."""
+    vdb = xverif_fixture("xcov.comprehensive") / "comprehensive.vdb"
+    if not vdb.is_dir():
+        pytest.skip(f"fixture VDB missing: {vdb}")
+    monkeypatch.setenv("XVERIF_XCOV_EXPORT_ROOTS", str(tmp_path))
+    loop = Loop(vdb)
+    try:
+        # 1. Immediately export on a brand-new session BEFORE any summary query.
+        out_dir = tmp_path / "fresh_code"
+        exported = loop.call("export.code_coverage", {
+            "scopes": [
+                "top",
+                "top.u_core0.g_pipe.u_proc.u_alu",
+                "top.u_core0.g_pipe.u_proc.u_ctl",
+            ],
+            "metrics": ["line", "toggle", "branch", "condition", "fsm"],
+            "output": {"path": str(out_dir), "allow_absolute_path": True},
+        })
+        assert exported["ok"], exported
+        dirs = {row["scope"]: Path(row["directory"]) for row in exported["data"]["items"]}
+
+        # P0-1: navigation.{json,xout} must hydrate selected and children metrics.
+        nav = json.loads((dirs["top"] / "navigation.json").read_text())
+        assert nav["selected"], nav
+        assert "line" in nav["selected"] and nav["selected"]["line"]["coverable"] > 0
+        assert nav["children"] and all(ch["metrics"] for ch in nav["children"]), nav
+
+        # P1-B5: branch decision_path extracts nested components & RTL terms.
+        alu_branch = json.loads((dirs["top.u_core0.g_pipe.u_proc.u_alu"] / "branch.json").read_text())
+        assert alu_branch["schema"] == "xcov.code_coverage.branch.v2"
+        dg0 = alu_branch["decision_groups"][0]
+        assert [n["expression"] for n in dg0["decision_path"]] == ["(!rst_n)", "op"]
+        assert [n["kind"] for n in dg0["decision_path"]] == ["if", "case"]
+        assert all(t["expression"] != t["marker"] for t in dg0["terms"]), dg0["terms"]
+        assert any("OR_OP:" in t["expression"] for t in dg0["terms"])
+
+        # P1-B6: fsm distinguishes state vs transition bins and counts.
+        ctl_fsm = json.loads((dirs["top.u_core0.g_pipe.u_proc.u_ctl"] / "fsm.json").read_text())
+        assert ctl_fsm["schema"] == "xcov.code_coverage.fsm.v2"
+        assert ctl_fsm["state_gap_count"] >= 1
+        assert ctl_fsm["transition_gap_count"] >= 1
+        assert any(g["object_kind"] == "state" and g["type"] == "npiCovStateBin" for g in ctl_fsm["gaps"])
+        assert any(g["object_kind"] == "transition" and g["type"] == "npiCovTransBin" for g in ctl_fsm["gaps"])
+
+        # P1-B7: toggle double-edge merges coverable=2, cleans name/full_name, marks port.
+        alu_toggle = json.loads((dirs["top.u_core0.g_pipe.u_proc.u_alu"] / "toggle.json").read_text())
+        assert alu_toggle["schema"] == "xcov.code_coverage.toggle.v2"
+        double_edge = next(g for g in alu_toggle["gaps"] if len(g["missing_edges"]) == 2)
+        assert double_edge["coverable"] == 2
+        assert double_edge["object_kind"] == "port"
+        assert " -> " not in double_edge["name"]
+        assert " -> " not in double_edge["full_name"]
+
+        # P1-B9: exclude.functional.add emits full container identity ref.
+        func_add = loop.call("exclude.functional.add", {
+            "items": [{
+                "scope": "top",
+                "target_kind": "coverpoint",
+                "covergroup": "top::top_cg",
+                "item": "cp_op",
+                "reason": "test container ref",
+            }],
+        })
+        assert func_add["ok"], func_add
+        assert func_add["data"]["items"][0]["status"] == "changed", func_add
+        assert func_add["data"]["items"][0]["coverage_ref"] == (
+            "container:coverpoint:top:top::top_cg:cp_op"
+        )
+
+        # P1-B10: exclude.csv.compile reports per-EL record_count.
+        csv_dir = tmp_path / "csv_compile"
+        exp_csv = loop.call("exclude.csv.export", {
+            "directory": str(csv_dir), "allow_absolute_path": True,
+        })
+        assert exp_csv["ok"], exp_csv
+        el_dir = tmp_path / "el_compile"
+        compiled = loop.call("exclude.csv.compile", {
+            "directory": str(csv_dir),
+            "output_directory": str(el_dir),
+            "allow_absolute_path": True,
+        })
+        assert compiled["ok"], compiled
+        published = {
+            Path(row["path"]).name: row["record_count"]
+            for row in compiled["data"]["items"]
+            if row["status"] == "published"
+        }
+        assert published["container.el"] == 1 and published["code.el"] == 0, published
+
+        # P1-B1 & P1-B2: C++ XOUT float precision and semantic column ordering.
+        xout_frame = loop.call_frame("code_coverage.summary", {})
+        xout_text = xout_frame["xout"]
+        assert "000000000" not in xout_text and "999999999" not in xout_text
+        header_line = next(
+            ln.strip() for ln in xout_text.splitlines() if ln.strip().startswith("metric ")
+        )
+        assert header_line.split() == ["metric", "covered", "coverable", "missing", "coverage_pct"]
+
+        # P1-B3 & P1-B4: OUTPUT_PATH_UNSAFE & SESSION_NOT_FOUND structured fields.
+        unsafe = loop.call("export.code_coverage", {
+            "scopes": ["top"],
+            "output": {"path": "../unsafe_dir"},
+        })
+        assert not unsafe["ok"]
+        assert unsafe["error"]["code"] == "OUTPUT_PATH_UNSAFE"
+        assert unsafe["error"]["invalid_arg"] == "args.output.path"
+        assert unsafe["error"]["next_actions"]
+    finally:
+        loop.close()

@@ -36,12 +36,7 @@ std::string scalar(const nlohmann::json& value) {
     if (value.is_number_integer()) return std::to_string(value.get<long long>());
     if (value.is_number_unsigned()) return std::to_string(value.get<unsigned long long>());
     if (value.is_number_float()) {
-        std::ostringstream out;
-        out.precision(17);
-        out << value.get<double>();
-        std::string text = out.str();
-        // Trim a trailing ".0" so 1.0 renders like Python's str(1.0).
-        return text;
+        return value.dump();
     }
     return value.dump();
 }
@@ -87,6 +82,33 @@ std::vector<std::string> render_table(const nlohmann::json& items,
             }
         }
     }
+    // Keep semantic column order consistent with Python URG XOUT instead of
+    // nlohmann::json's lexicographical key sort.
+    auto column_rank = [](const std::string& key) -> std::size_t {
+        static const std::vector<std::string> kOrder = {
+            "name", "full_name", "scope", "metric", "type", "object_kind",
+            "covergroup", "coverpoint", "cross", "bin", "assertion_kind",
+            "coverage_ref", "coverage_kind", "path", "source_file",
+            "csv_line", "row", "status", "validity",
+            "covered", "coverable", "missing", "coverage_pct",
+            "attempts", "real_successes", "all_successes", "failures", "incomplete",
+            "group_count", "record_count", "before_count", "after_count",
+            "before", "after", "target_count", "match_count",
+            "reason", "metadata_status", "gap_id", "file", "line",
+            "use_when", "do_not_use_when", "message", "error", "note",
+        };
+        for (std::size_t i = 0; i < kOrder.size(); ++i) {
+            if (kOrder[i] == key) return i;
+        }
+        return kOrder.size();
+    };
+    std::stable_sort(columns.begin(), columns.end(),
+                     [&](const std::string& a, const std::string& b) {
+                         const std::size_t ra = column_rank(a);
+                         const std::size_t rb = column_rank(b);
+                         if (ra != rb) return ra < rb;
+                         return a < b;
+                     });
     std::vector<std::vector<std::string>> values;
     std::map<std::string, std::size_t> widths;
     for (const auto& column : columns) widths[column] = column.size();

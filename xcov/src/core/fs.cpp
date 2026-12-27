@@ -113,17 +113,32 @@ std::filesystem::path default_export_root() {
 } // namespace
 
 std::string resolve_artifact_path(const std::string& path,
-                                  bool allow_absolute_path) {
+                                  bool allow_absolute_path,
+                                  const std::string& invalid_arg) {
+    auto unsafe_detail = [&](const std::string& expected_hint) {
+        nlohmann::json detail = {
+            {"invalid_arg", invalid_arg},
+            {"received", path},
+            {"expected", expected_hint},
+            {"next_actions",
+             nlohmann::json::array({
+                 "Use a relative path under the default .xverif/xcov_exports root, "
+                 "or pass allow_absolute_path=true under XVERIF_XCOV_EXPORT_ROOTS."
+             })},
+        };
+        if (!path.empty()) detail["path"] = path;
+        return detail;
+    };
     if (path.empty() || path.find('\0') != std::string::npos) {
         throw Error("OUTPUT_PATH_UNSAFE",
                     "output path must be a non-empty string",
-                    {{"path", path}});
+                    unsafe_detail("non-empty relative or allowed export path"));
     }
     const std::filesystem::path raw(path);
     if (raw.is_absolute() && !allow_absolute_path) {
         throw Error("OUTPUT_PATH_UNSAFE",
                     "absolute output path requires allow_absolute_path=true",
-                    {{"path", path}});
+                    unsafe_detail("relative path or absolute path with allow_absolute_path=true"));
     }
     const auto default_root = default_export_root();
     std::vector<std::filesystem::path> roots{default_root};
@@ -161,7 +176,7 @@ std::string resolve_artifact_path(const std::string& path,
             if (part == "..") {
                 throw Error("OUTPUT_PATH_UNSAFE",
                             "output path must not contain '..'",
-                            {{"path", path}});
+                            unsafe_detail("path without '..' traversal segments"));
             }
         }
         lexical = (default_root / raw).lexically_normal();
@@ -170,7 +185,7 @@ std::string resolve_artifact_path(const std::string& path,
         if (part == "..") {
             throw Error("OUTPUT_PATH_UNSAFE",
                         "output path must not contain '..'",
-                        {{"path", path}});
+                        unsafe_detail("path without '..' traversal segments"));
         }
     }
     std::error_code ec;
@@ -183,13 +198,13 @@ std::string resolve_artifact_path(const std::string& path,
         if (path_has_symlink(lexical, root)) {
             throw Error("OUTPUT_PATH_UNSAFE",
                         "output path must not traverse a symlink",
-                        {{"path", path}});
+                        unsafe_detail("path without symlink components"));
         }
         return raw.is_absolute() ? canonical.string() : lexical.string();
     }
     throw Error("OUTPUT_PATH_UNSAFE",
                 "absolute output path is outside configured xcov export roots",
-                {{"path", path}});
+                unsafe_detail("path within .xverif/xcov_exports or XVERIF_XCOV_EXPORT_ROOTS"));
 }
 
 void ensure_directory(const std::string& path) {

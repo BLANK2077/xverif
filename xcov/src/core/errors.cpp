@@ -54,8 +54,6 @@ nlohmann::json Error::to_json() const {
             const std::string path = detail_["path"].get<std::string>();
             if (path.size() > 2 && path.compare(0, 2, "$.") == 0) {
                 err["invalid_arg"] = path.substr(2);
-            } else if (!path.empty() && path != "$") {
-                err["invalid_arg"] = path;
             }
         }
         for (auto it = detail_.begin(); it != detail_.end(); ++it) {

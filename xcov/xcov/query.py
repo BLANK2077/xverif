@@ -230,21 +230,48 @@ def _lexically_within(candidate: Path, root: Path) -> tuple[str, ...] | None:
         return None
 
 
-def resolve_artifact_path(path: str, allow_absolute_path: bool = False) -> str:
+def resolve_artifact_path(
+    path: str,
+    allow_absolute_path: bool = False,
+    *,
+    invalid_arg: str = "args.output.path",
+) -> str:
     """Resolve one write target under the closed xcov export-root policy."""
 
+    def _unsafe_detail(expected_hint: str) -> Json:
+        detail: Json = {
+            "invalid_arg": invalid_arg,
+            "received": path if isinstance(path, str) else None,
+            "expected": expected_hint,
+            "next_actions": [
+                "Use a relative path under the default .xverif/xcov_exports root, "
+                "or pass allow_absolute_path=true under XVERIF_XCOV_EXPORT_ROOTS.",
+            ],
+        }
+        if isinstance(path, str) and path:
+            detail["path"] = path
+        return detail
+
     if not isinstance(path, str) or not path or path != path.strip():
-        raise XcovError("OUTPUT_PATH_UNSAFE", "output path must be a non-empty string")
+        raise XcovError(
+            "OUTPUT_PATH_UNSAFE",
+            "output path must be a non-empty string",
+            **_unsafe_detail("non-empty relative or allowed export path"),
+        )
     raw = Path(path)
     if any(part == ".." for part in raw.parts):
-        raise XcovError("OUTPUT_PATH_UNSAFE", "output path must not contain '..'", path=path)
+        raise XcovError(
+            "OUTPUT_PATH_UNSAFE",
+            "output path must not contain '..'",
+            **_unsafe_detail("path without '..' traversal segments"),
+        )
     default_root, roots = _export_roots()
     if raw.is_absolute():
         if not allow_absolute_path:
             raise XcovError(
                 "OUTPUT_PATH_UNSAFE",
                 "absolute output path requires allow_absolute_path=true",
-                path=path,
+                **_unsafe_detail("relative path or absolute path with allow_absolute_path=true"),
             )
         lexical = Path(os.path.abspath(path))
         allowed_roots = roots
@@ -263,18 +290,22 @@ def resolve_artifact_path(path: str, allow_absolute_path: bool = False) -> str:
                 raise XcovError(
                     "OUTPUT_PATH_UNSAFE",
                     "output path must not traverse a symlink",
-                    path=path,
+                    **_unsafe_detail("path without symlink components"),
                 )
         try:
             resolved = lexical.resolve(strict=False)
         except (OSError, RuntimeError) as exc:
-            raise XcovError("OUTPUT_PATH_UNSAFE", "output path cannot be resolved") from exc
+            raise XcovError(
+                "OUTPUT_PATH_UNSAFE",
+                "output path cannot be resolved",
+                **_unsafe_detail("resolvable path under configured export roots"),
+            ) from exc
         if _lexically_within(resolved, root) is not None:
             return str(resolved)
     raise XcovError(
         "OUTPUT_PATH_UNSAFE",
         "absolute output path is outside configured xcov export roots",
-        path=path,
+        **_unsafe_detail("path within .xverif/xcov_exports or XVERIF_XCOV_EXPORT_ROOTS"),
     )
 
 

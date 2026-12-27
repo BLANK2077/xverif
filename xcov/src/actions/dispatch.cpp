@@ -115,6 +115,64 @@ std::string lower_copy(std::string text) {
     return text;
 }
 
+std::string trimmed_source_line(const std::string& path, int line_no) {
+    const std::string raw = read_source_line(path, line_no);
+    std::size_t begin = 0;
+    while (begin < raw.size() &&
+           std::isspace(static_cast<unsigned char>(raw[begin]))) {
+        ++begin;
+    }
+    std::size_t end = raw.size();
+    while (end > begin &&
+           std::isspace(static_cast<unsigned char>(raw[end - 1]))) {
+        --end;
+    }
+    return raw.substr(begin, end - begin);
+}
+
+std::string infer_branch_kind(const std::string& source_line) {
+    std::string body = lower_copy(source_line);
+    // Strip a leading case-arm label like "s_idle: if (valid_in)" so nested
+    // conditionals keep their true "if" / "case" kind instead of "branch".
+    const std::size_t colon = body.find(':');
+    const std::size_t qmark = body.find('?');
+    if (colon != std::string::npos &&
+        (qmark == std::string::npos || colon < qmark)) {
+        std::string after = body.substr(colon + 1);
+        std::size_t pos = 0;
+        while (pos < after.size() &&
+               std::isspace(static_cast<unsigned char>(after[pos]))) {
+            ++pos;
+        }
+        after = after.substr(pos);
+        if (after.rfind("if", 0) == 0 || after.rfind("case", 0) == 0 ||
+            after.rfind("unique ", 0) == 0 ||
+            after.rfind("priority ", 0) == 0) {
+            body = std::move(after);
+        }
+    }
+    if (body.rfind("case", 0) == 0 || body.rfind("unique case", 0) == 0 ||
+        body.rfind("priority case", 0) == 0) {
+        return "case";
+    }
+    if (body.rfind("if", 0) == 0 || body.rfind("else if", 0) == 0 ||
+        body.rfind("unique if", 0) == 0 || body.rfind("priority if", 0) == 0) {
+        return "if";
+    }
+    if (source_line.find('?') != std::string::npos &&
+        source_line.find(':') != std::string::npos) {
+        return "ternary";
+    }
+    return "branch";
+}
+
+std::string container_coverage_ref(const std::string& target_kind,
+                                   const std::string& scope,
+                                   const std::string& covergroup,
+                                   const std::string& item) {
+    return "container:" + target_kind + ":" + scope + ":" + covergroup + ":" +
+           item;
+}
 
 } // namespace
 
@@ -311,7 +369,15 @@ nlohmann::json Dispatcher::action_schema(const nlohmann::json& req) {
 Session& Dispatcher::session(const nlohmann::json& req) {
     const std::string sid = target_session_id(req);
     if (sid.empty()) {
-        throw Error("SESSION_NOT_FOUND", "target.session_id is required");
+        throw Error("SESSION_NOT_FOUND", "target.session_id is required",
+                    {{"invalid_arg", "target.session_id"},
+                     {"expected", "active session_id returned by session.open"},
+                     {"received_type", "missing"},
+                     {"next_actions",
+                      nlohmann::json::array({
+                          "Call session.open to create a coverage session, "
+                          "or pass an active target.session_id."
+                      })}});
     }
     return sessions_.get(sid);
 }
@@ -1508,7 +1574,7 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
     }
     const bool allow_absolute = output.value("allow_absolute_path", false);
     const std::string raw_path =
-        resolve_artifact_path(requested_path, allow_absolute);
+        resolve_artifact_path(requested_path, allow_absolute, "args.output.path");
     if (file_exists(raw_path)) {
         throw Error("OUTPUT_ALREADY_EXISTS",
                     "export output directory already exists",
@@ -1612,6 +1678,9 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
             throw Error("SCHEMA_INVALID", "scopes is required",
                         {{"path", "$.args.scopes"}});
         }
+        // Ensure subtree deep_metrics are populated for every scope and child
+        // before emitting navigation.{json,xout}, even on a fresh session.
+        sess.backend->ensure_code_and_assert_metrics();
         nlohmann::json items = nlohmann::json::array();
         std::string raw_text = "# xcov ucapi code coverage raw evidence\n";
         std::size_t index = 0;
@@ -1668,16 +1737,20 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                         // Python's URG semantic contract names the signal and
                         // the missing edge separately. Keep C++'s full leaf
                         // identity, but expose the cross-backend fields too.
-                        std::string parent = gap.full_name;
-                        const std::string suffix = "." + gap.name;
-                        if (parent.size() > suffix.size() &&
-                            parent.compare(parent.size() - suffix.size(),
-                                           suffix.size(), suffix) == 0) {
-                            parent.resize(parent.size() - suffix.size());
-                            const std::size_t dot = parent.rfind('.');
-                            row["object"] = dot == std::string::npos
-                                                ? parent
-                                                : parent.substr(dot + 1);
+                        if (!gap.object_name.empty()) {
+                            row["object"] = gap.object_name;
+                        } else {
+                            std::string parent = gap.full_name;
+                            const std::string suffix = "." + gap.name;
+                            if (parent.size() > suffix.size() &&
+                                parent.compare(parent.size() - suffix.size(),
+                                               suffix.size(), suffix) == 0) {
+                                parent.resize(parent.size() - suffix.size());
+                                const std::size_t dot = parent.rfind('.');
+                                row["object"] = dot == std::string::npos
+                                                    ? parent
+                                                    : parent.substr(dot + 1);
+                            }
                         }
                         std::string edge = gap.name;
                         const std::size_t arrow = edge.find(" -> ");
@@ -1699,11 +1772,22 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                             edges.push_back(edge);
                         }
                         row["missing_edges"] = edges;
-                        row["object_kind"] = "signal";
+                        row["object_kind"] =
+                            gap.object_kind.empty() ? "signal" : gap.object_kind;
+                    } else if (gap.metric == "fsm") {
+                        row["object_kind"] = gap.object_kind.empty()
+                                                 ? "transition"
+                                                 : gap.object_kind;
                     }
                     row["metric"] = gap.metric;
                     row["scope"] = scope_name;
-                    row["type"] = coverage_type_for_metric(gap.metric);
+                    if (gap.metric == "fsm") {
+                        row["type"] = (row["object_kind"] == "state")
+                                          ? "npiCovStateBin"
+                                          : "npiCovTransBin";
+                    } else {
+                        row["type"] = coverage_type_for_metric(gap.metric);
+                    }
                     row["full_name"] = gap.full_name;
                     row["coverable"] = gap.coverable;
                     row["covered"] = 0;
@@ -1885,17 +1969,65 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                                                   {"expression", group.expression}};
                         } else {
                             entry["decision_path"] = nlohmann::json::array();
-                            entry["decision_path"].push_back(
-                                {{"marker", group.expression},
-                                 {"kind", "branch"},
-                                 {"at", at},
-                                 {"expression", group.expression}});
+                            if (!group.decision_nodes.empty()) {
+                                std::size_t node_idx = 0;
+                                for (const auto& node : group.decision_nodes) {
+                                    ++node_idx;
+                                    const std::string node_file =
+                                        node.file.empty() ? group.file : node.file;
+                                    const int node_line =
+                                        node.line_no > 0 ? node.line_no : group.line_no;
+                                    const std::string node_at =
+                                        node_file + ":" + std::to_string(node_line);
+                                    const std::string src =
+                                        trimmed_source_line(node_file, node_line);
+                                    entry["decision_path"].push_back(
+                                        {{"marker", "-" + std::to_string(node_idx) + "-"},
+                                         {"kind", infer_branch_kind(src)},
+                                         {"at", node_at},
+                                         {"expression", node.expression},
+                                         {"source", src.empty() ? node.expression : src}});
+                                }
+                            } else {
+                                const std::string src =
+                                    trimmed_source_line(group.file, group.line_no);
+                                entry["decision_path"].push_back(
+                                    {{"marker", "-1-"},
+                                     {"kind", infer_branch_kind(src)},
+                                     {"at", at},
+                                     {"expression", group.expression},
+                                     {"source", src.empty() ? group.expression : src}});
+                            }
                         }
                         nlohmann::json terms = nlohmann::json::array();
                         nlohmann::json uncovered = nlohmann::json::array();
                         for (const auto& arm : group.arms) {
-                            terms.push_back({{"marker", arm.pattern},
-                                             {"expression", arm.expression}});
+                            if (std::string(metric) == "branch") {
+                                const std::string arm_file =
+                                    arm.file.empty() ? group.file : arm.file;
+                                const std::string arm_src =
+                                    trimmed_source_line(arm_file, arm.line_no);
+                                std::string arm_expr = arm_src;
+                                if (arm_expr.empty()) {
+                                    arm_expr = (!arm.expression.empty() &&
+                                                arm.expression != arm.pattern)
+                                                   ? arm.expression
+                                                   : (group.expression + " [" +
+                                                      arm.pattern + "]");
+                                }
+                                nlohmann::json term_obj = {
+                                    {"marker", arm.pattern},
+                                    {"expression", arm_expr},
+                                };
+                                if (!arm_file.empty() && arm.line_no > 0) {
+                                    term_obj["at"] =
+                                        arm_file + ":" + std::to_string(arm.line_no);
+                                }
+                                terms.push_back(std::move(term_obj));
+                            } else {
+                                terms.push_back({{"marker", arm.pattern},
+                                                 {"expression", arm.expression}});
+                            }
                         }
                         // Emit the arms that are genuinely uncovered first;
                         // anything left is a leaf deeper in the subtree that
@@ -1906,6 +2038,12 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                                 arm.coverable > arm.covered
                                     ? arm.coverable - arm.covered
                                     : 0;
+                            const std::string arm_file =
+                                arm.file.empty() ? group.file : arm.file;
+                            const std::string arm_at =
+                                (!arm_file.empty() && arm.line_no > 0)
+                                    ? (arm_file + ":" + std::to_string(arm.line_no))
+                                    : std::string();
                             for (long k = 0; k < missing_arms; ++k) {
                                 ++covered_object_gaps;
                                 ++arm_gaps;
@@ -1916,6 +2054,7 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                                 nlohmann::json u = {{"gap_id", gap_id},
                                                     {"values", arm.pattern},
                                                     {"status", "not_covered"}};
+                                if (!arm_at.empty()) u["at"] = arm_at;
                                 attach_row_locator(u, gap_id);
                                 uncovered.push_back(std::move(u));
                             }
@@ -1961,6 +2100,23 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                     }
                     if (!leftover.empty()) payload["gaps"] = leftover;
                 } else {
+                    if (std::string(metric) == "toggle") {
+                        payload["schema"] = "xcov.code_coverage.toggle.v2";
+                    } else if (std::string(metric) == "fsm") {
+                        payload["schema"] = "xcov.code_coverage.fsm.v2";
+                        std::size_t state_gaps = 0;
+                        std::size_t transition_gaps = 0;
+                        for (const auto& r : rows) {
+                            if (r.value("object_kind", std::string()) == "state") {
+                                ++state_gaps;
+                            } else {
+                                ++transition_gaps;
+                            }
+                        }
+                        payload["state_gap_count"] = state_gaps;
+                        payload["transition_gap_count"] = transition_gaps;
+                        payload["coverage_metric_unit"] = "transitions";
+                    }
                     payload["gaps"] = rows;
                 }
                 write_file(dir + "/" + name, payload.dump() + "\n");
@@ -1973,6 +2129,13 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                    << " missing=" << coverage["missing"].get<long>()
                    << " pct=" << (coverage["pct"].is_null() ? std::string("null") : coverage["pct"].dump()) << "\n"
                    << "gap_count: " << rows.size() << "\n";
+                if (metric_str == "fsm") {
+                    mx << "state_gap_count: "
+                       << payload.value("state_gap_count", std::size_t(0))
+                       << "  transition_gap_count: "
+                       << payload.value("transition_gap_count", std::size_t(0))
+                       << "  (coverage counts transitions)\n";
+                }
                 if (metric_str == "line" && !line_groups.empty()) {
                     mx << "\nline_groups:\n";
                     for (const auto& grp : line_groups) {
@@ -2011,26 +2174,39 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
                     for (const auto& grp : payload.at("decision_groups")) {
                         mx << "- group_id: " << grp.value("group_id", std::string()) << "\n";
                         for (const auto& dp : grp.at("decision_path")) {
-                            mx << "  path " << dp.value("at", std::string()) << " "
-                               << dp.value("expression", std::string()) << "\n";
+                            const std::string expr = dp.value("expression", std::string());
+                            const std::string src = dp.value("source", std::string());
+                            mx << "  path " << dp.value("marker", std::string()) << " "
+                               << dp.value("kind", std::string("branch")) << " "
+                               << dp.value("at", std::string()) << " " << expr;
+                            if (!src.empty() && src != expr) mx << "  | " << src;
+                            mx << "\n";
                         }
                         if (grp.contains("terms") && grp.at("terms").is_array()) {
                             for (const auto& t : grp.at("terms")) {
-                                mx << "  term " << t.value("marker", std::string()) << ": "
-                                   << t.value("expression", std::string()) << "\n";
+                                mx << "  term " << t.value("marker", std::string());
+                                const std::string tat = t.value("at", std::string());
+                                if (!tat.empty()) mx << " (" << tat << ")";
+                                mx << ": " << t.value("expression", std::string()) << "\n";
                             }
                         }
                         for (const auto& u : grp.at("uncovered")) {
                             mx << "  " << u.value("gap_id", std::string()) << "  "
                                << u.value("values", std::string()) << "  "
-                               << u.value("status", std::string()) << "\n";
+                               << u.value("status", std::string());
+                            const std::string uat = u.value("at", std::string());
+                            if (!uat.empty()) mx << "  at=" << uat;
+                            mx << "\n";
                         }
                     }
                 } else if (!rows.empty()) {
                     mx << "\ngaps:\n";
                     for (const auto& row : rows) {
-                        mx << "  " << row.value("gap_id", std::string()) << "  "
-                           << row.value("object", row.value("name", std::string()));
+                        mx << "  " << row.value("gap_id", std::string());
+                        if (row.contains("object_kind") && row.at("object_kind").is_string()) {
+                            mx << "  " << row.at("object_kind").get<std::string>();
+                        }
+                        mx << "  " << row.value("object", row.value("name", std::string()));
                         if (row.contains("missing_edges") && row.at("missing_edges").is_array()) {
                             mx << "  missing=";
                             bool first_edge = true;
@@ -2576,7 +2752,7 @@ nlohmann::json Dispatcher::action_exclude(const nlohmann::json& req) {
                             {{"path", "$.args.exports"}});
             }
             const std::string path =
-                resolve_artifact_path(requested_path, true);
+                resolve_artifact_path(requested_path, true, "args.exports[].path");
             nlohmann::json payload;
             try {
                 payload = nlohmann::json::parse(read_file(path));
@@ -3019,7 +3195,7 @@ nlohmann::json Dispatcher::action_export_exclude(const nlohmann::json& req) {
     }
     const bool allow_absolute = output.value("allow_absolute_path", false);
     const std::string path =
-        resolve_artifact_path(requested_path, allow_absolute);
+        resolve_artifact_path(requested_path, allow_absolute, "args.output.path");
     const std::size_t slash = path.find_last_of('/');
     if (slash != std::string::npos && slash > 0) {
         ensure_directory(path.substr(0, slash));
@@ -3123,7 +3299,7 @@ nlohmann::json Dispatcher::action_csv_export(const nlohmann::json& req) {
     }
     const bool allow_absolute = args.value("allow_absolute_path", false);
     const std::string directory =
-        resolve_artifact_path(requested_directory, allow_absolute);
+        resolve_artifact_path(requested_directory, allow_absolute, "args.directory");
     ensure_directory(directory);
     struct CsvKindSpec {
         const char* kind;
@@ -3774,11 +3950,12 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
     }
     const bool allow_absolute = args.value("allow_absolute_path", false);
     const std::string directory =
-        resolve_artifact_path(requested_directory, allow_absolute);
+        resolve_artifact_path(requested_directory, allow_absolute, "args.directory");
     const std::string output_directory =
-        resolve_artifact_path(requested_output.empty() ? requested_directory
-                                                        : requested_output,
-                              allow_absolute);
+        resolve_artifact_path(
+            requested_output.empty() ? requested_directory : requested_output,
+            allow_absolute,
+            requested_output.empty() ? "args.directory" : "args.output_directory");
     // Validate every input before creating a baseline or touching any EL.
     const std::map<std::string, CsvDocument> validated_documents =
         load_validated_csv_directory(directory);
@@ -3833,7 +4010,7 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
         sess.removed_ref_names = baseline_removed_names;
     };
     bool records_changed = false;
-    std::size_t applied_total = 0;
+    std::map<std::string, std::size_t> applied_by_kind;
     std::size_t total_failed = 0;
     try {
     for (const auto& kind : kinds) {
@@ -4032,7 +4209,7 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
                 ++failed;
             }
         }
-        applied_total += applied;
+        applied_by_kind[kind.kind] += applied;
         total_failed += failed;
         items.push_back({{"status", failed == 0 ? "compiled" : "partial"},
                          {"path", path},
@@ -4246,14 +4423,16 @@ nlohmann::json Dispatcher::action_csv_compile(const nlohmann::json& req) {
     for (const auto& pair : backups) ::unlink(pair.first.c_str());
     if (records_changed) sess.mark_reason_mutation();
     sess.mark_reasons_persisted();
-    for (const char* extra : {"functional.el", "assertion.el", "container.el"}) {
+    for (const auto& [el_name, kind_key] :
+         std::vector<std::pair<const char*, const char*>>{
+             {"functional.el", "functional"},
+             {"assertion.el", "assertion"},
+             {"container.el", "container"},
+             {"code.el", "code"}}) {
         items.push_back({{"status", "published"},
-                         {"path", output_directory + "/" + extra},
-                         {"record_count", 0}});
+                         {"path", output_directory + "/" + el_name},
+                         {"record_count", applied_by_kind[kind_key]}});
     }
-    items.push_back({{"status", "published"},
-                     {"path", code_el},
-                     {"record_count", applied_total}});
     return ok_response(req, completeness_summary(items.size(), items.size()),
                        {{"items", items}});
 }
@@ -4319,12 +4498,14 @@ nlohmann::json Dispatcher::action_exclude_container(const nlohmann::json& req) {
         const std::string scope = item.value("scope", std::string());
         const std::string reason = item.value("reason", std::string());
         nlohmann::json row = nlohmann::json::object();
-        row["coverage_ref"] = "container:" + scope;
         ExclusionRecord record;
         record.kind = "container";
         record.scope = scope;
         record.reason = reason;
         if (instance_action) {
+            row["coverage_ref"] =
+                container_coverage_ref("instance", scope, std::string(),
+                                       std::string());
             record.target_kind = "instance";
             record.expansion_root = scope;
             const bool recursive = item.value("recursive", false);
@@ -4433,6 +4614,8 @@ nlohmann::json Dispatcher::action_exclude_container(const nlohmann::json& req) {
             record.target_kind = item.value("target_kind", std::string());
             record.covergroup = item.value("covergroup", std::string());
             record.item = item.value("item", std::string());
+            row["coverage_ref"] = container_coverage_ref(
+                record.target_kind, scope, record.covergroup, record.item);
             record.name = record.item.empty() ? record.covergroup : record.item;
             record.full_name = scope + "." + record.name;
             const std::size_t changed = sess.backend->exclude_functional(
@@ -4695,6 +4878,8 @@ nlohmann::json Dispatcher::action_csv_apply(const nlohmann::json& req) {
             const std::string kind_name(kind.kind);
             const std::string line_text = row.value("line");
             bool row_ok = false;
+            bool row_changed = false;
+            std::string row_ref;
             std::size_t instance_changed = 0;
             ExclusionRecord record;
             record.kind = kind_name;
@@ -4751,6 +4936,8 @@ nlohmann::json Dispatcher::action_csv_apply(const nlohmann::json& req) {
                                       : (item.empty() ? covergroup : item);
                     record.full_name = scope + "." + record.name;
                 }
+                row_ref = container_coverage_ref(target_kind, scope, covergroup,
+                                                 item);
                 if (target_kind == "instance" &&
                     sess.exclusion_policy == "strict" &&
                     sess.backend->scope_has_covered_objects(scope, false)) {
@@ -4773,7 +4960,8 @@ nlohmann::json Dispatcher::action_csv_apply(const nlohmann::json& req) {
                     changed = sess.backend->exclude_functional(
                         scope, covergroup, target_kind, item, reason);
                 }
-                row_ok = changed > 0;
+                row_changed = changed > 0;
+                row_ok = row_changed;
                 if (!row_ok && sess.exclusion_policy != "strict") {
                     if (target_kind == "instance") {
                         const ScopeInfo* target =
@@ -4793,7 +4981,21 @@ nlohmann::json Dispatcher::action_csv_apply(const nlohmann::json& req) {
                 record.target_kind = row.value("assertion_kind");
                 record.name = row.value("assertion");
                 record.full_name = full_name;
-                row_ok = sess.backend->exclude_assertion(full_name, true, reason);
+                std::string assert_type = "npiCovAssert";
+                if (record.target_kind == "cover_property") {
+                    assert_type = "npiCovCoverProperty";
+                } else if (record.target_kind == "cover_sequence") {
+                    assert_type = "npiCovCoverSequence";
+                }
+                row_ref = coverage_ref({
+                    {"metric", "assert"},
+                    {"scope", scope},
+                    {"type", assert_type},
+                    {"full_name", full_name},
+                    {"name", record.name},
+                });
+                row_ok = sess.backend->exclude_assertion(full_name, true, reason,
+                                                         &row_changed);
             } else {
                 const std::string metric = row.value("metric");
                 const std::string name = row.has("object")
@@ -4811,6 +5013,7 @@ nlohmann::json Dispatcher::action_csv_apply(const nlohmann::json& req) {
                     try {
                         sess.backend->load_exclusions(source_file);
                         row_ok = true;
+                        row_changed = true;
                     } catch (const Error&) {
                         row_ok = false;
                     }
@@ -4820,12 +5023,15 @@ nlohmann::json Dispatcher::action_csv_apply(const nlohmann::json& req) {
                         record.full_name = name;
                         record.bin = row.value("bin");
                         record.source_file = source_file;
-                        if (records_changed) {
-                            // Keep the loaded EL as the authoritative source;
-                            // no synthetic record is needed.
-                        }
+                        row_ref = coverage_ref({
+                            {"metric", metric},
+                            {"scope", scope},
+                            {"type", coverage_type_for_metric(metric)},
+                            {"full_name", name},
+                            {"name", name},
+                        });
                         items.push_back(
-                            {{"coverage_ref", nullptr},
+                            {{"coverage_ref", row_ref},
                              {"status", "changed"}});
                         continue;
                     }
@@ -4838,17 +5044,40 @@ nlohmann::json Dispatcher::action_csv_apply(const nlohmann::json& req) {
                     name.compare(0, prefix.size(), prefix) == 0
                         ? name
                         : scope + "." + name;
+                nlohmann::json ref_row = {
+                    {"metric", metric},
+                    {"scope", scope},
+                    {"type", coverage_type_for_metric(metric)},
+                    {"full_name", record.full_name},
+                    {"name", name},
+                };
+                if (!row.value("bin").empty() && metric == "toggle") {
+                    ref_row["toggle_transition"] = row.value("bin");
+                }
+                if (!line_text.empty() || !source_file.empty()) {
+                    int parsed_line = 0;
+                    nlohmann::json ev = nlohmann::json::object();
+                    if (!source_file.empty()) ev["file"] = source_file;
+                    if (parse_canonical_line(line_text, &parsed_line)) {
+                        ev["line"] = parsed_line;
+                    }
+                    if (!ev.empty()) ref_row["evidence"] = std::move(ev);
+                }
+                row_ref = coverage_ref(ref_row);
                 if (metric == "toggle" && !row.value("bin").empty()) {
                     row_ok = sess.backend->set_toggle_edge(
-                        scope, name, row.value("bin"), true, reason);
+                        scope, name, row.value("bin"), true, reason,
+                        &row_changed);
                 } else if (metric == "line" && name.empty() &&
                            !line_text.empty()) {
                     int line_no = 0;
                     row_ok = parse_canonical_line(line_text, &line_no) &&
                              sess.backend->exclude_line(scope, line_no, reason,
-                                                        row.source_file) > 0;
+                                                        row.source_file,
+                                                        &row_changed) > 0;
                 } else {
-                    row_ok = sess.backend->exclude_leaf(scope, metric, name, reason);
+                    row_ok = sess.backend->exclude_leaf(scope, metric, name,
+                                                        reason, &row_changed);
                 }
             }
             if (row_ok) {
@@ -4881,8 +5110,13 @@ nlohmann::json Dispatcher::action_csv_apply(const nlohmann::json& req) {
             } else {
                 ++total_failed;
             }
-            items.push_back({{"coverage_ref", nullptr},
-                             {"status", row_ok ? "changed" : "invalid"}});
+            items.push_back(
+                {{"coverage_ref",
+                  row_ref.empty() ? nlohmann::json(nullptr)
+                                  : nlohmann::json(row_ref)},
+                 {"status",
+                  row_ok ? (row_changed ? "changed" : "already_in_state")
+                         : "invalid"}});
         }
     }
     } catch (...) {
@@ -4912,7 +5146,8 @@ nlohmann::json Dispatcher::action_csv_format(const nlohmann::json& req) {
                     {{"path", "$.args.directory"}});
     }
     const std::string directory =
-        write ? resolve_artifact_path(raw_directory, allow_absolute_path)
+        write ? resolve_artifact_path(raw_directory, allow_absolute_path,
+                                      "args.directory")
               : raw_directory;
     if (!file_exists(directory)) {
         throw Error("EXCLUSION_CSV_NOT_FOUND",

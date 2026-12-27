@@ -19,8 +19,10 @@ std::string executable_dir(const char* argv0);
 
 /// Resolve a write target under the closed xcov export-root policy.
 /// Throws Error("OUTPUT_PATH_UNSAFE") or Error("OUTPUT_PATH_CONFIG_INVALID").
-std::string resolve_artifact_path(const std::string& path,
-                                  bool allow_absolute_path);
+std::string resolve_artifact_path(
+    const std::string& path,
+    bool allow_absolute_path,
+    const std::string& invalid_arg = "args.output.path");
 
 /// Create a directory tree; throws Error("IO_ERROR") on failure.
 void ensure_directory(const std::string& path);
