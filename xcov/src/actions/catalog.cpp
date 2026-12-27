@@ -75,10 +75,17 @@ const ActionContract& ActionCatalog::get(const std::string& name) const {
                 suggestion = candidate;
             }
         }
-        nlohmann::json detail = {{"action", name},
-                                 {"next_actions",
-                                  nlohmann::json::array(
-                                      {"Call actions to list all supported action names."})}};
+        nlohmann::json detail = {
+            {"action", name},
+            {"invalid_arg", "action"},
+            {"received", name},
+            {"expected", "canonical xcov action name"},
+            {"next_actions",
+             nlohmann::json::array(
+                 {"Call actions to list all supported action names."})},
+            {"correct_example",
+             {{"api_version", "xcov.v1"}, {"action", "actions"}}},
+        };
         if (!suggestion.empty()) detail["did_you_mean"] = suggestion;
         throw Error("UNKNOWN_ACTION", "unknown action", detail);
     }

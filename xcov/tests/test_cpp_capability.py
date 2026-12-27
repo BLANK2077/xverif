@@ -1455,5 +1455,25 @@ def test_cpp_export_fresh_session_navigation_branch_fsm_toggle_and_xout(
         })
         assert rm_tgl["ok"], rm_tgl
         assert rm_tgl["data"]["items"][0]["status"] == "changed", rm_tgl
+
+        # R3-P1-2 & R3-P1-3: UNKNOWN_ACTION and scope.summary SCOPE_NOT_FOUND
+        # expose structured recovery fields (invalid_arg, received, expected).
+        unk_err = loop.call("no.such.action", {})
+        assert not unk_err["ok"]
+        assert unk_err["error"]["code"] == "UNKNOWN_ACTION"
+        assert unk_err["error"]["invalid_arg"] == "action"
+        assert unk_err["error"]["received"] == "no.such.action"
+        assert unk_err["error"]["expected"]
+        assert unk_err["error"]["correct_example"] == {
+            "api_version": "xcov.v1", "action": "actions",
+        }
+
+        snf_err = loop.call("scope.summary", {"scope": "top.no_such_scope"})
+        assert not snf_err["ok"]
+        assert snf_err["error"]["code"] == "SCOPE_NOT_FOUND"
+        assert snf_err["error"]["invalid_arg"] == "args.scope"
+        assert snf_err["error"]["received"] == "top.no_such_scope"
+        assert snf_err["error"]["expected"]
+        assert snf_err["error"]["next_actions"]
     finally:
         loop.close()

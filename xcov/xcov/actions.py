@@ -328,13 +328,22 @@ class Dispatcher:
             validate_action_token(action)
             contract = ACTION_REGISTRY.get(str(action))
             if contract is None:
-                extra: Json = {"action": action}
+                extra: Json = {
+                    "action": action,
+                    "invalid_arg": "action",
+                    "received": action,
+                    "expected": "canonical xcov action name",
+                    "next_actions": [
+                        "Call actions to list all supported action names."
+                    ],
+                    "correct_example": {
+                        "api_version": "xcov.v1",
+                        "action": "actions",
+                    },
+                }
                 suggestion = _closest_action_name(str(action))
                 if suggestion:
                     extra["did_you_mean"] = suggestion
-                extra["next_actions"] = [
-                    "Call actions to list all supported action names."
-                ]
                 raise XcovError("UNKNOWN_ACTION", "unknown action", **extra)
             contract.validate_request(req)
             normalized = normalize_request(req)
@@ -412,8 +421,14 @@ class Dispatcher:
     def _schema(self, req: Json) -> Json:
         action = action_args(req).get("action")
         if action not in ACTION_REGISTRY:
-            extra: Json = {"requested_action": action,
-                           "next_actions": ["Call actions to list all supported action names."]}
+            extra: Json = {
+                "requested_action": action,
+                "invalid_arg": "args.action",
+                "received": action,
+                "expected": "canonical xcov action name",
+                "next_actions": ["Call actions to list all supported action names."],
+                "correct_example": {"api_version": "xcov.v1", "action": "actions"},
+            }
             suggestion = _closest_action_name(str(action))
             if suggestion:
                 extra["did_you_mean"] = suggestion
@@ -747,8 +762,17 @@ class Dispatcher:
         scope_metrics = sess.backend.scope_metrics()
         missing = [scope for scope in scopes if scope not in known_scopes or scope not in scope_metrics]
         if missing:
-            raise XcovError("SCOPE_NOT_FOUND", "scope is not an elaborated coverage instance",
-                            scopes=missing)
+            raise XcovError(
+                "SCOPE_NOT_FOUND",
+                "scope is not an elaborated coverage instance",
+                scopes=missing,
+                invalid_arg="args.scopes",
+                received=missing[0],
+                expected="existing hierarchy scope name in the opened VDB",
+                next_actions=[
+                    "Call scope.summary without args.scope to list available top scopes.",
+                ],
+            )
         top_scopes = [row["full_name"] for row in sess.backend.top_scopes()]
         children = _selected_scope_children(scope_rows, scopes)
 
@@ -2250,6 +2274,9 @@ def _scope_summary_rows(scopes: Dict[str, Json], coverage: Dict[str, Json], args
                 "SCOPE_NOT_FOUND",
                 "coverage scope not found",
                 scope=full,
+                path="$.args.scope",
+                received=full,
+                expected="existing hierarchy scope name in the opened VDB",
                 next_actions=[
                     "Call scope.summary without args.scope to list available top scopes.",
                 ],

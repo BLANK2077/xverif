@@ -483,7 +483,16 @@ std::vector<std::string> SchemaCatalog::action_names() const {
 const nlohmann::json& SchemaCatalog::request_schema(const std::string& action) const {
     auto it = schemas_.find(action);
     if (it == schemas_.end()) {
-        throw Error("UNKNOWN_ACTION", "unknown action", {{"action", action}});
+        throw Error("UNKNOWN_ACTION", "unknown action",
+                    {{"action", action},
+                     {"invalid_arg", "action"},
+                     {"received", action},
+                     {"expected", "canonical xcov action name"},
+                     {"next_actions",
+                      nlohmann::json::array(
+                          {"Call actions to list all supported action names."})},
+                     {"correct_example",
+                      {{"api_version", "xcov.v1"}, {"action", "actions"}}}});
     }
     return it->second.first;
 }
@@ -491,7 +500,16 @@ const nlohmann::json& SchemaCatalog::request_schema(const std::string& action) c
 const nlohmann::json& SchemaCatalog::response_schema(const std::string& action) const {
     auto it = schemas_.find(action);
     if (it == schemas_.end()) {
-        throw Error("UNKNOWN_ACTION", "unknown action", {{"action", action}});
+        throw Error("UNKNOWN_ACTION", "unknown action",
+                    {{"action", action},
+                     {"invalid_arg", "action"},
+                     {"received", action},
+                     {"expected", "canonical xcov action name"},
+                     {"next_actions",
+                      nlohmann::json::array(
+                          {"Call actions to list all supported action names."})},
+                     {"correct_example",
+                      {{"api_version", "xcov.v1"}, {"action", "actions"}}}});
     }
     return it->second.second;
 }
@@ -507,7 +525,16 @@ void SchemaCatalog::validate_request(const nlohmann::json& req) const {
                     {{"path", "$.action"}});
     }
     if (!has_action(action)) {
-        throw Error("UNKNOWN_ACTION", "unknown action", {{"action", action}});
+        throw Error("UNKNOWN_ACTION", "unknown action",
+                    {{"action", action},
+                     {"invalid_arg", "action"},
+                     {"received", action},
+                     {"expected", "canonical xcov action name"},
+                     {"next_actions",
+                      nlohmann::json::array(
+                          {"Call actions to list all supported action names."})},
+                     {"correct_example",
+                      {{"api_version", "xcov.v1"}, {"action", "actions"}}}});
     }
     validate_node(req, request_schema(action), "$");
 }

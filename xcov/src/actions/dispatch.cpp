@@ -353,9 +353,17 @@ nlohmann::json Dispatcher::action_schema(const nlohmann::json& req) {
                     suggestion = candidate;
                 }
             }
-            nlohmann::json detail = {{"requested_action", action},
-                                     {"next_actions", nlohmann::json::array(
-                                         {"Call actions to list all supported action names."})}};
+            nlohmann::json detail = {
+                {"requested_action", action},
+                {"invalid_arg", "args.action"},
+                {"received", action},
+                {"expected", "canonical xcov action name"},
+                {"next_actions",
+                 nlohmann::json::array(
+                     {"Call actions to list all supported action names."})},
+                {"correct_example",
+                 {{"api_version", "xcov.v1"}, {"action", "actions"}}},
+            };
             if (!suggestion.empty()) detail["did_you_mean"] = suggestion;
             throw Error("UNKNOWN_ACTION", "schema action not found",
                         detail);
@@ -935,6 +943,9 @@ nlohmann::json Dispatcher::action_scope(const nlohmann::json& req) {
             if (found == nullptr) {
                 throw Error("SCOPE_NOT_FOUND", "coverage scope not found",
                             {{"scope", scope},
+                             {"path", "$.args.scope"},
+                             {"received", scope},
+                             {"expected", "existing hierarchy scope name in the opened VDB"},
                              {"next_actions",
                               nlohmann::json::array({
                                   "Call scope.summary without args.scope to list available top scopes."
@@ -964,6 +975,8 @@ nlohmann::json Dispatcher::action_scope(const nlohmann::json& req) {
                 throw Error("SCOPE_NOT_FOUND", "coverage scope not found",
                             {{"scope", scope},
                              {"path", "$.args.scope"},
+                             {"received", scope},
+                             {"expected", "existing hierarchy scope name in the opened VDB"},
                              {"next_actions",
                               nlohmann::json::array({
                                   "Call scope.summary without args.scope to list available top scopes."
@@ -1489,7 +1502,14 @@ nlohmann::json Dispatcher::action_assert(const nlohmann::json& req) {
     const std::string scope_filter = args.value("scope", std::string());
     if (!scope_filter.empty() && sess.backend->find_scope(scope_filter) == nullptr) {
         throw Error("SCOPE_NOT_FOUND", "coverage scope not found",
-                    {{"scope", scope_filter}, {"path", "$.args.scope"}});
+                    {{"scope", scope_filter},
+                     {"path", "$.args.scope"},
+                     {"received", scope_filter},
+                     {"expected", "existing hierarchy scope name in the opened VDB"},
+                     {"next_actions",
+                      nlohmann::json::array({
+                          "Call scope.summary without args.scope to list available top scopes."
+                      })}});
     }
     const auto& assertion_rows = sess.backend->assertions();
     const QuerySpec query_spec = parse_query(args, "full_name");
@@ -1689,7 +1709,14 @@ nlohmann::json Dispatcher::action_export(const nlohmann::json& req) {
             const ScopeInfo* scope = sess.backend->find_scope(scope_name);
             if (scope == nullptr) {
                 throw Error("SCOPE_NOT_FOUND", "scope was not found",
-                            {{"scope_name", scope_name}});
+                            {{"scope_name", scope_name},
+                             {"invalid_arg", "args.scopes"},
+                             {"received", scope_name},
+                             {"expected", "existing hierarchy scope name in the opened VDB"},
+                             {"next_actions",
+                              nlohmann::json::array({
+                                  "Call scope.summary without args.scope to list available top scopes."
+                              })}});
             }
             ++index;
             char dirname[64];
@@ -5350,7 +5377,14 @@ nlohmann::json Dispatcher::action_metrics_list(const nlohmann::json& req) {
     // Python aggregates only the roots of its per-scope metric map. In this
     if (!scope_filter.empty() && sess.backend->find_scope(scope_filter) == nullptr) {
         throw Error("SCOPE_NOT_FOUND", "coverage scope not found",
-                    {{"scope", scope_filter}, {"path", "$.args.scope"}});
+                    {{"scope", scope_filter},
+                     {"path", "$.args.scope"},
+                     {"received", scope_filter},
+                     {"expected", "existing hierarchy scope name in the opened VDB"},
+                     {"next_actions",
+                      nlohmann::json::array({
+                          "Call scope.summary without args.scope to list available top scopes."
+                      })}});
     }
     sess.backend->ensure_code_and_assert_metrics();
     sess.backend->ensure_functional_scope_metrics();

@@ -1957,7 +1957,16 @@ def validate_request(req: Json) -> None:
         raise XcovError("SCHEMA_INVALID", "action is required", path="$.action")
     entry = SCHEMAS.get(action)
     if entry is None:
-        raise XcovError("UNKNOWN_ACTION", "unknown action", action=action)
+        raise XcovError(
+            "UNKNOWN_ACTION",
+            "unknown action",
+            action=action,
+            invalid_arg="action",
+            received=action,
+            expected="canonical xcov action name",
+            next_actions=["Call actions to list all supported action names."],
+            correct_example={"api_version": "xcov.v1", "action": "actions"},
+        )
     try:
         _validate(req, entry["request"])
         if action in {"exclude.functional.add", "exclude.functional.remove"}:
