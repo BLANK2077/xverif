@@ -192,6 +192,13 @@ def _parse_native_error_xout(text: str) -> Optional[Json]:
                 fields[key] = value
     if "code" not in fields and "message" not in fields:
         return None
+    if isinstance(fields.get("received"), str):
+        rtype = fields.get("received_type")
+        if rtype in {"integer", "number", "boolean", "null", "array", "object"}:
+            try:
+                fields["received"] = strict_json_loads(fields["received"])
+            except (json.JSONDecodeError, ValueError):
+                pass
     fields.setdefault("code", "TOOL_ERROR")
     fields.setdefault("message", "native tool returned an error")
     fields.setdefault("recoverable", True)

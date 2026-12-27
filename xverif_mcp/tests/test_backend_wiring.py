@@ -544,3 +544,37 @@ def test_debug_query_invalid_resource_variant_returns_recovery_fields():
         "tool": "xverif_debug_get_schema",
         "args": {"action": "expr.normalize", "kind": "request"},
     }
+
+
+def test_parse_native_error_xout_restores_typed_received_by_received_type():
+    from xverif_mcp.runner import _parse_native_error_xout
+
+    int_err = _parse_native_error_xout(
+        "@xdebug.error.v1\n\nerror:\n"
+        "  code         : SCHEMA_INVALID\n"
+        "  message      : bad integer arg\n"
+        "  received     : 1\n"
+        "  received_type: integer\n"
+    )
+    assert int_err is not None
+    assert int_err["received"] == 1 and type(int_err["received"]) is int
+
+    bool_err = _parse_native_error_xout(
+        "@xdebug.error.v1\n\nerror:\n"
+        "  code         : SCHEMA_INVALID\n"
+        "  message      : bad bool arg\n"
+        "  received     : true\n"
+        "  received_type: boolean\n"
+    )
+    assert bool_err is not None
+    assert bool_err["received"] is True
+
+    str_err = _parse_native_error_xout(
+        "@xdebug.error.v1\n\nerror:\n"
+        "  code         : SCHEMA_INVALID\n"
+        "  message      : bad str arg\n"
+        "  received     : 1\n"
+        "  received_type: string\n"
+    )
+    assert str_err is not None
+    assert str_err["received"] == "1" and type(str_err["received"]) is str
