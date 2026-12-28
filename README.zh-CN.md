@@ -285,10 +285,10 @@ transport 有意义，那是另一套机制。完整配置项与排障顺序见 
 | 组件 | 要求 |
 |---|---|
 | GCC | **5.0+** |
-| Python | 3.11+（xverif-mcp、xsva、xcov）；xbit/xentry/xloc 为 3.10+ |
-| Verdi | 当前基于 **V-2023.12-SP2** 开发与测试，NPI API 随版本不同可能存在参数差异 |
+| Python | 3.11+（`xverif-mcp` 及显式 `xcov` `urg`/pynpi 路径）；`xbit`/`xentry`/`xloc`/`xsva`/`xwaveform`/`xcov` 为 3.10+（`xloc` 已启用延迟注解，亦可在 Python 3.9 下正常导入） |
+| Verdi | 基于 **V-2023.12-SP2** 与 **X-2025.06-SP1** 开发与测试；引擎以 `DT_RUNPATH` 链接，`tools/xdebug` 自动适配 `VERDI_HOME`/`NOVAS_HOME` 与 Qt5/SSL 运行库路径 |
 
-> 如果使用其他 Verdi 版本遇到编译或运行时 NPI 兼容性问题，可让 AI agent 根据编译错误和 NPI 头文件进行兼容性修复。
+> 使用较旧版本 Verdi 头文件编译并通过 `DT_RUNPATH` 与 `tools/xdebug` 启动时，单份 `xdebug` 二进制可在运行时通过切换 `VERDI_HOME` 兼容更新版本的 Verdi NPI 库（社区已验证 Verdi 2022–2025）：`tools/xdebug` 要求显式设置 `VERDI_HOME`，统一将 `NOVAS_HOME` 对齐到 `VERDI_HOME`，并在目录存在时将 `platform/linux64/lib/Qt5/lib` 与 `platform/linux64/lib/Qt5/lib/depends/ssl` 前置到 `LD_LIBRARY_PATH`。FSDB 文件本身仍受对应版本 Verdi reader 限制——高版本 Verdi/VCS 生成的 FSDB 不能保证被低版本 Verdi reader 打开，跨版本运行时应将 `VERDI_HOME` 设为与 FSDB 版本匹配或更新的 Verdi。如果使用其他 Verdi 版本遇到编译或运行时 NPI 兼容性问题，可让 AI agent 根据编译错误和 NPI 头文件进行兼容性修复。
 
 > **编译环境的适用范围。** `xdebug` 和 `xcov` 需要链接外部商业 EDA 软件（Verdi
 > NPI/FSDB、coverage runtime），并且依赖站点的 C++ 工具链、libstdc++ ABI、zlib 位置和

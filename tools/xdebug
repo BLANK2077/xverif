@@ -1,28 +1,47 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-root="$(cd "$script_dir/.." && pwd)"
-export XVERIF_HOME="${XVERIF_HOME:-$root}"
+xdebug_configure_verdi_env() {
+  if [[ -z "${VERDI_HOME:-}" ]]; then
+    echo "ERROR: VERDI_HOME environment variable is not set" >&2
+    return 1
+  fi
 
-if [[ "$#" -eq 1 && ( "$1" == "-h" || "$1" == "-help" ) ]]; then
-  cat "$root/xdebug/help.txt"
-  exit 0
-fi
+  export NOVAS_HOME="$VERDI_HOME"
 
-if [[ -z "${VERDI_HOME:-}" ]]; then
-  echo "ERROR: VERDI_HOME environment variable is not set" >&2
-  exit 1
-fi
+  local npi_lib="$VERDI_HOME/share/NPI/lib/LINUX64"
+  if [[ ! -d "$npi_lib" ]]; then
+    npi_lib="$VERDI_HOME/share/NPI/lib/linux64"
+  fi
+  if [[ ! -d "$npi_lib" ]]; then
+    echo "ERROR: cannot find Verdi NPI library directory under VERDI_HOME=$VERDI_HOME" >&2
+    return 1
+  fi
 
-npi_lib="$VERDI_HOME/share/NPI/lib/LINUX64"
-if [[ ! -d "$npi_lib" ]]; then
-  npi_lib="$VERDI_HOME/share/NPI/lib/linux64"
-fi
-if [[ ! -d "$npi_lib" ]]; then
-  echo "ERROR: cannot find Verdi NPI library directory under VERDI_HOME=$VERDI_HOME" >&2
-  exit 1
-fi
+  local lib_path="$npi_lib"
+  local p
+  for p in \
+    "$VERDI_HOME/platform/linux64/lib/Qt5/lib" \
+    "$VERDI_HOME/platform/linux64/lib/Qt5/lib/depends/ssl"
+  do
+    if [[ -d "$p" ]]; then
+      lib_path="$lib_path:$p"
+    fi
+  done
 
-export LD_LIBRARY_PATH="$npi_lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
-exec "$root/xdebug/xdebug" "$@"
+  export LD_LIBRARY_PATH="$lib_path${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+}
+
+if ! (return 0 2>/dev/null); then
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  root="$(cd "$script_dir/.." && pwd)"
+  export XVERIF_HOME="${XVERIF_HOME:-$root}"
+
+  if [[ "$#" -eq 1 && ( "$1" == "-h" || "$1" == "-help" ) ]]; then
+    cat "$root/xdebug/help.txt"
+    exit 0
+  fi
+
+  xdebug_configure_verdi_env
+  exec "$root/xdebug/xdebug" "$@"
+fi

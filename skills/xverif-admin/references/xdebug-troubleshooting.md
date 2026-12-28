@@ -45,6 +45,15 @@ xdebug log bundle --session <id> --out debug_bundle.redacted.tgz --redact
 - license/NPI 连接失败：在沙箱外复跑，确认 Verdi/NPI 环境和 license server。
 - `LICENSE_ENV_NOT_EXPLICIT`：`SNPSLMD_LICENSE_FILE` 和 `LM_LICENSE_FILE` 都没有显式
   传入 engine；检查 MCP server 的 `env`，但不要据此排除 site 的其它 licensing mechanism。
+- **Verdi 跨版本 / Qt5 / Novas resource 不一致**：`xdebug/libexec/xdebug-engine` 需以
+  `DT_RUNPATH` 链接（`readelf -d` 应显示 `RUNPATH` 而非 `RPATH`），并经 `tools/xdebug`
+  启动。`tools/xdebug` 要求显式设置 `VERDI_HOME`，统一对齐 `NOVAS_HOME="$VERDI_HOME"`
+  并按存在性前置 `platform/linux64/lib/Qt5/lib` 与 `.../depends/ssl`。若出现
+  `libQt5Script.so.5` 缺失、Novas resource 版本告警或切换 `VERDI_HOME` 无效，优先检查是否
+  绕过 `tools/xdebug` 或残留旧 `RPATH` 产物。
+- **FSDB 版本不兼容**：NPI 可在较旧 Verdi 编译后经 `VERDI_HOME` 兼容更新版 Verdi（2022–2025），
+  但 FSDB 文件受当前 Verdi reader 版本限制——高版本生成的 FSDB 不能保证被低版本打开，
+  应将 `VERDI_HOME` 切到与 FSDB 版本匹配或更新的 Verdi（不静默降级或更换数据源）。
 
 ## 路径脱敏
 

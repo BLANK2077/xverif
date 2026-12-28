@@ -116,7 +116,13 @@ xdebug/examples/responses/<action>.basic.json
 
 推荐通过仓库根目录的 wrapper 调用，它会设置 Verdi/NPI 运行所需环境。该设置只负责定位用户本地安装，不授予任何 Synopsys software、API 或 runtime 的 license rights：
 
-> **环境与授权要求**：GCC 5.0+。当前基于 Verdi **V-2023.12-SP2** 开发与测试。用户必须自行确认其 Synopsys agreement（包括适用时的 VC Apps Access Program Agreement）允许使用对应 NPI/FSDB interfaces。NPI API 随 Verdi 版本不同可能存在参数差异——如果使用其他版本遇到编译或运行时 NPI 兼容性问题，可让 AI agent 根据编译错误和用户本地 NPI headers（`$VERDI_HOME/share/NPI/inc`）进行兼容性修复；这些 headers 不属于本项目的 MIT License 范围。
+> **环境与授权要求**：GCC 5.0+。基于 Verdi **V-2023.12-SP2** 与 **X-2025.06-SP1** 开发与测试。用户必须自行确认其 Synopsys agreement（包括适用时的 VC Apps Access Program Agreement）允许使用对应 NPI/FSDB interfaces。NPI API 随 Verdi 版本不同可能存在参数差异——如果使用其他版本遇到编译或运行时 NPI 兼容性问题，可让 AI agent 根据编译错误和用户本地 NPI headers（`$VERDI_HOME/share/NPI/inc`）进行兼容性修复；这些 headers 不属于本项目的 MIT License 范围。
+
+**跨 Verdi 版本运行时与 FSDB 边界**：
+
+- `xdebug/libexec/xdebug-engine` 链接时使用 `-Xlinker --enable-new-dtags -Xlinker -rpath`，生成 `DT_RUNPATH`（而非 `DT_RPATH`），确保 `LD_LIBRARY_PATH` 优先级高于编译期库路径（编译期路径仅作兜底）。使用较旧 Verdi 头文件编译的单份二进制，可通过切换 `VERDI_HOME` 经 `tools/xdebug` 兼容更新版本 Verdi 的 NPI 运行时（社区已验证 Verdi 2022–2025）；`AstExtractor::decompile` 保持 3 参数调用以兼容旧版 NPI L1 头文件。
+- `tools/xdebug` 要求显式设置 `VERDI_HOME`，统一将 `NOVAS_HOME` 对齐为 `VERDI_HOME`（避免 Novas resource 版本不一致），并按目录存在性将 `$VERDI_HOME/platform/linux64/lib/Qt5/lib` 与 `$VERDI_HOME/platform/linux64/lib/Qt5/lib/depends/ssl` 前置到 `LD_LIBRARY_PATH`（适配 Verdi 2024+ `libNPI.so` 对 Qt5Script/OpenSSL 1.1 的依赖）。
+- FSDB 文件受当前 Verdi reader 版本限制：高版本 Verdi/VCS 生成的 FSDB 不能保证被低版本 Verdi reader 打开，跨版本运行时应将 `VERDI_HOME` 设置为与 FSDB 版本匹配或更新的 Verdi。
 
 GCC 版本不是唯一兼容条件，编译器的 libstdc++ dual ABI 还必须与
 `$VERDI_HOME/share/NPI/lib/LINUX64/libnpiL1.so` 一致。默认构建会先执行最小链接预检，

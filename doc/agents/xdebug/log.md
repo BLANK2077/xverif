@@ -1,5 +1,11 @@
 # xdebug 架构说明书维护日志
 
+## 2026-12-28 Verdi 2022~2025 跨版本运行时适配
+
+- **链接标签改为 `DT_RUNPATH`**：`xdebug/Makefile` 的 `LDFLAGS` 增加 `-Xlinker --enable-new-dtags`，使 `xdebug/libexec/xdebug-engine` 生成 `DT_RUNPATH` 而非 `DT_RPATH`，运行时可通过 `LD_LIBRARY_PATH` 切换 `VERDI_HOME` 对应的 NPI 库，编译期路径仅作兜底。
+- **wrapper 环境对齐与 Qt5/SSL 路径补齐**：`tools/xdebug` 保持严格要求显式设置 `VERDI_HOME`（不做静默回退），统一将 `NOVAS_HOME` 对齐为 `VERDI_HOME`，并在目录存在时将 `$VERDI_HOME/platform/linux64/lib/Qt5/lib` 与 `.../depends/ssl` 前置到 `LD_LIBRARY_PATH`。
+- **防回归守卫**：`xdebug/tests/static/test_npi_toolchain_contract.py` 固化 `DT_RUNPATH`、`AstExtractor::decompile` 3 参数调用以及不依赖真实 Verdi 的 `tools/xdebug` 环境拼接单元测试。
+
 ## 2026-12-27 全仓全面审查与分层整改落地
 
 - **架构低延迟化（方案 2）**：`xdebug/xdebug` 前端彻底剥离 `libNPI.so`/`libnpiL1.so` 动态依赖，`EngineAdapter` 为热态 `target.session_id` 查询增加进程内 UDS/TCP/file RPC 快路径（保留完整前后端分离与 LSF/Slurm 兼容），增加 `routing.output_format="json"` 跳过 JSON 模式冗余 XOUT 构建，消除 `json_convert.h` 序列化往返并改用 compact IPC JSON，压缩 `batch.response.schema.json`（5.48 MB → 2.06 MB）。

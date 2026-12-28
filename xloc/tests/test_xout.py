@@ -59,6 +59,9 @@ class TestXout(unittest.TestCase):
         self.assertIn("annotation_count: 1", output)
         self.assertIn("unresolved_location_count: 0", output)
 
+    def test_xout_defers_annotation_evaluation_for_python_39_compat(self):
+        self.assertEqual(to_xout.__annotations__.get("action"), "str | None")
+
 
 if __name__ == "__main__":
     unittest.main()
