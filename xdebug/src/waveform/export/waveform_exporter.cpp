@@ -1,12 +1,14 @@
 #include "waveform_exporter.h"
 
 #include "core/npi/time_contract.h"
+#include "core/session/request_deadline.h"
 
 #include "../io/fsdb_value_reader.h"
 #include "../io/value_reader.h"
 #include "../io/fsdb_scan_utils.h"
 #include "../server/server_internal.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -20,11 +22,28 @@ namespace xdebug_waveform {
 
 namespace {
 
+constexpr std::size_t kExportWriteBufferBytes = 256U * 1024U;
+
 struct ExportRow {
     npiFsdbTime time = 0;
     std::string bits;
     ExportRow() {}
     ExportRow(npiFsdbTime t, const std::string& b) : time(t), bits(b) {}
+};
+
+struct ScopedFile {
+    FILE* fp = nullptr;
+    explicit ScopedFile(FILE* f = nullptr) : fp(f) {}
+    ~ScopedFile() { close(); }
+    ScopedFile(const ScopedFile&) = delete;
+    ScopedFile& operator=(const ScopedFile&) = delete;
+
+    bool close() {
+        if (!fp) return true;
+        const int rc = std::fclose(fp);
+        fp = nullptr;
+        return rc == 0;
+    }
 };
 
 bool ensure_dir(const std::string& path) {
@@ -62,6 +81,21 @@ std::string sanitize_name(const std::string& text, size_t index) {
     return oss.str();
 }
 
+void strip_bin_prefix(const char* raw, const char*& ptr, std::size_t& len) {
+    if (!raw) {
+        ptr = "";
+        len = 0;
+        return;
+    }
+    len = std::strlen(raw);
+    if (len >= 2 && raw[0] == '\'' && (raw[1] == 'b' || raw[1] == 'B')) {
+        ptr = raw + 2;
+        len -= 2;
+    } else {
+        ptr = raw;
+    }
+}
+
 std::string bits_only(std::string value) {
     if (value.size() >= 2 && value[0] == '\'' &&
         (value[1] == 'b' || value[1] == 'B')) {
@@ -73,17 +107,16 @@ std::string bits_only(std::string value) {
     return value;
 }
 
-uint64_t word_from_bits(const std::string& bits, size_t word_index, bool known_mask) {
+uint64_t word_from_bits_raw(const char* bits, std::size_t width,
+                            std::size_t word_index, bool known_mask) {
     uint64_t word = 0;
-    const size_t width = bits.size();
-    const size_t base = word_index * 64;
-    for (size_t bit = 0; bit < 64; ++bit) {
-        size_t from_right = base + bit;
-        if (from_right >= width) break;
-        char c = bits[width - 1 - from_right];
-        bool known = c == '0' || c == '1';
+    const std::size_t base = word_index * 64;
+    if (base >= width) return 0;
+    const std::size_t n = std::min<std::size_t>(64, width - base);
+    for (std::size_t bit = 0; bit < n; ++bit) {
+        const char c = bits[width - 1 - (base + bit)];
         if (known_mask) {
-            if (known) word |= (1ULL << bit);
+            if (c == '0' || c == '1') word |= (1ULL << bit);
         } else if (c == '1') {
             word |= (1ULL << bit);
         }
@@ -91,86 +124,110 @@ uint64_t word_from_bits(const std::string& bits, size_t word_index, bool known_m
     return word;
 }
 
-std::string hex_from_words(const std::string& bits, bool known_mask) {
-    size_t word_count = std::max<size_t>(1, (bits.size() + 63) / 64);
-    std::ostringstream oss;
-    oss << "0x";
+void encode_words_from_bits_raw(const char* bits, std::size_t width,
+                                std::size_t word_count,
+                                std::vector<uint64_t>& value_words,
+                                std::vector<uint64_t>& known_words) {
+    value_words.assign(word_count, 0ULL);
+    known_words.assign(word_count, 0ULL);
+    const char* p = bits + width;
+    std::size_t remaining = width;
+    for (std::size_t w = 0; w < word_count && remaining > 0; ++w) {
+        const std::size_t n = remaining < 64U ? remaining : 64U;
+        uint64_t val = 0ULL;
+        uint64_t known = 0ULL;
+        uint64_t mask = 1ULL;
+        for (std::size_t bit = 0; bit < n; ++bit) {
+            const char c = *(--p);
+            if (c == '1') {
+                val |= mask;
+                known |= mask;
+            } else if (c == '0') {
+                known |= mask;
+            }
+            mask <<= 1;
+        }
+        value_words[w] = val;
+        known_words[w] = known;
+        remaining -= n;
+    }
+}
+
+inline void append_u64_le(std::vector<unsigned char>& buf, uint64_t value) {
+    buf.push_back(static_cast<unsigned char>(value & 0xffU));
+    buf.push_back(static_cast<unsigned char>((value >> 8) & 0xffU));
+    buf.push_back(static_cast<unsigned char>((value >> 16) & 0xffU));
+    buf.push_back(static_cast<unsigned char>((value >> 24) & 0xffU));
+    buf.push_back(static_cast<unsigned char>((value >> 32) & 0xffU));
+    buf.push_back(static_cast<unsigned char>((value >> 40) & 0xffU));
+    buf.push_back(static_cast<unsigned char>((value >> 48) & 0xffU));
+    buf.push_back(static_cast<unsigned char>((value >> 56) & 0xffU));
+}
+
+bool flush_bin_buf(FILE* fp, std::vector<unsigned char>& buf,
+                   const std::string& path, std::string& error) {
+    if (buf.empty()) return true;
+    if (std::fwrite(buf.data(), 1, buf.size(), fp) != buf.size()) {
+        error = "failed to write export file: " + path;
+        return false;
+    }
+    buf.clear();
+    return true;
+}
+
+bool flush_text_buf(FILE* fp, std::string& buf,
+                    const std::string& path, std::string& error) {
+    if (buf.empty()) return true;
+    if (std::fwrite(buf.data(), 1, buf.size(), fp) != buf.size()) {
+        error = "failed to write export file: " + path;
+        return false;
+    }
+    buf.clear();
+    return true;
+}
+
+void append_hex_from_words(std::string& dst, const char* bits,
+                           std::size_t width, bool known_mask) {
+    static const char kHexDigits[] = "0123456789abcdef";
+    const std::size_t word_count = std::max<std::size_t>(1, (width + 63) / 64);
+    dst.append("0x", 2);
     bool emitted = false;
-    for (size_t i = word_count; i > 0; --i) {
-        uint64_t word = word_from_bits(bits, i - 1, known_mask);
+    for (std::size_t i = word_count; i > 0; --i) {
+        const uint64_t word = word_from_bits_raw(bits, width, i - 1, known_mask);
         if (!emitted) {
             if (word == 0 && i > 1) continue;
-            oss << std::hex << word;
+            char tmp[16];
+            int pos = 0;
+            uint64_t v = word;
+            do {
+                tmp[pos++] = kHexDigits[v & 0xfU];
+                v >>= 4;
+            } while (v != 0);
+            for (int k = pos - 1; k >= 0; --k) dst.push_back(tmp[k]);
             emitted = true;
         } else {
-            oss << std::setw(16) << std::setfill('0') << std::hex << word;
+            for (int shift = 60; shift >= 0; shift -= 4) {
+                dst.push_back(kHexDigits[(word >> shift) & 0xfU]);
+            }
         }
     }
-    if (!emitted) oss << "0";
-    return oss.str();
+    if (!emitted) dst.push_back('0');
 }
 
-bool write_u64_le(std::ofstream& out, uint64_t value) {
-    char bytes[8];
-    for (int i = 0; i < 8; ++i) bytes[i] = static_cast<char>((value >> (i * 8)) & 0xff);
-    out.write(bytes, sizeof(bytes));
-    return static_cast<bool>(out);
-}
-
-bool write_binary_file(const std::string& path,
-                       const std::vector<ExportRow>& rows,
-                       size_t word_count,
-                       std::string& error) {
-    std::ofstream out(path, std::ios::binary);
-    if (!out) {
-        error = "failed to open export file: " + path;
-        return false;
-    }
-    for (const auto& row : rows) {
-        if (!write_u64_le(out, static_cast<uint64_t>(row.time))) return false;
-        for (size_t i = 0; i < word_count; ++i) {
-            if (!write_u64_le(out, word_from_bits(row.bits, i, false))) return false;
-        }
-        for (size_t i = 0; i < word_count; ++i) {
-            if (!write_u64_le(out, word_from_bits(row.bits, i, true))) return false;
-        }
-    }
-    if (!out) {
-        error = "failed to write export file: " + path;
-        return false;
-    }
-    return true;
-}
-
-bool write_tsv_file(const std::string& path,
-                    const std::vector<ExportRow>& rows,
-                    std::string& error) {
-    std::ofstream out(path);
-    if (!out) {
-        error = "failed to open export file: " + path;
-        return false;
-    }
-    out << "time\tvalue_hex\tknown_hex\n";
-    for (const auto& row : rows) {
-        out << format_time(row.time) << '\t' << hex_from_words(row.bits, false)
-            << '\t' << hex_from_words(row.bits, true) << '\n';
-    }
-    if (!out) {
-        error = "failed to write export file: " + path;
-        return false;
-    }
-    return true;
-}
-
-bool collect_rows(npiFsdbFileHandle file,
-                  const std::string& signal,
-                  npiFsdbTime begin,
-                  npiFsdbTime end,
-                  std::vector<ExportRow>& rows,
-                  size_t& width,
-                  std::string& error) {
-    rows.clear();
-    width = 0;
+// Legacy fallback used only if a signal's binary string width unexpectedly
+// varies mid-waveform (not expected for standard FSDB leaf signals).
+bool collect_and_write_fallback(npiFsdbFileHandle file,
+                                const std::string& signal,
+                                npiFsdbTime begin,
+                                npiFsdbTime end,
+                                const std::string& format,
+                                const std::string& path,
+                                std::size_t& out_row_count,
+                                std::size_t& out_width,
+                                std::size_t& out_word_count,
+                                std::string& error) {
+    std::vector<ExportRow> rows;
+    std::size_t width = 0;
     SignalValueReader reader(file, npiFsdbBinStrVal);
     ReaderEntry begin_entry;
     begin_entry.key = signal;
@@ -183,8 +240,7 @@ bool collect_rows(npiFsdbFileHandle file,
         error = "failed to read begin value for signal: " + signal;
         return false;
     }
-    std::string begin_value = begin_cell.raw;
-    rows.push_back({begin, bits_only(begin_value)});
+    rows.push_back(ExportRow(begin, bits_only(begin_cell.raw)));
     width = std::max(width, rows.back().bits.size());
 
     fsdbTimeValPairVec_t changes;
@@ -196,11 +252,237 @@ bool collect_rows(npiFsdbFileHandle file,
         if (!rows.empty() && rows.back().time == change.first) {
             rows.back().bits = bits;
         } else {
-            rows.push_back({change.first, bits});
+            rows.push_back(ExportRow(change.first, bits));
         }
         width = std::max(width, bits.size());
     }
     if (width == 0) width = 1;
+    const std::size_t word_count = std::max<std::size_t>(1, (width + 63) / 64);
+
+    ScopedFile out(std::fopen(path.c_str(), "wb"));
+    if (!out.fp) {
+        error = "failed to open export file: " + path;
+        return false;
+    }
+    if (format == "u64bin") {
+        std::vector<unsigned char> buf;
+        buf.reserve(kExportWriteBufferBytes);
+        for (const auto& row : rows) {
+            append_u64_le(buf, static_cast<uint64_t>(row.time));
+            for (std::size_t i = 0; i < word_count; ++i) {
+                append_u64_le(buf, word_from_bits_raw(row.bits.data(), row.bits.size(), i, false));
+            }
+            for (std::size_t i = 0; i < word_count; ++i) {
+                append_u64_le(buf, word_from_bits_raw(row.bits.data(), row.bits.size(), i, true));
+            }
+            if (buf.size() >= kExportWriteBufferBytes &&
+                !flush_bin_buf(out.fp, buf, path, error)) {
+                return false;
+            }
+        }
+        if (!flush_bin_buf(out.fp, buf, path, error)) return false;
+    } else {
+        std::string buf;
+        buf.reserve(kExportWriteBufferBytes);
+        buf.append("time\tvalue_hex\tknown_hex\n");
+        for (const auto& row : rows) {
+            buf.append(format_time(row.time));
+            buf.push_back('\t');
+            append_hex_from_words(buf, row.bits.data(), row.bits.size(), false);
+            buf.push_back('\t');
+            append_hex_from_words(buf, row.bits.data(), row.bits.size(), true);
+            buf.push_back('\n');
+            if (buf.size() >= kExportWriteBufferBytes &&
+                !flush_text_buf(out.fp, buf, path, error)) {
+                return false;
+            }
+        }
+        if (!flush_text_buf(out.fp, buf, path, error)) return false;
+    }
+    if (!out.close()) {
+        error = "failed to write export file: " + path;
+        return false;
+    }
+    out_row_count = rows.size();
+    out_width = width;
+    out_word_count = word_count;
+    return true;
+}
+
+// Single-pass streaming VCT exporter: zero in-memory ExportRow materialization,
+// 1-row coalescing slot for exact same-timestamp overwrite parity, 256 KiB
+// buffered fwrite. Falls back cleanly if a signal's width changes mid-stream.
+bool stream_export_signal(npiFsdbFileHandle file,
+                          const std::string& signal,
+                          npiFsdbTime begin,
+                          npiFsdbTime end,
+                          const std::string& format,
+                          const std::string& path,
+                          std::size_t& out_row_count,
+                          std::size_t& out_width,
+                          std::size_t& out_word_count,
+                          std::string& error) {
+    npiFsdbSigHandle sig = npi_fsdb_sig_by_name(file, signal.c_str(), nullptr);
+    if (!sig) {
+        error = "failed to read begin value for signal: " + signal;
+        return false;
+    }
+    VctHandle vct(sig);
+    if (!vct.get()) {
+        error = "failed to read begin value for signal: " + signal;
+        return false;
+    }
+
+    npiFsdbValue val;
+    val.format = npiFsdbBinStrVal;
+    npiFsdbTime t0 = 0;
+    bool positioned = false;
+    if (npi_fsdb_goto_time(vct.get(), begin)) {
+        if (npi_fsdb_vct_time(vct.get(), &t0) && t0 <= begin &&
+            npi_fsdb_vct_value(vct.get(), &val) && val.value.str) {
+            positioned = true;
+        }
+    } else if (npi_fsdb_goto_first(vct.get())) {
+        if (npi_fsdb_vct_time(vct.get(), &t0) && t0 <= begin &&
+            npi_fsdb_vct_value(vct.get(), &val) && val.value.str) {
+            positioned = true;
+        }
+    }
+    if (!positioned) {
+        error = "failed to read begin value for signal: " + signal;
+        return false;
+    }
+
+    const char* raw_ptr = nullptr;
+    std::size_t raw_len = 0;
+    strip_bin_prefix(val.value.str, raw_ptr, raw_len);
+
+    const std::size_t initial_width = raw_len > 0 ? raw_len : 1U;
+    const std::size_t word_count = std::max<std::size_t>(1, (initial_width + 63) / 64);
+
+    std::string pending_bits(raw_ptr, raw_len);
+    npiFsdbTime pending_time = begin;
+
+    // Advance VCT while staying at or before `begin` so any same-timestamp
+    // delta transitions at `begin` overwrite the initial row exactly like
+    // collect_rows() did.
+    npiFsdbTime next_t = 0;
+    bool has_next = false;
+    while (npi_fsdb_goto_next(vct.get())) {
+        if (!npi_fsdb_vct_time(vct.get(), &next_t)) break;
+        if (next_t < begin) continue;
+        if (next_t == begin) {
+            if (npi_fsdb_vct_value(vct.get(), &val) && val.value.str) {
+                strip_bin_prefix(val.value.str, raw_ptr, raw_len);
+                if (raw_len > initial_width) {
+                    return collect_and_write_fallback(
+                        file, signal, begin, end, format, path,
+                        out_row_count, out_width, out_word_count, error);
+                }
+                pending_bits.assign(raw_ptr, raw_len);
+            }
+            continue;
+        }
+        has_next = (next_t <= end);
+        break;
+    }
+
+    const bool is_bin = (format == "u64bin");
+    ScopedFile out(std::fopen(path.c_str(), "wb"));
+    if (!out.fp) {
+        error = "failed to open export file: " + path;
+        return false;
+    }
+
+    std::vector<unsigned char> bin_buf;
+    std::string text_buf;
+    if (is_bin) {
+        bin_buf.reserve(kExportWriteBufferBytes + (1 + word_count * 2) * 8);
+    } else {
+        text_buf.reserve(kExportWriteBufferBytes + 256);
+        text_buf.append("time\tvalue_hex\tknown_hex\n");
+    }
+
+    std::size_t row_count = 0;
+    std::vector<uint64_t> value_words;
+    std::vector<uint64_t> known_words;
+    if (is_bin) {
+        value_words.resize(word_count, 0ULL);
+        known_words.resize(word_count, 0ULL);
+    }
+    auto emit_pending = [&]() -> bool {
+        ++row_count;
+        if (is_bin) {
+            encode_words_from_bits_raw(pending_bits.data(), pending_bits.size(),
+                                       word_count, value_words, known_words);
+            append_u64_le(bin_buf, static_cast<uint64_t>(pending_time));
+            for (std::size_t i = 0; i < word_count; ++i) {
+                append_u64_le(bin_buf, value_words[i]);
+            }
+            for (std::size_t i = 0; i < word_count; ++i) {
+                append_u64_le(bin_buf, known_words[i]);
+            }
+            if (bin_buf.size() >= kExportWriteBufferBytes) {
+                return flush_bin_buf(out.fp, bin_buf, path, error);
+            }
+        } else {
+            text_buf.append(format_time(pending_time));
+            text_buf.push_back('\t');
+            append_hex_from_words(text_buf, pending_bits.data(),
+                                  pending_bits.size(), false);
+            text_buf.push_back('\t');
+            append_hex_from_words(text_buf, pending_bits.data(),
+                                  pending_bits.size(), true);
+            text_buf.push_back('\n');
+            if (text_buf.size() >= kExportWriteBufferBytes) {
+                return flush_text_buf(out.fp, text_buf, path, error);
+            }
+        }
+        return true;
+    };
+
+    std::size_t steps = 0;
+    while (has_next) {
+        if ((++steps & 16383U) == 0) {
+            xdebug_core::request_deadline_checkpoint();
+        }
+        if (npi_fsdb_vct_value(vct.get(), &val) && val.value.str) {
+            strip_bin_prefix(val.value.str, raw_ptr, raw_len);
+            if (is_bin && raw_len > initial_width) {
+                out.close();
+                return collect_and_write_fallback(
+                    file, signal, begin, end, format, path,
+                    out_row_count, out_width, out_word_count, error);
+            }
+            if (next_t == pending_time) {
+                pending_bits.assign(raw_ptr, raw_len);
+            } else {
+                if (!emit_pending()) return false;
+                pending_time = next_t;
+                pending_bits.assign(raw_ptr, raw_len);
+            }
+        }
+        if (npi_fsdb_goto_next(vct.get()) && npi_fsdb_vct_time(vct.get(), &next_t) &&
+            next_t <= end) {
+            has_next = true;
+        } else {
+            has_next = false;
+        }
+    }
+
+    if (!emit_pending()) return false;
+    if (is_bin) {
+        if (!flush_bin_buf(out.fp, bin_buf, path, error)) return false;
+    } else {
+        if (!flush_text_buf(out.fp, text_buf, path, error)) return false;
+    }
+    if (!out.close()) {
+        error = "failed to write export file: " + path;
+        return false;
+    }
+    out_row_count = row_count;
+    out_width = initial_width;
+    out_word_count = word_count;
     return true;
 }
 
@@ -255,31 +537,31 @@ bool export_signal_list(npiFsdbFileHandle file,
 
     size_t total_rows = 0;
     for (size_t i = 0; i < list.signals.size(); ++i) {
+        xdebug_core::request_deadline_checkpoint();
         const std::string& signal = list.signals[i];
-        std::vector<ExportRow> rows;
-        size_t width = 0;
-        if (!collect_rows(file, signal, options.begin, options.end, rows, width, error)) {
-            return false;
-        }
-        size_t word_count = std::max<size_t>(1, (width + 63) / 64);
         std::string stem = sanitize_name(signal, i + 1);
         std::string filename = stem + (format == "u64bin" ? ".u64bin" : ".tsv");
         std::string path = options.output_dir + "/" + filename;
-        bool ok = format == "u64bin"
-            ? write_binary_file(path, rows, word_count, error)
-            : write_tsv_file(path, rows, error);
-        if (!ok) return false;
+
+        std::size_t row_count = 0;
+        std::size_t width = 0;
+        std::size_t word_count = 0;
+        if (!stream_export_signal(file, signal, options.begin, options.end,
+                                  format, path, row_count, width, word_count,
+                                  error)) {
+            return false;
+        }
 
         Json item;
         item["index"] = i;
         item["signal"] = signal;
         item["file"] = filename;
-        item["row_count"] = rows.size();
+        item["row_count"] = row_count;
         item["width"] = width;
         item["word_count"] = word_count;
         item["columns"] = format == "u64bin" ? (1 + word_count * 2) : 3;
         manifest["signals"].push_back(item);
-        total_rows += rows.size();
+        total_rows += row_count;
     }
 
     manifest["signal_count"] = list.signals.size();

@@ -50,6 +50,8 @@ BINARIES = (
     "test_versioned_json_store",
     "test_atomic_artifact_publisher",
     "test_clock_sampling_event_manager",
+    "test_clock_interval_scanner",
+    "test_streaming_table_exporter",
     "test_relationship_traversal",
 )
 
