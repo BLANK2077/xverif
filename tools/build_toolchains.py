@@ -334,8 +334,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("ERROR: --targets must be a comma-separated subset of xdebug,xcov", file=sys.stderr)
         return 2
 
+    load_env = dict(os.environ)
+    if ns.dist_root:
+        load_env["XVERIF_DIST_DIR"] = ns.dist_root
     try:
         config = load_toolchains_config(
+            environ=load_env,
             config_value=ns.config,
             repo_root_path=str(_REPO_ROOT),
         )

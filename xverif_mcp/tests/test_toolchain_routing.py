@@ -1125,4 +1125,87 @@ def test_build_toolchains_merges_manifest_targets(tmp_path: Path) -> None:
     assert manifest["targets"] == ["xcov", "xdebug"]
 
 
+def test_build_toolchains_dist_root_override_redirects_default_outputs(tmp_path: Path) -> None:
+    orig_dist = tmp_path / "orig_dist"
+    override_dist = tmp_path / "override_dist"
+    doc = {
+        "schema_version": SCHEMA_VERSION,
+        "dist_root": str(orig_dist),
+        "toolchains": {
+            "X-2025.06-SP1": {
+                "env": {
+                    "VERDI_HOME": str(tmp_path / "verdi"),
+                    "VCS_HOME": str(tmp_path / "vcs"),
+                }
+            }
+        },
+    }
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "tools" / "build_toolchains.py"),
+            "--config",
+            json.dumps(doc),
+            "--dist-root",
+            str(override_dist),
+            "--dry-run",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert f"OUT_DIR={override_dist / 'X-2025.06-SP1'}" in proc.stdout
+    assert str(orig_dist) not in proc.stdout
+
+
+def test_staging_ignores_outer_git_dir_env_and_allows_dash_lines_in_hunk_body(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from xverif_loop.toolchains.staging import apply_patch_safely
+
+    outer = tmp_path / "outer_repo"
+    outer.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=str(outer), check=True)
+    (outer / "sample.sql").write_text("-- original outer\n", encoding="utf-8")
+
+    # Even when GIT_DIR/GIT_WORK_TREE point at an outer repository, staging must stay isolated.
+    monkeypatch.setenv("GIT_DIR", str(outer / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(outer))
+
+    stage = tmp_path / "stage_dir"
+    stage.mkdir()
+    (stage / "sample.sql").write_text("-- /old/comment\nselect 1;\n", encoding="utf-8")
+
+    patch_file = tmp_path / "sql.patch"
+    patch_file.write_text(
+        "--- a/sample.sql\n"
+        "+++ b/sample.sql\n"
+        "@@ -1,2 +1,2 @@\n"
+        "--- /old/comment\n"
+        "+-- /new/comment\n"
+        " select 1;\n",
+        encoding="utf-8",
+    )
+    sha = apply_patch_safely(patch_file, stage)
+    assert len(sha) == 64
+    assert (stage / "sample.sql").read_text(encoding="utf-8") == "-- /new/comment\nselect 1;\n"
+    assert (outer / "sample.sql").read_text(encoding="utf-8") == "-- original outer\n"
+
+
+def test_mcp_ssh_rejects_malformed_inline_toolchains_json(tmp_path: Path) -> None:
+    from mcp_ssh.config import ConfigError, build_env_frame
+
+    bad_inline = '{"schema_version":"xverif-toolchains.v1", "API_TOKEN":"leak", }'
+    with pytest.raises(ConfigError, match="not valid JSON"):
+        build_env_frame(
+            {CONFIG_ENV: bad_inline},
+            frozenset(),
+            str(tmp_path / "remote_repo"),
+        )
+
+
+
 

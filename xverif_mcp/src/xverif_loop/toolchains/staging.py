@@ -13,8 +13,19 @@ from typing import Iterable
 _PATCH_HEADER_RE = re.compile(r"^(?:---|\+\+\+)\s+(.+?)(?:\t.*)?$")
 _DIFF_GIT_RE = re.compile(r"^diff --git\s+(.+?)\s+(.+)$")
 _RENAME_COPY_RE = re.compile(r"^(?:rename|copy)\s+(?:from|to)\s+(.+)$")
+_HUNK_HEADER_RE = re.compile(
+    r"^@@\s+-\d+(?:,(\d+))?\s+\+\d+(?:,(\d+))?\s+@@"
+)
 _SYMLINK_MODE_RE = re.compile(
     r"^(?:new file mode|old mode|new mode)\s+120000\b|^index\s+[0-9a-f]+\.\.[0-9a-f]+\s+120000\b"
+)
+_GIT_REPO_ENV_VARS = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
 )
 
 _TOP_LEVEL_COPY_DIRS = ("mk", "xdebug", "xcov")
@@ -72,7 +83,31 @@ def _validate_single_patch_path(raw_path: str, *, strip_ab: bool) -> None:
 
 def validate_patch_content(patch_text: str) -> None:
     """Validate that a unified/git diff touches only relative paths inside the staging root."""
+    old_rem = 0
+    new_rem = 0
     for line in patch_text.splitlines():
+        if old_rem > 0 or new_rem > 0:
+            if line.startswith(" ") or line == "":
+                old_rem = max(0, old_rem - 1)
+                new_rem = max(0, new_rem - 1)
+                continue
+            if line.startswith("-"):
+                old_rem = max(0, old_rem - 1)
+                continue
+            if line.startswith("+"):
+                new_rem = max(0, new_rem - 1)
+                continue
+            if line.startswith("\\"):
+                continue
+            # Unexpected non-hunk line terminates hunk state and is validated as header.
+            old_rem = 0
+            new_rem = 0
+
+        m_hunk = _HUNK_HEADER_RE.match(line)
+        if m_hunk:
+            old_rem = int(m_hunk.group(1)) if m_hunk.group(1) is not None else 1
+            new_rem = int(m_hunk.group(2)) if m_hunk.group(2) is not None else 1
+            continue
         if _SYMLINK_MODE_RE.match(line):
             raise UnsafePatchError("patch must not create or modify symlinks (mode 120000)")
         m_diff = _DIFF_GIT_RE.match(line)
@@ -147,6 +182,8 @@ def apply_patch_safely(patch_file: Path, dest_dir: Path) -> str:
 
     dest_resolved = dest_dir.resolve()
     env = dict(os.environ)
+    for git_var in _GIT_REPO_ENV_VARS:
+        env.pop(git_var, None)
     env["GIT_CEILING_DIRECTORIES"] = str(dest_resolved.parent)
     # Initialize an isolated temporary .git boundary inside dest_dir so git apply
     # never discovers an outer repository (even if TMPDIR lives inside the repo)

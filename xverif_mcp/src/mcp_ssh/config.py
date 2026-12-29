@@ -285,10 +285,16 @@ def _validate_toolchains_config_for_ssh(raw_value: str) -> None:
         return
     try:
         doc = json.loads(stripped)
-    except ValueError:
-        return
+    except ValueError as exc:
+        raise ConfigError(
+            f"inline {TOOLCHAINS_CONFIG_ENV} is not valid JSON ({exc}); "
+            "fix the JSON syntax or point it at a remote 0600 JSON file path so "
+            "unvalidated content is never placed in ssh argv"
+        ) from exc
     if not isinstance(doc, dict):
-        return
+        raise ConfigError(
+            f"inline {TOOLCHAINS_CONFIG_ENV} must be a JSON object"
+        )
     toolchains = doc.get("toolchains")
     if not isinstance(toolchains, dict):
         return
