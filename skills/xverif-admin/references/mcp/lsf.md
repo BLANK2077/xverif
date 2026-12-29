@@ -39,7 +39,7 @@ job。xcov native loop 只允许一个 live VDB session，多 session 由 manage
 `XVERIF_LSF_CLI_FAKE_LSF`，
 启动、ready、请求或 cleanup 失败也不会切换到 fake/direct 等其它 backend。
 
-MCP server 子进程不会自动继承 IDE/shell 外的环境。必须在 MCP 配置里显式列出计算节点需要的 Verdi、NPI、license、PATH、LSF 变量。
+MCP server 子进程不会自动继承 IDE/shell 外的环境。必须在 MCP 配置里显式列出计算节点需要的 Verdi、NPI、license、PATH、LSF 变量；多版本站点可设置 `XVERIF_TOOLCHAINS_CONFIG`（详见 [../toolchains.md](../toolchains.md)），此时每个 session 会按探测版本构建清洗后的 `child_env` 并直接随 `bsub` 传递，**不会**向 MCP LSF 扩展 `-env all` 或 `remote_env` 指纹校验，也不干扰站点自定义 `XVERIF_LSF_BSUB`；`tools/xverif-lsf-doctor` 同样支持多版本配置。
 
 queue/resource 优先级为 session open 显式参数、`XVERIF_LSF_SESSION_QUEUE` /
 `XVERIF_LSF_SESSION_RESOURCE`，随后 queue 默认 `interactive`、resource 省略。session record

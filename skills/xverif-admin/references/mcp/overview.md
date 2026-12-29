@@ -53,6 +53,7 @@ Antigravity CLI (`agy`) 通过 `agy mcp add` 或 `~/.gemini/config/mcp_config.js
 - 站点的 `VERDI_HOME`、license 变量必须写在 MCP client 的 `env` 里，它们会被转发；凭据形状
   的名字（含 `TOKEN`/`PASSWORD`/`SECRET`/`COOKIE`）永不转发，描述本机的名字（`HOME`、`USER`、
   `SSH_AUTH_SOCK`）也不转发——远端进程保留自己的家目录。
+- 多版本站点使用 `XVERIF_TOOLCHAINS_CONFIG` 时，推荐将其设为**远端 EDA 主机上的 `0600` JSON 文件路径**（路径在远端解析而非本机）；若以 inline JSON 转发，`mcp_ssh` 会在本地拦截内部含敏感变量名或超过 120 KiB 单 `argv` 安全上限的配置。
 - 需要核对远端实际收到的环境时，在远端经同一条链路跑 `python -m mcp_ssh.report <remote-root>`。
 - session 状态落在**远端本机** `$HOME/.xverif/xdebug`，**不需要共享 `$HOME`**：会话完全在远端进程内，
   客户端不接触这些文件。跨机器共享 `~/.xverif/xdebug` 只对 xdebug 的 cluster file transport 有意义，
