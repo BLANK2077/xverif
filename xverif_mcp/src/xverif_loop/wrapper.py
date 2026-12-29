@@ -557,6 +557,7 @@ class LoopWrapperService:
                 fsdb=(target.get("fsdb") if tool == "xdebug" else target.get("vdb")),
                 daidir=(target.get("daidir") if tool == "xdebug" else None),
                 run_manifest=target.get("run_manifest"),
+                allow_explicit_toolchain=False,
                 native_open_args=args,
                 native_open_request_id=(
                     request.get("request_id")
@@ -666,6 +667,7 @@ class LoopWrapperService:
                     fsdb=(target.get("fsdb") if backend == "xdebug" else None),
                     daidir=(target.get("daidir") if backend == "xdebug" else None),
                     vdb=(target.get("vdb") if backend == "xcov" else None),
+                    allow_explicit_toolchain=False,
                 )
             except ToolchainResolutionError as exc:
                 err_obj = exc.to_error_response()["error"]

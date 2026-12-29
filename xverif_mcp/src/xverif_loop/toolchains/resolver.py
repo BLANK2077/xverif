@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 from typing import Any, Mapping
 
-from xverif_loop.config import default_xcov_bin
+from xverif_loop.config import repo_root
 from xverif_loop.toolchains.config import ToolchainEntry, ToolchainsConfig
 from xverif_loop.toolchains.detector import (
     DetectedVersionInfo,
@@ -109,6 +109,7 @@ def _select_candidate(
     warnings: list[str],
     detected_summary: Json,
     available: list[str],
+    allow_default_tiebreak: bool = True,
 ) -> ToolchainEntry:
     if len(candidates) == 1:
         return candidates[0]
@@ -119,7 +120,7 @@ def _select_candidate(
                     f"Multiple configured toolchains match {reason}; selected exact key '{entry.key}'."
                 )
                 return entry
-    if default_key:
+    if allow_default_tiebreak and default_key:
         for entry in candidates:
             if entry.key == default_key:
                 warnings.append(
@@ -148,10 +149,17 @@ def _resolve_tool_bin(
         return entry.xdebug_bin
     if backend == "xcov":
         xcov_backend = child_env.get("XVERIF_XCOV_BACKEND", "ucapi")
+        if xcov_backend not in {"ucapi", "urg"}:
+            raise ToolchainResolutionError(
+                "TOOLCHAIN_CONFIG_ERROR",
+                f"unsupported XVERIF_XCOV_BACKEND value {xcov_backend!r} for toolchain '{entry.key}'; "
+                "expected 'ucapi' or 'urg'",
+                toolchain=entry.key,
+                backend=backend,
+            )
         if xcov_backend == "urg":
-            if repo_root_path:
-                return os.path.join(repo_root_path, "tools", "xcov")
-            return default_xcov_bin()
+            resolved_repo = repo_root_path or child_env.get("XVERIF_HOME") or repo_root()
+            return os.path.join(resolved_repo, "tools", "xcov")
         return entry.xcov_bin
     raise ValueError(f"unsupported toolchain backend: {backend}")
 
@@ -168,10 +176,11 @@ def _preflight_binary(
     if not binary_path.is_file() or not os.access(binary_path, os.X_OK):
         raise ToolchainResolutionError(
             "TOOLCHAIN_BINARY_MISSING",
-            f"configured {backend} binary for toolchain '{entry.key}' is missing or not executable: {tool_bin}",
+            f"configured {backend} binary for toolchain '{entry.key}' is missing or not executable "
+            f"({binary_path.name}); rebuild with tools/build_toolchains.py or run tools/xverif-toolchain-doctor",
             toolchain=entry.key,
             backend=backend,
-            tool_bin=tool_bin,
+            tool_bin_name=binary_path.name,
             detected=detected_summary,
             warnings=list(warnings),
         )
@@ -180,11 +189,12 @@ def _preflight_binary(
         if not engine_path.is_file() or not os.access(engine_path, os.X_OK):
             raise ToolchainResolutionError(
                 "TOOLCHAIN_BINARY_MISSING",
-                f"xdebug-engine companion binary for toolchain '{entry.key}' is missing or not executable: {engine_path}",
+                f"xdebug-engine companion binary for toolchain '{entry.key}' is missing or not executable "
+                "(libexec/xdebug-engine); rebuild with tools/build_toolchains.py",
                 toolchain=entry.key,
                 backend=backend,
-                tool_bin=tool_bin,
-                engine_bin=str(engine_path),
+                tool_bin_name=binary_path.name,
+                engine_bin_name="libexec/xdebug-engine",
                 detected=detected_summary,
                 warnings=list(warnings),
             )
@@ -247,6 +257,7 @@ def resolve_toolchain_for_session(
     base_env: Mapping[str, str] | None = None,
     repo_root_path: str | None = None,
     check_binary: bool = True,
+    allow_explicit_toolchain: bool = True,
 ) -> ResolvedToolchain:
     """Resolve toolchain profile, binary, env, and warnings for one session/resource."""
     available = sorted(config.toolchains.keys())
@@ -309,9 +320,8 @@ def resolve_toolchain_for_session(
         elif fsdb:
             primary = detect_fsdb_version(fsdb)
     elif backend == "xcov":
-        target_vdb = vdb or fsdb
-        if target_vdb:
-            primary = detect_vdb_version(target_vdb)
+        if vdb:
+            primary = detect_vdb_version(vdb)
     else:
         raise ValueError(f"unsupported toolchain backend: {backend}")
 
@@ -329,9 +339,11 @@ def resolve_toolchain_for_session(
         detected_summary["secondary"] = secondary.to_public_dict()
 
     if not primary.exists:
+        resource_name = os.path.basename(primary.path or "") or primary.source_kind
         raise ToolchainResolutionError(
             "RESOURCE_NOT_FOUND",
-            f"target {primary.source_kind} does not exist: {primary.path}",
+            f"target {primary.source_kind} does not exist: {resource_name}",
+            resource_name=resource_name,
             detected=detected_summary,
             available_toolchains=available,
             warnings=list(warnings),
@@ -339,6 +351,16 @@ def resolve_toolchain_for_session(
 
     vcs = primary.vcs_version
     verdi = primary.verdi_version
+    merged_sources: dict[str, str] = {}
+    if secondary is not None and secondary.exists:
+        if vcs is None and secondary.vcs_version is not None:
+            vcs = secondary.vcs_version
+            merged_sources["vcs_version"] = secondary.source_kind
+        if verdi is None and secondary.verdi_version is not None:
+            verdi = secondary.verdi_version
+            merged_sources["verdi_version"] = secondary.source_kind
+    if merged_sources:
+        detected_summary["complemented_from_secondary"] = merged_sources
     entries = list(config.toolchains.values())
 
     if vcs and verdi:
@@ -354,6 +376,7 @@ def resolve_toolchain_for_session(
                 warnings=warnings,
                 detected_summary=detected_summary,
                 available=available,
+                allow_default_tiebreak=False,
             )
             return _finalize_resolution(
                 chosen,
@@ -481,10 +504,15 @@ def resolve_toolchain_for_session(
             check_binary=check_binary,
         )
 
+    hint = (
+        "specify toolchain explicitly or set 'default'"
+        if allow_explicit_toolchain
+        else "set 'default' in toolchains config"
+    )
     raise ToolchainResolutionError(
         "TOOLCHAIN_VERSION_UNDETECTED",
         f"could not detect VCS/Verdi version from {primary.source_kind} and no "
-        "default toolchain is configured; specify toolchain explicitly or set 'default'",
+        f"default toolchain is configured; {hint}",
         detected=detected_summary,
         available_toolchains=available,
         warnings=list(warnings),

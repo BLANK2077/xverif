@@ -18,33 +18,53 @@ _EDA_HOME_VARS = (
     "VERDI_HOME",
     "VCS_HOME",
     "NOVAS_HOME",
+    "XVERIF_XCOV_VERDI_HOME",
     "XVERIF_XCOV_UCAPI_LIB",
     "XVERIF_XCOV_UCAPI_HOME",
+)
+_EDA_PREFIX_VARS = (
+    "VERDI_HOME",
+    "VCS_HOME",
+    "NOVAS_HOME",
+    "XVERIF_XCOV_VERDI_HOME",
 )
 _TOOLCHAIN_VERIFIED_VARS = (
     "VERDI_HOME",
     "VCS_HOME",
     "NOVAS_HOME",
     "XVERIF_HOME",
+    "XVERIF_XCOV_VERDI_HOME",
     "XVERIF_XCOV_BACKEND",
     "XVERIF_XCOV_UCAPI_LIB",
     "XVERIF_XCOV_UCAPI_HOME",
 )
 
 
-def _norm_prefix(raw: str | None) -> str | None:
+def _norm_prefixes(raw: str | None) -> tuple[str, ...]:
     if not raw or not raw.strip():
-        return None
-    return os.path.normpath(raw.strip())
+        return ()
+    cleaned = raw.strip()
+    normed = os.path.normpath(cleaned)
+    results = [normed]
+    if os.path.exists(cleaned):
+        real = os.path.realpath(cleaned)
+        if real and real != normed:
+            results.append(real)
+    return tuple(results)
 
 
 def _is_under_any_prefix(path_entry: str, prefixes: tuple[str, ...]) -> bool:
     if not path_entry:
         return False
-    normed = os.path.normpath(path_entry)
-    for prefix in prefixes:
-        if normed == prefix or normed.startswith(prefix + os.sep):
-            return True
+    candidates = [os.path.normpath(path_entry)]
+    if os.path.exists(path_entry):
+        real = os.path.realpath(path_entry)
+        if real and real != candidates[0]:
+            candidates.append(real)
+    for candidate in candidates:
+        for prefix in prefixes:
+            if candidate == prefix or candidate.startswith(prefix + os.sep):
+                return True
     return False
 
 
@@ -96,6 +116,17 @@ def _verdi_library_paths(verdi_home: str) -> list[str]:
     return libs
 
 
+def _vcs_library_paths(vcs_home: str) -> list[str]:
+    root = Path(vcs_home)
+    libs: list[str] = []
+    for rel in (("linux64", "lib"), ("LINUX64", "lib")):
+        candidate = root.joinpath(*rel)
+        if candidate.is_dir():
+            libs.append(str(candidate))
+            break
+    return libs
+
+
 def build_toolchain_env(
     entry: ToolchainEntry,
     *,
@@ -107,15 +138,11 @@ def build_toolchain_env(
     source_env = dict(os.environ if base_env is None else base_env)
 
     stale_set: set[str] = set()
-    for var in ("VERDI_HOME", "VCS_HOME", "NOVAS_HOME"):
-        pref = _norm_prefix(source_env.get(var))
-        if pref:
-            stale_set.add(pref)
+    for var in _EDA_PREFIX_VARS:
+        stale_set.update(_norm_prefixes(source_env.get(var)))
     for other in all_entries:
-        for var in ("VERDI_HOME", "VCS_HOME", "NOVAS_HOME"):
-            pref = _norm_prefix(other.env.get(var))
-            if pref:
-                stale_set.add(pref)
+        for var in _EDA_PREFIX_VARS:
+            stale_set.update(_norm_prefixes(other.env.get(var)))
     stale_prefixes = tuple(sorted(stale_set))
 
     sanitized_ld = _strip_stale_paths(
@@ -126,6 +153,10 @@ def build_toolchain_env(
         source_env.get("PATH", ""),
         stale_prefixes,
     )
+    sanitized_pythonpath = _strip_stale_paths(
+        source_env.get("PYTHONPATH", ""),
+        stale_prefixes,
+    )
 
     child = dict(source_env)
     for var in _EDA_HOME_VARS:
@@ -133,16 +164,26 @@ def build_toolchain_env(
 
     explicit_ld: list[str] = []
     explicit_path: list[str] = []
+    explicit_pythonpath: list[str] = []
     for name, value in entry.env.items():
         if name == "LD_LIBRARY_PATH":
             explicit_ld.extend(p for p in value.split(os.pathsep) if p)
         elif name == "PATH":
             explicit_path.extend(p for p in value.split(os.pathsep) if p)
+        elif name == "PYTHONPATH":
+            explicit_pythonpath.extend(p for p in value.split(os.pathsep) if p)
         else:
             child[name] = value
 
+    source_dir_repo: str | None = None
+    if entry.build and entry.build.source_dir:
+        spec_file = Path(entry.build.source_dir) / "xdebug" / "specs" / "actions" / "actions.yaml"
+        if spec_file.is_file():
+            source_dir_repo = entry.build.source_dir
+
     resolved_repo = (
         entry.env.get("XVERIF_HOME")
+        or source_dir_repo
         or source_env.get("XVERIF_HOME")
         or repo_root_path
         or repo_root()
@@ -160,17 +201,25 @@ def build_toolchain_env(
 
     vcs_home = child.get("VCS_HOME", "")
     if vcs_home:
+        derived_ld.extend(_vcs_library_paths(vcs_home))
         derived_bins.append(os.path.join(vcs_home, "bin"))
 
-    final_ld = _dedupe_path_entries([*derived_ld, *explicit_ld, *sanitized_ld])
+    # Explicit user overrides in entry.env precede automatically derived paths.
+    final_ld = _dedupe_path_entries([*explicit_ld, *derived_ld, *sanitized_ld])
     if final_ld:
         child["LD_LIBRARY_PATH"] = os.pathsep.join(final_ld)
     else:
         child.pop("LD_LIBRARY_PATH", None)
 
-    final_path = _dedupe_path_entries([*derived_bins, *explicit_path, *sanitized_path])
+    final_path = _dedupe_path_entries([*explicit_path, *derived_bins, *sanitized_path])
     if final_path:
         child["PATH"] = os.pathsep.join(final_path)
+
+    final_pythonpath = _dedupe_path_entries([*explicit_pythonpath, *sanitized_pythonpath])
+    if final_pythonpath:
+        child["PYTHONPATH"] = os.pathsep.join(final_pythonpath)
+    else:
+        child.pop("PYTHONPATH", None)
 
     return child
 

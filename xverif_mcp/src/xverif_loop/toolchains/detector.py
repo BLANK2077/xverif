@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import gzip
+import io
 import os
 from pathlib import Path
 import re
@@ -12,10 +13,10 @@ import subprocess
 from typing import Any
 
 _SYNOPSYS_VER_RE = re.compile(
-    r"\b([A-Za-z]-20[0-9]{2}\.[0-9]{2}(?:-[A-Za-z0-9._-]+)?)\b"
+    r"(?<![A-Za-z0-9])([A-Za-z]-20[0-9]{2}\.[0-9]{2}(?:-[A-Za-z0-9._-]+)?)(?![A-Za-z0-9])"
 )
 _NUMERIC_VER_RE = re.compile(
-    r"\b(20[0-9]{2}\.[0-9]{2}(?:-[A-Za-z0-9._-]+)?)\b"
+    r"(?<![A-Za-z0-9])(20[0-9]{2}\.[0-9]{2}(?:-[A-Za-z0-9._-]+)?)(?![A-Za-z0-9])"
 )
 _KDB_ASSIGN_RE = re.compile(r"^\s*(VCS_HOME|VERDI_HOME)\s*=\s*(.+?)\s*$")
 _COMPILER_LOG_VERDI_RE = re.compile(r"btIdent\s+Verdi_([A-Za-z0-9._-]+)")
@@ -28,16 +29,26 @@ _FSDB_DUMPER_VERDI_RE = re.compile(
 _FSDB_HEADER_VERDI_RE = re.compile(
     rb"(?:^|\x00)Verdi_([A-Za-z0-9._-]+)(?:\x00|$)"
 )
-_FSDB_PATH_VCS_RE = re.compile(r"/vcs/([^/\s\"']+)")
-_FSDB_PATH_VERDI_RE = re.compile(r"/verdi/([^/\s\"']+)")
-_VF_FILE_LINE_RE = re.compile(r"^\s*File\d+\s*=\s*(.+?)\s*$")
+_PATH_VCS_PATTERNS = (
+    re.compile(r"/vcs(?:[-_]?mx)?/([^/\s\"']+)", re.IGNORECASE),
+    re.compile(r"/vcs(?:[-_]?mx)?[-_]([^/\s\"']+)", re.IGNORECASE),
+)
+_PATH_VERDI_PATTERNS = (
+    re.compile(r"/verdi\d*/([^/\s\"']+)", re.IGNORECASE),
+    re.compile(r"/verdi\d*[-_]([^/\s\"']+)", re.IGNORECASE),
+)
+_VF_FILE_LINE_RE = re.compile(r"^\s*File\d+\s*=\s*(.+?)\s*$", re.IGNORECASE)
 _VCM_UCAPI_PATCH_RE = re.compile(
     r"<ucapi_version\b[^>]*\bpatch_str\s*=\s*\"([^\"]+)\""
 )
 
-_FSDB_HEADER_READ_BYTES = 16384
+_FSDB_HEADER_READ_BYTES = 32768
 _MAX_KDB_FILE_BYTES = 65536
+_MAX_VF_FILE_BYTES = 262144
+_MAX_VF_CANDIDATES = 16
 _MAX_TEXT_SCAN_BYTES = 524288
+_MAX_VCM_RAW_BYTES = 2 * 1024 * 1024
+_MAX_VCM_DECOMPRESSED_BYTES = 8 * 1024 * 1024
 _MAX_VF_DEPTH = 4
 _UNKNOWN_TOKENS = frozenset({"unknown", "unspecified", "none", "null", "n/a"})
 
@@ -74,14 +85,19 @@ class DetectedVersionInfo:
 
 
 def normalize_version(raw: str | None) -> str | None:
-    """Normalize Synopsys release tags (strip Verdi_ prefix and _Full64 suffix)."""
+    """Normalize Synopsys release tags (strip Verdi_/VCS_ prefix and platform suffixes)."""
     if raw is None:
         return None
     text = raw.strip()
     if not text or text.lower() in _UNKNOWN_TOKENS:
         return None
     text = re.sub(r"^(?:Verdi_|verdi_|VCS_|vcs_)", "", text)
-    text = re.sub(r"(?:_Full64|_full64|_64|_32)$", "", text)
+    text = re.sub(
+        r"(?:_(?:full64|linux64|amd64|x86_64|64|32))+$",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    )
     text = text.strip(" ,;:\r\n\t")
     if not text or text.lower() in _UNKNOWN_TOKENS:
         return None
@@ -98,6 +114,27 @@ def _version_from_install_path(path_text: str | None) -> str | None:
     num = _NUMERIC_VER_RE.search(cleaned)
     if num:
         return normalize_version(num.group(1))
+    return None
+
+
+def _version_from_version_file_line(line: str) -> str | None:
+    """Extract a validated Synopsys version from a .version / .vdb_version line."""
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#"):
+        return None
+    stripped = re.sub(r"^(?:version|release)\s*[:=]\s*", "", stripped, flags=re.IGNORECASE)
+    extracted = _version_from_install_path(stripped)
+    if extracted:
+        return extracted
+    return None
+
+
+def _version_from_log_paths(text: str, patterns: tuple[re.Pattern[str], ...]) -> str | None:
+    for pattern in patterns:
+        for match in pattern.finditer(text):
+            cand = _version_from_install_path(match.group(1))
+            if cand:
+                return cand
     return None
 
 
@@ -142,7 +179,7 @@ def detect_daidir_version(daidir: str | os.PathLike[str]) -> DetectedVersionInfo
         text = _read_bounded_text(debug_version_file, 4096)
         if text:
             for line in text.splitlines():
-                candidate = normalize_version(line)
+                candidate = _version_from_version_file_line(line)
                 if candidate:
                     vcs_version = candidate
                     vcs_source = "debug_dump/.version"
@@ -151,7 +188,7 @@ def detect_daidir_version(daidir: str | os.PathLike[str]) -> DetectedVersionInfo
     # 2. kdbresolverLog/compiler.log -> authoritative Verdi KDB resolver release string
     compiler_log = root / "kdbresolverLog" / "compiler.log"
     if compiler_log.is_file():
-        text = _read_bounded_text(compiler_log, 16384)
+        text = _read_bounded_text(compiler_log, _MAX_TEXT_SCAN_BYTES)
         if text:
             match = _COMPILER_LOG_VERDI_RE.search(text)
             if match:
@@ -203,23 +240,15 @@ def detect_daidir_version(daidir: str | os.PathLike[str]) -> DetectedVersionInfo
             if not text:
                 continue
             if not vcs_version:
-                m = _FSDB_PATH_VCS_RE.search(text)
-                if m:
-                    cand = _version_from_install_path(m.group(1)) or normalize_version(
-                        m.group(1)
-                    )
-                    if cand:
-                        vcs_version = cand
-                        vcs_source = rel
+                cand = _version_from_log_paths(text, _PATH_VCS_PATTERNS)
+                if cand:
+                    vcs_version = cand
+                    vcs_source = rel
             if not verdi_version:
-                m = _FSDB_PATH_VERDI_RE.search(text)
-                if m:
-                    cand = _version_from_install_path(m.group(1)) or normalize_version(
-                        m.group(1)
-                    )
-                    if cand:
-                        verdi_version = cand
-                        verdi_source = rel
+                cand = _version_from_log_paths(text, _PATH_VERDI_PATTERNS)
+                if cand:
+                    verdi_version = cand
+                    verdi_source = rel
             if vcs_version and verdi_version:
                 break
 
@@ -247,23 +276,43 @@ def _is_vf_file(path: Path, head: bytes) -> bool:
     return b"@FSDB rc file" in prefix or b"[VRTL_FILE_HEADER]" in prefix
 
 
-def _resolve_first_vf_member(
+def _strip_vf_target(raw: str) -> str:
+    text = raw.strip()
+    if text.startswith('"'):
+        end = text.find('"', 1)
+        if end != -1:
+            return text[1:end].strip()
+    if text.startswith("'"):
+        end = text.find("'", 1)
+        if end != -1:
+            return text[1:end].strip()
+    # Strip trailing unquoted '#' comment
+    if "#" in text:
+        text = text.split("#", 1)[0].strip()
+    return text.strip('"').strip("'")
+
+
+def _resolve_vf_members(
     vf_path: Path,
     *,
     depth: int = 0,
     visited: set[Path] | None = None,
-) -> tuple[Path | None, list[str]]:
+    limit: int = _MAX_VF_CANDIDATES,
+) -> tuple[list[Path], list[str]]:
     notes: list[str] = []
     if depth > _MAX_VF_DEPTH:
-        return None, ["vf_max_depth_exceeded"]
+        return [], ["vf_max_depth_exceeded"]
     seen = set() if visited is None else set(visited)
-    real_vf = vf_path.resolve()
+    try:
+        real_vf = vf_path.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return [], ["vf_unresolvable"]
     if real_vf in seen:
-        return None, ["vf_cycle_detected"]
+        return [], ["vf_cycle_detected"]
     seen.add(real_vf)
-    text = _read_bounded_text(vf_path, 65536)
+    text = _read_bounded_text(vf_path, _MAX_VF_FILE_BYTES)
     if not text:
-        return None, ["vf_unreadable"]
+        return [], ["vf_unreadable"]
     candidates: list[Path] = []
     for line in text.splitlines():
         stripped = line.strip()
@@ -272,7 +321,7 @@ def _resolve_first_vf_member(
         m = _VF_FILE_LINE_RE.match(stripped)
         if not m:
             continue
-        raw_target = m.group(1).strip().strip('"').strip("'")
+        raw_target = _strip_vf_target(m.group(1))
         if not raw_target:
             continue
         candidate = Path(os.path.expanduser(raw_target))
@@ -280,8 +329,12 @@ def _resolve_first_vf_member(
             candidate = vf_path.parent / candidate
         candidates.append(candidate)
     if not candidates:
-        return None, ["vf_no_member_files"]
+        return [], ["vf_no_member_files"]
+
+    leaves: list[Path] = []
     for candidate in candidates:
+        if len(leaves) >= limit:
+            break
         if not candidate.is_file():
             continue
         try:
@@ -290,17 +343,54 @@ def _resolve_first_vf_member(
         except OSError:
             continue
         if _is_vf_file(candidate, head):
-            resolved, sub_notes = _resolve_first_vf_member(
+            sub_leaves, sub_notes = _resolve_vf_members(
                 candidate,
                 depth=depth + 1,
                 visited=seen,
+                limit=limit - len(leaves),
             )
             notes.extend(sub_notes)
-            if resolved is not None:
-                return resolved, notes
+            leaves.extend(sub_leaves)
             continue
-        return candidate, notes
-    return None, ["vf_members_missing"]
+        leaves.append(candidate)
+    if not leaves:
+        if not notes:
+            notes.append("vf_members_missing")
+        return [], notes
+    return leaves, notes
+
+
+def _parse_fsdb_header_versions(
+    head: bytes,
+) -> tuple[str | None, str | None, str | None, str | None]:
+    vcs_version: str | None = None
+    vcs_source: str | None = None
+    verdi_version: str | None = None
+    verdi_source: str | None = None
+
+    sim_match = _FSDB_SIM_VCS_RE.search(head)
+    if sim_match:
+        cand = normalize_version(sim_match.group(1).decode("ascii", errors="ignore"))
+        if cand:
+            vcs_version = cand
+            vcs_source = "fsdb_header:simulator"
+
+    dumper_match = _FSDB_DUMPER_VERDI_RE.search(head)
+    if dumper_match:
+        cand = normalize_version(dumper_match.group(1).decode("ascii", errors="ignore"))
+        if cand:
+            verdi_version = cand
+            verdi_source = "fsdb_header:dumper"
+
+    if not verdi_version:
+        rel_match = _FSDB_HEADER_VERDI_RE.search(head)
+        if rel_match:
+            cand = normalize_version(rel_match.group(1).decode("ascii", errors="ignore"))
+            if cand:
+                verdi_version = cand
+                verdi_source = "fsdb_header:release"
+
+    return vcs_version, vcs_source, verdi_version, verdi_source
 
 
 def detect_fsdb_version(fsdb_or_vf: str | os.PathLike[str]) -> DetectedVersionInfo:
@@ -335,58 +425,50 @@ def detect_fsdb_version(fsdb_or_vf: str | os.PathLike[str]) -> DetectedVersionIn
     source_kind = "fsdb"
     resolved_fsdb: Path = target
     notes: list[str] = []
-
-    if _is_vf_file(target, head):
-        source_kind = "vf"
-        member, vf_notes = _resolve_first_vf_member(target)
-        notes.extend(vf_notes)
-        if member is None:
-            return DetectedVersionInfo(
-                source_kind="vf",
-                path=str(target),
-                exists=True,
-                notes=tuple(notes),
-            )
-        resolved_fsdb = member
-        try:
-            with resolved_fsdb.open("rb") as fh:
-                head = fh.read(_FSDB_HEADER_READ_BYTES)
-        except OSError:
-            notes.append("vf_member_unreadable")
-            return DetectedVersionInfo(
-                source_kind="vf",
-                path=str(target),
-                resolved_fsdb_path=str(resolved_fsdb),
-                exists=True,
-                notes=tuple(notes),
-            )
-
     vcs_version: str | None = None
     vcs_source: str | None = None
     verdi_version: str | None = None
     verdi_source: str | None = None
 
-    sim_match = _FSDB_SIM_VCS_RE.search(head)
-    if sim_match:
-        cand = normalize_version(sim_match.group(1).decode("ascii", errors="ignore"))
-        if cand:
-            vcs_version = cand
-            vcs_source = "fsdb_header:simulator"
-
-    dumper_match = _FSDB_DUMPER_VERDI_RE.search(head)
-    if dumper_match:
-        cand = normalize_version(dumper_match.group(1).decode("ascii", errors="ignore"))
-        if cand:
-            verdi_version = cand
-            verdi_source = "fsdb_header:dumper"
-
-    if not verdi_version:
-        rel_match = _FSDB_HEADER_VERDI_RE.search(head)
-        if rel_match:
-            cand = normalize_version(rel_match.group(1).decode("ascii", errors="ignore"))
-            if cand:
-                verdi_version = cand
-                verdi_source = "fsdb_header:release"
+    if _is_vf_file(target, head):
+        source_kind = "vf"
+        members, vf_notes = _resolve_vf_members(target)
+        notes.extend(vf_notes)
+        if not members:
+            return DetectedVersionInfo(
+                source_kind="vf",
+                path=str(target),
+                exists=True,
+                notes=tuple(notes),
+            )
+        first_readable: Path | None = None
+        for member in members:
+            try:
+                with member.open("rb") as fh:
+                    member_head = fh.read(_FSDB_HEADER_READ_BYTES)
+            except OSError:
+                continue
+            if first_readable is None:
+                first_readable = member
+            mvcs, mvcs_src, mverdi, mverdi_src = _parse_fsdb_header_versions(member_head)
+            if mvcs or mverdi:
+                resolved_fsdb = member
+                vcs_version, vcs_source = mvcs, mvcs_src
+                verdi_version, verdi_source = mverdi, mverdi_src
+                break
+        if first_readable is None:
+            notes.append("vf_member_unreadable")
+            return DetectedVersionInfo(
+                source_kind="vf",
+                path=str(target),
+                resolved_fsdb_path=str(members[0]),
+                exists=True,
+                notes=tuple(notes),
+            )
+        if not vcs_version and not verdi_version:
+            resolved_fsdb = first_readable
+    else:
+        vcs_version, vcs_source, verdi_version, verdi_source = _parse_fsdb_header_versions(head)
 
     if not vcs_version and not verdi_version:
         notes.append("fsdb_version_not_found")
@@ -411,36 +493,44 @@ def _decompress_vdb_xml(raw: bytes) -> str | None:
         try:
             from compression import zstd as stdlib_zstd  # type: ignore[import-not-found]
 
-            return stdlib_zstd.decompress(raw).decode("utf-8", errors="replace")
+            data = stdlib_zstd.decompress(raw)
+            return data[:_MAX_VCM_DECOMPRESSED_BYTES].decode("utf-8", errors="replace")
         except Exception:
             pass
         try:
             import zstandard  # type: ignore[import-not-found]
 
-            return zstandard.ZstdDecompressor().decompress(raw).decode(
-                "utf-8", errors="replace"
-            )
+            with zstandard.ZstdDecompressor().stream_reader(io.BytesIO(raw)) as reader:
+                data = reader.read(_MAX_VCM_DECOMPRESSED_BYTES)
+            return data.decode("utf-8", errors="replace")
         except Exception:
             pass
         zstd_bin = shutil.which("zstd")
         if zstd_bin:
-            proc = subprocess.run(
-                [zstd_bin, "-dc"],
-                input=raw,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                check=False,
-                timeout=5.0,
-            )
+            try:
+                proc = subprocess.run(
+                    [zstd_bin, "-dc"],
+                    input=raw,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    check=False,
+                    timeout=5.0,
+                )
+            except (OSError, subprocess.SubprocessError):
+                return None
             if proc.returncode == 0:
-                return proc.stdout.decode("utf-8", errors="replace")
+                return proc.stdout[:_MAX_VCM_DECOMPRESSED_BYTES].decode(
+                    "utf-8", errors="replace"
+                )
         return None
     if raw[:2] == b"\x1f\x8b":
         try:
-            return gzip.decompress(raw).decode("utf-8", errors="replace")
-        except OSError:
+            with gzip.GzipFile(fileobj=io.BytesIO(raw)) as gz:
+                data = gz.read(_MAX_VCM_DECOMPRESSED_BYTES)
+            return data.decode("utf-8", errors="replace")
+        except (OSError, EOFError):
             return None
-    return raw.decode("utf-8", errors="replace")
+    return raw[:_MAX_VCM_DECOMPRESSED_BYTES].decode("utf-8", errors="replace")
 
 
 def detect_vdb_version(vdb: str | os.PathLike[str]) -> DetectedVersionInfo:
@@ -470,7 +560,7 @@ def detect_vdb_version(vdb: str | os.PathLike[str]) -> DetectedVersionInfo:
         text = _read_bounded_text(vdb_ver_file, 1024)
         if text:
             for line in text.splitlines():
-                cand = normalize_version(line)
+                cand = _version_from_version_file_line(line)
                 if cand:
                     vcs_version = cand
                     vcs_source = ".vdb_version"
@@ -479,20 +569,27 @@ def detect_vdb_version(vdb: str | os.PathLike[str]) -> DetectedVersionInfo:
     if not vcs_version:
         vcm_args = root / "snps" / "coverage" / "db" / "auxiliary" / "vcmArguments.xml"
         if vcm_args.is_file():
+            raw: bytes | None = None
             try:
-                raw = vcm_args.read_bytes()[: 2 * 1024 * 1024]
+                size = vcm_args.stat().st_size
+                if size > _MAX_VCM_RAW_BYTES:
+                    notes.append("vcm_arguments_too_large")
+                else:
+                    with vcm_args.open("rb") as fh:
+                        raw = fh.read(_MAX_VCM_RAW_BYTES)
             except OSError:
-                raw = b""
-            xml_text = _decompress_vdb_xml(raw)
-            if xml_text:
-                m = _VCM_UCAPI_PATCH_RE.search(xml_text)
-                if m:
-                    cand = normalize_version(m.group(1))
-                    if cand:
-                        vcs_version = cand
-                        vcs_source = "vcmArguments.xml"
-            else:
-                notes.append("vcm_arguments_decompress_unavailable")
+                raw = None
+            if raw is not None:
+                xml_text = _decompress_vdb_xml(raw)
+                if xml_text:
+                    m = _VCM_UCAPI_PATCH_RE.search(xml_text)
+                    if m:
+                        cand = normalize_version(m.group(1))
+                        if cand:
+                            vcs_version = cand
+                            vcs_source = "vcmArguments.xml"
+                else:
+                    notes.append("vcm_arguments_decompress_unavailable")
 
     if not vcs_version:
         notes.append("vdb_version_missing")

@@ -50,6 +50,17 @@ _BUILD_KEYS = frozenset({
     "source_dir",
     "patch",
 })
+_NON_EMPTY_ENV_VARS = frozenset({
+    "VERDI_HOME",
+    "VCS_HOME",
+    "NOVAS_HOME",
+    "XVERIF_HOME",
+    "XVERIF_XCOV_VERDI_HOME",
+    "XVERIF_XCOV_BACKEND",
+    "XVERIF_XCOV_UCAPI_LIB",
+    "XVERIF_XCOV_UCAPI_HOME",
+})
+_VALID_XCOV_BACKENDS = frozenset({"ucapi", "urg"})
 
 
 class ToolchainConfigError(ValueError):
@@ -149,6 +160,15 @@ def _validate_env_map(value: object, key: str) -> dict[str, str]:
         if type(raw) is not str or "\x00" in raw:
             raise ToolchainConfigError(
                 f"toolchains.{key}.env.{name} must be a string without NUL"
+            )
+        if name in _NON_EMPTY_ENV_VARS and (not raw or raw != raw.strip()):
+            raise ToolchainConfigError(
+                f"toolchains.{key}.env.{name} must be a non-empty string without surrounding whitespace"
+            )
+        if name == "XVERIF_XCOV_BACKEND" and raw not in _VALID_XCOV_BACKENDS:
+            raise ToolchainConfigError(
+                f"toolchains.{key}.env.XVERIF_XCOV_BACKEND must be one of "
+                f"{sorted(_VALID_XCOV_BACKENDS)}, got {raw!r}"
             )
         env[name] = raw
     if not (env.get("VERDI_HOME") or env.get("VCS_HOME")):

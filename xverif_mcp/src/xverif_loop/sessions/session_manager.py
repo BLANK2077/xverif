@@ -184,6 +184,7 @@ class McpSessionManager:
                      queue: Optional[str] = None, resource: Optional[str] = None,
                      run_manifest: Optional[str] = None,
                      toolchain: Optional[str] = None,
+                     allow_explicit_toolchain: bool = True,
                      native_open_args: Optional[Json] = None,
                      native_open_request_id: Optional[str] = None,
                      **kwargs: Any) -> Json:
@@ -374,6 +375,7 @@ class McpSessionManager:
                         daidir=(daidir if self.backend == "xdebug" else None),
                         vdb=(fsdb if self.backend == "xcov" else None),
                         explicit_toolchain=toolchain,
+                        allow_explicit_toolchain=allow_explicit_toolchain,
                     )
                 except ToolchainResolutionError as exc:
                     with self._manager_lock:
