@@ -1,5 +1,11 @@
 # xdebug 架构说明书维护日志
 
+## 2026-12-29 波形热路径性能优化与原生流式 `table.export` Action
+
+- **异常检测与四态快速路径**：`xdebug_core::fsdb_raw_has_xz` 与 `contains_xz_value` 改为零分配快速扫描（修复宽总线 1024-bit 走 `hex` 反复展开问题）；新增 `src/waveform/io/vct_scanner.{h,cpp}`，`signal.anomaly.inspect` 改用 `npiFsdbBinStrVal` 单遍流式 VCT 扫描（5,324 ms → ~129 ms，提速 41×，保持 findings/counts 逐项等价）。
+- **大窗口时钟扫描 L1/L2 双层升级**：`Expression` 与 `StreamExpression` 新增编译期槽位索引（`bind_slots` / `evaluate_slots`）消除每拍 `std::map` 查找；新增独立会话级 `ClockEdgeCache`（`src/waveform/io/clock_edge_cache.{h,cpp}`，默认 64 MiB LRU，与 `AnalysisRepository` 完全隔离，小窗首次跳过冷建并于第 2 次自动预热）与 `ClockIntervalScanner`（`src/waveform/common/clock_interval_scanner.{h,cpp}`，按非时钟变化推进并二分切分时钟沿区间），接入 `event.find`（含 `record_cap` 有界记录构造）、`signal.statistics` 与 `window.verify`，大窗口热态延迟降幅 20–100×。
+- **流式表格导出与 `list.export` 提速**：`waveform_exporter.cpp` 改为单 VCT 流式扫描 + 单遍 `value/known_mask` 编码 + 256 KiB 缓冲写入（`list.export(u64bin)` 1,330 ms → 400 ms，输出 100% 逐字节一致）；新增 `StreamingTableExporter` 与一等公开 action `table.export`（支持 `signals`/`list`/`axi`/`apb`/`ahb`、`raw`/`clock_edge`/`period`、`csv`/`tsv`、`hex`/`bin`/`dec`、`tick`/`ps`/`ns`/`us`、`skip_no_transition`、`max_rows`、原子落盘与有界预览），全窗 29 信号 raw CSV 达 ~102 MiB/s（3.3× 快于 `fsdbreport -csv`），`clock_edge` 达 ~249 MiB/s（31× 快于 `fsdbreport -strobe`）。
+
 ## 2026-12-29 多版本 VCS/Verdi 统一编译目录与 MCP / SDK-free CLI 路由
 
 - **统一分版本产物目录与构建隔离**：根 `Makefile` 新增 `XVERIF_DIST_DIR`（默认 `dist/`，统一 `abspath` 规范化）、`TOOLCHAIN_ID` 与 `dist` / `dist-xdebug` / `dist-xcov` / `dist-clean` 目标；`xdebug/Makefile` 与 `xcov/Makefile` 支持按 `TOOLCHAIN_ID` 隔离 `build/toolchains/<key>` 中间目录（含并发隔离的 `$(BUILD)/api/generated_*.inc`）并支持版本级 `CXX`/`EXTRA_CXXFLAGS`/`EXTRA_LDFLAGS`；`mk/npi.mk` 自动探测 `LINUX64`/`linux64`。默认单版本 `make` 保持原路径零破坏，`make clean` 不删除 `dist/`（注意无 `TOOLCHAIN_ID` 的 `make clean` 会连带删除 `build/toolchains/` 中间缓存）。

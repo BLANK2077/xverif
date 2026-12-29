@@ -38,5 +38,6 @@ finding 时间的旁路信号统一放入 list，再用 `value.at` 批量读取�
 ## 波形交付
 
 - 宏观观察：`list.load` → `list.export` → xwaveform render → 回到确定性 action 验证。
+- 表格导出：`table.export`（支持 `signals`/`list`/`axi`/`apb`/`ahb` 与 `raw`/`clock_edge`/`period` 流式输出 CSV/TSV 文件或有界预览）。
 - nWave 视图：`nwave.rc.generate`；不要手写 rc。
 - 图片不是唯一证据，最终结论保留 action、path、time、value、file:line、完整性字段。

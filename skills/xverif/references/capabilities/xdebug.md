@@ -139,6 +139,8 @@ AHB 用 `ahb.*`，语义与 APB 对齐但保留 AHB 自身的流水特征：`ahb
 
 需要观察长时间趋势、多信号相对关系、burst、stall 分布或状态阶段时，使用 [waveform render workflow](../workflows/waveform-render.md)：`list.load` → `list.export` → `xwaveform render` → 查看 JPG 和 stats JSON → 形成假设 → 回到确定性 action 验证。
 
+需要高速导出多信号 CSV/TSV 波形表（支持 `signals`/`list`/`axi`/`apb`/`ahb` 五选一信号源，按 `raw` 原始变化、`clock_edge` 时钟边沿或 `period` 定周期采样，支持 `value_format`、`time_unit`、`skip_no_transition`、`max_rows` 预算及原子落盘/有界预览）时，直接使用 `table.export`，无需先外部调用 `fsdbreport`。
+
 图片不是唯一证据。需要交付 nWave 可复查视图时使用 `nwave.rc.generate`，不要手写 RC。其它产物/export action 见 [全量 action 索引](../generated/xdebug-actions.md)。
 
 ## 7. 保存并复用 config

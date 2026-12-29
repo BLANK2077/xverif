@@ -86,6 +86,11 @@ def build_action_args(sig: str, clk: str, session_name: str) -> dict[str, dict]:
         "times": ["1ns", "2ns"],
     },
     "event.export": {"expr": "clk == 1", "clock": clk, "signals": {"clk": clk}, "line_limit": 2},
+    "table.export": {
+        "signals": [sig, clk],
+        "time_range": {"begin": "0ns", "end": "200ns"},
+        "line_limit": 5,
+    },
     "trace.load": {"signal": sig},
 }
 

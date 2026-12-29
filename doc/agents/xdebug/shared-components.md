@@ -128,7 +128,9 @@ modport/mpport 是侧向关系，计入 visited/object budget，但不增加 hie
 - `src/waveform/common/clock_sampling.*`
 - `src/waveform/common/clock_sample_parse.*`
 - `src/waveform/common/offset_args.*`
-- `src/waveform/io/`（FSDB 取值原语、边沿索引、游标池、SignalValueReader）
+- `src/waveform/io/`（FSDB 取值原语、边沿索引、游标池、SignalValueReader、VctScanner、ClockEdgeCache）
+- `src/waveform/common/clock_interval_scanner.*`
+- `src/waveform/export/streaming_table_exporter.*`
 - `src/core/npi/time_contract.*`
 
 职责：
@@ -152,6 +154,14 @@ modport/mpport 是侧向关系，计入 visited/object budget，但不增加 hie
   第五份 legacy 字段检查或 sample_point 策略；`io/` 层不解析 JSON。
 - `edge_semantics` 只对 point-query（value.at/verify.conditions/expr.eval_at）公开；
   扫描类和 config 不接受该字段。
+- 大窗口时钟扫描（`event.find`、`signal.statistics`、`window.verify`、`table.export`）复用
+  `ClockEdgeCache`（独立于 `AnalysisRepository` canonical store，默认 64 MiB LRU，支持
+  `XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES` 覆盖与 `FsdbIdentity` 失效）+ `ClockIntervalScanner`
+  区间驱动扫描，缓存不可用或采样信号含时钟本身时无缝回落 L1 `ClockSampleScanner`；表达式热循环
+  使用 `Expression::bind_slots` / `evaluate_slots` 槽位求值。
+- 高吞吐逐信号原始扫描（`signal.anomaly.inspect`）复用 `VctScanner`（`npiFsdbBinStrVal` +
+  `fsdb_raw_has_xz` 零分配检测），高吞吐多信号表格导出复用 `StreamingTableExporter`（`N<=64`
+  VCT 最小堆 / `N>64` `TimeBasedVcIterGuard` + 256 KiB 缓冲 + `AtomicArtifactPublisher`）。
 
 ## NPI C++ ABI Compatibility
 
@@ -252,7 +262,7 @@ modport/mpport 是侧向关系，计入 visited/object budget，但不增加 hie
 
 职责与要求：
 
-- APB、AXI 和 stream exporter 统一提交完整 artifact set，exporter 本身只提供每个文件的
+- APB、AXI、stream 与 table exporter 统一提交完整 artifact set，exporter 本身只提供每个文件的
   内容 writer，不直接打开或截断最终路径。
 - 同组文件必须位于同一目录且目标名互不重复；目标已存在、软链接占位或并发 writer 抢先
   发布时一律 create-new 失败，不能覆盖旧结果。
