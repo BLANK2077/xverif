@@ -131,7 +131,7 @@ backend session：
   - `xdebug` 同时提供 `daidir` 和 `fsdb` 时冲突以 `daidir` 为准（`fsdb` 版本不同时附带 warning），若 `daidir` 缺失某一维度则用 `fsdb` 补全；仅提供 `fsdb`/`.vf` 时直接读 FSDB 前 32KB 未压缩头。
   - `xcov` 读取 `.vdb/.vdb_version`（缺失时回退 `vcmArguments.xml`）；纯功能覆盖率 `.vdb` 无版本号时发 warning 并使用 `default`。
   - 优先精确匹配 `(vcs_version, verdi_version)` 对；若该版本对不在配置内，记录 warning 并按 `vcs_version` 尝试匹配打开，后端报错原样返回并保留 warning 与 `toolchain` 上下文。
-  - 启动子进程前自动剥离父进程旧 `VERDI_HOME`/`VCS_HOME`/`NOVAS_HOME`/`XVERIF_XCOV_VERDI_HOME`（含符号链接 `realpath`）与旧 `LD_LIBRARY_PATH`/`PATH`/`PYTHONPATH` 段，用户条目显式声明优先于自动推导路径；MCP LSF 仅按 per-session `child_env` 启动 `bsub`，不启用 `-env all` 或 `remote_env` 指纹（该合同严格保留在已加载 `xverif_lsf.env.json` 的 SDK-free LSF）。
+  - 启动子进程前自动剥离父进程旧 `VERDI_HOME`/`VCS_HOME`/`NOVAS_HOME`/`XVERIF_XCOV_*` 与宿主 `PYTHON`（含符号链接 `realpath`）及旧 `LD_LIBRARY_PATH`/`PATH`/`PYTHONPATH` 段，用户条目显式声明优先于自动推导路径；每个 `xdebug-engine` session daemon 在 `npi_init` 前切换到各自专属 `sessions/<session_dir>/work`，避免并发多版本争抢共享工作目录；MCP LSF 仅按 per-session `child_env` 启动 `bsub`，不启用 `-env all` 或 `remote_env` 指纹（该合同严格保留在已加载 `xverif_lsf.env.json` 的 SDK-free LSF）。
   - 支持在 MCP/UDS `session_open` 中通过可选 `toolchain` 参数显式指定 profile key。
 
 ## MCP Session 语义

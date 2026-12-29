@@ -553,9 +553,9 @@ symlink、非当前用户 owner 和非 `0600` 文件。
 }
 ```
 
-- 批量或单版本编译：`python tools/build_toolchains.py --config /path/to/toolchains.json`（支持 `--only <key>`、`build.source_dir`、`build.patch` 经路径安全校验后隔离打补丁构建，并自动执行 `xcov/tools/check_ucapi_abi.py` 编译期 `static_assert` 预检）。
+- 批量或单版本编译：`python tools/build_toolchains.py --config /path/to/toolchains.json`（支持 `--only <key>`、`build.source_dir`、`build.patch` 经路径安全校验后隔离打补丁构建，并自动执行 `xcov/tools/check_ucapi_abi.py` 编译期 `static_assert` 预检；注意 `build.patch` 仅用于 C++/Makefile 编译适配，若需改动运行时 `xdebug/specs`/`schemas/` 请使用持久化 `build.source_dir`）。
 - 现场预检与探测：`tools/xverif-toolchain-doctor --config /path/to/toolchains.json --check-abi --probe /path/to/simv.daidir --probe /path/to/waves.fsdb`。
-- 路由与隔离规则：同时提供 `daidir` 与 `fsdb` 时冲突以 `daidir` 为准、缺失维度由 `fsdb` 补全；仅 `fsdb`/`.vf` 时直接读 FSDB 前 32KB 未压缩头；`.vdb` 读 `.vdb_version`/`vcmArguments.xml`；优先精确匹配 `(vcs, verdi)` 对，不在配置内时给出 warning 并尝试按 `vcs_version` 匹配打开；SDK-free CLI 将 warning 写日志并输出到 `stderr`（不污染 `stdout` JSON/XOUT）。
+- 路由与隔离规则：同时提供 `daidir` 与 `fsdb` 时冲突以 `daidir` 为准、缺失维度由 `fsdb` 补全；仅 `fsdb`/`.vf` 时直接读 FSDB 前 32KB 未压缩头；`.vdb` 读 `.vdb_version`/`vcmArguments.xml`；优先精确匹配 `(vcs, verdi)` 对，不在配置内时给出 warning 并尝试按 `vcs_version` 匹配打开；配置 **2 个及以上** toolchain 时，无资源请求（`xverif_tools`、`*_list_actions`、`*_get_schema`、`requires:none` query、`xdebug_lsf -h`、`xverif-lsf-doctor`/`xverif-slurm-doctor`）需配置顶层 `"default"`，否则返回 `TOOLCHAIN_DEFAULT_REQUIRED`；SDK-free CLI 将 warning 写日志并输出到 `stderr`（不污染 `stdout` JSON/XOUT）。
 - 调度器与 `mcp_ssh` 边界：MCP LSF 仅传递清洗后的 per-session `child_env`，不启用 `-env all` 或 `remote_env` 指纹（仅已加载 `xverif_lsf.env.json` 的 SDK-free LSF 启用该指纹合同，且 `XVERIF_TOOLCHAINS_CONFIG`/`XVERIF_DIST_DIR` 不会被冻结进 `xverif_lsf.env.json`）；`mcp_ssh` 模式下推荐将 `XVERIF_TOOLCHAINS_CONFIG` 设为远端 `0600` JSON 文件路径（inline JSON 禁止含敏感变量名且受 120 KiB 单 `argv` 上限约束）。关闭多版本请 `unset XVERIF_TOOLCHAINS_CONFIG`（空串 `""` 直接 fail-closed 报错）。
 
 ## 环境变量
