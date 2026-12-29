@@ -1,0 +1,27 @@
+{
+  "api_version": "xdebug.v1",
+  "action": "table.export",
+  "target": {
+    "session_id": "case_a"
+  },
+  "args": {
+    "signals": [
+      "top.u_bus.valid",
+      "top.u_bus.ready",
+      "top.u_bus.addr"
+    ],
+    "time_range": {
+      "begin": "0ns",
+      "end": "1000ns"
+    },
+    "sample": {
+      "kind": "raw"
+    },
+    "value_format": "hex",
+    "time_unit": "tick",
+    "output": {
+      "path": "artifacts/bus_table.csv",
+      "file_format": "csv"
+    }
+  }
+}

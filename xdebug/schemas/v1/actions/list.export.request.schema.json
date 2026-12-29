@@ -212,6 +212,10 @@
       {
         "action": "list.load",
         "when": "Load a reusable signal set from JSON configuration before point reads."
+      },
+      {
+        "action": "table.export",
+        "when": "Stream multi-signal values directly to CSV or TSV instead of u64bin."
       }
     ],
     "constraints": [

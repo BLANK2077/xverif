@@ -541,6 +541,7 @@ def test_value_format_is_centralized_and_removed_aliases_are_not_consumed() -> N
         "event.export",
         "list.export",
         "stream.export",
+        "table.export",
     ):
         output = _arg_schema(action, "output")
         output_validator = Draft7Validator(output)

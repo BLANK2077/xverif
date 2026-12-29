@@ -287,6 +287,9 @@
                 "$ref": "#/$defs/batchChild_stream_validate_9c677411e9__response"
               },
               {
+                "$ref": "#/$defs/batchChild_table_export_1774bc19b9__response"
+              },
+              {
                 "$ref": "#/$defs/batchChild_trace_active_driver_546fb6a6d0__response"
               },
               {
@@ -45312,6 +45315,509 @@
       ],
       "additionalProperties": false
     },
+    "batchChild_table_export_1774bc19b9__successSummary": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/batchChild_table_export_1774bc19b9__successSummary0"
+        },
+        {
+          "$ref": "#/$defs/batchChild_table_export_1774bc19b9__successSummary1"
+        }
+      ]
+    },
+    "batchChild_table_export_1774bc19b9__successData": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/batchChild_table_export_1774bc19b9__successData0"
+        },
+        {
+          "$ref": "#/$defs/batchChild_table_export_1774bc19b9__successData1"
+        }
+      ]
+    },
+    "batchChild_table_export_1774bc19b9__successSummary0": {
+      "type": "object",
+      "properties": {
+        "source_kind": {
+          "type": "string",
+          "enum": [
+            "signals",
+            "list",
+            "axi",
+            "apb",
+            "ahb"
+          ]
+        },
+        "signal_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sample_kind": {
+          "type": "string",
+          "enum": [
+            "raw",
+            "clock_edge",
+            "period"
+          ]
+        },
+        "file_format": {
+          "type": "string",
+          "enum": [
+            "csv",
+            "tsv"
+          ]
+        },
+        "value_format": {
+          "type": "string",
+          "enum": [
+            "hex",
+            "bin",
+            "dec"
+          ]
+        },
+        "time_unit": {
+          "type": "string",
+          "enum": [
+            "tick",
+            "ps",
+            "ns",
+            "us"
+          ]
+        },
+        "begin": {
+          "type": "string",
+          "minLength": 1
+        },
+        "end": {
+          "type": "string",
+          "minLength": 1
+        },
+        "row_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "status": {
+          "const": "preview"
+        },
+        "line_limit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "scan_complete": {
+          "const": false
+        },
+        "analysis_complete": {
+          "const": false
+        },
+        "response_truncated": {
+          "const": true
+        },
+        "total_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "returned_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "truncation_scopes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "begin",
+        "end",
+        "file_format",
+        "line_limit",
+        "returned_count",
+        "row_count",
+        "sample_kind",
+        "signal_count",
+        "source_kind",
+        "status",
+        "time_unit",
+        "total_count",
+        "value_format"
+      ]
+    },
+    "batchChild_table_export_1774bc19b9__successData0": {
+      "type": "object",
+      "properties": {
+        "time_column": {
+          "type": "string",
+          "minLength": 1
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "index",
+              "path",
+              "width"
+            ]
+          },
+          "minItems": 1
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 2
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "columns",
+        "rows",
+        "time_column"
+      ]
+    },
+    "batchChild_table_export_1774bc19b9__successSummary1": {
+      "type": "object",
+      "properties": {
+        "source_kind": {
+          "type": "string",
+          "enum": [
+            "signals",
+            "list",
+            "axi",
+            "apb",
+            "ahb"
+          ]
+        },
+        "signal_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sample_kind": {
+          "type": "string",
+          "enum": [
+            "raw",
+            "clock_edge",
+            "period"
+          ]
+        },
+        "file_format": {
+          "type": "string",
+          "enum": [
+            "csv",
+            "tsv"
+          ]
+        },
+        "value_format": {
+          "type": "string",
+          "enum": [
+            "hex",
+            "bin",
+            "dec"
+          ]
+        },
+        "time_unit": {
+          "type": "string",
+          "enum": [
+            "tick",
+            "ps",
+            "ns",
+            "us"
+          ]
+        },
+        "begin": {
+          "type": "string",
+          "minLength": 1
+        },
+        "end": {
+          "type": "string",
+          "minLength": 1
+        },
+        "row_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "status": {
+          "const": "written"
+        },
+        "output_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "file_format": {
+              "type": "string",
+              "enum": [
+                "csv",
+                "tsv"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "file_format",
+            "path"
+          ]
+        },
+        "scan_complete": {
+          "const": false
+        },
+        "analysis_complete": {
+          "const": false
+        },
+        "response_truncated": {
+          "const": true
+        },
+        "total_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "returned_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "truncation_scopes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "begin",
+        "end",
+        "file_format",
+        "output",
+        "output_bytes",
+        "returned_count",
+        "row_count",
+        "sample_kind",
+        "signal_count",
+        "source_kind",
+        "status",
+        "time_unit",
+        "total_count",
+        "value_format"
+      ]
+    },
+    "batchChild_table_export_1774bc19b9__successData1": {
+      "type": "object",
+      "properties": {
+        "time_column": {
+          "type": "string",
+          "minLength": 1
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "index",
+              "path",
+              "width"
+            ]
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "columns",
+        "time_column"
+      ]
+    },
+    "batchChild_table_export_1774bc19b9__response": {
+      "title": "table.export response",
+      "description": "Stream waveform signal values to a CSV/TSV table file or bounded preview.",
+      "x-description-zh": "将波形信号值流式导出为 CSV/TSV 表格文件或有界预览。",
+      "x-output_notes": "table.export 成功响应的 summary 字段为 summary.analysis_complete, summary.begin, summary.end, summary.file_format, summary.line_limit, summary.output, summary.output_bytes, summary.response_truncated, summary.returned_count, summary.row_count, summary.sample_kind, summary.scan_complete, summary.signal_count, summary.source_kind, summary.status, summary.time_unit, summary.total_count, summary.truncation_scopes, summary.value_format；data 字段为 data.columns, data.rows, data.time_column。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+      "type": "object",
+      "properties": {
+        "api_version": {
+          "const": "xdebug.v1"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "action": {
+          "const": "table.export"
+        },
+        "session": {
+          "$ref": "#/$defs/batchChild_ahb_config_list_176a4feda7__sessionRef"
+        },
+        "schema_version": {
+          "type": "string"
+        },
+        "suggested_next_actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/batchChild_actions_2b0dcdd400__suggestedNextAction"
+          }
+        },
+        "summary": {
+          "$ref": "#/$defs/batchChild_table_export_1774bc19b9__successSummary"
+        },
+        "data": {
+          "$ref": "#/$defs/batchChild_table_export_1774bc19b9__successData"
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/batchChild_actions_2b0dcdd400__finding"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/batchChild_actions_2b0dcdd400__warning"
+          }
+        },
+        "error": {
+          "$ref": "#/$defs/batchChild_actions_2b0dcdd400__error"
+        }
+      },
+      "required": [
+        "api_version",
+        "ok",
+        "action"
+      ],
+      "oneOf": [
+        {
+          "properties": {
+            "ok": {
+              "const": true
+            }
+          },
+          "required": [
+            "api_version",
+            "ok",
+            "action",
+            "summary",
+            "data"
+          ],
+          "not": {
+            "required": [
+              "error"
+            ]
+          },
+          "oneOf": [
+            {
+              "properties": {
+                "summary": {
+                  "$ref": "#/$defs/batchChild_table_export_1774bc19b9__successSummary0"
+                },
+                "data": {
+                  "$ref": "#/$defs/batchChild_table_export_1774bc19b9__successData0"
+                }
+              },
+              "required": [
+                "summary",
+                "data"
+              ]
+            },
+            {
+              "properties": {
+                "summary": {
+                  "$ref": "#/$defs/batchChild_table_export_1774bc19b9__successSummary1"
+                },
+                "data": {
+                  "$ref": "#/$defs/batchChild_table_export_1774bc19b9__successData1"
+                }
+              },
+              "required": [
+                "summary",
+                "data"
+              ]
+            }
+          ]
+        },
+        {
+          "properties": {
+            "ok": {
+              "const": false
+            },
+            "error": {
+              "$ref": "#/$defs/batchChild_actions_2b0dcdd400__error"
+            }
+          },
+          "required": [
+            "api_version",
+            "ok",
+            "action",
+            "error"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "summary"
+                ]
+              },
+              {
+                "required": [
+                  "data"
+                ]
+              },
+              {
+                "required": [
+                  "session"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
     "batchChild_trace_active_driver_546fb6a6d0__successSummary": {
       "type": "object",
       "properties": {
@@ -50933,6 +51439,7 @@
               "stream.export",
               "stream.query",
               "stream.validate",
+              "table.export",
               "trace.active_driver",
               "trace.active_driver_chain",
               "trace.driver",

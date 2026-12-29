@@ -2194,6 +2194,71 @@
         {
           "action": "list.load",
           "when": "Load a reusable signal set from JSON configuration before point reads."
+        },
+        {
+          "action": "table.export",
+          "when": "Stream multi-signal values directly to CSV or TSV instead of u64bin."
+        }
+      ]
+    },
+    {
+      "name": "table.export",
+      "category": "waveform",
+      "status": "stable",
+      "requires": "waveform",
+      "handler_kind": "engine_forward",
+      "schemas": {
+        "request": "schemas/v1/actions/table.export.request.schema.json",
+        "response": "schemas/v1/actions/table.export.response.schema.json"
+      },
+      "examples": {
+        "request": [
+          "examples/requests/table.export.basic.json"
+        ],
+        "response": [
+          "examples/responses/table.export.basic.json"
+        ]
+      },
+      "required_arg_groups": [
+        [
+          "signals"
+        ],
+        [
+          "list"
+        ],
+        [
+          "axi"
+        ],
+        [
+          "apb"
+        ],
+        [
+          "ahb"
+        ]
+      ],
+      "description_en": "Stream waveform signal values to a CSV/TSV table file or bounded preview.",
+      "description_zh": "将波形信号值流式导出为 CSV/TSV 表格文件或有界预览。",
+      "purposes": [
+        "export"
+      ],
+      "use_when": [
+        "Need high-throughput multi-signal CSV/TSV tabular waveform export under raw, clock_edge, or period sampling, either written atomically to a file or returned as a bounded preview."
+      ],
+      "do_not_use_when": [
+        "Do not use it for single-timestamp snapshots (use value.at), protocol transaction exports (use axi.export/apb.export/ahb.export), or per-signal u64bin binary archives (use list.export)."
+      ],
+      "alternatives": [
+        {
+          "action": "value.at",
+          "when": "Read signal values at one or a few explicit timestamps."
+        },
+        {
+          "action": "list.export",
+          "when": "Export a saved signal list in per-signal u64bin binary format."
+        },
+        {
+          "action": "axi.export",
+          "when": "Export reconstructed AXI protocol transactions rather than raw signal columns."
         }
       ]
     },

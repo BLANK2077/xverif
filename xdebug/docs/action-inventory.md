@@ -74,6 +74,7 @@ dispatcher。
 | `list.validate` | waveform | stable | waveform | waveform engine forward | partial |
 | `list.first_change` | waveform | stable | waveform | waveform engine forward | partial |
 | `list.export` | waveform | stable | waveform | waveform engine forward | targeted |
+| `table.export` | waveform | stable | waveform | waveform engine forward | targeted |
 | `ahb.config.load` | waveform | stable | waveform | waveform engine forward | partial |
 | `ahb.config.list` | waveform | stable | waveform | waveform engine forward | partial |
 | `ahb.export` | waveform | stable | waveform | waveform engine forward | AHB VIP/native XOUT |

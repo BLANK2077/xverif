@@ -31,7 +31,7 @@ def test_matrix_has_exact_runtime_action_inventory(repo_root: Path) -> None:
     )
     runtime_actions = {item["name"] for item in specs["actions"]}
     matrix_actions = {item.action for item in CASES}
-    assert len(CASES) == len(matrix_actions) == 80
+    assert len(CASES) == len(matrix_actions) == 81
     assert matrix_actions == runtime_actions
 
 
@@ -168,14 +168,14 @@ def test_specialized_current_layout_is_a_protected_contract() -> None:
 
 
 def test_native_matrix_role_counts_are_frozen(repo_root: Path) -> None:
-    assert len(CASES) == 80
+    assert len(CASES) == 81
     assert len(ERROR_CASES) == 9
     value_format_actions = {
         item.action for item in CASES
         if _request_schema_exposes_value_format(repo_root, item.action)
     }
-    assert len(value_format_actions) == 36
-    assert len(value_format_actions) * 2 == 72
+    assert len(value_format_actions) == 37
+    assert len(value_format_actions) * 2 == 74
     assert 3 == len(("hex", "bin", "dec"))
 
     reusable_prerequisites = {
@@ -208,7 +208,7 @@ def test_native_matrix_role_counts_are_frozen(repo_root: Path) -> None:
 def test_external_transcript_contracts_do_not_expand_primary_matrix() -> None:
     assert set(EXTERNAL_PROTECTION_CASES) == {"008", "012", "013"}
     matrix_actions = {item.action for item in CASES}
-    assert len(CASES) == len(matrix_actions) == 80
+    assert len(CASES) == len(matrix_actions) == 81
     assert {
         item["action"] for item in EXTERNAL_PROTECTION_CASES.values()
     } <= matrix_actions

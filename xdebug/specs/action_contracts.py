@@ -20,6 +20,7 @@ COMMON_DESCRIPTIONS = {
     "time": "Target sample time. Prefer a canonical string with a unit; a bare number is interpreted as nanoseconds.",
     "times": "Ordered non-empty list of unique target sample times. Actions that also expose time use time for one point and times for one or more points.",
     "list": "Name of a loaded waveform signal list.",
+    "ahb": "Name of a loaded AHB interface configuration.",
     "apb": "Name of a loaded APB interface configuration.",
     "axi": "Name of a loaded AXI interface configuration.",
     "time_range": "Closed analysis interval. begin and end may be omitted independently to use the available waveform bounds.",
@@ -99,7 +100,12 @@ FIELD_DESCRIPTIONS = {
     "max_depth": "递归 scope 或 trace 展开的最大层数；达到上限时 response 标记截断范围。",
     "max_chains": "trace.x_origin 可返回的最大有效语义 chain 数；纯 port/interface/modport/ref alias 路径先归并，省略时默认为 8。",
     "max_events": "允许处理或写出的事件预算；耗尽会影响 analysis/file completeness。",
+    "max_rows": "允许扫描或写出的最大数据行预算；耗尽时标记分析/导出不完整而非静默截断。",
     "max_samples": "允许扫描的时钟采样预算；耗尽表示分析不完整而非仅 response 截断。",
+    "period": "定周期采样间隔时长字符串（例如 10ns）；必须为严格正时长。",
+    "sample": "波形表格采样模式对象；省略时默认 raw（原始值变化驱动），也可指定 clock_edge 或 period。",
+    "skip_no_transition": "为 true 时仅首行输出全列初始值，后续行未发生值变化的列留空。",
+    "time_unit": "表格首列时间输出单位：tick（按 FSDB 精确刻度输出整数）、ps、ns 或 us。",
     "method": "离群延迟判定方法；threshold 与其它参数的适用性由选定方法的 schema 分支决定。",
     "exclude_patterns": "相对当前 scope 的对象名称 glob 列表；列表内取 OR，并优先于 include_patterns。",
     "no_statement_only": "为 true 时排除只代表 statement、没有结构化设计对象语义的 trace 结果。",
@@ -268,6 +274,32 @@ ACTION_ARG_OVERRIDES: dict[tuple[str, str], Json] = {
     ("stream.export", "cache_scope"): {
         "description": "Base-analysis cache scope. full (default) is reusable by query, export, and dynamic validate; range requires a non-empty time_range and caches only that one-off normalized interval.",
         "type": "string", "enum": ["full", "range"], "default": "full",
+    },
+    ("table.export", "signals"): {
+        "description": "Ordered non-empty list of unique leaf FSDB signal paths to export as columns. Mutually exclusive with list, axi, apb, and ahb.",
+    },
+    ("table.export", "time_unit"): {
+        "description": "Tabular time column formatting unit: tick (exact integer FSDB ticks, header time(<scale>)), ps, ns, or us.",
+        "type": "string",
+        "enum": ["tick", "ps", "ns", "us"],
+        "default": "tick",
+    },
+    ("table.export", "skip_no_transition"): {
+        "description": "When true, row 0 emits all initial column values and subsequent rows leave unchanged columns empty.",
+        "type": "boolean",
+        "default": False,
+    },
+    ("table.export", "max_rows"): {
+        "description": "Maximum number of table data rows to scan or write. Reaching this budget stops scanning and marks scan_complete=false with truncation_scopes=['export_rows'].",
+        "type": "integer",
+        "minimum": 1,
+        "default": 1000000,
+    },
+    ("table.export", "line_limit"): {
+        "description": "Maximum preview rows returned in data.rows when output.path is omitted (default 20). Forbidden when output.path is provided.",
+        "type": "integer",
+        "minimum": 0,
+        "default": 20,
     },
     ("stream.validate", "cache_scope"): {
         "description": "Base-analysis cache scope for dynamic=true only. full (default) caches the complete FSDB; range requires a non-empty time_range and caches that normalized interval. Omit this argument when dynamic=false.",

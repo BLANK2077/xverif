@@ -15,6 +15,7 @@ std::unique_ptr<EngineActionHandler> make_list_show_handler();
 std::unique_ptr<EngineActionHandler> make_list_validate_handler();
 std::unique_ptr<EngineActionHandler> make_list_first_change_handler();
 std::unique_ptr<EngineActionHandler> make_list_export_handler();
+std::unique_ptr<EngineActionHandler> make_table_export_handler();
 std::unique_ptr<EngineActionHandler> make_nwave_rc_generate_handler();
 std::unique_ptr<EngineActionHandler> make_verify_conditions_handler();
 std::unique_ptr<EngineActionHandler> make_cursor_set_handler();
@@ -55,6 +56,7 @@ void register_waveform_handlers(EngineActionRegistry& r) {
     r.add(make_list_validate_handler());
     r.add(make_list_first_change_handler());
     r.add(make_list_export_handler());
+    r.add(make_table_export_handler());
     r.add(make_nwave_rc_generate_handler());
     r.add(make_verify_conditions_handler());
     r.add(make_cursor_set_handler());

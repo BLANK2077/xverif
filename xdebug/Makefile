@@ -184,6 +184,7 @@ ENGINE_SRCS = src/engine/main.cpp \
               src/engine/service/actions/waveform/list_delete.cpp \
               src/engine/service/actions/waveform/list_first_change.cpp \
               src/engine/service/actions/waveform/list_export.cpp \
+              src/engine/service/actions/waveform/table_export.cpp \
               src/engine/service/actions/waveform/list_show.cpp \
               src/engine/service/actions/waveform/list_validate.cpp \
               src/engine/service/actions/waveform/nwave_rc_generate.cpp \

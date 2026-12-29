@@ -308,8 +308,8 @@ def test_all_runtime_actions_emit_native_xout(
     semantic_failures: list[str] = []
     matrix_complete = False
     try:
-        assert len(CASES) == 80
-        assert len({item.action for item in CASES}) == 80
+        assert len(CASES) == 81
+        assert len({item.action for item in CASES}) == 81
         assert set(FIRST_SECTION_REQUIRED) == {item.action for item in CASES}
         for case in CASES:
             runtime.ensure(case)

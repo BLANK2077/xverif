@@ -1212,6 +1212,30 @@
     spec.alternatives = Json::array();
     spec.alternatives.push_back({{"action", "value.at" }, {"when", "Read list values at one or more times." }});
     spec.alternatives.push_back({{"action", "list.load" }, {"when", "Load a reusable signal set from JSON configuration before point reads." }});
+    spec.alternatives.push_back({{"action", "table.export" }, {"when", "Stream multi-signal values directly to CSV or TSV instead of u64bin." }});
+    registry.register_spec(spec);
+}
+{
+    ActionSpec spec;
+    spec.name = "table.export";
+    spec.category = "waveform";
+    spec.status = action_status_from_string("stable");
+    spec.resource = resource_requirement_from_string("waveform");
+    spec.handler_kind = "engine_forward";
+    spec.request_schema = "schemas/v1/actions/table.export.request.schema.json";
+    spec.response_schema = "schemas/v1/actions/table.export.response.schema.json";
+    spec.request_examples = {"examples/requests/table.export.basic.json"};
+    spec.response_examples = {"examples/responses/table.export.basic.json"};
+    spec.args.required = {};
+    spec.description_en = "Stream waveform signal values to a CSV/TSV table file or bounded preview.";
+    spec.description_zh = "将波形信号值流式导出为 CSV/TSV 表格文件或有界预览。";
+    spec.purposes = {"export"};
+    spec.use_when = {"Need high-throughput multi-signal CSV/TSV tabular waveform export under raw, clock_edge, or period sampling, either written atomically to a file or returned as a bounded preview."};
+    spec.do_not_use_when = {"Do not use it for single-timestamp snapshots (use value.at), protocol transaction exports (use axi.export/apb.export/ahb.export), or per-signal u64bin binary archives (use list.export)."};
+    spec.alternatives = Json::array();
+    spec.alternatives.push_back({{"action", "value.at" }, {"when", "Read signal values at one or a few explicit timestamps." }});
+    spec.alternatives.push_back({{"action", "list.export" }, {"when", "Export a saved signal list in per-signal u64bin binary format." }});
+    spec.alternatives.push_back({{"action", "axi.export" }, {"when", "Export reconstructed AXI protocol transactions rather than raw signal columns." }});
     registry.register_spec(spec);
 }
 {

@@ -258,7 +258,118 @@ ADDITIONAL_ARG_SCHEMAS: dict[str, dict[str, Any]] = {
     "time": {"type": "string", "minLength": 1},
     "top_n": {"type": "integer", "minimum": 1, "default": 10},
     "transport": {"type": "string", "enum": ["uds", "tcp", "file"]},
+    "ahb": {"type": "string", "minLength": 1},
     "axi": {"type": "string", "minLength": 1},
+    "max_rows": {"type": "integer", "minimum": 1, "default": 1000000},
+    "sample": {
+        "type": "object",
+        "description": "Sampling schedule for tabular waveform export: raw changes (default), clock_edge, or fixed period.",
+        "properties": {
+            "kind": {
+                "type": "string",
+                "enum": ["raw", "clock_edge", "period"],
+                "default": "raw",
+                "description": "Sampling mode: raw emits every value-change timestamp; clock_edge samples on clock edges; period samples at fixed time intervals.",
+            },
+            "clock": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Clock signal path; required when sample.kind is clock_edge and forbidden otherwise.",
+            },
+            "edge": {
+                "type": "string",
+                "enum": ["posedge", "negedge", "dual"],
+                "default": "posedge",
+                "description": "Clock sampling edge when sample.kind is clock_edge (default posedge).",
+            },
+            "sample_point": {
+                "type": "string",
+                "enum": ["before", "after"],
+                "description": "Before/after clock observation point for posedge or dual sampling; forbidden for negedge.",
+            },
+            "period": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Positive sampling interval duration (e.g. 10ns); required when sample.kind is period and forbidden otherwise.",
+            },
+        },
+        "allOf": [
+            {
+                "description": "When sample.kind is omitted it defaults to raw and forbids clock/edge/sample_point/period.",
+                "if": {"not": {"required": ["kind"]}},
+                "then": {
+                    "not": {
+                        "anyOf": [
+                            {"required": ["clock"]},
+                            {"required": ["edge"]},
+                            {"required": ["sample_point"]},
+                            {"required": ["period"]},
+                        ]
+                    }
+                },
+            },
+            {
+                "description": "sample.kind=raw forbids clock, edge, sample_point, and period.",
+                "if": {
+                    "required": ["kind"],
+                    "properties": {"kind": {"const": "raw"}},
+                },
+                "then": {
+                    "not": {
+                        "anyOf": [
+                            {"required": ["clock"]},
+                            {"required": ["edge"]},
+                            {"required": ["sample_point"]},
+                            {"required": ["period"]},
+                        ]
+                    }
+                },
+            },
+            {
+                "description": "sample.kind=clock_edge requires clock and forbids period.",
+                "if": {
+                    "required": ["kind"],
+                    "properties": {"kind": {"const": "clock_edge"}},
+                },
+                "then": {
+                    "required": ["clock"],
+                    "not": {"required": ["period"]},
+                },
+            },
+            {
+                "description": "sample.kind=period requires period and forbids clock, edge, and sample_point.",
+                "if": {
+                    "required": ["kind"],
+                    "properties": {"kind": {"const": "period"}},
+                },
+                "then": {
+                    "required": ["period"],
+                    "not": {
+                        "anyOf": [
+                            {"required": ["clock"]},
+                            {"required": ["edge"]},
+                            {"required": ["sample_point"]},
+                        ]
+                    },
+                },
+            },
+            {
+                "description": "sample.edge=negedge forbids explicit sample_point.",
+                "if": {
+                    "required": ["edge"],
+                    "properties": {"edge": {"const": "negedge"}},
+                },
+                "then": {"not": {"required": ["sample_point"]}},
+            },
+        ],
+        "additionalProperties": False,
+    },
+    "skip_no_transition": {"type": "boolean", "default": False},
+    "time_unit": {
+        "type": "string",
+        "enum": ["tick", "ps", "ns", "us"],
+        "default": "tick",
+    },
     "stream": {"type": "string", "minLength": 1},
     "value_format": {
         "type": "string",
@@ -447,6 +558,23 @@ RUNTIME_CONSUMER_CONTRACTS_BY_ACTION: dict[
     ),
     "list.export": _runtime_consumer_contract(
         "list.export", {"line_limit", "output", "time_range"}
+    ),
+    "table.export": _runtime_consumer_contract(
+        "table.export",
+        {
+            "signals",
+            "list",
+            "axi",
+            "apb",
+            "ahb",
+            "time_range",
+            "sample",
+            "skip_no_transition",
+            "time_unit",
+            "max_rows",
+            "line_limit",
+            "output",
+        },
     ),
     "list.show": _runtime_consumer_contract("list.show", {"name"}),
     "list.validate": _runtime_consumer_contract("list.validate"),
@@ -747,6 +875,29 @@ OUTPUT_SCHEMAS_BY_ACTION: dict[str, dict[str, Any]] = {
         ],
         "additionalProperties": False,
     },
+    "table.export": {
+        "type": "object",
+        "properties": {
+            "path": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Output table file path (create-new atomic publish); omit it to return a bounded in-response preview.",
+            },
+            "file_format": {
+                "type": "string",
+                "enum": ["csv", "tsv"],
+                "default": "csv",
+                "description": "Tabular output file delimiter format (csv or tsv); requires output.path.",
+            },
+        },
+        "allOf": [
+            {
+                "if": {"required": ["file_format"]},
+                "then": {"required": ["path"]},
+            }
+        ],
+        "additionalProperties": False,
+    },
     "stream.export": {
         "type": "object",
         "properties": {
@@ -815,6 +966,7 @@ TIME_RENDERING_ACTIONS = {
     "protocol.handshake.inspect",
     "list.first_change",
     "list.export",
+    "table.export",
     "signal.sampled_pulse.inspect",
     "signal.changes",
     "signal.stability",
@@ -867,6 +1019,7 @@ VALUE_BEARING_ACTIONS = {
     "signal.xz_verify",
     "stream.export",
     "stream.query",
+    "table.export",
     "trace.active_driver_chain",
     "trace.x_origin",
     "value.at",
@@ -891,6 +1044,7 @@ ARGS_CONDITIONALLY_REQUIRED = {
     "expr.normalize",
     "list.load",
     "stream.config.load",
+    "table.export",
     "value.at",
 }
 
@@ -1875,9 +2029,12 @@ def sync_schema(schema: dict[str, Any], spec: dict[str, Any], arg_schemas: dict[
     if action in {
         "signal.anomaly.inspect",
         "list.create",
+        "table.export",
     } and "signals" in selected_props:
         selected_props["signals"] = signal_path_array_schema(
-            "Non-empty array of unique signal paths or supported expressions."
+            "Non-empty array of unique leaf signal paths."
+            if action == "table.export"
+            else "Non-empty array of unique signal paths or supported expressions."
         )
     if action == "axi.query" and "query" in selected_props:
         selected_props["query"] = {
@@ -2513,7 +2670,7 @@ def sync_schema(schema: dict[str, Any], spec: dict[str, Any], arg_schemas: dict[
                 },
             },
         ]
-    if action in {"event.export", "list.export", "stream.export"}:
+    if action in {"event.export", "list.export", "stream.export", "table.export"}:
         args["allOf"] = list(args.get("allOf", [])) + [
             {
                 "if": {
@@ -2526,6 +2683,29 @@ def sync_schema(schema: dict[str, Any], spec: dict[str, Any], arg_schemas: dict[
                     },
                 },
                 "then": {"not": {"required": ["line_limit"]}},
+            }
+        ]
+    if action == "table.export":
+        selectors = ("signals", "list", "axi", "apb", "ahb")
+        selector_variants = []
+        for selector in selectors:
+            selector_variants.append(
+                {
+                    "description": f"Select {selector} as the exclusive table export signal source.",
+                    "required": [selector],
+                    "not": {
+                        "anyOf": [
+                            {"required": [other]}
+                            for other in selectors
+                            if other != selector
+                        ]
+                    },
+                }
+            )
+        args["allOf"] = list(args.get("allOf", [])) + [
+            {
+                "description": "Exactly one signal source (signals, list, axi, apb, or ahb) must be supplied.",
+                "oneOf": selector_variants,
             }
         ]
     if action == "event.export":

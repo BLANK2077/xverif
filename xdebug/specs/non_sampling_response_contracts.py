@@ -78,6 +78,7 @@ NON_SAMPLING_RESPONSE_ACTIONS = frozenset(
         "stream.export",
         "stream.query",
         "stream.validate",
+        "table.export",
         "trace.active_driver",
         "trace.active_driver_chain",
         "trace.driver",
@@ -3044,6 +3045,89 @@ def _list_first_change_contract() -> tuple[NonSamplingSuccessVariant, ...]:
     )
 
 
+def _table_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
+    common = {
+        "source_kind": {"type": "string", "enum": ["signals", "list", "axi", "apb", "ahb"]},
+        "signal_count": _integer(minimum=1),
+        "sample_kind": {"type": "string", "enum": ["raw", "clock_edge", "period"]},
+        "file_format": {"type": "string", "enum": ["csv", "tsv"]},
+        "value_format": {"type": "string", "enum": ["hex", "bin", "dec"]},
+        "time_unit": {"type": "string", "enum": ["tick", "ps", "ns", "us"]},
+        "begin": _string(),
+        "end": _string(),
+        "row_count": _integer(),
+    }
+    common_req = (
+        "source_kind",
+        "signal_count",
+        "sample_kind",
+        "file_format",
+        "value_format",
+        "time_unit",
+        "begin",
+        "end",
+        "row_count",
+    )
+    column = _closed(
+        {
+            "index": _integer(),
+            "path": _string(),
+            "width": _integer(minimum=0),
+        },
+        ("index", "path", "width"),
+    )
+    preview_summary = _summary(
+        {
+            **common,
+            "status": {"const": "preview"},
+            "line_limit": _integer(minimum=0),
+        },
+        (*common_req, "status", "line_limit"),
+        complete=True,
+    )
+    written_summary = _summary(
+        {
+            **common,
+            "status": {"const": "written"},
+            "output_bytes": _integer(),
+            "output": _closed(
+                {
+                    "path": _string(),
+                    "file_format": {"type": "string", "enum": ["csv", "tsv"]},
+                },
+                ("path", "file_format"),
+            ),
+        },
+        (*common_req, "status", "output_bytes", "output"),
+        complete=True,
+    )
+    return (
+        _variant(
+            "preview",
+            preview_summary,
+            _closed(
+                {
+                    "time_column": _string(),
+                    "columns": _array(column, min_items=1),
+                    "rows": _array(_array(_string(nonempty=False), min_items=2)),
+                },
+                ("time_column", "columns", "rows"),
+            ),
+        ),
+        _variant(
+            "written",
+            written_summary,
+            _closed(
+                {
+                    "time_column": _string(),
+                    "columns": _array(column, min_items=1),
+                },
+                ("time_column", "columns"),
+            ),
+        ),
+    )
+
+
 def _list_export_contract() -> tuple[NonSamplingSuccessVariant, ...]:
     common = {
         "name": _string(),
@@ -5177,6 +5261,7 @@ _CONTRACT_BUILDERS = {
     "stream.export": _stream_export_contract,
     "stream.query": _stream_query_contract,
     "stream.validate": _stream_validate_contract,
+    "table.export": _table_export_contract,
     "trace.active_driver": _trace_active_driver_contract,
     "trace.active_driver_chain": _trace_active_driver_chain_contract,
     "trace.driver": lambda: _trace_static_contract("driver"),

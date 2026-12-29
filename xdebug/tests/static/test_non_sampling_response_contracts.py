@@ -107,6 +107,7 @@ EXPECTED_ACTIONS = {
     "stream.export",
     "stream.query",
     "stream.validate",
+    "table.export",
     "trace.active_driver",
     "trace.active_driver_chain",
     "trace.driver",
@@ -281,7 +282,7 @@ def _assert_pair_invalid(
 
 def test_exact_action_and_external_definition_coverage() -> None:
     assert set(NON_SAMPLING_RESPONSE_ACTIONS) == EXPECTED_ACTIONS
-    assert len(NON_SAMPLING_RESPONSE_ACTIONS) == 61
+    assert len(NON_SAMPLING_RESPONSE_ACTIONS) == 62
     assert non_sampling_required_external_definitions() == {
         "commonBlock",
         "logicValue",
@@ -316,7 +317,7 @@ def test_all_reachable_variants_have_valid_minimal_witnesses() -> None:
             )
     # C10 adds one strictly paired internal-JSON-incomplete variant to each
     # of trace.driver and trace.load.
-    assert variant_count == 147
+    assert variant_count == 149
 
 
 def test_all_registered_success_examples_match_a_correlated_variant() -> None:
@@ -352,8 +353,8 @@ def test_all_registered_success_examples_match_a_correlated_variant() -> None:
                     f"{errors[0].message}"
                 )
     # C10 registers one canonical trace.driver incomplete-analysis witness.
-    assert response_count == 73
-    assert witness_count == 72
+    assert response_count == 74
+    assert witness_count == 73
     assert not failures, "\n".join(failures)
 
 
@@ -621,6 +622,7 @@ def test_axi_analysis_osd_extrema_are_exact_integer_counts() -> None:
         ("apb.export", "preview", "written"),
         ("axi.query", "transaction_count", "transaction_found"),
         ("list.export", "preview", "written"),
+        ("table.export", "preview", "written"),
         ("list.first_change", "found", "not_found"),
         ("signal.xz_verify", "pass", "fail"),
         ("axi.analysis", "latency_nonempty", "osd"),

@@ -329,12 +329,14 @@ public:
     }
 
     // Build pre-formatted tail ",v0,v1,...,v_{N-1}\n" for repeated rows.
+    // Formatted signal values (hex/bin/dec) only contain [0-9a-fxz] and never
+    // need CSV/TSV quoting.
     void build_full_tail(const std::vector<std::string>& vals,
                          std::string& tail) const {
         tail.clear();
         for (std::size_t i = 0; i < vals.size(); ++i) {
             tail.push_back(sep_);
-            csv_append_field(tail, vals[i].data(), vals[i].size(), sep_);
+            tail.append(vals[i]);
         }
         tail.push_back('\n');
     }
@@ -349,7 +351,7 @@ public:
         ++result_.row_count;
         format_table_time_fast(tick, scale_, fsdb_, time_tmp_);
         if (out_) {
-            csv_append_field(buf_, time_tmp_.data(), time_tmp_.size(), sep_);
+            buf_.append(time_tmp_);
             buf_.append(tail);
             return maybe_flush(error);
         }
@@ -383,11 +385,11 @@ public:
         format_table_time_fast(tick, scale_, fsdb_, time_tmp_);
         const bool sparse = (changed_flags != nullptr);
         if (out_) {
-            csv_append_field(buf_, time_tmp_.data(), time_tmp_.size(), sep_);
+            buf_.append(time_tmp_);
             for (std::size_t i = 0; i < vals.size(); ++i) {
                 buf_.push_back(sep_);
                 if (!sparse || (*changed_flags)[i]) {
-                    csv_append_field(buf_, vals[i].data(), vals[i].size(), sep_);
+                    buf_.append(vals[i]);
                 }
             }
             buf_.push_back('\n');
@@ -1262,28 +1264,65 @@ void format_table_bin_value(const char* raw,
 
     if (format == TableValueFormat::Hex) {
         static const char kHex[] = "0123456789abcdef";
-        // Count actual bit characters (fast path when no underscores).
+        // Fast path: FSDB npiFsdbBinStrVal strings contain no underscores.
+        const bool has_underscore = (std::memchr(ptr, '_', len) != nullptr);
         std::size_t nbits = len;
-        bool has_underscore = false;
-        for (std::size_t i = 0; i < len; ++i) {
-            if (ptr[i] == '_') {
-                has_underscore = true;
-                --nbits;
+        if (has_underscore) {
+            for (std::size_t i = 0; i < len; ++i) {
+                if (ptr[i] == '_') --nbits;
             }
         }
         if (nbits == 0) return;
         const std::size_t hex_len = (nbits + 3U) / 4U;
-        out.reserve(hex_len);
+        out.resize(hex_len);
+        char* dst = &out[0];
 
-        std::size_t first_bits = nbits - (hex_len - 1U) * 4U;
+        const std::size_t first_bits = nbits - (hex_len - 1U) * 4U;
+        if (!has_underscore) {
+            const char* p = ptr;
+            std::size_t nibble = 0;
+            if (first_bits != 4U) {
+                unsigned v = 0;
+                bool has_x = false;
+                bool has_z = false;
+                bool all_z = true;
+                for (std::size_t b = 0; b < first_bits; ++b) {
+                    const char c = *p++;
+                    if (c == '0') { v <<= 1; all_z = false; }
+                    else if (c == '1') { v = (v << 1) | 1U; all_z = false; }
+                    else if (c == 'z' || c == 'Z') { has_z = true; }
+                    else { has_x = true; all_z = false; }
+                }
+                dst[nibble++] = has_x ? 'x' : (all_z && has_z ? 'z' : (has_z ? 'x' : kHex[v]));
+            }
+            for (; nibble < hex_len; ++nibble) {
+                const char c0 = p[0], c1 = p[1], c2 = p[2], c3 = p[3];
+                p += 4;
+                if (((((c0 ^ '0') | (c1 ^ '0') | (c2 ^ '0') | (c3 ^ '0')) & ~1) == 0)) {
+                    dst[nibble] = kHex[((c0 & 1) << 3) | ((c1 & 1) << 2) |
+                                       ((c2 & 1) << 1) | (c3 & 1)];
+                } else {
+                    const char cs[4] = {c0, c1, c2, c3};
+                    bool has_x = false;
+                    bool has_z = false;
+                    bool all_z = true;
+                    for (int b = 0; b < 4; ++b) {
+                        const char c = cs[b];
+                        if (c == '0' || c == '1') { all_z = false; }
+                        else if (c == 'z' || c == 'Z') { has_z = true; }
+                        else { has_x = true; all_z = false; }
+                    }
+                    dst[nibble] = has_x ? 'x' : (all_z && has_z ? 'z' : 'x');
+                }
+            }
+            return;
+        }
+
         std::size_t idx = 0;
-
         auto next_bit = [&]() -> char {
-            if (!has_underscore) return ptr[idx++];
             while (idx < len && ptr[idx] == '_') ++idx;
             return idx < len ? ptr[idx++] : '0';
         };
-
         for (std::size_t nibble = 0; nibble < hex_len; ++nibble) {
             const std::size_t take = (nibble == 0) ? first_bits : 4U;
             unsigned v = 0;
@@ -1306,13 +1345,13 @@ void format_table_bin_value(const char* raw,
                 }
             }
             if (has_x) {
-                out.push_back('x');
+                dst[nibble] = 'x';
             } else if (all_z && has_z) {
-                out.push_back('z');
+                dst[nibble] = 'z';
             } else if (has_z) {
-                out.push_back('x');
+                dst[nibble] = 'x';
             } else {
-                out.push_back(kHex[v]);
+                dst[nibble] = kHex[v];
             }
         }
         return;

@@ -107,6 +107,7 @@
 | `list.delete` | stable | waveform | 从信号列表删除信号或 index。 | 按 name 找 list，再用 signal 或 index 删除条目。 | 维护已保存观察列表。 | required: name<br>also one of: signal / index |
 | `list.first_change` | stable | waveform | 查找 list 在时间窗口内的首次差异。 | 解析 time_range.begin/end 后扫描 list 内信号变化。 | 定位一组信号何时开始不同。 | required: name, time_range |
 | `list.export` | stable | waveform | 导出 list 数据。 | 读取 list 信号并写出 `u64bin` 波形表；manifest format 为 `u64bin.v1`。 | 把窗口数据交给外部分析。 | required: name<br>format: u64bin only |
+| `table.export` | stable | waveform | 流式导出多信号 CSV/TSV 波形表。 | 支持 `signals`/`list`/`axi`/`apb`/`ahb` 五选一信号源，按 `raw`（默认）/ `clock_edge` / `period` 采样流式写出 CSV/TSV 文件或返回有界预览，支持 `value_format`、`time_unit`、`skip_no_transition` 与 `max_rows` 预算控制。 | 高速批量导出多信号波形表格或对齐时钟/周期采样数据。 | one of: signals / list / axi / apb / ahb<br>optional: time_range, sample, value_format, time_unit, skip_no_transition, max_rows, line_limit(preview only), output |
 | `list.show` | stable | waveform | 显示信号列表内容。 | 读取 ListManager 存储并返回 index/signal。 | 确认 list 当前包含哪些信号。 | required: name |
 | `list.validate` | stable | waveform | 验证 list 中信号是否存在。 | 逐条检查 FSDB signal handle。 | 发现过期或错误路径。 | required: name |
 | `signal.sampled_pulse.inspect` | experimental | waveform | 检查未被 clock 采到的 valid 短脉冲。 | 按 clock 采样 valid，同时扫描 valid 原始变化；若 valid 在两个采样边沿间拉高但没有采样边沿看到高电平，则报 unsampled_valid_pulse。可选 payloads 用于补风险现场。 | 解释仿真里“波形有脉冲但 DUT 没采到”的问题。 | required: clock, valid |

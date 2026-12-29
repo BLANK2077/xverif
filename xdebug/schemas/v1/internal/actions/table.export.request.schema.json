@@ -1,0 +1,748 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "xdebug.internal.engine.request.v1.action.table.export",
+  "title": "xdebug.internal.v1 table.export engine request",
+  "description": "Generated strict per-action projection of the private frontend-to-engine request contract.",
+  "type": "object",
+  "required": [
+    "api_version",
+    "action"
+  ],
+  "properties": {
+    "api_version": {},
+    "action": {},
+    "observability": {},
+    "routing": {},
+    "target": {},
+    "args": {},
+    "limits": {}
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "type": "object",
+      "properties": {
+        "api_version": {
+          "type": "string",
+          "enum": [
+            "xdebug.internal.v1"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "table.export"
+          ]
+        },
+        "observability": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "trace_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "span_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "parent_span_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "routing": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved engine session destination."
+            },
+            "daidir": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved design database path used to open an engine."
+            },
+            "fsdb": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resolved waveform database path used to open an engine."
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "design",
+                "waveform",
+                "combined"
+              ],
+              "description": "Resource mode derived by the frontend from resolved resources."
+            },
+            "transport_auth_token": {
+              "type": "string",
+              "minLength": 1,
+              "description": "TCP transport credential; never part of xdebug.v1."
+            },
+            "output_format": {
+              "type": "string",
+              "enum": [
+                "json",
+                "xout"
+              ],
+              "description": "Requested presentation format hint so the server can skip __xout rendering for JSON-only calls."
+            }
+          },
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "fsdb",
+                "mode"
+              ],
+              "properties": {
+                "mode": {
+                  "const": "waveform"
+                }
+              },
+              "not": {
+                "required": [
+                  "daidir"
+                ]
+              }
+            },
+            {
+              "required": [
+                "daidir",
+                "fsdb",
+                "mode"
+              ],
+              "properties": {
+                "mode": {
+                  "const": "combined"
+                }
+              }
+            }
+          ]
+        },
+        "target": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "fsdb": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "oneOf": [
+            {
+              "required": [
+                "session_id"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "fsdb"
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "session_id"
+                ]
+              },
+              "required": [
+                "fsdb"
+              ]
+            }
+          ],
+          "additionalProperties": false
+        },
+        "args": {
+          "type": "object",
+          "required": [],
+          "properties": {
+            "ahb": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Name of a loaded AHB interface configuration."
+            },
+            "apb": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Name of a loaded APB interface configuration."
+            },
+            "axi": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Name of a loaded AXI interface configuration."
+            },
+            "line_limit": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Maximum preview rows returned in data.rows when output.path is omitted (default 20). Forbidden when output.path is provided.",
+              "default": 20
+            },
+            "list": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Name of a loaded waveform signal list."
+            },
+            "max_rows": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1000000,
+              "description": "Maximum number of table data rows to scan or write. Reaching this budget stops scanning and marks scan_complete=false with truncation_scopes=['export_rows']."
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Output table file path (create-new atomic publish); omit it to return a bounded in-response preview."
+                },
+                "file_format": {
+                  "type": "string",
+                  "enum": [
+                    "csv",
+                    "tsv"
+                  ],
+                  "default": "csv",
+                  "description": "Tabular output file delimiter format (csv or tsv); requires output.path."
+                }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "required": [
+                      "file_format"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "path"
+                    ]
+                  },
+                  "description": "Export destination and rendering controls. path, file_format, and verbose are supported only where this action declares them."
+                }
+              ],
+              "additionalProperties": false,
+              "description": "Export destination and rendering controls. path, file_format, and verbose are supported only where this action declares them."
+            },
+            "render_time_unit": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ps",
+                "ns",
+                "us"
+              ],
+              "description": "Controls only canonical response time rendering: auto, ps, ns, or us. It never changes input parsing, sampling, filtering, or ordering."
+            },
+            "sample": {
+              "type": "object",
+              "description": "Sampling schedule for tabular waveform export: raw changes (default), clock_edge, or fixed period.",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "raw",
+                    "clock_edge",
+                    "period"
+                  ],
+                  "default": "raw",
+                  "description": "Sampling mode: raw emits every value-change timestamp; clock_edge samples on clock edges; period samples at fixed time intervals."
+                },
+                "clock": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Clock signal path; required when sample.kind is clock_edge and forbidden otherwise."
+                },
+                "edge": {
+                  "type": "string",
+                  "enum": [
+                    "posedge",
+                    "negedge",
+                    "dual"
+                  ],
+                  "default": "posedge",
+                  "description": "Clock sampling edge when sample.kind is clock_edge (default posedge)."
+                },
+                "sample_point": {
+                  "type": "string",
+                  "enum": [
+                    "before",
+                    "after"
+                  ],
+                  "description": "Before/after clock observation point for posedge or dual sampling; forbidden for negedge."
+                },
+                "period": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Positive sampling interval duration (e.g. 10ns); required when sample.kind is period and forbidden otherwise."
+                }
+              },
+              "allOf": [
+                {
+                  "description": "When sample.kind is omitted it defaults to raw and forbids clock/edge/sample_point/period.",
+                  "if": {
+                    "not": {
+                      "required": [
+                        "kind"
+                      ]
+                    }
+                  },
+                  "then": {
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "clock"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "edge"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "sample_point"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "period"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "description": "sample.kind=raw forbids clock, edge, sample_point, and period.",
+                  "if": {
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "raw"
+                      }
+                    }
+                  },
+                  "then": {
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "clock"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "edge"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "sample_point"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "period"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "description": "sample.kind=clock_edge requires clock and forbids period.",
+                  "if": {
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "clock_edge"
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "clock"
+                    ],
+                    "not": {
+                      "required": [
+                        "period"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "description": "sample.kind=period requires period and forbids clock, edge, and sample_point.",
+                  "if": {
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "period"
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "period"
+                    ],
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "clock"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "edge"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "sample_point"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "description": "sample.edge=negedge forbids explicit sample_point.",
+                  "if": {
+                    "required": [
+                      "edge"
+                    ],
+                    "properties": {
+                      "edge": {
+                        "const": "negedge"
+                      }
+                    }
+                  },
+                  "then": {
+                    "not": {
+                      "required": [
+                        "sample_point"
+                      ]
+                    }
+                  }
+                }
+              ],
+              "additionalProperties": false
+            },
+            "signals": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Signal-path list or alias-to-path/expression map. Expressions must reference aliases rather than nested paths."
+              },
+              "description": "Signal-path list or alias-to-path/expression map. Expressions must reference aliases rather than nested paths."
+            },
+            "skip_no_transition": {
+              "type": "boolean",
+              "default": false,
+              "description": "When true, row 0 emits all initial column values and subsequent rows leave unchanged columns empty."
+            },
+            "time_range": {
+              "type": "object",
+              "minProperties": 1,
+              "properties": {
+                "begin": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "闭区间起点；省略时使用可用波形窗口起点。"
+                },
+                "end": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "闭区间终点；省略时使用可用波形窗口终点。"
+                }
+              },
+              "additionalProperties": false,
+              "description": "Closed analysis interval. begin and end may be omitted independently to use the available waveform bounds."
+            },
+            "time_unit": {
+              "type": "string",
+              "enum": [
+                "tick",
+                "ps",
+                "ns",
+                "us"
+              ],
+              "default": "tick",
+              "description": "Tabular time column formatting unit: tick (exact integer FSDB ticks, header time(<scale>)), ps, ns, or us."
+            },
+            "value_format": {
+              "type": "string",
+              "enum": [
+                "hex",
+                "bin",
+                "dec"
+              ],
+              "default": "hex",
+              "description": "返回 LogicValue 的显示格式；不改变比较、采样或底层四态值。"
+            }
+          },
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "signals"
+              ]
+            },
+            {
+              "required": [
+                "list"
+              ]
+            },
+            {
+              "required": [
+                "axi"
+              ]
+            },
+            {
+              "required": [
+                "apb"
+              ]
+            },
+            {
+              "required": [
+                "ahb"
+              ]
+            }
+          ],
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "output"
+                ],
+                "properties": {
+                  "output": {
+                    "required": [
+                      "path"
+                    ],
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                }
+              },
+              "then": {
+                "not": {
+                  "required": [
+                    "line_limit"
+                  ]
+                }
+              }
+            },
+            {
+              "description": "Exactly one signal source (signals, list, axi, apb, or ahb) must be supplied.",
+              "oneOf": [
+                {
+                  "description": "Select signals as the exclusive table export signal source.",
+                  "required": [
+                    "signals"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "list"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "axi"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "apb"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "ahb"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "description": "Select list as the exclusive table export signal source.",
+                  "required": [
+                    "list"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "signals"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "axi"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "apb"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "ahb"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "description": "Select axi as the exclusive table export signal source.",
+                  "required": [
+                    "axi"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "signals"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "list"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "apb"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "ahb"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "description": "Select apb as the exclusive table export signal source.",
+                  "required": [
+                    "apb"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "signals"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "list"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "axi"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "ahb"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "description": "Select ahb as the exclusive table export signal source.",
+                  "required": [
+                    "ahb"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "signals"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "list"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "axi"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "apb"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647,
+              "description": "Positive public frontend-to-engine request timeout in milliseconds. Omit limits.timeout_ms to disable the public watchdog."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "api_version",
+        "action",
+        "args",
+        "target",
+        "routing"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}
