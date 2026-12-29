@@ -295,6 +295,7 @@ bool ClockSampleScanner::scan(const std::vector<ClockSampleSignal>& signals,
                 prefix == '\0' ? cell.raw : value_with_prefix(cell.raw, prefix);
         }
     }
+    bool values_dirty = true;
     auto apply_changed_values = [&](const std::vector<ReaderCell>& values,
                                     const std::vector<std::size_t>& changed) {
         for (std::size_t index : changed) {
@@ -305,18 +306,27 @@ bool ClockSampleScanner::scan(const std::vector<ClockSampleSignal>& signals,
             if (cell.status == CellStatus::Ok) {
                 if (prefix == '\0') {
                     for (std::size_t pos : positions) {
-                        reusable_sample.values[pos] = cell.raw;
+                        if (reusable_sample.values[pos] != cell.raw) {
+                            reusable_sample.values[pos] = cell.raw;
+                            values_dirty = true;
+                        }
                     }
                 } else {
                     const std::string formatted =
                         value_with_prefix(cell.raw, prefix);
                     for (std::size_t pos : positions) {
-                        reusable_sample.values[pos] = formatted;
+                        if (reusable_sample.values[pos] != formatted) {
+                            reusable_sample.values[pos] = formatted;
+                            values_dirty = true;
+                        }
                     }
                 }
             } else {
                 for (std::size_t pos : positions) {
-                    reusable_sample.values[pos].clear();
+                    if (!reusable_sample.values[pos].empty()) {
+                        reusable_sample.values[pos].clear();
+                        values_dirty = true;
+                    }
                 }
             }
         }
@@ -347,6 +357,8 @@ bool ClockSampleScanner::scan(const std::vector<ClockSampleSignal>& signals,
                 reusable_sample.edge_kind = actual_kind == WaveEdge::Posedge
                                                 ? ClockEdgeKind::Posedge
                                                 : ClockEdgeKind::Negedge;
+                reusable_sample.values_changed = values_dirty;
+                values_dirty = false;
                 if (!callback(reusable_sample)) return false;
             }
             if (sample_before_edge) {

@@ -49,6 +49,9 @@ public:
         std::string op;
         int left = -1;
         int right = -1;
+        int slot_index = -1;
+        bool has_parsed_literal = false;
+        StreamValue parsed_literal;
         std::unique_ptr<Node> a;
         std::unique_ptr<Node> b;
         std::vector<std::unique_ptr<Node> > items;
@@ -63,8 +66,11 @@ public:
     StreamExpression& operator=(const StreamExpression&) = delete;
 
     bool parse(const std::string& text, std::string& error);
+    void bind_slots(const std::vector<std::string>& ordered_names);
     bool evaluate(const std::map<std::string, StreamValue>& values,
                   StreamValue& out, std::string& error) const;
+    bool evaluate_slots(const std::vector<StreamValue>& slots,
+                        StreamValue& out, std::string& error) const;
 
     const std::string& text() const { return text_; }
     const std::set<std::string>& signals() const { return signals_; }

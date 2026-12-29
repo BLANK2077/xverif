@@ -14,26 +14,6 @@
 
 namespace xdebug_waveform {
 
-static std::string strip_value_prefix(const std::string& value) {
-    if (value.size() >= 2 && value[0] == '\'' &&
-        (value[1] == 'b' || value[1] == 'B' || value[1] == 'h' || value[1] == 'H' ||
-         value[1] == 'd' || value[1] == 'D')) {
-        return value.substr(2);
-    }
-    return value;
-}
-
-static std::string bits_only(const std::string& value) {
-    std::string raw = strip_value_prefix(value);
-    std::string out;
-    for (char c : raw) {
-        if (c == '0' || c == '1' || c == 'x' || c == 'X' || c == 'z' || c == 'Z') {
-            out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-        }
-    }
-    return out;
-}
-
 static bool has_unknown_bit(const std::string& value) {
     for (char c : value) {
         if (c == 'x' || c == 'X' || c == 'z' || c == 'Z') return true;
@@ -41,8 +21,7 @@ static bool has_unknown_bit(const std::string& value) {
     return false;
 }
 
-static std::string extract_slice_value(const std::string& value, int left, int right) {
-    std::string bits = bits_only(value);
+static std::string extract_slice_from_bits(const std::string& bits, int left, int right) {
     if (bits.empty()) return "";
     int hi = std::max(left, right);
     int lo = std::min(left, right);
@@ -50,13 +29,7 @@ static std::string extract_slice_value(const std::string& value, int left, int r
     size_t start = bits.size() - 1 - static_cast<size_t>(hi);
     size_t end = bits.size() - 1 - static_cast<size_t>(lo);
     if (start > end || end >= bits.size()) return "";
-    return "'b" + bits.substr(start, end - start + 1);
-}
-
-static ExpressionValue expr_value_from_binary_sample(const std::string& value) {
-    std::string bits = bits_only(value);
-    if (bits.empty()) return ExpressionValue{"x", false};
-    return ExpressionValue{bits, !has_unknown_bit(bits)};
+    return bits.substr(start, end - start + 1);
 }
 
 bool EventAnalyzer::validate_config(npiFsdbFileHandle file,
@@ -177,6 +150,34 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
         precomputed_field_widths[kv.first] =
             std::abs(kv.second.left - kv.second.right) + 1;
     }
+    struct BoundField {
+        std::string name;
+        size_t signal_slot = 0;
+        int left = 0;
+        int right = 0;
+    };
+    std::map<std::string, size_t> alias_to_slot;
+    std::vector<std::string> slot_names;
+    slot_names.reserve(aliases.size() + config.fields.size());
+    for (size_t i = 0; i < aliases.size(); ++i) {
+        alias_to_slot[aliases[i]] = i;
+        slot_names.push_back(aliases[i]);
+    }
+    std::vector<BoundField> bound_fields;
+    bound_fields.reserve(config.fields.size());
+    for (const auto& kv : config.fields) {
+        auto it = alias_to_slot.find(kv.second.signal_alias);
+        if (it == alias_to_slot.end()) continue;
+        BoundField bf;
+        bf.name = kv.first;
+        bf.signal_slot = it->second;
+        bf.left = kv.second.left;
+        bf.right = kv.second.right;
+        bound_fields.push_back(bf);
+        slot_names.push_back(kv.first);
+    }
+    compiled_expr.bind_slots(slot_names);
+
     std::vector<ClockSampleSignal> sample_signals;
     if (rst) sample_signals.push_back({"__reset", config.reset.signal, rst});
     for (size_t i = 0; i < aliases.size(); ++i) {
@@ -186,78 +187,102 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
     int matched_count = 0;
     npiFsdbTime first_match_time = 0;
     npiFsdbTime last_match_time = 0;
-    auto process_edge = [&](npiFsdbTime t,
-                            const std::string& sampled_rst_value,
-                            const std::vector<std::string>& sampled_values,
-                            std::string& process_error) -> bool {
-        if (t < query.begin || t > query.end) return true;
+    std::vector<ExpressionValue> slot_values(slot_names.size());
+    bool has_cached_eval = false;
+    bool cached_in_reset = false;
+    ExprTri cached_matched = ExprTri::False;
+    std::map<std::string, std::string> cached_value_map;
+    std::map<std::string, std::string> cached_field_map;
+    bool cached_maps_ready = false;
 
-        if (config.has_reset) {
-            if (reset_is_active(config.reset, sampled_rst_value)) return true;
-        }
-
-        std::map<std::string, std::string> value_map;
-        std::map<std::string, ExpressionValue> expr_values;
-        for (size_t i = 0; i < aliases.size(); ++i) {
-            value_map[aliases[i]] = sampled_values[i];
-            expr_values[aliases[i]] = expr_value_from_binary_sample(sampled_values[i]);
-        }
-
-        std::map<std::string, std::string> field_map;
-        for (const auto& kv : config.fields) {
-            auto sig_it = value_map.find(kv.second.signal_alias);
-            if (sig_it == value_map.end()) continue;
-            std::string sliced = extract_slice_value(sig_it->second, kv.second.left, kv.second.right);
-            if (sliced.empty()) {
-                process_error = "Failed to slice field " + kv.first;
-                return false;
+    auto emit_match = [&](npiFsdbTime t,
+                          const std::vector<std::string>& raw_values,
+                          size_t val_offset) {
+        ++matched_count;
+        if (matched_count == 1) first_match_time = t;
+        last_match_time = t;
+        if (!cached_maps_ready) {
+            cached_value_map.clear();
+            for (size_t i = 0; i < aliases.size(); ++i) {
+                const std::string& raw =
+                    (val_offset + i < raw_values.size()) ? raw_values[val_offset + i]
+                                                         : std::string("0");
+                cached_value_map[aliases[i]] = value_with_prefix(raw, 'b');
             }
-            field_map[kv.first] = sliced;
-            expr_values[kv.first] = expr_value_from_binary_sample(sliced);
+            cached_field_map.clear();
+            for (size_t f = 0; f < bound_fields.size(); ++f) {
+                cached_field_map[bound_fields[f].name] =
+                    "'b" + slot_values[aliases.size() + f].bits;
+            }
+            cached_maps_ready = true;
         }
-
-        ExpressionResult evaluated = compiled_expr.evaluate(expr_values);
-        if (!evaluated.ok) {
-            process_error = evaluated.message;
-            return false;
-        }
-        ExprTri matched = expression_tri_from_value(evaluated.value);
-        if (matched == ExprTri::True) {
-            ++matched_count;
-            if (matched_count == 1) first_match_time = t;
-            last_match_time = t;
-            EventRecord rec;
-            rec.time = t;
-            rec.signals = std::move(value_map);
-            rec.fields = std::move(field_map);
-            rec.signal_widths = precomputed_signal_widths;
-            rec.field_widths = precomputed_field_widths;
-            if (query.retain_last_only && !records.empty()) records[0] = std::move(rec);
-            else records.push_back(std::move(rec));
-        }
-        return true;
+        EventRecord rec;
+        rec.time = t;
+        rec.signals = cached_value_map;
+        rec.fields = cached_field_map;
+        rec.signal_widths = precomputed_signal_widths;
+        rec.field_widths = precomputed_field_widths;
+        if (query.retain_last_only && !records.empty()) records[0] = std::move(rec);
+        else records.push_back(std::move(rec));
     };
 
     ClockSampleScanner scanner(file, clock_sample);
     int sample_count = 0;
     bool truncated = false;
-    if (!scanner.scan(sample_signals, query.begin, query.end, npiFsdbBinStrVal, 'b', query.max_samples,
+    const size_t val_offset = rst ? 1 : 0;
+    if (!scanner.scan(sample_signals, query.begin, query.end, npiFsdbBinStrVal, '\0', query.max_samples,
         [&](const ClockSample& sample) -> bool {
-            size_t offset = 0;
-            std::string sampled_rst_value = "'b1";
-            if (rst) {
-                if (sample.values.empty()) {
-                    error = "Failed to sample reset signal";
+            if (sample.time < query.begin || sample.time > query.end) return true;
+            if (rst && sample.values.empty()) {
+                error = "Failed to sample reset signal";
+                return false;
+            }
+            if (!sample.values_changed && has_cached_eval) {
+                if (!cached_in_reset && cached_matched == ExprTri::True) {
+                    emit_match(sample.time, sample.values, val_offset);
+                }
+                return query.limit <= 0 || static_cast<int>(records.size()) < query.limit;
+            }
+
+            has_cached_eval = true;
+            cached_maps_ready = false;
+            if (config.has_reset && reset_is_active(config.reset, sample.values[0])) {
+                cached_in_reset = true;
+                cached_matched = ExprTri::False;
+                return true;
+            }
+            cached_in_reset = false;
+
+            for (size_t i = 0; i < aliases.size(); ++i) {
+                if (val_offset + i < sample.values.size()) {
+                    expression_value_from_binary_raw(sample.values[val_offset + i], slot_values[i]);
+                } else {
+                    slot_values[i].bits = "0";
+                    slot_values[i].known = true;
+                }
+            }
+            for (size_t f = 0; f < bound_fields.size(); ++f) {
+                const BoundField& bf = bound_fields[f];
+                std::string sliced = extract_slice_from_bits(
+                    slot_values[bf.signal_slot].bits, bf.left, bf.right);
+                if (sliced.empty()) {
+                    error = "Failed to slice field " + bf.name;
                     return false;
                 }
-                sampled_rst_value = sample.values[0];
-                offset = 1;
+                ExpressionValue& fv = slot_values[aliases.size() + f];
+                fv.known = !has_unknown_bit(sliced);
+                fv.bits = std::move(sliced);
             }
-            std::vector<std::string> sampled_values(aliases.size(), "'b0");
-            for (size_t i = 0; i < aliases.size() && offset + i < sample.values.size(); ++i) {
-                sampled_values[i] = sample.values[offset + i];
+
+            ExpressionResult evaluated = compiled_expr.evaluate_slots(slot_values);
+            if (!evaluated.ok) {
+                error = evaluated.message;
+                return false;
             }
-            if (!process_edge(sample.time, sampled_rst_value, sampled_values, error)) return false;
+            cached_matched = expression_tri_from_value(evaluated.value);
+            if (cached_matched == ExprTri::True) {
+                emit_match(sample.time, sample.values, val_offset);
+            }
             return query.limit <= 0 || static_cast<int>(records.size()) < query.limit;
         }, error, sample_count, truncated)) {
         return false;

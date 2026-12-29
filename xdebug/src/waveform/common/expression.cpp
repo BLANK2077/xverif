@@ -57,6 +57,7 @@ ExpressionValue expression_value_from_raw(const std::string& raw) {
 class Expression::Impl {
 public:
     StreamExpression parsed;
+    mutable std::vector<StreamValue> slot_scratch;
 };
 
 Expression::Expression() : impl_(new Impl()) {}
@@ -80,6 +81,11 @@ Expression& Expression::operator=(Expression&& other) noexcept {
 
 bool Expression::parse(const std::string& text, std::string& error) {
     return impl_->parsed.parse(text, error);
+}
+
+void Expression::bind_slots(const std::vector<std::string>& ordered_aliases) {
+    impl_->parsed.bind_slots(ordered_aliases);
+    impl_->slot_scratch.resize(ordered_aliases.size());
 }
 
 ExpressionResult Expression::evaluate(const std::map<std::string, ExpressionValue>& values) const {
@@ -107,6 +113,65 @@ ExpressionResult Expression::evaluate(const std::map<std::string, ExpressionValu
         result.message = "expression result contains X/Z";
     }
     return result;
+}
+
+ExpressionResult Expression::evaluate_slots(const std::vector<ExpressionValue>& slots) const {
+    std::vector<StreamValue>& scratch = impl_->slot_scratch;
+    if (scratch.size() != slots.size()) scratch.resize(slots.size());
+    for (size_t i = 0; i < slots.size(); ++i) {
+        scratch[i].bits = slots[i].bits;
+        scratch[i].known = slots[i].known;
+        scratch[i].width_reliable = true;
+    }
+
+    StreamValue out;
+    std::string error;
+    if (!impl_->parsed.evaluate_slots(scratch, out, error)) {
+        ExpressionResult result;
+        result.ok = false;
+        result.value = ExpressionValue{"x", false};
+        result.error_code = expression_error_code_from_message(error);
+        result.message = error;
+        return result;
+    }
+
+    ExpressionResult result;
+    result.ok = true;
+    result.value = from_stream_value(out);
+    if (stream_value_has_xz(out)) {
+        result.error_code = "UNKNOWN_VALUE";
+        result.message = "expression result contains X/Z";
+    }
+    return result;
+}
+
+void expression_value_from_binary_raw(const std::string& raw, ExpressionValue& out) {
+    size_t start = 0;
+    if (raw.size() >= 2 && raw[0] == '\'' &&
+        (raw[1] == 'b' || raw[1] == 'B' || raw[1] == 'h' || raw[1] == 'H' ||
+         raw[1] == 'd' || raw[1] == 'D')) {
+        start = 2;
+    }
+    out.bits.clear();
+    bool known = true;
+    for (size_t i = start; i < raw.size(); ++i) {
+        const char c = raw[i];
+        if (c == '0' || c == '1') {
+            out.bits.push_back(c);
+        } else if (c == 'x' || c == 'X') {
+            out.bits.push_back('x');
+            known = false;
+        } else if (c == 'z' || c == 'Z') {
+            out.bits.push_back('z');
+            known = false;
+        }
+    }
+    if (out.bits.empty()) {
+        out.bits = "x";
+        out.known = false;
+    } else {
+        out.known = known;
+    }
 }
 
 const std::string& Expression::text() const {

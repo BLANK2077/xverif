@@ -42,7 +42,9 @@ public:
     Expression& operator=(const Expression&) = delete;
 
     bool parse(const std::string& text, std::string& error);
+    void bind_slots(const std::vector<std::string>& ordered_aliases);
     ExpressionResult evaluate(const std::map<std::string, ExpressionValue>& values) const;
+    ExpressionResult evaluate_slots(const std::vector<ExpressionValue>& slots) const;
     const std::string& text() const;
     const std::set<std::string>& aliases() const;
 
@@ -50,6 +52,8 @@ private:
     class Impl;
     Impl* impl_ = nullptr;
 };
+
+void expression_value_from_binary_raw(const std::string& raw, ExpressionValue& out);
 
 std::string expression_error_code_from_message(const std::string& message);
 bool expression_alias_name_is_simple(const std::string& alias);

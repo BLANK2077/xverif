@@ -58,6 +58,7 @@ struct ClockSample {
     npiFsdbTime time = 0;
     ClockEdgeKind edge_kind = ClockEdgeKind::Negedge;
     std::vector<std::string> values;
+    bool values_changed = true;
 };
 
 struct ClockPointSignal {

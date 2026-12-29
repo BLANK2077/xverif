@@ -165,20 +165,19 @@ StreamValue one_bit(bool value) {
     return StreamValue{value ? "1" : "0", true};
 }
 
-StreamValue eval_node(const StreamExpression::Node& node,
-                      const std::map<std::string, StreamValue>& values,
-                      std::string& error) {
-    if (node.kind == NodeKind::Literal) return literal_value(node.text);
+template <typename SignalLookup>
+StreamValue eval_node_impl(const StreamExpression::Node& node,
+                           const SignalLookup& lookup,
+                           std::string& error) {
+    if (node.kind == NodeKind::Literal) {
+        return node.has_parsed_literal ? node.parsed_literal
+                                       : literal_value(node.text);
+    }
     if (node.kind == NodeKind::Signal) {
-        auto it = values.find(node.text);
-        if (it == values.end()) {
-            error = "signal value not available: " + node.text;
-            return StreamValue{"x", false};
-        }
-        return it->second;
+        return lookup(node, error);
     }
     if (node.kind == NodeKind::Select) {
-        StreamValue base = eval_node(*node.a, values, error);
+        StreamValue base = eval_node_impl(*node.a, lookup, error);
         if (!error.empty()) return StreamValue{"x", false};
         int hi = std::max(node.left, node.right);
         int lo = std::min(node.left, node.right);
@@ -196,7 +195,7 @@ StreamValue eval_node(const StreamExpression::Node& node,
         bool known = true;
         bool width_reliable = true;
         for (const auto& item : node.items) {
-            StreamValue v = eval_node(*item, values, error);
+            StreamValue v = eval_node_impl(*item, lookup, error);
             if (!error.empty()) return StreamValue{"x", false};
             bits += v.bits;
             known = known && v.known;
@@ -206,7 +205,7 @@ StreamValue eval_node(const StreamExpression::Node& node,
         return StreamValue{bits, known && !has_xz_bits(bits), width_reliable};
     }
     if (node.kind == NodeKind::Unary) {
-        StreamValue v = eval_node(*node.a, values, error);
+        StreamValue v = eval_node_impl(*node.a, lookup, error);
         if (!error.empty()) return StreamValue{"x", false};
         if (node.op == "!") {
             const LogicTruth truth = eval_logic_truth(v);
@@ -224,9 +223,9 @@ StreamValue eval_node(const StreamExpression::Node& node,
         }
     }
 
-    StreamValue lhs = eval_node(*node.a, values, error);
+    StreamValue lhs = eval_node_impl(*node.a, lookup, error);
     if (!error.empty()) return StreamValue{"x", false};
-    StreamValue rhs = eval_node(*node.b, values, error);
+    StreamValue rhs = eval_node_impl(*node.b, lookup, error);
     if (!error.empty()) return StreamValue{"x", false};
     const std::string& op = node.op;
     if (op == "&&" || op == "||") {
@@ -243,8 +242,8 @@ StreamValue eval_node(const StreamExpression::Node& node,
     }
     if (op == "&" || op == "|" || op == "^") {
         size_t width = std::max(lhs.bits.size(), rhs.bits.size());
-        lhs = align_left(lhs, width);
-        rhs = align_left(rhs, width);
+        if (lhs.bits.size() < width) lhs = align_left(lhs, width);
+        if (rhs.bits.size() < width) rhs = align_left(rhs, width);
         std::string bits(width, 'x');
         for (size_t i = 0; i < width; ++i) {
             const char l = lhs.bits[i], r = rhs.bits[i];
@@ -272,10 +271,15 @@ StreamValue eval_node(const StreamExpression::Node& node,
         for (char c : rhs.bits) {
             if (c != '0' && c != '1') return StreamValue{"x", false};
         }
-        const size_t width = std::max(lhs.bits.size(), rhs.bits.size());
-        const StreamValue la = align_left(lhs, width);
-        const StreamValue ra = align_left(rhs, width);
-        const int cmp = la.bits.compare(ra.bits);
+        int cmp = 0;
+        if (lhs.bits.size() == rhs.bits.size()) {
+            cmp = lhs.bits.compare(rhs.bits);
+        } else {
+            const size_t width = std::max(lhs.bits.size(), rhs.bits.size());
+            const StreamValue la = align_left(lhs, width);
+            const StreamValue ra = align_left(rhs, width);
+            cmp = la.bits.compare(ra.bits);
+        }
         bool out = false;
         if (op == "==") out = cmp == 0;
         else if (op == "!=") out = cmp != 0;
@@ -287,6 +291,20 @@ StreamValue eval_node(const StreamExpression::Node& node,
     }
     error = "unsupported operator: " + op;
     return StreamValue{"x", false};
+}
+
+void bind_node_slots(StreamExpression::Node& node,
+                     const std::map<std::string, int>& slot_map) {
+    if (node.kind == NodeKind::Signal) {
+        auto it = slot_map.find(node.text);
+        node.slot_index = (it != slot_map.end()) ? it->second : -1;
+        return;
+    }
+    if (node.a) bind_node_slots(*node.a, slot_map);
+    if (node.b) bind_node_slots(*node.b, slot_map);
+    for (auto& item : node.items) {
+        if (item) bind_node_slots(*item, slot_map);
+    }
 }
 
 class Parser {
@@ -416,9 +434,10 @@ private:
         auto n = std::unique_ptr<StreamExpression::Node>(new StreamExpression::Node());
         n->kind = NodeKind::Literal;
         n->text = text_.substr(start, pos_ - start);
-        StreamValue check;
-        if (!parse_literal_value(n->text, check)) {
+        if (!parse_literal_value(n->text, n->parsed_literal)) {
             error = "invalid literal: " + n->text;
+        } else {
+            n->has_parsed_literal = true;
         }
         return n;
     }
@@ -553,13 +572,49 @@ bool StreamExpression::parse(const std::string& text, std::string& error) {
     return error.empty();
 }
 
+void StreamExpression::bind_slots(const std::vector<std::string>& ordered_names) {
+    if (!root_) return;
+    std::map<std::string, int> slot_map;
+    for (size_t i = 0; i < ordered_names.size(); ++i) {
+        slot_map[ordered_names[i]] = static_cast<int>(i);
+    }
+    bind_node_slots(*root_, slot_map);
+}
+
 bool StreamExpression::evaluate(const std::map<std::string, StreamValue>& values,
                                 StreamValue& out, std::string& error) const {
     if (!root_) {
         error = "expression not parsed";
         return false;
     }
-    out = eval_node(*root_, values, error);
+    auto map_lookup = [&values](const Node& node, std::string& err) -> StreamValue {
+        auto it = values.find(node.text);
+        if (it == values.end()) {
+            err = "signal value not available: " + node.text;
+            return StreamValue{"x", false};
+        }
+        return it->second;
+    };
+    out = eval_node_impl(*root_, map_lookup, error);
+    return error.empty();
+}
+
+bool StreamExpression::evaluate_slots(const std::vector<StreamValue>& slots,
+                                      StreamValue& out,
+                                      std::string& error) const {
+    if (!root_) {
+        error = "expression not parsed";
+        return false;
+    }
+    auto slot_lookup = [&slots](const Node& node, std::string& err) -> StreamValue {
+        if (node.slot_index < 0 ||
+            static_cast<size_t>(node.slot_index) >= slots.size()) {
+            err = "signal value not available: " + node.text;
+            return StreamValue{"x", false};
+        }
+        return slots[static_cast<size_t>(node.slot_index)];
+    };
+    out = eval_node_impl(*root_, slot_lookup, error);
     return error.empty();
 }
 

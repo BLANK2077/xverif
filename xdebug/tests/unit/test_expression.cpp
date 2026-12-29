@@ -103,5 +103,46 @@ int main() {
     assert(raw_values["bits"].bits == "10xz");
     assert(!raw_values["bits"].known);
 
+    // Batch 2 regressions: slot-bound evaluation must match map evaluation across
+    // all operators, selects, concats, literals, unknown propagation, and errors.
+    {
+        const std::vector<std::string> slot_names = {
+            "valid", "ready", "cnt", "small", "payload", "xz"
+        };
+        const std::vector<ExpressionValue> slot_vals = {
+            {"1", true}, {"0", true}, {"1000000000", true},
+            {"00001111", true}, {"10100101", true}, {"x0", false}
+        };
+        const std::vector<std::string> exprs = {
+            "valid && !ready && cnt >= 10'h200",
+            "small < 8'd16",
+            "payload[7:4] == 4'ha",
+            "{payload[7:4], payload[3:0]}",
+            "~payload[3:0]",
+            "(payload & 8'hf0) | 8'h05",
+            "xz >= 1",
+            "missing == 1",
+            "payload[9]"
+        };
+        for (const auto& text : exprs) {
+            Expression e = parse_ok(text);
+            e.bind_slots(slot_names);
+            ExpressionResult m = e.evaluate(values);
+            ExpressionResult s = e.evaluate_slots(slot_vals);
+            assert(m.ok == s.ok);
+            assert(m.error_code == s.error_code);
+            assert(m.value.bits == s.value.bits);
+            assert(m.value.known == s.value.known);
+        }
+
+        ExpressionValue ev;
+        expression_value_from_binary_raw("'b1010xz", ev);
+        assert(ev.bits == "1010xz");
+        assert(!ev.known);
+        expression_value_from_binary_raw("1100", ev);
+        assert(ev.bits == "1100");
+        assert(ev.known);
+    }
+
     return 0;
 }

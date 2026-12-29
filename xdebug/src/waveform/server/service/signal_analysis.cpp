@@ -878,15 +878,18 @@ Json ai_window_verify(const Json& args, std::string& error) {
     for (size_t i = 0; i < aliases.size(); ++i) {
         sample_signals.push_back({aliases[i], paths[i], handles[i]});
     }
-    auto rendered_signal_values = [&](const std::map<std::string, std::string>& values) {
+    std::vector<int> sig_widths(aliases.size(), 0);
+    for (size_t index = 0; index < aliases.size(); ++index) {
+        const FsdbSignalWidth width = fsdb_signal_width(handles[index]);
+        sig_widths[index] = width.reliable ? width.width : 0;
+    }
+    auto rendered_signal_values = [&](const std::vector<std::string>& raw_values) {
         Json rendered = Json::object();
-        for (size_t index = 0; index < aliases.size(); ++index) {
-            auto value = values.find(aliases[index]);
-            if (value == values.end()) continue;
-            const FsdbSignalWidth width = fsdb_signal_width(handles[index]);
+        const size_t n = std::min(aliases.size(), raw_values.size());
+        for (size_t index = 0; index < n; ++index) {
             rendered[aliases[index]] = xdebug_core::logic_value_json(
                 xdebug_core::logic_value_from_fsdb_raw(
-                    value->second, 'b', width.reliable ? width.width : 0));
+                    raw_values[index], 'b', sig_widths[index]));
         }
         return rendered;
     };
@@ -909,6 +912,7 @@ Json ai_window_verify(const Json& args, std::string& error) {
         st.expr = server_compact_expr_ws(cond.value("expr", std::string()));
         st.mode = cond.value("mode", std::string("always"));
         if (!st.compiled.parse(st.expr, error)) return Json();
+        st.compiled.bind_slots(aliases);
         states.push_back(std::move(st));
     }
 
@@ -920,25 +924,41 @@ Json ai_window_verify(const Json& args, std::string& error) {
     bool have_sample = false;
     npiFsdbTime first_sample_time = 0;
     npiFsdbTime last_sample_time = 0;
+    std::vector<ExpressionValue> slot_values(aliases.size());
+    std::vector<ExprTri> cached_tris(states.size(), ExprTri::False);
+    bool has_cached_tris = false;
     ClockSampleScanner scanner(g_fsdb_file, clock_sample);
-    bool ok = scanner.scan(sample_signals, begin, end, npiFsdbBinStrVal, 'b', max_samples,
+    bool ok = scanner.scan(sample_signals, begin, end, npiFsdbBinStrVal, '\0', max_samples,
         [&](const ClockSample& sample) -> bool {
             if (!have_sample) {
                 first_sample_time = sample.time;
                 have_sample = true;
             }
             last_sample_time = sample.time;
-            std::map<std::string, std::string> values = clock_sample_value_map(sample_signals, sample.values);
-            std::map<std::string, ExpressionValue> expr_values =
-                expression_stream_values_from_raw(values);
-            bool all_decided = true;
-            for (auto& st : states) {
-                ExpressionResult eval_res = st.compiled.evaluate(expr_values);
-                if (!eval_res.ok) {
-                    error = eval_res.message;
-                    return false;
+            const bool need_eval = sample.values_changed || !has_cached_tris;
+            if (need_eval) {
+                for (size_t i = 0; i < aliases.size(); ++i) {
+                    if (i < sample.values.size()) {
+                        expression_value_from_binary_raw(sample.values[i], slot_values[i]);
+                    } else {
+                        slot_values[i].bits = "x";
+                        slot_values[i].known = false;
+                    }
                 }
-                ExprTri r = expression_tri_from_value(eval_res.value);
+            }
+            bool all_decided = true;
+            for (size_t si = 0; si < states.size(); ++si) {
+                CondState& st = states[si];
+                ExprTri r = cached_tris[si];
+                if (need_eval) {
+                    ExpressionResult eval_res = st.compiled.evaluate_slots(slot_values);
+                    if (!eval_res.ok) {
+                        error = eval_res.message;
+                        return false;
+                    }
+                    r = expression_tri_from_value(eval_res.value);
+                    cached_tris[si] = r;
+                }
                 bool pass = false;
                 if (st.mode == "eventually") pass = (r == ExprTri::True);
                 else if (st.mode == "never") pass = (r == ExprTri::False);
@@ -952,11 +972,12 @@ Json ai_window_verify(const Json& args, std::string& error) {
                         findings.push_back({{"time", format_time(sample.time)},
                                             {"expr", st.expr}, {"mode", st.mode},
                                             {"status", r == ExprTri::Unknown ? "unknown" : "fail"},
-                                            {"signals", rendered_signal_values(values)}});
+                                            {"signals", rendered_signal_values(sample.values)}});
                     }
                 }
                 if (!st.decided()) all_decided = false;
             }
+            has_cached_tris = true;
             if (all_decided) {
                 decisive_proof = true;
                 return false;
@@ -1139,22 +1160,56 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
     bool prev_was_unknown = false;
     Json evidence = Json::array();
     int evidence_count = 0;
-    auto add_evidence = [&](npiFsdbTime time, const std::string& kind, const std::string& value) {
+    const int stat_sig_width = signal_width.reliable ? signal_width.width : 0;
+    auto add_evidence = [&](npiFsdbTime time, const std::string& kind, const std::string& raw_val) {
         ++evidence_count;
-        if (evidence_limit < 0 || static_cast<int>(evidence.size()) < evidence_limit)
+        if (evidence_limit < 0 || static_cast<int>(evidence.size()) < evidence_limit) {
             evidence.push_back({{"time", format_time(time)}, {"kind", kind},
-                                {"value", wave_value_json(value, 'b', signal)}});
+                                {"value", xdebug_core::logic_value_json(
+                                    xdebug_core::logic_value_from_fsdb_raw(
+                                        raw_val, 'b', stat_sig_width))}});
+        }
     };
 
+    bool has_cached_sample = false;
+    bool cached_unknown = false;
+    bool cached_empty_bits = false;
+    bool cached_nonzero = false;
+    bool cached_high = false;
+
     ClockSampleScanner scanner(g_fsdb_file, clock_sample);
-    if (!scanner.scan(sample_signals, begin, end, npiFsdbBinStrVal, 'b', max_samples,
+    if (!scanner.scan(sample_signals, begin, end, npiFsdbBinStrVal, '\0', max_samples,
         [&](const ClockSample& sample) -> bool {
             npiFsdbTime t = sample.time;
-            std::map<std::string, std::string> values = clock_sample_value_map(sample_signals, sample.values);
-            auto it = values.find("sig");
-            if (it == values.end() || contains_xz_value(it->second)) {
+            if (!sample.values_changed && has_cached_sample) {
+                if (cached_unknown) {
+                    unknown++;
+                    if (!cached_empty_bits) {
+                        const std::string& raw = sample.values.empty()
+                            ? std::string("'bx") : sample.values[0];
+                        add_evidence(t, "unknown", raw);
+                    }
+                    return true;
+                }
+                known++;
+                if (!cached_nonzero) low_cycles++;
+                else if (cached_high) {
+                    high_cycles++;
+                    current_high++;
+                    last_high_time = t;
+                    has_last_high = true;
+                }
+                return true;
+            }
+
+            has_cached_sample = true;
+            const bool missing = sample.values.empty();
+            const std::string& raw_val = missing ? std::string("'bx") : sample.values[0];
+            if (missing || xdebug_core::fsdb_raw_has_xz(raw_val, 'b')) {
+                cached_unknown = true;
+                cached_empty_bits = false;
                 unknown++;
-                add_evidence(t, "unknown", it == values.end() ? std::string("'bx") : it->second);
+                add_evidence(t, "unknown", raw_val);
                 if (have_known && !prev_was_unknown) {
                     transitions++;
                     if (!has_first_change) {
@@ -1174,15 +1229,21 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
                 }
                 return true;
             }
-            std::string bits = bit_string_from_value(it->second);
+            std::string bits = bit_string_from_value(raw_val);
             if (bits.empty()) {
+                cached_unknown = true;
+                cached_empty_bits = true;
                 unknown++;
                 prev_was_unknown = true;
                 return true;
             }
+            cached_unknown = false;
+            cached_empty_bits = false;
             known++;
             bool nonzero = bits.find('1') != std::string::npos;
             bool high = (nonzero && bits.size() == 1);
+            cached_nonzero = nonzero;
+            cached_high = high;
             if (!nonzero) low_cycles++;
             else if (high) high_cycles++;
             if (high) {
@@ -1209,7 +1270,7 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
                 have_known = true;
                 if (prev_was_unknown) {
                     transitions++;
-                    add_evidence(t, "value_change", it->second);
+                    add_evidence(t, "value_change", raw_val);
                     if (!has_first_change) {
                         first_change_time = t;
                         has_first_change = true;
@@ -1220,7 +1281,7 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
             } else {
                 if (prev_was_unknown || compare_bit_strings(bits, prev_bits) != 0) {
                     transitions++;
-                    add_evidence(t, "value_change", it->second);
+                    add_evidence(t, "value_change", raw_val);
                     if (!has_first_change) {
                         first_change_time = t;
                         has_first_change = true;
