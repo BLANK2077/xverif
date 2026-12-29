@@ -152,7 +152,11 @@ def check_ucapi_abi(
     cxxflags: str | None = None,
     timeout_sec: float = 30.0,
 ) -> tuple[bool, str]:
-    compiler = shlex.split(cxx)
+    try:
+        compiler = shlex.split(cxx)
+        extra_flags = shlex.split(cxxflags) if cxxflags else []
+    except ValueError as exc:
+        return False, f"invalid compiler/cxxflags syntax: {exc}"
     if not compiler:
         raise ValueError("--cxx must not be empty")
     if not header_path.is_file():
@@ -165,7 +169,6 @@ def check_ucapi_abi(
     if not (src_dir / "coverage" / "ucapi_abi.h").is_file():
         return False, f"ucapi_abi.h not found under {src_dir}"
 
-    extra_flags = shlex.split(cxxflags) if cxxflags else []
     # Compile-time static_assert check (-fsyntax-only) avoids emitting or executing
     # any temporary binary in /tmp, remaining safe on hardened noexec /tmp hosts.
     compile_cmd = [

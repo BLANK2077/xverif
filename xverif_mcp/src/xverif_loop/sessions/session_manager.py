@@ -486,7 +486,14 @@ class McpSessionManager:
                 observability_cursor,
             )
         if session.session_id != name:
-            cleanup = session.kill()
+            try:
+                cleanup = session.kill()
+            except BaseException:
+                with self._manager_lock:
+                    self.tombstones[name] = session
+                    self._opening_sessions.pop(name, None)
+                    self._opening.discard(name)
+                raise
             result = _error(
                 "BACKEND_SESSION_ID_MISMATCH",
                 "backend session.open did not preserve the requested session_id",

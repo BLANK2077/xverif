@@ -490,7 +490,24 @@ def _run_passthrough(tool: str, argv: list[str], backend: str = "lsf") -> int:
                     and argv[0] == "log"
                     and exc.code == "TOOLCHAIN_DEFAULT_REQUIRED"
                 ):
-                    first_key = sorted(toolchains_cfg.toolchains.keys())[0]
+                    sorted_entries = [
+                        toolchains_cfg.toolchains[k]
+                        for k in sorted(toolchains_cfg.toolchains.keys())
+                    ]
+                    preferred = [
+                        e
+                        for e in sorted_entries
+                        if e.env.get("VERDI_HOME")
+                        and Path(e.xdebug_bin).is_file()
+                        and os.access(e.xdebug_bin, os.X_OK)
+                    ] or [
+                        e
+                        for e in sorted_entries
+                        if Path(e.xdebug_bin).is_file() and os.access(e.xdebug_bin, os.X_OK)
+                    ] or [
+                        e for e in sorted_entries if e.env.get("VERDI_HOME")
+                    ] or sorted_entries
+                    first_key = preferred[0].key
                     resolved = resolve_toolchain_for_session(
                         config=toolchains_cfg,
                         backend=tool,

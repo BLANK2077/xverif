@@ -1207,5 +1207,57 @@ def test_mcp_ssh_rejects_malformed_inline_toolchains_json(tmp_path: Path) -> Non
         )
 
 
+def test_env_builder_strips_ambient_xcov_backend_and_abi_handles_bad_quotes(
+    tmp_path: Path,
+) -> None:
+    sys.path.insert(0, str(ROOT / "xcov" / "tools"))
+    import check_ucapi_abi
+
+    verdi_dir = tmp_path / "verdi_q"
+    (verdi_dir / "share/NPI/inc").mkdir(parents=True)
+    (verdi_dir / "share/NPI/lib/LINUX64").mkdir(parents=True)
+    vcs_dir = tmp_path / "vcs_q"
+    (vcs_dir / "linux64/include").mkdir(parents=True)
+    header = vcs_dir / "linux64/include/covdb_user.h"
+    header.write_text("enum { covdbCovered = 17 };\n", encoding="utf-8")
+
+    doc = {
+        "schema_version": SCHEMA_VERSION,
+        "dist_root": str(tmp_path / "dist"),
+        "toolchains": {
+            "X-2025.06-SP1": {
+                "env": {"VERDI_HOME": str(verdi_dir), "VCS_HOME": str(vcs_dir)},
+                "build": {"cxxflags": '-DUNCLOSED="oops'},
+            }
+        },
+    }
+    cfg = load_toolchains_config({CONFIG_ENV: json.dumps(doc)}, repo_root_path=str(ROOT))
+    assert cfg is not None
+
+    # Ambient host XVERIF_XCOV_BACKEND=urg must not leak into an entry that didn't configure it
+    child = build_toolchain_env(
+        cfg.toolchains["X-2025.06-SP1"],
+        base_env={"XVERIF_XCOV_BACKEND": "urg"},
+        all_entries=cfg.toolchains.values(),
+        repo_root_path=str(ROOT),
+    )
+    assert "XVERIF_XCOV_BACKEND" not in child
+
+    # Unbalanced quotes in cxxflags must fail cleanly instead of raising unhandled ValueError
+    ok_abi, msg_abi = check_ucapi_abi.check_ucapi_abi(
+        cxx="g++",
+        header_path=header,
+        cxxflags='-DUNCLOSED="oops',
+    )
+    assert ok_abi is False
+    assert "invalid compiler/cxxflags syntax" in msg_abi
+
+    ok_doc, report = run_doctor(config_arg=json.dumps(doc), check_abi=True)
+    assert ok_doc is False
+    assert report["toolchains"][0]["abi"]["npi"]["ok"] is False
+    assert "invalid build cxxflags/ldflags syntax" in report["toolchains"][0]["abi"]["npi"]["message"]
+
+
+
 
 

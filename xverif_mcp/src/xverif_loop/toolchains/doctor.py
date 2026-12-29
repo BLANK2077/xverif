@@ -103,8 +103,6 @@ def _check_abi_for_entry(
                     f"-I{npi_inc}",
                     f"-I{npi_l1_inc}",
                 ]
-                if entry.build and entry.build.cxxflags:
-                    cxxflags_parts.extend(shlex.split(entry.build.cxxflags))
                 ldflags_parts = [
                     f"-L{npi_lib}",
                     f"-Wl,-rpath-link,{npi_lib}",
@@ -114,28 +112,37 @@ def _check_abi_for_entry(
                     "-lrt",
                     "-lz",
                 ]
-                if entry.build and entry.build.ldflags:
-                    ldflags_parts.extend(shlex.split(entry.build.ldflags))
-                cxxflags = shlex.join(cxxflags_parts)
-                ldflags = shlex.join(ldflags_parts)
-                proc = subprocess.run(
-                    [
-                        sys.executable,
-                        str(probe_script),
-                        f"--cxx={cxx}",
-                        f"--cxxflags={cxxflags}",
-                        f"--ldflags={ldflags}",
-                    ],
-                    text=True,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    check=False,
-                    env=base_env,
-                )
-                result["npi"] = {
-                    "ok": proc.returncode == 0,
-                    "message": _summarize_abi_output(proc.stdout or proc.stderr),
-                }
+                try:
+                    if entry.build and entry.build.cxxflags:
+                        cxxflags_parts.extend(shlex.split(entry.build.cxxflags))
+                    if entry.build and entry.build.ldflags:
+                        ldflags_parts.extend(shlex.split(entry.build.ldflags))
+                except ValueError as exc:
+                    result["npi"] = {
+                        "ok": False,
+                        "message": f"invalid build cxxflags/ldflags syntax: {exc}",
+                    }
+                else:
+                    cxxflags = shlex.join(cxxflags_parts)
+                    ldflags = shlex.join(ldflags_parts)
+                    proc = subprocess.run(
+                        [
+                            sys.executable,
+                            str(probe_script),
+                            f"--cxx={cxx}",
+                            f"--cxxflags={cxxflags}",
+                            f"--ldflags={ldflags}",
+                        ],
+                        text=True,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        check=False,
+                        env=base_env,
+                    )
+                    result["npi"] = {
+                        "ok": proc.returncode == 0,
+                        "message": _summarize_abi_output(proc.stdout or proc.stderr),
+                    }
             else:
                 result["npi"] = {
                     "ok": False,

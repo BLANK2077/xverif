@@ -95,12 +95,15 @@ class XverifCoverageAdapter:
         summary = dict(native.get("summary") or {})
         summary["total_count"] = len(filtered)
         summary["returned_count"] = len(filtered)
-        return {
+        projected_actions: Json = {
             "ok": True,
             "action": "actions",
             "summary": summary,
             "data": {"items": filtered},
         }
+        if native.get("warnings"):
+            projected_actions["warnings"] = list(native["warnings"])
+        return projected_actions
 
     def schema(self, action: str, kind: str = "request") -> Json:
         native = self._one_shot({
@@ -113,13 +116,17 @@ class XverifCoverageAdapter:
         schema = data.get("schema") if isinstance(data, dict) else None
         if not isinstance(schema, dict):
             return native
+        native_warnings = tuple(native.get("warnings") or ())
         if kind == "response":
-            return {
-                "ok": True,
-                "action": "schema",
-                "summary": {"action": action, "kind": "response", "view": "response"},
-                "data": {"schema": schema},
-            }
+            return self._attach_warnings(
+                {
+                    "ok": True,
+                    "action": "schema",
+                    "summary": {"action": action, "kind": "response", "view": "response"},
+                    "data": {"schema": schema},
+                },
+                native_warnings,
+            )
         if action in _XCOV_SESSION_TOOLS:
             spec = _XCOV_SESSION_TOOLS[action]
             args_schema: Json = {
@@ -130,18 +137,21 @@ class XverifCoverageAdapter:
             if spec.get("required"):
                 args_schema["required"] = spec["required"]
             minimal = {name: f"<{name}>" for name in spec.get("required", [])}
-            return {
-                "ok": True,
-                "action": "schema",
-                "summary": {"action": action, "kind": "request", "view": "mcp"},
-                "data": {
-                    "call_with": spec["tool"],
-                    "description": schema.get("description", ""),
-                    "session_contract": {"mode": "dedicated_tool"},
-                    "args_schema": args_schema,
-                    "minimal_call": minimal,
+            return self._attach_warnings(
+                {
+                    "ok": True,
+                    "action": "schema",
+                    "summary": {"action": action, "kind": "request", "view": "mcp"},
+                    "data": {
+                        "call_with": spec["tool"],
+                        "description": schema.get("description", ""),
+                        "session_contract": {"mode": "dedicated_tool"},
+                        "args_schema": args_schema,
+                        "minimal_call": minimal,
+                    },
                 },
-            }
+                native_warnings,
+            )
         props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
         args_schema = props.get("args", {"type": "object", "properties": {}, "additionalProperties": False})
         minimal_call: Json = {"session_id": "<session_id>", "action": action}
@@ -156,12 +166,15 @@ class XverifCoverageAdapter:
         }
         if isinstance(schema.get("description"), str) and schema["description"]:
             projected["description"] = schema["description"]
-        return {
-            "ok": True,
-            "action": "schema",
-            "summary": {"action": action, "kind": "request", "view": "mcp"},
-            "data": projected,
-        }
+        return self._attach_warnings(
+            {
+                "ok": True,
+                "action": "schema",
+                "summary": {"action": action, "kind": "request", "view": "mcp"},
+                "data": projected,
+            },
+            native_warnings,
+        )
 
     def _resolve_one_shot_toolchain(
         self, target: Optional[Json] = None
@@ -185,6 +198,7 @@ class XverifCoverageAdapter:
                 config=cfg,
                 backend="xcov",
                 vdb=(vdb if isinstance(vdb, str) and vdb else None),
+                allow_explicit_toolchain=False,
             )
         except ToolchainResolutionError as exc:
             return None, None, (), exc.to_error_response()
