@@ -1,5 +1,6 @@
 #include "../server_internal.h"
 #include "../../common/expression.h"
+#include "../../common/clock_interval_scanner.h"
 #include "../../common/clock_sample_parse.h"
 #include "../../common/clock_sampling_response.h"
 #include "../../io/value_reader.h"
@@ -181,17 +182,18 @@ Json bit_value_json(const std::string& bits, int width) {
         xdebug_core::logic_value_from_fsdb_raw(bits, 'b', width));
 }
 
-std::string pad_bits_for_compare(const std::string& bits, size_t width) {
-    if (bits.size() >= width) return bits;
-    return std::string(width - bits.size(), '0') + bits;
-}
-
 int compare_bit_strings(const std::string& lhs, const std::string& rhs) {
-    size_t width = std::max(lhs.size(), rhs.size());
-    std::string a = pad_bits_for_compare(lhs, width);
-    std::string b = pad_bits_for_compare(rhs, width);
-    if (a == b) return 0;
-    return a < b ? -1 : 1;
+    const size_t lw = lhs.size();
+    const size_t rw = rhs.size();
+    const size_t width = lw > rw ? lw : rw;
+    const size_t lpad = width - lw;
+    const size_t rpad = width - rw;
+    for (size_t i = 0; i < width; ++i) {
+        const char a = i < lpad ? '0' : lhs[i - lpad];
+        const char b = i < rpad ? '0' : rhs[i - rpad];
+        if (a != b) return a < b ? -1 : 1;
+    }
+    return 0;
 }
 
 bool bits_to_u64(const std::string& bits, uint64_t& out, std::string& error) {
@@ -927,8 +929,108 @@ Json ai_window_verify(const Json& args, std::string& error) {
     std::vector<ExpressionValue> slot_values(aliases.size());
     std::vector<ExprTri> cached_tris(states.size(), ExprTri::False);
     bool has_cached_tris = false;
+    bool used_interval_path = false;
+    ClockIntervalScanner interval_scanner(g_fsdb_file, clock_sample);
+    bool ok = interval_scanner.try_scan(
+        sample_signals, begin, end, npiFsdbBinStrVal, max_samples,
+        [&](const ClockIntervalBatch& batch, std::size_t& consumed,
+            std::string& cb_error) -> bool {
+            const std::vector<std::string>& raw_vals = *batch.values;
+            const std::vector<npiFsdbTime>& edge_times = batch.edges->times;
+            const std::size_t seg_cnt = batch.seg_hi - batch.seg_lo;
+            consumed = seg_cnt;
+            if (!have_sample) {
+                first_sample_time = edge_times[batch.seg_lo];
+                have_sample = true;
+            }
+            for (size_t i = 0; i < aliases.size(); ++i) {
+                if (i < raw_vals.size()) {
+                    expression_value_from_binary_raw(raw_vals[i], slot_values[i]);
+                } else {
+                    slot_values[i].bits = "x";
+                    slot_values[i].known = false;
+                }
+            }
+            bool all_decided_after_first = true;
+            std::vector<bool> pass_flags(states.size(), false);
+            for (size_t si = 0; si < states.size(); ++si) {
+                CondState& st = states[si];
+                ExpressionResult eval_res = st.compiled.evaluate_slots(slot_values);
+                if (!eval_res.ok) {
+                    cb_error = eval_res.message;
+                    return false;
+                }
+                const ExprTri r = expression_tri_from_value(eval_res.value);
+                cached_tris[si] = r;
+                bool pass = false;
+                if (st.mode == "eventually") pass = (r == ExprTri::True);
+                else if (st.mode == "never") pass = (r == ExprTri::False);
+                else pass = (r == ExprTri::True);
+                pass_flags[si] = pass;
+                const bool would_be_decided =
+                    st.decided() ||
+                    (st.mode == "eventually" ? (r == ExprTri::True)
+                                             : (r == ExprTri::Unknown || !pass));
+                if (!would_be_decided) all_decided_after_first = false;
+            }
+            const std::size_t apply_cnt = all_decided_after_first ? 1U : seg_cnt;
+            consumed = apply_cnt;
+            last_sample_time = edge_times[batch.seg_lo + apply_cnt - 1];
+            bool rendered_ready = false;
+            Json rendered_vals;
+            for (std::size_t k = 0; k < apply_cnt; ++k) {
+                bool any_finding_needed = false;
+                for (size_t si = 0; si < states.size(); ++si) {
+                    const ExprTri r = cached_tris[si];
+                    if (r == ExprTri::Unknown || !pass_flags[si]) {
+                        ++finding_count;
+                        if (evidence_limit < 0 ||
+                            static_cast<int>(findings.size()) < evidence_limit) {
+                            if (!rendered_ready) {
+                                rendered_vals = rendered_signal_values(raw_vals);
+                                rendered_ready = true;
+                            }
+                            findings.push_back(
+                                {{"time", format_time(edge_times[batch.seg_lo + k])},
+                                 {"expr", states[si].expr},
+                                 {"mode", states[si].mode},
+                                 {"status", r == ExprTri::Unknown ? "unknown" : "fail"},
+                                 {"signals", rendered_vals}});
+                            any_finding_needed = true;
+                        }
+                    }
+                }
+                // Once evidence_limit is full, bulk-accumulate remaining finding_count.
+                if (!any_finding_needed && k + 1 < apply_cnt && evidence_limit >= 0 &&
+                    static_cast<int>(findings.size()) >= evidence_limit) {
+                    std::size_t per_edge_findings = 0;
+                    for (size_t si = 0; si < states.size(); ++si) {
+                        if (cached_tris[si] == ExprTri::Unknown || !pass_flags[si]) {
+                            ++per_edge_findings;
+                        }
+                    }
+                    finding_count += static_cast<int>((apply_cnt - k - 1) * per_edge_findings);
+                    break;
+                }
+            }
+            for (size_t si = 0; si < states.size(); ++si) {
+                CondState& st = states[si];
+                const ExprTri r = cached_tris[si];
+                if (r == ExprTri::Unknown) st.unknown += static_cast<int>(apply_cnt);
+                else if (pass_flags[si]) st.pass += static_cast<int>(apply_cnt);
+                else st.fail += static_cast<int>(apply_cnt);
+            }
+            if (all_decided_after_first) {
+                decisive_proof = true;
+                return false;
+            }
+            return true;
+        },
+        error, samples, truncated, used_interval_path);
+    if (!ok) return Json();
+    if (!used_interval_path) {
     ClockSampleScanner scanner(g_fsdb_file, clock_sample);
-    bool ok = scanner.scan(sample_signals, begin, end, npiFsdbBinStrVal, '\0', max_samples,
+    ok = scanner.scan(sample_signals, begin, end, npiFsdbBinStrVal, '\0', max_samples,
         [&](const ClockSample& sample) -> bool {
             if (!have_sample) {
                 first_sample_time = sample.time;
@@ -985,6 +1087,7 @@ Json ai_window_verify(const Json& args, std::string& error) {
             return true;
         }, error, samples, truncated);
     if (!ok) return Json();
+    }
 
     Json conds = Json::array();
     bool all_passed = true;
@@ -1177,6 +1280,133 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
     bool cached_nonzero = false;
     bool cached_high = false;
 
+    bool used_stat_interval = false;
+    ClockIntervalScanner stat_interval_scanner(g_fsdb_file, clock_sample);
+    if (!stat_interval_scanner.try_scan(
+            sample_signals, begin, end, npiFsdbBinStrVal, max_samples,
+            [&](const ClockIntervalBatch& batch, std::size_t& consumed,
+                std::string& cb_error) -> bool {
+                (void)cb_error;
+                const std::vector<std::string>& raw_vals = *batch.values;
+                const std::vector<npiFsdbTime>& edge_times = batch.edges->times;
+                const std::size_t seg_cnt = batch.seg_hi - batch.seg_lo;
+                consumed = seg_cnt;
+                const npiFsdbTime t_first = edge_times[batch.seg_lo];
+                const npiFsdbTime t_last = edge_times[batch.seg_hi - 1];
+                const bool missing = raw_vals.empty();
+                const std::string& raw_val = missing ? std::string("'bx") : raw_vals[0];
+
+                if (missing || xdebug_core::fsdb_raw_has_xz(raw_val, 'b')) {
+                    unknown += static_cast<int>(seg_cnt);
+                    const std::size_t room =
+                        evidence_limit < 0
+                            ? seg_cnt
+                            : (static_cast<int>(evidence.size()) < evidence_limit
+                                   ? static_cast<std::size_t>(
+                                         evidence_limit - static_cast<int>(evidence.size()))
+                                   : 0U);
+                    const std::size_t emit_n = std::min(seg_cnt, room);
+                    if (emit_n > 0) {
+                        const Json rendered_v = xdebug_core::logic_value_json(
+                            xdebug_core::logic_value_from_fsdb_raw(
+                                raw_val, 'b', stat_sig_width));
+                        for (std::size_t k = 0; k < emit_n; ++k) {
+                            evidence.push_back(
+                                {{"time", format_time(edge_times[batch.seg_lo + k])},
+                                 {"kind", "unknown"},
+                                 {"value", rendered_v}});
+                        }
+                    }
+                    evidence_count += static_cast<int>(seg_cnt);
+                    if (have_known && !prev_was_unknown) {
+                        transitions++;
+                        if (!has_first_change) {
+                            first_change_time = t_first;
+                            has_first_change = true;
+                        }
+                        last_change_time = t_first;
+                        has_last_change = true;
+                    }
+                    prev_was_unknown = true;
+                    if (prev_high) {
+                        if (current_high > max_high_cycles) max_high_cycles = current_high;
+                        current_high = 0;
+                        last_fall_time = t_first;
+                        has_last_fall = true;
+                        prev_high = false;
+                    }
+                    return true;
+                }
+
+                std::string bits = bit_string_from_value(raw_val);
+                if (bits.empty()) {
+                    unknown += static_cast<int>(seg_cnt);
+                    prev_was_unknown = true;
+                    return true;
+                }
+                known += static_cast<int>(seg_cnt);
+                const bool nonzero = bits.find('1') != std::string::npos;
+                const bool high = (nonzero && bits.size() == 1);
+                if (!nonzero) {
+                    low_cycles += static_cast<int>(seg_cnt);
+                } else if (high) {
+                    high_cycles += static_cast<int>(seg_cnt);
+                }
+                if (high) {
+                    if (!prev_high) {
+                        high_bursts++;
+                        current_high = 0;
+                        if (!has_first_high) {
+                            first_high_time = t_first;
+                            has_first_high = true;
+                        }
+                    }
+                    current_high += static_cast<int>(seg_cnt);
+                    last_high_time = t_last;
+                    has_last_high = true;
+                } else if (prev_high) {
+                    if (current_high > max_high_cycles) max_high_cycles = current_high;
+                    current_high = 0;
+                    last_fall_time = t_first;
+                    has_last_fall = true;
+                }
+                prev_high = high;
+                if (!have_known) {
+                    first_bits = final_bits = min_bits = max_bits = prev_bits = bits;
+                    have_known = true;
+                    if (prev_was_unknown) {
+                        transitions++;
+                        add_evidence(t_first, "value_change", raw_val);
+                        if (!has_first_change) {
+                            first_change_time = t_first;
+                            has_first_change = true;
+                        }
+                        last_change_time = t_first;
+                        has_last_change = true;
+                    }
+                } else {
+                    if (prev_was_unknown || compare_bit_strings(bits, prev_bits) != 0) {
+                        transitions++;
+                        add_evidence(t_first, "value_change", raw_val);
+                        if (!has_first_change) {
+                            first_change_time = t_first;
+                            has_first_change = true;
+                        }
+                        last_change_time = t_first;
+                        has_last_change = true;
+                    }
+                    if (compare_bit_strings(bits, min_bits) < 0) min_bits = bits;
+                    if (compare_bit_strings(bits, max_bits) > 0) max_bits = bits;
+                    prev_bits = final_bits = bits;
+                }
+                prev_was_unknown = false;
+                return true;
+            },
+            error, samples, truncated, used_stat_interval)) {
+        return Json();
+    }
+
+    if (!used_stat_interval) {
     ClockSampleScanner scanner(g_fsdb_file, clock_sample);
     if (!scanner.scan(sample_signals, begin, end, npiFsdbBinStrVal, '\0', max_samples,
         [&](const ClockSample& sample) -> bool {
@@ -1296,6 +1526,7 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
             prev_was_unknown = false;
             return true;
         }, error, samples, truncated)) return Json();
+    }
     if (prev_high && current_high > max_high_cycles) max_high_cycles = current_high;
 
     Json data;

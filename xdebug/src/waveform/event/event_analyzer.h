@@ -29,6 +29,7 @@ struct EventQuery {
     npiFsdbTime begin = 0;
     npiFsdbTime end = 0xFFFFFFFFFFFFFFFFULL;
     int limit = -1;
+    int record_cap = -1;
     int max_samples = -1;
     bool fast_find = false;
     bool retain_last_only = false;

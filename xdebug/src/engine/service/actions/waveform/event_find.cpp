@@ -314,6 +314,7 @@ public:
             query.retain_last_only = true;
         } else {
             query.limit = -1;
+            query.record_cap = args.value("line_limit", 1000);
         }
 
         std::vector<EventRecord> records;

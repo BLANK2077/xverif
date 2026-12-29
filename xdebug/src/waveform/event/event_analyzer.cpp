@@ -1,6 +1,7 @@
 #include "event_analyzer.h"
 #include "event_expr.h"
 #include "../common/clock_sampling.h"
+#include "../common/clock_interval_scanner.h"
 #include "../common/expression.h"
 #include "../io/fsdb_value_reader.h"
 #include "../io/fsdb_scan_utils.h"
@@ -195,27 +196,41 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
     std::map<std::string, std::string> cached_field_map;
     bool cached_maps_ready = false;
 
+    auto build_cached_maps = [&](const std::vector<std::string>& raw_values,
+                                 size_t val_offset) {
+        if (cached_maps_ready) return;
+        cached_value_map.clear();
+        for (size_t i = 0; i < aliases.size(); ++i) {
+            const std::string& raw =
+                (val_offset + i < raw_values.size()) ? raw_values[val_offset + i]
+                                                     : std::string("0");
+            cached_value_map[aliases[i]] = value_with_prefix(raw, 'b');
+        }
+        cached_field_map.clear();
+        for (size_t f = 0; f < bound_fields.size(); ++f) {
+            cached_field_map[bound_fields[f].name] =
+                "'b" + slot_values[aliases.size() + f].bits;
+        }
+        cached_maps_ready = true;
+    };
+
+    auto need_record_store = [&]() -> bool {
+        if (query.retain_last_only) return true;
+        if (query.record_cap >= 0 &&
+            static_cast<int>(records.size()) >= query.record_cap) {
+            return false;
+        }
+        return true;
+    };
+
     auto emit_match = [&](npiFsdbTime t,
                           const std::vector<std::string>& raw_values,
                           size_t val_offset) {
         ++matched_count;
         if (matched_count == 1) first_match_time = t;
         last_match_time = t;
-        if (!cached_maps_ready) {
-            cached_value_map.clear();
-            for (size_t i = 0; i < aliases.size(); ++i) {
-                const std::string& raw =
-                    (val_offset + i < raw_values.size()) ? raw_values[val_offset + i]
-                                                         : std::string("0");
-                cached_value_map[aliases[i]] = value_with_prefix(raw, 'b');
-            }
-            cached_field_map.clear();
-            for (size_t f = 0; f < bound_fields.size(); ++f) {
-                cached_field_map[bound_fields[f].name] =
-                    "'b" + slot_values[aliases.size() + f].bits;
-            }
-            cached_maps_ready = true;
-        }
+        if (!need_record_store()) return;
+        build_cached_maps(raw_values, val_offset);
         EventRecord rec;
         rec.time = t;
         rec.signals = cached_value_map;
@@ -226,10 +241,125 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
         else records.push_back(std::move(rec));
     };
 
-    ClockSampleScanner scanner(file, clock_sample);
     int sample_count = 0;
     bool truncated = false;
     const size_t val_offset = rst ? 1 : 0;
+
+    // L2 fast path: interval-driven scan over non-clock signal changes backed
+    // by the session ClockEdgeCache.
+    bool used_interval_path = false;
+    ClockIntervalScanner interval_scanner(file, clock_sample);
+    if (!interval_scanner.try_scan(
+            sample_signals, query.begin, query.end, npiFsdbBinStrVal,
+            query.max_samples,
+            [&](const ClockIntervalBatch& batch, std::size_t& consumed,
+                std::string& cb_error) -> bool {
+                const std::vector<std::string>& raw_vals = *batch.values;
+                const std::vector<npiFsdbTime>& edge_times = batch.edges->times;
+                const std::size_t seg_cnt = batch.seg_hi - batch.seg_lo;
+                consumed = seg_cnt;
+                if (rst && raw_vals.empty()) {
+                    cb_error = "Failed to sample reset signal";
+                    return false;
+                }
+                if (config.has_reset && reset_is_active(config.reset, raw_vals[0])) {
+                    return true;
+                }
+                for (size_t i = 0; i < aliases.size(); ++i) {
+                    if (val_offset + i < raw_vals.size()) {
+                        expression_value_from_binary_raw(raw_vals[val_offset + i], slot_values[i]);
+                    } else {
+                        slot_values[i].bits = "0";
+                        slot_values[i].known = true;
+                    }
+                }
+                for (size_t f = 0; f < bound_fields.size(); ++f) {
+                    const BoundField& bf = bound_fields[f];
+                    std::string sliced = extract_slice_from_bits(
+                        slot_values[bf.signal_slot].bits, bf.left, bf.right);
+                    if (sliced.empty()) {
+                        cb_error = "Failed to slice field " + bf.name;
+                        return false;
+                    }
+                    ExpressionValue& fv = slot_values[aliases.size() + f];
+                    fv.known = !has_unknown_bit(sliced);
+                    fv.bits = std::move(sliced);
+                }
+                ExpressionResult evaluated = compiled_expr.evaluate_slots(slot_values);
+                if (!evaluated.ok) {
+                    cb_error = evaluated.message;
+                    return false;
+                }
+                if (expression_tri_from_value(evaluated.value) != ExprTri::True) {
+                    return true;
+                }
+
+                cached_maps_ready = false;
+                if (query.limit > 0) {
+                    const int already = static_cast<int>(records.size());
+                    const int need = query.limit - already;
+                    if (need <= 0) {
+                        consumed = 0;
+                        return false;
+                    }
+                    const std::size_t take =
+                        std::min<std::size_t>(seg_cnt, static_cast<std::size_t>(need));
+                    for (std::size_t k = 0; k < take; ++k) {
+                        emit_match(edge_times[batch.seg_lo + k], raw_vals, val_offset);
+                    }
+                    consumed = take;
+                    return static_cast<int>(records.size()) < query.limit;
+                }
+                if (query.retain_last_only) {
+                    if (matched_count == 0) first_match_time = edge_times[batch.seg_lo];
+                    matched_count += static_cast<int>(seg_cnt);
+                    last_match_time = edge_times[batch.seg_hi - 1];
+                    build_cached_maps(raw_vals, val_offset);
+                    EventRecord rec;
+                    rec.time = last_match_time;
+                    rec.signals = cached_value_map;
+                    rec.fields = cached_field_map;
+                    rec.signal_widths = precomputed_signal_widths;
+                    rec.field_widths = precomputed_field_widths;
+                    if (!records.empty()) records[0] = std::move(rec);
+                    else records.push_back(std::move(rec));
+                    return true;
+                }
+                if (query.record_cap >= 0) {
+                    const int already = static_cast<int>(records.size());
+                    const std::size_t room =
+                        already < query.record_cap
+                            ? static_cast<std::size_t>(query.record_cap - already)
+                            : 0;
+                    const std::size_t store = std::min(seg_cnt, room);
+                    if (matched_count == 0) first_match_time = edge_times[batch.seg_lo];
+                    matched_count += static_cast<int>(seg_cnt);
+                    last_match_time = edge_times[batch.seg_hi - 1];
+                    if (store > 0) {
+                        build_cached_maps(raw_vals, val_offset);
+                        for (std::size_t k = 0; k < store; ++k) {
+                            EventRecord rec;
+                            rec.time = edge_times[batch.seg_lo + k];
+                            rec.signals = cached_value_map;
+                            rec.fields = cached_field_map;
+                            rec.signal_widths = precomputed_signal_widths;
+                            rec.field_widths = precomputed_field_widths;
+                            records.push_back(std::move(rec));
+                        }
+                    }
+                    return true;
+                }
+                for (std::size_t k = 0; k < seg_cnt; ++k) {
+                    emit_match(edge_times[batch.seg_lo + k], raw_vals, val_offset);
+                }
+                return true;
+            },
+            error, sample_count, truncated, used_interval_path)) {
+        return false;
+    }
+
+    if (!used_interval_path) {
+    ClockSampleScanner scanner(file, clock_sample);
     if (!scanner.scan(sample_signals, query.begin, query.end, npiFsdbBinStrVal, '\0', query.max_samples,
         [&](const ClockSample& sample) -> bool {
             if (sample.time < query.begin || sample.time > query.end) return true;
@@ -286,6 +416,7 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
             return query.limit <= 0 || static_cast<int>(records.size()) < query.limit;
         }, error, sample_count, truncated)) {
         return false;
+    }
     }
 
     if (!error.empty()) {

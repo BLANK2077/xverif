@@ -19,6 +19,7 @@
 #include "core/value/logic_value.h"
 #include "waveform/cache/analysis_probe.h"
 #include "waveform/cache/analysis_repository.h"
+#include "waveform/io/clock_edge_cache.h"
 #include "waveform/ahb/ahb_analyzer.h"
 #include "waveform/apb/apb_analyzer.h"
 #include "waveform/axi/axi_analyzer.h"
@@ -129,6 +130,7 @@ std::string g_fsdb_path;
 std::string g_daidir_path;
 
 static void close_fsdb_file() {
+    xdebug_waveform::global_clock_edge_cache().clear();
     if (xdebug_waveform::g_analysis_repository) {
         xdebug_waveform::g_apb_analyzer.configure_repository(
             nullptr, std::string(), xdebug_waveform::FsdbIdentity());
@@ -1100,6 +1102,8 @@ int server_main(int argc, char** argv) {
             {{"session_dir",
               xdebug_waveform::xdebug_waveform_session_dir(
                   g_session_id)}});
+        xdebug_waveform::global_clock_edge_cache().configure(
+            g_fsdb_file, fsdb_identity);
         xdebug_waveform::g_axi_analyzer.configure_repository(
             xdebug_waveform::g_analysis_repository.get(), g_session_id,
             fsdb_identity);

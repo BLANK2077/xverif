@@ -228,6 +228,7 @@ WAVEFORM_SRCS = src/waveform/service/action_support.cpp \
                 src/waveform/io/fsdb_value_reader.cpp \
                 src/waveform/io/fsdb_scan_utils.cpp \
                 src/waveform/io/vct_scanner.cpp \
+                src/waveform/io/clock_edge_cache.cpp \
                 src/waveform/io/offset.cpp \
                 src/waveform/io/edge_index.cpp \
                 src/waveform/io/cursor_pool.cpp \
@@ -242,6 +243,7 @@ WAVEFORM_SRCS = src/waveform/service/action_support.cpp \
                 src/waveform/common/versioned_json_store.cpp \
                 src/waveform/common/time_spec.cpp \
                 src/waveform/common/clock_sampling.cpp \
+                src/waveform/common/clock_interval_scanner.cpp \
                 src/waveform/common/clock_sample_parse.cpp \
                 src/waveform/common/clock_sampling_response.cpp \
                 src/waveform/common/offset_args.cpp \
@@ -443,6 +445,7 @@ $(eval $(call CPP_UNIT_BINARY,test_list_manager,$(BUILD)/src/waveform/list/list_
 $(eval $(call CPP_UNIT_BINARY,test_versioned_json_store,$(BUILD)/src/waveform/common/versioned_json_store.o,))
 $(eval $(call CPP_UNIT_BINARY,test_atomic_artifact_publisher,$(BUILD)/src/waveform/common/atomic_artifact_publisher.o,))
 $(eval $(call CPP_UNIT_BINARY,test_clock_sampling_event_manager,$(BUILD)/src/waveform/service/action_support.o $(BUILD)/src/waveform/service/config_support.o $(BUILD)/src/waveform/event/event_manager.o $(BUILD)/src/waveform/common/xdebug_waveform_paths.o $(BUILD)/src/waveform/common/versioned_json_store.o $(BUILD)/src/waveform/common/clock_sampling.o $(BUILD)/src/waveform/common/clock_sample_parse.o $(BUILD)/src/waveform/common/clock_sampling_response.o $(BUILD)/src/waveform/common/reset_config.o $(BUILD)/src/waveform/io/fsdb_value_reader.o $(BUILD)/src/waveform/io/fsdb_scan_utils.o $(BUILD)/src/waveform/io/offset.o $(BUILD)/src/waveform/io/edge_index.o $(BUILD)/src/waveform/io/cursor_pool.o $(BUILD)/src/waveform/io/signal_handles.o $(BUILD)/src/waveform/io/value_reader.o $(CORE_OBJS) $(CORE_NPI_OBJS),$(LDFLAGS)))
+$(eval $(call CPP_UNIT_BINARY,test_clock_interval_scanner,$(BUILD)/src/waveform/common/clock_interval_scanner.o $(BUILD)/src/waveform/io/clock_edge_cache.o $(BUILD)/src/waveform/cache/analysis_repository.o $(BUILD)/src/waveform/cache/analysis_probe.o $(BUILD)/src/waveform/common/clock_sampling.o $(BUILD)/src/waveform/io/fsdb_value_reader.o $(BUILD)/src/waveform/io/fsdb_scan_utils.o $(BUILD)/src/waveform/io/offset.o $(BUILD)/src/waveform/io/edge_index.o $(BUILD)/src/waveform/io/cursor_pool.o $(BUILD)/src/waveform/io/signal_handles.o $(BUILD)/src/waveform/io/value_reader.o $(CORE_OBJS) $(CORE_NPI_OBJS),$(LDFLAGS)))
 
 cpp-unit-binaries: $(CPP_UNIT_BINARIES)
 
