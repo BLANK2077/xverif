@@ -1258,6 +1258,83 @@ def test_env_builder_strips_ambient_xcov_backend_and_abi_handles_bad_quotes(
     assert "invalid build cxxflags/ldflags syntax" in report["toolchains"][0]["abi"]["npi"]["message"]
 
 
+def test_staging_blocks_octal_symlinks_git_config_escape_p1_abs_and_hunk_smuggling(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from xverif_loop.toolchains.staging import (
+        UnsafePatchError,
+        apply_patch_safely,
+        validate_patch_content,
+    )
+
+    for bad_patch in (
+        # Octal symlink variants (leading zero, non-zero perm bits, gitlink 160000)
+        "diff --git a/lnk b/lnk\nnew file mode 0120000\n--- /dev/null\n+++ b/lnk\n",
+        "diff --git a/lnk b/lnk\nnew file mode 120777\n--- /dev/null\n+++ b/lnk\n",
+        "diff --git a/lnk b/lnk\nold mode 100644\nnew mode 0120000\n",
+        "diff --git a/lnk b/lnk\nindex 0000000..e69de29 0120000\n",
+        "diff --git a/sub b/sub\nnew file mode 160000\n",
+        # Arbitrary -p1 prefix hiding absolute path
+        "--- /dev/null\n+++ x//etc/passwd\n@@ -0,0 +1 @@\n+oops\n",
+        # Hunk count smuggling: old_rem=0 must NOT swallow '--- /dev/null' / '+++ b/../../evil'
+        "--- a/ok.txt\n+++ b/ok.txt\n@@ -0,0 +1,2 @@\n--- /dev/null\n+++ b/../../evil.txt\n",
+    ):
+        with pytest.raises(UnsafePatchError):
+            validate_patch_content(bad_patch)
+
+    # Space-containing regular file path in diff --git must be accepted cleanly
+    validate_patch_content(
+        "diff --git a/dir with space/file.txt b/dir with space/file.txt\n"
+        "new file mode 100644\n"
+        "--- /dev/null\n"
+        "+++ b/dir with space/file.txt\n"
+        "@@ -0,0 +1 @@\n"
+        "+hello\n"
+    )
+
+    # GIT_CONFIG_COUNT / GIT_CONFIG_PARAMETERS attempting core.worktree escape must be stripped
+    outside = tmp_path / "outside_target"
+    outside.mkdir()
+    (outside / "hello.txt").write_text("before\n", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.worktree")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", str(outside))
+    monkeypatch.setenv("GIT_CONFIG_PARAMETERS", f"'core.worktree={outside}'")
+
+    stage = tmp_path / "stage_git_cfg"
+    stage.mkdir()
+    (stage / "hello.txt").write_text("before\n", encoding="utf-8")
+    patch_file = tmp_path / "ok.patch"
+    patch_file.write_text(
+        "--- a/hello.txt\n+++ b/hello.txt\n@@ -1 +1 @@\n-before\n+after\n",
+        encoding="utf-8",
+    )
+    apply_patch_safely(patch_file, stage)
+    assert (stage / "hello.txt").read_text(encoding="utf-8") == "after\n"
+    assert (outside / "hello.txt").read_text(encoding="utf-8") == "before\n"
+
+
+def test_mcp_ssh_blocks_recursive_sensitive_keys_in_nonstandard_inline_json(
+    tmp_path: Path,
+) -> None:
+    from mcp_ssh.config import ConfigError, build_env_frame
+
+    # Misspelled 'toolchain' list or top-level sensitive key must still be rejected
+    for inline_doc in (
+        {"schema_version": SCHEMA_VERSION, "API_TOKEN": "top-level-secret"},
+        {"schema_version": SCHEMA_VERSION, "toolchain": [{"env": {"SITE_SECRET": "hidden"}}]},
+        {"schema_version": SCHEMA_VERSION, "toolchains": ["not-a-dict"]},
+    ):
+        with pytest.raises(ConfigError):
+            build_env_frame(
+                {CONFIG_ENV: json.dumps(inline_doc)},
+                frozenset(),
+                str(tmp_path / "remote_repo"),
+            )
+
+
+
 
 
 

@@ -11,21 +11,16 @@ import subprocess
 from typing import Iterable
 
 _PATCH_HEADER_RE = re.compile(r"^(?:---|\+\+\+)\s+(.+?)(?:\t.*)?$")
-_DIFF_GIT_RE = re.compile(r"^diff --git\s+(.+?)\s+(.+)$")
+_DIFF_GIT_PREFIX = "diff --git "
 _RENAME_COPY_RE = re.compile(r"^(?:rename|copy)\s+(?:from|to)\s+(.+)$")
 _HUNK_HEADER_RE = re.compile(
     r"^@@\s+-\d+(?:,(\d+))?\s+\+\d+(?:,(\d+))?\s+@@"
 )
-_SYMLINK_MODE_RE = re.compile(
-    r"^(?:new file mode|old mode|new mode)\s+120000\b|^index\s+[0-9a-f]+\.\.[0-9a-f]+\s+120000\b"
+_MODE_HEADER_RE = re.compile(
+    r"^(?:new file mode|deleted file mode|old mode|new mode)\s+([0-7]+)\s*$"
 )
-_GIT_REPO_ENV_VARS = (
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_COMMON_DIR",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+_INDEX_MODE_RE = re.compile(
+    r"^index\s+[0-9a-fA-F]+\.\.[0-9a-fA-F]+\s+([0-7]+)\s*$"
 )
 
 _TOP_LEVEL_COPY_DIRS = ("mk", "xdebug", "xcov")
@@ -60,7 +55,39 @@ def _unquote_patch_token(raw: str) -> str:
     return token
 
 
-def _validate_single_patch_path(raw_path: str, *, strip_ab: bool) -> None:
+def _validate_octal_mode(raw_mode: str, line: str) -> None:
+    try:
+        mode = int(raw_mode, 8)
+    except ValueError as exc:
+        raise UnsafePatchError(f"patch contains invalid file mode: {line!r}") from exc
+    file_type = mode & 0o170000
+    # Only regular files (S_IFREG = 0100000) are permitted; block symlinks (0120000),
+    # gitlinks/submodules (0160000), and any special modes regardless of leading zeros.
+    if file_type != 0o100000:
+        raise UnsafePatchError(
+            f"patch must only touch regular files (mode 100xxx), rejected mode {raw_mode!r}"
+        )
+
+
+def _split_diff_git_paths(line: str) -> tuple[str, str]:
+    rest = line[len(_DIFF_GIT_PREFIX):].strip()
+    if rest.startswith('"'):
+        end_a = rest.find('"', 1)
+        while end_a != -1 and rest[end_a - 1] == "\\":
+            end_a = rest.find('"', end_a + 1)
+        if end_a == -1:
+            raise UnsafePatchError(f"malformed quoted diff --git header: {line!r}")
+        return rest[: end_a + 1], rest[end_a + 1 :].strip()
+    if " b/" in rest:
+        idx = rest.rfind(" b/")
+        return rest[:idx], rest[idx + 1 :]
+    parts = rest.split()
+    if len(parts) < 2:
+        raise UnsafePatchError(f"malformed diff --git header: {line!r}")
+    return parts[0], parts[1]
+
+
+def _validate_single_patch_path(raw_path: str, *, strip_p1: bool) -> None:
     token = _unquote_patch_token(raw_path)
     if not token or token == "/dev/null":
         return
@@ -70,36 +97,38 @@ def _validate_single_patch_path(raw_path: str, *, strip_ab: bool) -> None:
         raise UnsafePatchError(f"patch path must not contain backslashes: {token!r}")
     if token.startswith("/"):
         raise UnsafePatchError(f"patch must not use absolute paths: {token!r}")
-    if strip_ab and (token.startswith("a/") or token.startswith("b/")):
-        token = token[2:]
-    if not token:
-        raise UnsafePatchError(f"patch path is empty after stripping prefix: {raw_path!r}")
-    if token.startswith("/"):
-        raise UnsafePatchError(f"patch must not use absolute paths: {raw_path!r}")
-    parts = token.split("/")
-    if any(part == ".." for part in parts):
-        raise UnsafePatchError(f"patch must not contain '..' path traversal: {raw_path!r}")
+    candidates = [token]
+    if strip_p1 and "/" in token:
+        # git apply default -p1 strips ANY first path component (not just a/ or b/).
+        candidates.append(token.split("/", 1)[1])
+    for cand in candidates:
+        if not cand:
+            raise UnsafePatchError(f"patch path is empty after -p1 strip: {raw_path!r}")
+        if cand.startswith("/"):
+            raise UnsafePatchError(f"patch must not resolve to an absolute path: {raw_path!r}")
+        if any(part == ".." for part in cand.split("/")):
+            raise UnsafePatchError(f"patch must not contain '..' path traversal: {raw_path!r}")
 
 
 def validate_patch_content(patch_text: str) -> None:
-    """Validate that a unified/git diff touches only relative paths inside the staging root."""
+    """Validate that a unified/git diff touches only regular relative files inside staging root."""
     old_rem = 0
     new_rem = 0
     for line in patch_text.splitlines():
         if old_rem > 0 or new_rem > 0:
-            if line.startswith(" ") or line == "":
-                old_rem = max(0, old_rem - 1)
-                new_rem = max(0, new_rem - 1)
+            if (line.startswith(" ") or line == "") and old_rem > 0 and new_rem > 0:
+                old_rem -= 1
+                new_rem -= 1
                 continue
-            if line.startswith("-"):
-                old_rem = max(0, old_rem - 1)
+            if line.startswith("-") and old_rem > 0:
+                old_rem -= 1
                 continue
-            if line.startswith("+"):
-                new_rem = max(0, new_rem - 1)
+            if line.startswith("+") and new_rem > 0:
+                new_rem -= 1
                 continue
             if line.startswith("\\"):
                 continue
-            # Unexpected non-hunk line terminates hunk state and is validated as header.
+            # Line does not match remaining hunk counts -> exit hunk and validate as header.
             old_rem = 0
             new_rem = 0
 
@@ -108,20 +137,22 @@ def validate_patch_content(patch_text: str) -> None:
             old_rem = int(m_hunk.group(1)) if m_hunk.group(1) is not None else 1
             new_rem = int(m_hunk.group(2)) if m_hunk.group(2) is not None else 1
             continue
-        if _SYMLINK_MODE_RE.match(line):
-            raise UnsafePatchError("patch must not create or modify symlinks (mode 120000)")
-        m_diff = _DIFF_GIT_RE.match(line)
-        if m_diff:
-            _validate_single_patch_path(m_diff.group(1), strip_ab=True)
-            _validate_single_patch_path(m_diff.group(2), strip_ab=True)
+        m_mode = _MODE_HEADER_RE.match(line) or _INDEX_MODE_RE.match(line)
+        if m_mode:
+            _validate_octal_mode(m_mode.group(1), line)
+            continue
+        if line.startswith(_DIFF_GIT_PREFIX):
+            a_path, b_path = _split_diff_git_paths(line)
+            _validate_single_patch_path(a_path, strip_p1=True)
+            _validate_single_patch_path(b_path, strip_p1=True)
             continue
         m_hdr = _PATCH_HEADER_RE.match(line)
         if m_hdr:
-            _validate_single_patch_path(m_hdr.group(1), strip_ab=True)
+            _validate_single_patch_path(m_hdr.group(1), strip_p1=True)
             continue
         m_rc = _RENAME_COPY_RE.match(line)
         if m_rc:
-            _validate_single_patch_path(m_rc.group(1), strip_ab=False)
+            _validate_single_patch_path(m_rc.group(1), strip_p1=False)
             continue
 
 
@@ -167,6 +198,19 @@ def copy_staging_tree(
             shutil.copytree(src, dest_dir / rel_dir, ignore=ignore_fn, symlinks=True)
 
 
+def _collect_symlinks(root: Path) -> set[str]:
+    found: set[str] = set()
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        for name in (*dirnames, *filenames):
+            full = Path(dirpath) / name
+            if full.is_symlink():
+                try:
+                    found.add(full.relative_to(root).as_posix())
+                except ValueError:
+                    found.add(str(full))
+    return found
+
+
 def apply_patch_safely(patch_file: Path, dest_dir: Path) -> str:
     """Validate and apply a patch strictly inside dest_dir without --unsafe-paths."""
     if not patch_file.is_file():
@@ -181,15 +225,18 @@ def apply_patch_safely(patch_file: Path, dest_dir: Path) -> str:
         raise RuntimeError("git binary is required to safely apply toolchain patches")
 
     dest_resolved = dest_dir.resolve()
-    env = dict(os.environ)
-    for git_var in _GIT_REPO_ENV_VARS:
-        env.pop(git_var, None)
+    pre_symlinks = _collect_symlinks(dest_resolved)
+
+    # Strip ALL GIT_* env vars (including GIT_DIR, GIT_WORK_TREE, GIT_CONFIG_*,
+    # GIT_TEMPLATE_DIR) and ignore global/system gitconfig so caller Git settings
+    # can never redirect or alter staging patch application.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env["GIT_CEILING_DIRECTORIES"] = str(dest_resolved.parent)
-    # Initialize an isolated temporary .git boundary inside dest_dir so git apply
-    # never discovers an outer repository (even if TMPDIR lives inside the repo)
-    # and strictly enforces working-tree containment without --unsafe-paths.
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    env["GIT_CONFIG_GLOBAL"] = os.devnull
+
     init_proc = subprocess.run(
-        [git_bin, "init", "-q"],
+        [git_bin, "init", "-q", "--template="],
         cwd=str(dest_resolved),
         env=env,
         stdout=subprocess.PIPE,
@@ -235,6 +282,13 @@ def apply_patch_safely(patch_file: Path, dest_dir: Path) -> str:
         git_dir = dest_resolved / ".git"
         if git_dir.exists():
             shutil.rmtree(git_dir, ignore_errors=True)
+
+    post_symlinks = _collect_symlinks(dest_resolved)
+    added_symlinks = sorted(post_symlinks - pre_symlinks)
+    if added_symlinks:
+        raise UnsafePatchError(
+            f"patch introduced unexpected symlink(s) in staging dir: {', '.join(added_symlinks)}"
+        )
     return patch_sha256
 
 

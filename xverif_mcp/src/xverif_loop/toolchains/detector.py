@@ -486,6 +486,67 @@ def detect_fsdb_version(fsdb_or_vf: str | os.PathLike[str]) -> DetectedVersionIn
     )
 
 
+def _run_bounded_zstd_cli(zstd_bin: str, raw: bytes) -> str | None:
+    """Decompress zstd via CLI while bounding output bytes to avoid RAM amplification."""
+    try:
+        proc = subprocess.Popen(
+            [zstd_bin, "-dc"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        return None
+    assert proc.stdin is not None and proc.stdout is not None
+    chunks: list[bytes] = []
+    remaining = _MAX_VCM_DECOMPRESSED_BYTES
+    truncated = False
+    try:
+        # Feed input in a helper thread so large outputs cannot deadlock the pipe.
+        import threading
+
+        def _writer() -> None:
+            try:
+                proc.stdin.write(raw)
+                proc.stdin.close()
+            except OSError:
+                pass
+
+        writer_thread = threading.Thread(target=_writer, daemon=True)
+        writer_thread.start()
+        while remaining > 0:
+            chunk = proc.stdout.read(min(65536, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        if remaining == 0:
+            extra = proc.stdout.read(1)
+            if extra:
+                truncated = True
+        proc.stdout.close()
+        if truncated:
+            proc.terminate()
+            try:
+                proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=2.0)
+        else:
+            proc.wait(timeout=5.0)
+        writer_thread.join(timeout=1.0)
+    except (OSError, subprocess.SubprocessError):
+        try:
+            proc.kill()
+            proc.wait(timeout=2.0)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return None
+    if not truncated and proc.returncode != 0:
+        return None
+    return b"".join(chunks).decode("utf-8", errors="replace")
+
+
 def _decompress_vdb_xml(raw: bytes) -> str | None:
     if not raw:
         return None
@@ -493,8 +554,10 @@ def _decompress_vdb_xml(raw: bytes) -> str | None:
         try:
             from compression import zstd as stdlib_zstd  # type: ignore[import-not-found]
 
-            data = stdlib_zstd.decompress(raw)
-            return data[:_MAX_VCM_DECOMPRESSED_BYTES].decode("utf-8", errors="replace")
+            data = stdlib_zstd.ZstdDecompressor().decompress(
+                raw, max_length=_MAX_VCM_DECOMPRESSED_BYTES
+            )
+            return data.decode("utf-8", errors="replace")
         except Exception:
             pass
         try:
@@ -507,21 +570,7 @@ def _decompress_vdb_xml(raw: bytes) -> str | None:
             pass
         zstd_bin = shutil.which("zstd")
         if zstd_bin:
-            try:
-                proc = subprocess.run(
-                    [zstd_bin, "-dc"],
-                    input=raw,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    check=False,
-                    timeout=5.0,
-                )
-            except (OSError, subprocess.SubprocessError):
-                return None
-            if proc.returncode == 0:
-                return proc.stdout[:_MAX_VCM_DECOMPRESSED_BYTES].decode(
-                    "utf-8", errors="replace"
-                )
+            return _run_bounded_zstd_cli(zstd_bin, raw)
         return None
     if raw[:2] == b"\x1f\x8b":
         try:

@@ -278,8 +278,21 @@ def _is_sensitive_env_name(name: str) -> bool:
     )
 
 
+def _collect_sensitive_json_paths(node: object, prefix: str, blocked: list[str]) -> None:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            key_str = str(key)
+            path = f"{prefix}.{key_str}" if prefix else key_str
+            if isinstance(key, str) and _is_sensitive_env_name(key):
+                blocked.append(path)
+            _collect_sensitive_json_paths(value, path, blocked)
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            _collect_sensitive_json_paths(item, f"{prefix}[{idx}]", blocked)
+
+
 def _validate_toolchains_config_for_ssh(raw_value: str) -> None:
-    """Block sensitive env keys inside inline XVERIF_TOOLCHAINS_CONFIG over ssh argv."""
+    """Block sensitive keys and malformed inline XVERIF_TOOLCHAINS_CONFIG over ssh argv."""
     stripped = raw_value.strip()
     if not stripped.startswith("{"):
         return
@@ -295,25 +308,18 @@ def _validate_toolchains_config_for_ssh(raw_value: str) -> None:
         raise ConfigError(
             f"inline {TOOLCHAINS_CONFIG_ENV} must be a JSON object"
         )
-    toolchains = doc.get("toolchains")
-    if not isinstance(toolchains, dict):
-        return
     blocked: list[str] = []
-    for tc_key, entry in toolchains.items():
-        if not isinstance(entry, dict):
-            continue
-        env_map = entry.get("env")
-        if not isinstance(env_map, dict):
-            continue
-        for var_name in env_map:
-            if isinstance(var_name, str) and _is_sensitive_env_name(var_name):
-                blocked.append(f"{tc_key}.env.{var_name}")
+    _collect_sensitive_json_paths(doc, "", blocked)
     if blocked:
         raise ConfigError(
             f"inline {TOOLCHAINS_CONFIG_ENV} contains sensitive variable name(s) "
             f"({', '.join(sorted(blocked))}) that cannot be sent over ssh argv; "
             f"store the config in a 0600 JSON file on the remote host and set "
             f"{TOOLCHAINS_CONFIG_ENV} to that remote path instead"
+        )
+    if "toolchains" in doc and not isinstance(doc["toolchains"], dict):
+        raise ConfigError(
+            f"inline {TOOLCHAINS_CONFIG_ENV}.toolchains must be a JSON object"
         )
 
 
