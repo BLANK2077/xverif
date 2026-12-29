@@ -35,6 +35,14 @@ from xverif_loop.config import (
 from xverif_loop.json_contract import strict_json_dumps, strict_json_loads
 from xverif_loop.lsf.bsub import BsubOptions, BsubRunner
 from xverif_loop.sessions.launchers import wrap_environment_command
+from xverif_loop.toolchains import (
+    ToolchainConfigError,
+    ToolchainResolutionError,
+    load_toolchains_config,
+    prepare_lsf_session_env,
+    resolve_toolchain_for_one_shot,
+    toolchains_config_fingerprint,
+)
 from xverif_loop.wrapper import (
     LoopWrapperServer,
     LoopWrapperService,
@@ -163,9 +171,19 @@ def _ping(socket_path: str, backend: str = "lsf") -> bool:
     return _manager_status(socket_path, backend) is not None
 
 
-def _retire_mismatched_manager(socket_path: str, status: Json) -> None:
+def _expected_manager_config_fingerprint(backend: str) -> str | None:
+    lsf_fp = os.environ.get(CONFIG_FINGERPRINT_ENV) if backend == "lsf" else None
+    tc_fp = toolchains_config_fingerprint()
+    if lsf_fp and tc_fp:
+        return f"{lsf_fp}:tc:{tc_fp}"
+    if tc_fp:
+        return f"tc:{tc_fp}"
+    return lsf_fp
+
+
+def _retire_mismatched_manager(socket_path: str, status: Json, backend: str = "lsf") -> None:
     actual = status.get("config_fingerprint")
-    expected = os.environ.get(CONFIG_FINGERPRINT_ENV)
+    expected = _expected_manager_config_fingerprint(backend)
     if actual == expected:
         return
     response = send_requests(
@@ -177,7 +195,7 @@ def _retire_mismatched_manager(socket_path: str, status: Json) -> None:
         error = response.get("error") if isinstance(response, dict) else None
         code = error.get("code") if isinstance(error, dict) else "CONFIG_MISMATCH"
         raise ManagerConfigMismatch(
-            f"{code}: active SDK-free LSF sessions use a different environment config"
+            f"{code}: active SDK-free {backend.upper()} sessions use a different environment config"
         )
 
 
@@ -186,13 +204,12 @@ def _ensure_manager(socket_path: str, backend: str = "lsf") -> None:
         _TIMEOUT_ENVS[backend]["startup"],
         180.0,
     )
+    expected_fp = _expected_manager_config_fingerprint(backend)
     status = _manager_status(socket_path, backend)
     if status is not None:
-        if backend != "lsf":
+        if status.get("config_fingerprint") == expected_fp:
             return
-        if status.get("config_fingerprint") == os.environ.get(CONFIG_FINGERPRINT_ENV):
-            return
-        _retire_mismatched_manager(socket_path, status)
+        _retire_mismatched_manager(socket_path, status, backend)
     last_cleanup: Json = {}
     package_root = str(Path(__file__).resolve().parents[1])
     log_root = Path(
@@ -247,15 +264,13 @@ def _ensure_manager(socket_path: str, backend: str = "lsf") -> None:
             os.close(read_fd)
         status = _manager_status(socket_path, backend)
         if status is not None:
-            if backend != "lsf" or (
-                status.get("config_fingerprint") == os.environ.get(CONFIG_FINGERPRINT_ENV)
-            ):
+            if status.get("config_fingerprint") == expected_fp:
                 try:
                     proc.wait(timeout=2.0)
                 except subprocess.TimeoutExpired:
                     _terminate_failed_manager(proc)
                 return
-            _retire_mismatched_manager(socket_path, status)
+            _retire_mismatched_manager(socket_path, status, backend)
             last_cleanup = _terminate_failed_manager(proc)
             if attempt == 0:
                 continue
@@ -347,6 +362,11 @@ def _native_error(tool: str, action: str, code: str, message: str) -> Json:
 
 
 def _emit_transport(tool: str, transport: Json, output_format: str) -> int:
+    warnings = transport.get("warnings")
+    if isinstance(warnings, list):
+        for warning in warnings:
+            if isinstance(warning, str) and warning:
+                sys.stderr.write(f"[xverif warning] {warning}\n")
     payload = transport.get("json")
     if output_format == "json":
         if not isinstance(payload, dict):
@@ -424,19 +444,52 @@ def _run_native_request(
 
 def _print_native_help(tool: str) -> int:
     native = default_xdebug_bin() if tool == "xdebug" else default_xcov_bin()
-    return subprocess.run([native, "-h"], check=False).returncode
+    env = None
+    try:
+        toolchains_cfg = load_toolchains_config()
+        if toolchains_cfg is not None:
+            resolved = resolve_toolchain_for_one_shot(
+                config=toolchains_cfg,
+                backend=tool,
+            )
+            native = resolved.tool_bin
+            env = resolved.env
+    except (ToolchainConfigError, ToolchainResolutionError):
+        pass
+    return subprocess.run([native, "-h"], env=env, check=False).returncode
 
 
 def _run_passthrough(tool: str, argv: list[str], backend: str = "lsf") -> int:
     _configure_backend_environment(backend)
     runtime = resolve_loop_wrapper_runtime_config()
     native = default_xdebug_bin() if tool == "xdebug" else default_xcov_bin()
+    child_env = dict(os.environ)
+    lsf_fp = os.environ.get(ENV_FINGERPRINT_ENV) if backend == "lsf" else None
+    try:
+        toolchains_cfg = load_toolchains_config()
+        if toolchains_cfg is not None:
+            resolved = resolve_toolchain_for_one_shot(
+                config=toolchains_cfg,
+                backend=tool,
+            )
+            native = resolved.tool_bin
+            child_env = resolved.env
+            if backend == "lsf":
+                base_keys = tuple(
+                    k for k in os.environ.get("XVERIF_LSF_ENV_KEYS", "").split(",") if k
+                )
+                child_env, lsf_fp = prepare_lsf_session_env(
+                    child_env,
+                    resolved.entry,
+                    base_keys=base_keys,
+                )
+    except (ToolchainConfigError, ToolchainResolutionError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
     wrapped = wrap_environment_command(
         [native, *argv],
         protocol=None,
-        environment_fingerprint=(
-            os.environ.get(ENV_FINGERPRINT_ENV) if backend == "lsf" else None
-        ),
+        environment_fingerprint=lsf_fp,
     )
     if backend == "lsf":
         command = BsubRunner(runtime.lsf_bsub_command).build(
@@ -446,7 +499,7 @@ def _run_passthrough(tool: str, argv: list[str], backend: str = "lsf") -> int:
                 resource=runtime.session_resource,
                 job_name=f"xverif_{tool}_admin_{os.getpid()}",
                 wall_time=lsf_wall_time_minutes(runtime.lsf_session_wall_time_sec),
-                propagate_environment=bool(os.environ.get(ENV_FINGERPRINT_ENV)),
+                propagate_environment=bool(lsf_fp),
             ),
         )
     else:
@@ -462,7 +515,7 @@ def _run_passthrough(tool: str, argv: list[str], backend: str = "lsf") -> int:
                 ),
             ),
         )
-    completed = subprocess.run(command, check=False, env=dict(os.environ))
+    completed = subprocess.run(command, check=False, env=child_env)
     return completed.returncode
 
 
@@ -510,10 +563,15 @@ def _xdebug_main(args: list[str], backend: str) -> int:
     try:
         request = _read_request(input_arg)
         return _run_native_request("xdebug", request, output_format, backend)
-    except ManagerConfigMismatch as exc:
+    except (ToolchainConfigError, ManagerConfigMismatch) as exc:
+        code = (
+            "TOOLCHAIN_CONFIG_ERROR"
+            if isinstance(exc, ToolchainConfigError)
+            else "CONFIG_MISMATCH"
+        )
         return _emit_transport(
             "xdebug",
-            {"ok": False, "json": _native_error("xdebug", "", "CONFIG_MISMATCH", str(exc))},
+            {"ok": False, "json": _native_error("xdebug", "", code, str(exc))},
             output_format,
         )
     except Exception as exc:
@@ -570,10 +628,15 @@ def _xcov_main(args: list[str], backend: str) -> int:
     try:
         request = _read_request(input_arg)
         return _run_native_request("xcov", request, output_format, backend)
-    except ManagerConfigMismatch as exc:
+    except (ToolchainConfigError, ManagerConfigMismatch) as exc:
+        code = (
+            "TOOLCHAIN_CONFIG_ERROR"
+            if isinstance(exc, ToolchainConfigError)
+            else "CONFIG_MISMATCH"
+        )
         return _emit_transport(
             "xcov",
-            {"ok": False, "json": _native_error("xcov", "", "CONFIG_MISMATCH", str(exc))},
+            {"ok": False, "json": _native_error("xcov", "", code, str(exc))},
             output_format,
         )
     except Exception as exc:

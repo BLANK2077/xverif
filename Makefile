@@ -1,6 +1,11 @@
-.PHONY: all xdebug xbit xentry xloc xsva xcov xwaveform clean install-all-skill remove-legacy-xverif-skills install-xverif-skill install-xverif-admin-skill install-xwiki-skill install-x-npi-skill install-xsimdebug-skill _install-agent-skill coverage-fast coverage-full coverage-check
+.PHONY: all xdebug xbit xentry xloc xsva xcov xwaveform dist dist-xdebug dist-xcov dist-clean dist-clean-toolchain clean install-all-skill remove-legacy-xverif-skills install-xverif-skill install-xverif-admin-skill install-xwiki-skill install-x-npi-skill install-xsimdebug-skill _install-agent-skill coverage-fast coverage-full coverage-check
 
-PYTHON ?= python3
+CONDA_PYTHON = $(abspath .conda-xverif/bin/python)
+PYTHON ?= $(if $(wildcard $(CONDA_PYTHON)),$(CONDA_PYTHON),python3)
+XVERIF_DIST_DIR ?= $(abspath dist)
+TOOLCHAIN_ID ?= default
+DIST_TOOLCHAIN_DIR = $(XVERIF_DIST_DIR)/$(TOOLCHAIN_ID)
+SKIP_UCAPI_ABI_CHECK ?= 0
 
 all: xdebug xbit xentry xloc xsva xcov xwaveform
 
@@ -24,6 +29,42 @@ xcov:
 
 xwaveform:
 	$(MAKE) -C xwaveform
+
+dist-xdebug:
+	$(MAKE) -C xdebug TOOLCHAIN_ID="$(TOOLCHAIN_ID)" OUT_DIR="$(DIST_TOOLCHAIN_DIR)"
+
+dist-xcov:
+	@if [ "$(SKIP_UCAPI_ABI_CHECK)" != "1" ] && [ -n "$${VCS_HOME:-}" ] && [ -f "$${VCS_HOME}/linux64/include/covdb_user.h" ]; then \
+		$(MAKE) -C xcov ucapi-abi-check VCS_HOME="$${VCS_HOME}"; \
+	fi
+	$(MAKE) -C xcov TOOLCHAIN_ID="$(TOOLCHAIN_ID)" OUT_DIR="$(DIST_TOOLCHAIN_DIR)"
+
+dist: dist-xdebug dist-xcov
+	@mkdir -p "$(DIST_TOOLCHAIN_DIR)"
+	DIST_TOOLCHAIN_DIR="$(DIST_TOOLCHAIN_DIR)" TOOLCHAIN_ID="$(TOOLCHAIN_ID)" $(PYTHON) -c 'import datetime, hashlib, json, os, pathlib, subprocess; \
+		out = pathlib.Path(os.environ["DIST_TOOLCHAIN_DIR"]); \
+		rev = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], capture_output=True, text=True).stdout.strip() or "unknown"; \
+		dirty = bool(subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True).stdout.strip()); \
+		schema_path = pathlib.Path("xdebug/specs/actions/actions.yaml"); \
+		schema_rev = hashlib.sha256(schema_path.read_bytes()).hexdigest() if schema_path.is_file() else "unknown"; \
+		manifest = { \
+			"schema_version": "xverif-toolchain-build.v1", \
+			"toolchain_id": os.environ["TOOLCHAIN_ID"], \
+			"git_revision": rev, \
+			"git_dirty": dirty, \
+			"schema_revision": schema_rev, \
+			"built_at_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), \
+			"targets": ["xdebug", "xcov"], \
+			"verdi_home_set": bool(os.environ.get("VERDI_HOME")), \
+			"vcs_home_set": bool(os.environ.get("VCS_HOME")), \
+		}; \
+		(out / "build_manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")'
+
+dist-clean-toolchain:
+	rm -rf "$(DIST_TOOLCHAIN_DIR)" "xdebug/build/toolchains/$(TOOLCHAIN_ID)" "xcov/build/toolchains/$(TOOLCHAIN_ID)"
+
+dist-clean:
+	rm -rf "$(XVERIF_DIST_DIR)" xdebug/build/toolchains xcov/build/toolchains
 
 install-xverif-skill:
 	$(MAKE) _install-agent-skill SKILL_SRC=skills/xverif SKILL_NAME=xverif

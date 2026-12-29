@@ -927,11 +927,12 @@ def xverif_debug_session_open(
     run_manifest: Optional[str] = None,
     queue: Optional[str] = None,
     resource: Optional[str] = None,
+    toolchain: Optional[str] = None,
 ) -> dict:
     """Open a loop-backed xdebug session, optionally verifying a published run manifest."""
     return debug.session_open(
         name=name, daidir=daidir, fsdb=fsdb, run_manifest=run_manifest, queue=queue,
-        resource=resource,
+        resource=resource, toolchain=toolchain,
     )
 
 
@@ -1187,10 +1188,12 @@ def xverif_cov_session_open(
     run_manifest: Optional[str] = None,
     queue: Optional[str] = None,
     resource: Optional[str] = None,
+    toolchain: Optional[str] = None,
 ) -> dict:
     """Open a loop-backed xcov session, optionally verifying a published run manifest."""
     return cov.session_open(
         name=name, vdb=vdb, run_manifest=run_manifest, queue=queue, resource=resource,
+        toolchain=toolchain,
     )
 
 

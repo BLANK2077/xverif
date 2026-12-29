@@ -1,8 +1,9 @@
 # MCP Surface
 
-- xdebug resource action：`xverif_debug_session_open(name, fsdb=None, daidir=None, run_manifest=None)` → `xverif_debug_query(action, session_id, args, limits, output_format)` → `xverif_debug_session_close`。
+- xdebug resource action：`xverif_debug_session_open(name, fsdb=None, daidir=None, run_manifest=None, toolchain=None)` → `xverif_debug_query(action, session_id, args, limits, output_format)` → `xverif_debug_session_close`。
 - xdebug `requires:none` variant：直接调用 `xverif_debug_query(action, args, limits, output_format)`，禁止传 `session_id`。
-- xcov：`xverif_cov_session_open(name, vdb, run_manifest=None)` → `xverif_cov_query(session_id, action, args, output_format)` → `xverif_cov_session_close(session_id, confirm_discard_reasons=False)`。coverage limits 与 export output 只放 action 内层 `args`。dirty exclusion reason 会拒绝普通 close 并保留 session；先持久化 CSV，或明确确认丢弃。
+- xcov：`xverif_cov_session_open(name, vdb, run_manifest=None, toolchain=None)` → `xverif_cov_query(session_id, action, args, output_format)` → `xverif_cov_session_close(session_id, confirm_discard_reasons=False)`。coverage limits 与 export output 只放 action 内层 `args`。dirty exclusion reason 会拒绝普通 close 并保留 session；先持久化 CSV，或明确确认丢弃。
+- 配置 `XVERIF_TOOLCHAINS_CONFIG` 时，`session_open` 自动按输入版本路由（`daidir` 优先于 `fsdb`/`.vf`；`.vdb` 读取版本），并在响应与 `doctor` 中返回 `toolchain` 摘要及可能的版本回退 `warnings`；未配置时省略且 100% 保持单版本行为。
 - action 参数只放内层 `args`；不传原生 `api_version/target/output` envelope。
 - 任何 xdebug 任务先调用一次无参数 `xverif_tools`，完整读取它返回的全部 action
   名称和精简 purpose。该 tool 原样返回 native `actions` guide，每行仅

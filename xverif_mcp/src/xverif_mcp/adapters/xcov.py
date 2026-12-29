@@ -7,6 +7,12 @@ from xverif_loop.config import RuntimeConfig, default_xcov_bin, resolve_mcp_runt
 from xverif_loop.json_contract import strict_json_dumps
 from xverif_loop.logging import StructuredLogger, resolve_logger
 from xverif_loop.sessions.session_manager import McpSessionManager
+from xverif_loop.toolchains import (
+    ToolchainConfigError,
+    ToolchainResolutionError,
+    load_toolchains_config,
+    resolve_toolchain_for_session,
+)
 
 Json = Dict[str, Any]
 
@@ -21,6 +27,7 @@ _XCOV_SESSION_TOOLS: Dict[str, Json] = {
             "run_manifest": {"type": "string", "description": "Optional published run-manifest path to verify before opening."},
             "queue": {"type": "string", "description": "Optional LSF queue or Slurm partition."},
             "resource": {"type": "string", "description": "Optional LSF resource request (-R)."},
+            "toolchain": {"type": "string", "description": "Optional explicit toolchain key from XVERIF_TOOLCHAINS_CONFIG."},
         },
     },
     "session.status": {
@@ -156,6 +163,33 @@ class XverifCoverageAdapter:
             "data": projected,
         }
 
+    def _resolve_one_shot_toolchain(
+        self, target: Optional[Json] = None
+    ) -> tuple[Optional[str], Optional[dict[str, str]], Optional[Json]]:
+        try:
+            cfg = load_toolchains_config()
+        except ToolchainConfigError as exc:
+            return None, None, {
+                "ok": False,
+                "error": {
+                    "code": "TOOLCHAIN_CONFIG_ERROR",
+                    "message": str(exc),
+                    "error_layer": "toolchain_router",
+                },
+            }
+        if cfg is None:
+            return None, None, None
+        vdb = target.get("vdb") if isinstance(target, dict) else None
+        try:
+            resolved = resolve_toolchain_for_session(
+                config=cfg,
+                backend="xcov",
+                vdb=(vdb if isinstance(vdb, str) and vdb else None),
+            )
+        except ToolchainResolutionError as exc:
+            return None, None, exc.to_error_response()
+        return resolved.tool_bin, resolved.env, None
+
     def request(self, request: Json, output_format: str = "xout") -> Any:
         from xverif_mcp.runner import StatelessCliRunner
         from xverif_loop.xdebug_errors import translate_native_example_for_query
@@ -163,10 +197,17 @@ class XverifCoverageAdapter:
         req = dict(request)
         req.setdefault("api_version", "xcov.v1")
         action_name = req.get("action")
+        tool_bin, env_override, err = self._resolve_one_shot_toolchain(req.get("target"))
+        if err is not None:
+            return err
         runner = StatelessCliRunner()
         input_text = strict_json_dumps(req)
+        extra_kwargs: Json = {}
+        if tool_bin is not None or env_override is not None:
+            extra_kwargs["tool_bin"] = tool_bin
+            extra_kwargs["env_override"] = env_override
         if output_format == "xout":
-            result = runner.run_xout("xcov", ["-"], input_text)
+            result = runner.run_xout("xcov", ["-"], input_text, **extra_kwargs)
             if isinstance(result, dict) and not result.get("ok", True):
                 err_obj = dict(result["error"]) if isinstance(result.get("error"), dict) else result.get("error")
                 if isinstance(err_obj, dict) and isinstance(action_name, str) and err_obj.get("action") == action_name:
@@ -182,7 +223,7 @@ class XverifCoverageAdapter:
                 )
             return result
         if output_format == "json":
-            result = runner.run_json("xcov", ["--json", "-"], input_text)
+            result = runner.run_json("xcov", ["--json", "-"], input_text, **extra_kwargs)
             if isinstance(result, dict) and not result.get("ok", True):
                 return translate_native_example_for_query(
                     result, session_id=None, tool_name="xverif_cov_query",
@@ -201,8 +242,19 @@ class XverifCoverageAdapter:
     def _one_shot(self, req: Json) -> Json:
         from xverif_mcp.runner import StatelessCliRunner
         req = dict(req)
-        return StatelessCliRunner().run_json(
-            "xcov", ["--json", "-"], strict_json_dumps(req)
+        tool_bin, env_override, err = self._resolve_one_shot_toolchain(req.get("target"))
+        if err is not None:
+            return err
+        runner = StatelessCliRunner()
+        payload = strict_json_dumps(req)
+        if tool_bin is None and env_override is None:
+            return runner.run_json("xcov", ["--json", "-"], payload)
+        return runner.run_json(
+            "xcov",
+            ["--json", "-"],
+            payload,
+            tool_bin=tool_bin,
+            env_override=env_override,
         )
 
     def session_open(self, name: str, vdb: str, run_manifest: Optional[str] = None, **kwargs: Any) -> Json:

@@ -69,7 +69,7 @@ tools/xverif_lsf_env_capture
 
 默认不覆盖已有文件；更新时显式使用 `--force`。站点变量用重复的
 `--include NAME` 加入。也可设置 `XVERIF_LSF_CLI_CONFIG=/absolute/path.json`
-覆盖默认路径。配置只影响 SDK-free 入口；MCP 不读取它。
+覆盖默认路径。配置只影响 SDK-free 入口；MCP 不读取它。多版本 VCS/Verdi 场景可同时配置 `XVERIF_TOOLCHAINS_CONFIG`（详见 [多版本工具链](../toolchains.md)），触发版本对回退时 warning 输出到 `stderr` 不污染 `stdout`。
 
 ## 能力边界
 

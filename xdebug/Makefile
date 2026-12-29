@@ -20,14 +20,27 @@ COVERAGE_CXXFLAGS = --coverage -O0 -g
 else
 COVERAGE_CXXFLAGS =
 endif
-CXXFLAGS = $(COMMON_CXXFLAGS) $(NPI_CXXFLAGS) -pthread -I$(BUILD) -Isrc -Isrc/core -Isrc/engine -Isrc/design -Isrc/waveform -isystem third_party -isystem third_party/json-schema-validator/src $(COVERAGE_CXXFLAGS)
-LDFLAGS  = $(NPI_LDFLAGS) -pthread $(if $(NPI_LIB),-Xlinker --enable-new-dtags -Xlinker -rpath -Xlinker $(NPI_LIB),)
+EXTRA_CXXFLAGS ?=
+EXTRA_LDFLAGS ?=
+CXXFLAGS = $(COMMON_CXXFLAGS) $(NPI_CXXFLAGS) -pthread -I$(BUILD) -Isrc -Isrc/core -Isrc/engine -Isrc/design -Isrc/waveform -isystem third_party -isystem third_party/json-schema-validator/src $(COVERAGE_CXXFLAGS) $(EXTRA_CXXFLAGS)
+LDFLAGS  = $(NPI_LDFLAGS) -pthread $(if $(NPI_LIB),-Xlinker --enable-new-dtags -Xlinker -rpath -Xlinker $(NPI_LIB),) $(EXTRA_LDFLAGS)
 DEPFLAGS = -MMD -MP
 # Frontend does not need NPI (all NPI is in the engine subprocess).
-FRONTEND_LDFLAGS = -pthread
-BUILD    = build
-LIBEXEC  = libexec
-EXE      = xdebug
+FRONTEND_LDFLAGS = -pthread $(EXTRA_LDFLAGS)
+TOOLCHAIN_ID ?=
+OUT_DIR ?=
+ifneq ($(strip $(TOOLCHAIN_ID)),)
+BUILD    ?= build/toolchains/$(TOOLCHAIN_ID)
+else
+BUILD    ?= build
+endif
+ifneq ($(strip $(OUT_DIR)),)
+LIBEXEC  ?= $(OUT_DIR)/libexec
+EXE      ?= $(OUT_DIR)/xdebug
+else
+LIBEXEC  ?= libexec
+EXE      ?= xdebug
+endif
 # The build helpers below need Python 3.7+ (they use PEP 563 annotations), so bind PYTHON
 # to the repository environment documented in README instead of trusting whatever
 # `python3` PATH happens to hold; `python-toolchain-check` rejects anything older.
@@ -355,6 +368,7 @@ $(LIBEXEC)/xdebug-engine: $(CORE_OBJS) $(CORE_NPI_OBJS) $(UNIFIED_OBJS)
 	$(CXX) $(CXXFLAGS) -DXDEBUG_INTERNAL_ENGINE -o $@ $^ $(LDFLAGS)
 
 $(EXE): $(CORE_OBJS) $(APP_OBJS) $(SESSION_CLIENT_OBJS)
+	mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -o $@ $^ $(FRONTEND_LDFLAGS)
 
 $(BUILD)/%.o: %.cpp

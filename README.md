@@ -271,6 +271,10 @@ wall-clock time and per-suite aggregate duration. The terminal summary lists the
 
 Dependency checks are isolated by suite: a focused suite never checks Vim/Neovim, NPI, VIP, VCS, or LSF dependencies belonging to other suites. Normal gates check only runtime dependencies and already published fixtures; VCS/VIP/XIF build dependencies are checked only before the matching prepare or validation. `xloc.nvim` requires `nvim` on `PATH`, so keep `~/.local/bin` visible after activating the Conda environment.
 
+### Multi-version VCS/Verdi toolchains
+
+When multiple VCS/Verdi installations coexist, build isolated per-version `xdebug`/`libexec/xdebug-engine`/`xcov` artifacts into a unified `<dist_root>/<ver>/` directory via `make dist TOOLCHAIN_ID=<ver> XVERIF_DIST_DIR=<dir>` or `tools/build_toolchains.py` (supporting per-version `cxx`/`cxxflags`/`source_dir`/`patch` overrides and `xcov` UCAPI header ABI checks). Set `XVERIF_TOOLCHAINS_CONFIG` to enable zero-EDA version detection (`daidir`/`.fsdb`/`.vf`/`.vdb`) and sanitized per-session routing across MCP and SDK-free CLIs; leaving it unset preserves single-version behavior unchanged. See [`xverif_mcp/README.md`](xverif_mcp/README.md) and `tools/xverif-toolchain-doctor`.
+
 Dependency checks are isolated by suite. The `fast` gate now runs on a licensed host: it includes real NPI integration suites, C++ unit binaries and CLI smoke tests, so it requires `VERDI_HOME`, an NPI license, cached fixtures and a built xdebug. It never starts VCS or `simv`. Gates or fixture operations involving NPI, MCP processes, VCS, or real databases must run in a properly licensed host environment outside the sandbox. `XVERIF_TEST_EXECUTION_ENV=host` records execution evidence; it does not elevate privileges or switch environments. A missing required fixture is an error with an explicit preparation command; tests never silently prepare, skip, or switch backends. Bare `pytest` is a usage error. See [`doc/agents/xdebug/tests.md`](doc/agents/xdebug/tests.md) and [`doc/agents/code-coverage.md`](doc/agents/code-coverage.md) for the full contracts.
 
 ## Documentation

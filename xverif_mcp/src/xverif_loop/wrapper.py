@@ -32,6 +32,14 @@ from xverif_loop.logging import (
 from xverif_loop.json_contract import strict_json_dumps, strict_json_loads
 from xverif_loop.sessions.launchers import LaunchConfig, build_launcher
 from xverif_loop.sessions.session_manager import McpSessionManager
+from xverif_loop.toolchains import (
+    ToolchainConfigError,
+    ToolchainResolutionError,
+    load_toolchains_config,
+    prepare_lsf_session_env,
+    resolve_toolchain_for_session,
+    toolchains_config_fingerprint,
+)
 from xverif_loop.xdebug_errors import (
     forbidden_native_session_error,
     is_forbidden_native_session_action,
@@ -57,6 +65,7 @@ METHOD_PARAM_CONTRACTS: dict[str, dict[str, Any]] = {
             "run_manifest": str,
             "queue": str,
             "resource": str,
+            "toolchain": str,
         },
         "any_of": ("fsdb", "daidir"),
     },
@@ -93,6 +102,7 @@ METHOD_PARAM_CONTRACTS: dict[str, dict[str, Any]] = {
             "run_manifest": str,
             "queue": str,
             "resource": str,
+            "toolchain": str,
         },
         "any_of": (),
     },
@@ -306,11 +316,23 @@ class LoopWrapperService:
             lsf_environment_fingerprint=lsf_environment_fingerprint,
         )
         self.logger.server("wrapper.service.init", True, launcher=self.mode)
-        self.config_fingerprint = (
+        lsf_cfg_fp = (
             os.environ.get("XVERIF_LSF_CLI_CONFIG_FINGERPRINT")
             if scheduler_manager and self.mode == "lsf"
             else None
         )
+        tc_fp = None
+        if scheduler_manager:
+            try:
+                tc_fp = toolchains_config_fingerprint()
+            except ToolchainConfigError:
+                tc_fp = None
+        if lsf_cfg_fp and tc_fp:
+            self.config_fingerprint = f"{lsf_cfg_fp}:tc:{tc_fp}"
+        elif tc_fp:
+            self.config_fingerprint = f"tc:{tc_fp}"
+        else:
+            self.config_fingerprint = lsf_cfg_fp
         if scheduler_manager and self.config_fingerprint is not None:
             self.logger.server(
                 "sdk_free.lsf_environment.loaded",
@@ -384,6 +406,7 @@ class LoopWrapperService:
                 run_manifest=params.get("run_manifest"),
                 queue=params.get("queue"),
                 resource=params.get("resource"),
+                toolchain=params.get("toolchain"),
             )
         if method == "debug.session.list":
             return self.debug.list_sessions(
@@ -435,6 +458,7 @@ class LoopWrapperService:
                 run_manifest=params.get("run_manifest"),
                 queue=params.get("queue"),
                 resource=params.get("resource"),
+                toolchain=params.get("toolchain"),
             )
         if method == "cov.session.list":
             return self.cov.list_sessions(
@@ -539,14 +563,18 @@ class LoopWrapperService:
                 ),
             )
             if not open_result.get("ok"):
-                return self._transport_error(
+                err_obj = open_result.get("error", {
+                    "code": "SESSION_OPEN_FAILED",
+                    "message": "managed session open failed",
+                })
+                err_transport = self._transport_error(
                     tool=tool,
                     request=request,
-                    error=open_result.get("error", {
-                        "code": "SESSION_OPEN_FAILED",
-                        "message": "managed session open failed",
-                    }),
+                    error=err_obj,
                 )
+                if isinstance(err_obj, dict) and err_obj.get("warnings"):
+                    err_transport["warnings"] = list(err_obj["warnings"])
+                return err_transport
             session = manager.managed_session(name)
             transport = session.last_open_transport() if session else None
             if transport is None:
@@ -558,6 +586,9 @@ class LoopWrapperService:
                         "message": "native session.open response is unavailable",
                     },
                 )
+            if session is not None and session.toolchain_warnings:
+                transport = dict(transport)
+                transport["warnings"] = list(session.toolchain_warnings)
             return transport
 
         session_id = target.get("session_id")
@@ -605,6 +636,57 @@ class LoopWrapperService:
     ) -> Json:
         backend = tool
         tool_bin = default_xdebug_bin() if tool == "xdebug" else default_xcov_bin()
+        child_env: Optional[dict[str, str]] = None
+        lsf_fp = (
+            os.environ.get("XVERIF_LSF_ENV_FINGERPRINT")
+            if self.sdk_free_scheduler_manager and self.runtime.backend == "lsf"
+            else None
+        )
+        transient_warnings: tuple[str, ...] = ()
+        try:
+            toolchains_cfg = load_toolchains_config()
+        except ToolchainConfigError as exc:
+            return self._transport_error(
+                tool=tool,
+                request=request,
+                error={
+                    "code": "TOOLCHAIN_CONFIG_ERROR",
+                    "message": str(exc),
+                    "error_layer": "toolchain_router",
+                },
+            )
+        if toolchains_cfg is not None:
+            target = request.get("target") if isinstance(request.get("target"), dict) else {}
+            try:
+                resolved = resolve_toolchain_for_session(
+                    config=toolchains_cfg,
+                    backend=backend,
+                    fsdb=(target.get("fsdb") if backend == "xdebug" else None),
+                    daidir=(target.get("daidir") if backend == "xdebug" else None),
+                    vdb=(target.get("vdb") if backend == "xcov" else None),
+                )
+            except ToolchainResolutionError as exc:
+                err_obj = exc.to_error_response()["error"]
+                err_transport = self._transport_error(
+                    tool=tool,
+                    request=request,
+                    error=err_obj,
+                )
+                if err_obj.get("warnings"):
+                    err_transport["warnings"] = list(err_obj["warnings"])
+                return err_transport
+            tool_bin = resolved.tool_bin
+            child_env = resolved.env
+            transient_warnings = resolved.warnings
+            if self.runtime.backend == "lsf":
+                base_keys = tuple(
+                    k for k in os.environ.get("XVERIF_LSF_ENV_KEYS", "").split(",") if k
+                )
+                child_env, lsf_fp = prepare_lsf_session_env(
+                    child_env,
+                    resolved.entry,
+                    base_keys=base_keys,
+                )
         launcher = build_launcher(self.runtime)
         alias = f"adhoc_{tool}_{uuid.uuid4().hex[:12]}"
         cfg = LaunchConfig(
@@ -633,12 +715,8 @@ class LoopWrapperService:
             ),
             startup_timeout_sec=self.runtime.startup_timeout_sec,
             logger=self.logger,
-            lsf_environment_fingerprint=(
-                os.environ.get("XVERIF_LSF_ENV_FINGERPRINT")
-                if self.sdk_free_scheduler_manager
-                and self.runtime.backend == "lsf"
-                else None
-            ),
+            lsf_environment_fingerprint=lsf_fp,
+            env=child_env,
         )
         handle = None
         cleanup: Json = {"status": "not_attempted"}
@@ -712,6 +790,9 @@ class LoopWrapperService:
             error = response.get("error")
             if isinstance(error, dict):
                 error["cleanup"] = cleanup
+        if transient_warnings and isinstance(response, dict):
+            response = dict(response)
+            response["warnings"] = list(transient_warnings)
         return response
 
     def has_live_or_unresolved_sessions(self) -> bool:

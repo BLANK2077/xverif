@@ -183,6 +183,9 @@ class XdebugLoopSession:
     wall_time: Optional[str] = None
     wall_time_sec: Optional[float] = None
     lsf_environment_fingerprint: Optional[str] = None
+    child_env: Optional[dict[str, str]] = field(default=None, repr=False)
+    toolchain_info: Optional[Json] = None
+    toolchain_warnings: tuple[str, ...] = ()
     scheduler_status: str = "not_started"
     submitted_queue: Optional[str] = None
     submitted_resource: Optional[str] = None
@@ -584,6 +587,7 @@ class XdebugLoopSession:
                            job_name=self.job_name,
                            wall_time=self.wall_time,
                            lsf_environment_fingerprint=self.lsf_environment_fingerprint,
+                           env=self.child_env,
                            startup_timeout_sec=self.runtime.startup_timeout_sec,
                            logger=self.logger)
         native_open_started = False
@@ -737,8 +741,11 @@ class XdebugLoopSession:
                     else None
                 ),
             )
+            open_out: Json = {"ok": True, "session": self.public_json()}
+            if self.toolchain_warnings:
+                open_out["warnings"] = list(self.toolchain_warnings)
             return self._attach_observability(
-                {"ok": True, "session": self.public_json()},
+                open_out,
                 observability_cursor,
             )
         except Exception as exc:
@@ -1085,6 +1092,8 @@ class XdebugLoopSession:
                 "Call session doctor with verbose=true for backend_response "
                 "and detailed cleanup diagnostics."
             )
+        if self.toolchain_warnings:
+            result["warnings"] = list(self.toolchain_warnings)
         obs = self.logger.observability_status()
         if verbose or not obs.get("ok", True):
             result["observability"] = obs
@@ -1312,6 +1321,7 @@ class XdebugLoopSession:
                 encoding="utf-8",
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
+                env=self.child_env,
                 timeout=effective_timeout,
                 check=False,
             )
@@ -1727,6 +1737,11 @@ class XdebugLoopSession:
                 out["launcher"] = self.launcher.mode
             if scheduler is not None:
                 out["scheduler"] = scheduler
+            if self.toolchain_info is not None:
+                out["toolchain"] = dict(self.toolchain_info)
+                if not verbose:
+                    out["toolchain"].pop("tool_bin", None)
+                    out["toolchain"].pop("build_manifest", None)
         if fsdb_path:
             out[self.target_key] = os.path.basename(fsdb_path)
         if daidir_path:

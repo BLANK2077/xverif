@@ -1,6 +1,6 @@
 interface:
   display_name: xverif-admin
-  short_description: 管理 xverif MCP、ssh 远端 MCP、session、transport、LSF/Slurm 和 timeout
+  short_description: 管理 xverif MCP、ssh 远端 MCP、多版本 VCS/Verdi 工具链、session、transport、LSF/Slurm 和 timeout
   default_prompt: >
     仅处理 xverif 运行环境和托管生命周期；普通事实查询使用 xverif，
     已注入 MCP 时使用 MCP；MCP 由 mcp_ssh 远端注入时语义和 session 都在

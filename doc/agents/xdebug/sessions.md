@@ -118,6 +118,16 @@ backend session：
 - TCP connect failed。
 - file transport request timeout、expired、stale claim。
 
+## 多版本 VCS/Verdi 工具链路由
+
+- 未设置 `XVERIF_TOOLCHAINS_CONFIG` 时完全走单版本默认路径，不触发版本探测，也不改变 `session_open`/`public_json`/`doctor` 输出字段。
+- 设置 `XVERIF_TOOLCHAINS_CONFIG`（JSON 文件路径或 inline JSON）后，`McpSessionManager.open_session` 与 SDK-free wrapper 在启动 stdio-loop 前纯 Python 只读探测版本：
+  - `xdebug` 同时提供 `daidir` 和 `fsdb` 时以 `daidir` 为准（`fsdb` 版本不同时附带 warning）；仅提供 `fsdb`/`.vf` 时直接读 FSDB 前 16KB 未压缩头。
+  - `xcov` 读取 `.vdb/.vdb_version`（缺失时回退 `vcmArguments.xml`）；纯功能覆盖率 `.vdb` 无版本号时发 warning 并使用 `default`。
+  - 优先精确匹配 `(vcs_version, verdi_version)` 对；若该版本对不在配置内，记录 warning 并按 `vcs_version` 尝试匹配打开，后端报错原样返回并保留 warning 与 `toolchain` 上下文。
+  - 启动子进程前自动剥离父进程旧 `VERDI_HOME`/`VCS_HOME`/`NOVAS_HOME` 与旧 `LD_LIBRARY_PATH`/`PATH` 段，避免动态链接器抢先加载错版 NPI 库；LSF 模式下为每个 session 独立计算 `remote_env` 指纹并透传 `-env all`。
+  - 支持在 MCP/UDS `session_open` 中通过可选 `toolchain` 参数显式指定 profile key。
+
 处理：
 
 - 不复用该 session。

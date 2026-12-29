@@ -455,6 +455,7 @@ suites:
         - xverif_mcp/tests/test_schema_projection.py
         - xverif_mcp/tests/test_slurm_backend.py
         - xverif_mcp/tests/test_shared_loop_layer.py
+        - xverif_mcp/tests/test_toolchain_routing.py
         - xverif_mcp/tests/test_xdebug_session_action_guard.py
     hermetic: true
     deterministic: true
@@ -478,6 +479,7 @@ suites:
         - xverif_mcp/tests/test_slurm_launcher.py
         - xverif_mcp/tests/test_native_slurm_cli.py
         - xverif_mcp/tests/test_stdio_loop_session_lifecycle.py
+        - xverif_mcp/tests/test_toolchain_multiversion_e2e.py
     capabilities: [child_process, mcp_process]
     hermetic: false
     deterministic: true

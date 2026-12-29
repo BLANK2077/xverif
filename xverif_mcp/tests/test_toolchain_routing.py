@@ -1,0 +1,589 @@
+"""Unit tests for multi-version VCS/Verdi toolchain config, detection, routing, and env isolation."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import subprocess
+import sys
+
+import pytest
+
+from xverif_loop.env_config import (
+    ENV_FINGERPRINT_ENV,
+    ENV_KEYS_ENV,
+    observed_environment_fingerprint,
+)
+from xverif_loop.toolchains import (
+    CONFIG_ENV,
+    DIST_DIR_ENV,
+    SCHEMA_VERSION,
+    ToolchainConfigError,
+    ToolchainResolutionError,
+    build_toolchain_env,
+    detect_daidir_version,
+    detect_fsdb_version,
+    detect_vdb_version,
+    load_toolchains_config,
+    normalize_version,
+    prepare_lsf_session_env,
+    resolve_toolchain_for_one_shot,
+    resolve_toolchain_for_session,
+    toolchains_config_fingerprint,
+)
+from xverif_loop.toolchains.doctor import run_doctor
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _make_executable(path: Path, content: str = "#!/usr/bin/env bash\nexit 0\n") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def _write_sample_fsdb(
+    path: Path,
+    *,
+    vcs_ver: str | None = "X-2025.06-SP1_Full64",
+    verdi_ver: str | None = "Verdi_X-2025.06-SP1",
+    include_dumper_banner: bool = True,
+) -> Path:
+    buf = bytearray(8192)
+    buf[0:12] = b"\x00\x00\x00\x00\x1c>\xd9H\x04\x03\x02\x01"
+    if vcs_ver:
+        sim = f"Chronologic Simulation VCS Release {vcs_ver}\x00".encode("ascii")
+        buf[0x80 : 0x80 + len(sim)] = sim
+    else:
+        buf[0x80 : 0x88] = b"unknown\x00"
+    if verdi_ver:
+        rel = f"{verdi_ver}\x00".encode("ascii")
+        buf[0x1362 : 0x1362 + len(rel)] = rel
+        if include_dumper_banner:
+            banner = (
+                f"FSDB Dumper for VCS, Release {verdi_ver}, Linux x86_64/64bit, 09/06/2025\x00"
+            ).encode("ascii")
+            buf[0x1380 : 0x1380 + len(banner)] = banner
+        else:
+            buf[0x1380 : 0x138C] = b"unspecified\x00"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(bytes(buf))
+    return path
+
+
+def _write_sample_daidir(
+    path: Path,
+    *,
+    vcs_ver: str | None = "X-2025.06-SP1_Full64",
+    verdi_ver: str | None = "Verdi_X-2025.06-SP1",
+    kdb_name: str | None = "simv.kdb",
+    vcs_home_path: str | None = None,
+    verdi_home_path: str | None = None,
+    include_timestamp_only: bool = False,
+) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    if include_timestamp_only:
+        lines = []
+        if vcs_home_path:
+            lines.append(f"-Mcfl= -I{vcs_home_path}/include")
+        if verdi_home_path:
+            lines.append(f"-Msyslibs={verdi_home_path}/share/PLI/VCS/LINUX64/pli.a")
+        (path / ".vcs.timestamp").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return path
+    if vcs_ver:
+        (path / "debug_dump").mkdir(parents=True, exist_ok=True)
+        (path / "debug_dump" / ".version").write_text(
+            f"{vcs_ver}\nBuild Date = Sep 02 2025\n", encoding="utf-8"
+        )
+    if verdi_ver:
+        (path / "kdbresolverLog").mkdir(parents=True, exist_ok=True)
+        (path / "kdbresolverLog" / "compiler.log").write_text(
+            f"*design* DebussyLib (btIdent {verdi_ver})\n", encoding="utf-8"
+        )
+    if kdb_name:
+        kdb_lines = ["rc file Version 1.0", "", "[Design]"]
+        if vcs_home_path:
+            kdb_lines.append(f"VCS_HOME={vcs_home_path}")
+        if verdi_home_path:
+            kdb_lines.append(f"VERDI_HOME={verdi_home_path}")
+        (path / kdb_name).write_text("\n".join(kdb_lines) + "\n", encoding="utf-8")
+    return path
+
+
+def _write_sample_vdb(
+    path: Path,
+    *,
+    vdb_version: str | None = "X-2025.06-SP1",
+    vcm_patch_str: str | None = None,
+    compress_zstd: bool = False,
+) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    if vdb_version is not None:
+        (path / ".vdb_version").write_text(f"{vdb_version}\n", encoding="utf-8")
+    if vcm_patch_str is not None:
+        aux = path / "snps" / "coverage" / "db" / "auxiliary"
+        aux.mkdir(parents=True, exist_ok=True)
+        xml = (
+            '<?xml version="1.0"?>\n<vcm_args>\n'
+            f'  <ucapi_version major_ver="13" minor_ver="1" patch_str="{vcm_patch_str}" />\n'
+            "</vcm_args>\n"
+        ).encode("utf-8")
+        if compress_zstd:
+            zstd_bin = shutil.which("zstd")
+            assert zstd_bin is not None
+            proc = subprocess.run(
+                [zstd_bin, "-c"],
+                input=xml,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                check=True,
+            )
+            (aux / "vcmArguments.xml").write_bytes(proc.stdout)
+        else:
+            (aux / "vcmArguments.xml").write_bytes(xml)
+    return path
+
+
+def _sample_config_dict(tmp_path: Path) -> dict:
+    dist_root = tmp_path / "dist"
+    for key in ("V-2023.12-SP2", "X-2025.06-SP1", "V-2023.12-SP2+W-2024.09-SP1"):
+        _make_executable(dist_root / key / "xdebug")
+        _make_executable(dist_root / key / "xcov")
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "dist_root": str(dist_root),
+        "default": "X-2025.06-SP1",
+        "toolchains": {
+            "V-2023.12-SP2": {
+                "env": {
+                    "VCS_HOME": str(tmp_path / "eda/vcs/V-2023.12-SP2"),
+                    "VERDI_HOME": str(tmp_path / "eda/verdi/V-2023.12-SP2"),
+                }
+            },
+            "X-2025.06-SP1": {
+                "env": {
+                    "VCS_HOME": str(tmp_path / "eda/vcs/X-2025.06-SP1"),
+                    "VERDI_HOME": str(tmp_path / "eda/verdi/X-2025.06-SP1"),
+                }
+            },
+            "V-2023.12-SP2+W-2024.09-SP1": {
+                "vcs_version": "V-2023.12-SP2",
+                "verdi_version": "W-2024.09-SP1",
+                "env": {
+                    "VCS_HOME": str(tmp_path / "eda/vcs/V-2023.12-SP2"),
+                    "VERDI_HOME": str(tmp_path / "eda/verdi/W-2024.09-SP1"),
+                },
+                "build": {
+                    "cxx": "g++",
+                    "cxxflags": "-DXDEBUG_TEST_FLAG=1",
+                },
+            },
+        },
+    }
+
+
+def test_normalize_version_handles_synopsys_variants() -> None:
+    assert normalize_version("X-2025.06-SP1_Full64") == "X-2025.06-SP1"
+    assert normalize_version("Verdi_X-2025.06-SP1") == "X-2025.06-SP1"
+    assert normalize_version("VCS_V-2023.12-SP2_64") == "V-2023.12-SP2"
+    assert normalize_version("unknown") is None
+    assert normalize_version("unspecified") is None
+    assert normalize_version("   ") is None
+    assert normalize_version(None) is None
+
+
+def test_load_toolchains_config_unset_returns_none() -> None:
+    assert load_toolchains_config({}) is None
+    assert toolchains_config_fingerprint({}) is None
+
+
+def test_load_toolchains_config_file_and_inline_and_validation(tmp_path: Path) -> None:
+    doc = _sample_config_dict(tmp_path)
+    cfg_path = tmp_path / "toolchains.json"
+    cfg_path.write_text(json.dumps(doc), encoding="utf-8")
+
+    cfg_file = load_toolchains_config({CONFIG_ENV: str(cfg_path)})
+    assert cfg_file is not None
+    assert cfg_file.default == "X-2025.06-SP1"
+    assert cfg_file.toolchains["X-2025.06-SP1"].vcs_version == "X-2025.06-SP1"
+    assert cfg_file.toolchains["X-2025.06-SP1"].verdi_version == "X-2025.06-SP1"
+    assert cfg_file.toolchains["V-2023.12-SP2+W-2024.09-SP1"].vcs_version == "V-2023.12-SP2"
+    assert cfg_file.toolchains["V-2023.12-SP2+W-2024.09-SP1"].verdi_version == "W-2024.09-SP1"
+    assert cfg_file.toolchains["V-2023.12-SP2+W-2024.09-SP1"].build is not None
+
+    cfg_inline = load_toolchains_config({CONFIG_ENV: json.dumps(doc)})
+    assert cfg_inline is not None
+    assert cfg_inline.source == "<inline>"
+
+    override_dist = tmp_path / "alt_dist"
+    cfg_dist = load_toolchains_config(
+        {CONFIG_ENV: str(cfg_path), DIST_DIR_ENV: str(override_dist)}
+    )
+    assert cfg_dist is not None
+    assert cfg_dist.dist_root == str(override_dist)
+    assert cfg_dist.toolchains["X-2025.06-SP1"].xdebug_bin == str(
+        override_dist / "X-2025.06-SP1" / "xdebug"
+    )
+
+    with pytest.raises(ToolchainConfigError):
+        load_toolchains_config({CONFIG_ENV: ""})
+    with pytest.raises(ToolchainConfigError):
+        load_toolchains_config({CONFIG_ENV: str(tmp_path / "missing.json")})
+    with pytest.raises(ToolchainConfigError, match="duplicate JSON key"):
+        load_toolchains_config({CONFIG_ENV: '{"schema_version":"xverif-toolchains.v1","schema_version":"xverif-toolchains.v1"}'})
+    with pytest.raises(ToolchainConfigError, match="reserved variable"):
+        bad = json.loads(json.dumps(doc))
+        bad["toolchains"]["X-2025.06-SP1"]["env"]["XVERIF_LOOP_BACKEND"] = "direct"
+        load_toolchains_config({CONFIG_ENV: json.dumps(bad)})
+    with pytest.raises(ToolchainConfigError, match="invalid toolchain key"):
+        bad = json.loads(json.dumps(doc))
+        bad["toolchains"]["../escape"] = bad["toolchains"].pop("X-2025.06-SP1")
+        bad["default"] = "../escape"
+        load_toolchains_config({CONFIG_ENV: json.dumps(bad)})
+
+
+def test_detect_daidir_variants(tmp_path: Path) -> None:
+    d1 = _write_sample_daidir(
+        tmp_path / "simv.daidir",
+        vcs_ver="V-2023.12-SP2_Full64",
+        verdi_ver="Verdi_W-2024.09-SP1",
+        vcs_home_path=str(tmp_path / "synopsys/vcs/V-2023.12-SP2"),
+        verdi_home_path=str(tmp_path / "synopsys/verdi/W-2024.09-SP1"),
+    )
+    info1 = detect_daidir_version(d1)
+    assert info1.vcs_version == "V-2023.12-SP2"
+    assert info1.verdi_version == "W-2024.09-SP1"
+    assert info1.vcs_source == "debug_dump/.version"
+    assert info1.verdi_source == "kdbresolverLog/compiler.log"
+
+    # Custom .kdb name without debug_dump/.version or compiler.log
+    d2 = _write_sample_daidir(
+        tmp_path / "custom.daidir",
+        vcs_ver=None,
+        verdi_ver=None,
+        kdb_name="my_sim.kdb",
+        vcs_home_path=str(tmp_path / "synopsys/vcs/X-2025.06-SP1"),
+        verdi_home_path=str(tmp_path / "synopsys/verdi/X-2025.06-SP1"),
+    )
+    info2 = detect_daidir_version(d2)
+    assert info2.vcs_version == "X-2025.06-SP1"
+    assert info2.verdi_version == "X-2025.06-SP1"
+    assert info2.vcs_source == "my_sim.kdb:VCS_HOME"
+
+    # Non-KDB daidir with only .vcs.timestamp
+    d3 = _write_sample_daidir(
+        tmp_path / "nokdb.daidir",
+        include_timestamp_only=True,
+        vcs_home_path=str(tmp_path / "synopsys/vcs/V-2023.12-SP2"),
+        verdi_home_path=str(tmp_path / "synopsys/verdi/V-2023.12-SP2"),
+    )
+    info3 = detect_daidir_version(d3)
+    assert info3.vcs_version == "V-2023.12-SP2"
+    assert info3.verdi_version == "V-2023.12-SP2"
+    assert info3.vcs_source == ".vcs.timestamp"
+
+
+def test_detect_fsdb_and_vf_variants(tmp_path: Path) -> None:
+    f1 = _write_sample_fsdb(
+        tmp_path / "waves.fsdb",
+        vcs_ver="V-2023.12-SP2_Full64",
+        verdi_ver="Verdi_V-2023.12-SP2",
+    )
+    info1 = detect_fsdb_version(f1)
+    assert info1.source_kind == "fsdb"
+    assert info1.vcs_version == "V-2023.12-SP2"
+    assert info1.verdi_version == "V-2023.12-SP2"
+
+    # vcd2fsdb-style waveform (no VCS simulator version, only Verdi release)
+    f2 = _write_sample_fsdb(
+        tmp_path / "vcd_conv.fsdb",
+        vcs_ver=None,
+        verdi_ver="Verdi_X-2025.06-SP1",
+        include_dumper_banner=False,
+    )
+    info2 = detect_fsdb_version(f2)
+    assert info2.vcs_version is None
+    assert info2.verdi_version == "X-2025.06-SP1"
+    assert info2.verdi_source == "fsdb_header:release"
+
+    # Virtual FSDB (.vf) referencing relative FSDB
+    vf = tmp_path / "waves.vf"
+    vf.write_text(
+        "@FSDB rc file Version 1.0\n[VRTL_FILE_HEADER]\nVersion = 1\n"
+        "[VRTL_FILE_SOURCE]\nFileType = switch\nFile1 = missing_000.fsdb\nFile2 = waves.fsdb\n",
+        encoding="utf-8",
+    )
+    info_vf = detect_fsdb_version(vf)
+    assert info_vf.source_kind == "vf"
+    assert info_vf.vcs_version == "V-2023.12-SP2"
+    assert info_vf.verdi_version == "V-2023.12-SP2"
+    assert info_vf.resolved_fsdb_path == str(f1)
+
+
+def test_detect_vdb_variants(tmp_path: Path) -> None:
+    v1 = _write_sample_vdb(tmp_path / "code.vdb", vdb_version="X-2025.06-SP1")
+    i1 = detect_vdb_version(v1)
+    assert i1.vcs_version == "X-2025.06-SP1"
+    assert i1.vcs_source == ".vdb_version"
+
+    v2 = _write_sample_vdb(tmp_path / "xml.vdb", vdb_version=None, vcm_patch_str="V-2023.12-SP2")
+    i2 = detect_vdb_version(v2)
+    assert i2.vcs_version == "V-2023.12-SP2"
+    assert i2.vcs_source == "vcmArguments.xml"
+
+    if shutil.which("zstd"):
+        v3 = _write_sample_vdb(
+            tmp_path / "zstd.vdb",
+            vdb_version=None,
+            vcm_patch_str="W-2024.09-SP1",
+            compress_zstd=True,
+        )
+        i3 = detect_vdb_version(v3)
+        assert i3.vcs_version == "W-2024.09-SP1"
+        assert i3.vcs_source == "vcmArguments.xml"
+
+    v_func = _write_sample_vdb(tmp_path / "func.vdb", vdb_version=None, vcm_patch_str=None)
+    i_func = detect_vdb_version(v_func)
+    assert i_func.vcs_version is None
+    assert "vdb_version_missing" in i_func.notes
+
+
+def test_resolver_pair_match_vcs_fallback_daidir_priority_and_warnings(tmp_path: Path) -> None:
+    cfg = load_toolchains_config({CONFIG_ENV: json.dumps(_sample_config_dict(tmp_path))})
+    assert cfg is not None
+
+    # 1. Exact pair match (no warning)
+    fsdb_x25 = _write_sample_fsdb(
+        tmp_path / "x25.fsdb", vcs_ver="X-2025.06-SP1_Full64", verdi_ver="Verdi_X-2025.06-SP1"
+    )
+    r1 = resolve_toolchain_for_session(config=cfg, backend="xdebug", fsdb=str(fsdb_x25))
+    assert r1.key == "X-2025.06-SP1"
+    assert r1.match_mode == "exact_pair"
+    assert r1.warnings == ()
+
+    # 2. Exact mixed pair match (V-2023.12-SP2 + W-2024.09-SP1)
+    daidir_mixed = _write_sample_daidir(
+        tmp_path / "mixed.daidir",
+        vcs_ver="V-2023.12-SP2_Full64",
+        verdi_ver="Verdi_W-2024.09-SP1",
+    )
+    r2 = resolve_toolchain_for_session(config=cfg, backend="xdebug", daidir=str(daidir_mixed))
+    assert r2.key == "V-2023.12-SP2+W-2024.09-SP1"
+    assert r2.match_mode == "exact_pair"
+    assert r2.warnings == ()
+
+    # 3. Unconfigured (vcs, verdi) pair -> warning + fallback to VCS version
+    daidir_unpaired = _write_sample_daidir(
+        tmp_path / "unpaired.daidir",
+        vcs_ver="X-2025.06-SP1_Full64",
+        verdi_ver="Verdi_Y-2026.03-SP1",
+    )
+    r3 = resolve_toolchain_for_session(config=cfg, backend="xdebug", daidir=str(daidir_unpaired))
+    assert r3.key == "X-2025.06-SP1"
+    assert r3.match_mode == "vcs_fallback"
+    assert any("not configured" in w and "X-2025.06-SP1" in w for w in r3.warnings)
+
+    # 4. Both daidir and fsdb provided -> daidir wins, fsdb mismatch emits warning
+    daidir_v23 = _write_sample_daidir(
+        tmp_path / "v23.daidir",
+        vcs_ver="V-2023.12-SP2_Full64",
+        verdi_ver="Verdi_V-2023.12-SP2",
+    )
+    r4 = resolve_toolchain_for_session(
+        config=cfg, backend="xdebug", daidir=str(daidir_v23), fsdb=str(fsdb_x25)
+    )
+    assert r4.key == "V-2023.12-SP2"
+    assert r4.match_mode == "exact_pair"
+    assert any("differs from fsdb" in w for w in r4.warnings)
+
+    # 5. Pure functional VDB without version -> warning + default fallback
+    v_func = _write_sample_vdb(tmp_path / "func_only.vdb", vdb_version=None)
+    r5 = resolve_toolchain_for_session(config=cfg, backend="xcov", vdb=str(v_func))
+    assert r5.key == "X-2025.06-SP1"
+    assert r5.match_mode == "default_fallback"
+    assert any("Could not detect" in w for w in r5.warnings)
+
+    # 6. Unknown version fails closed
+    fsdb_unknown = _write_sample_fsdb(
+        tmp_path / "old.fsdb", vcs_ver="T-2022.06-SP1_Full64", verdi_ver="Verdi_T-2022.06-SP1"
+    )
+    with pytest.raises(ToolchainResolutionError) as caught:
+        resolve_toolchain_for_session(config=cfg, backend="xdebug", fsdb=str(fsdb_unknown))
+    assert caught.value.code == "TOOLCHAIN_NOT_FOUND"
+    assert caught.value.details["warnings"]
+
+    # 7. Explicit toolchain override
+    r7 = resolve_toolchain_for_session(
+        config=cfg, backend="xdebug", fsdb=str(fsdb_unknown), explicit_toolchain="V-2023.12-SP2"
+    )
+    assert r7.key == "V-2023.12-SP2"
+    assert r7.match_mode == "explicit"
+
+    # 8. One-shot uses default
+    r8 = resolve_toolchain_for_one_shot(config=cfg, backend="xdebug")
+    assert r8.key == "X-2025.06-SP1"
+    assert r8.match_mode == "default_one_shot"
+
+
+def test_resolver_tolerates_cross_branch_dirty_build_manifest_and_checks_elf_engine(
+    tmp_path: Path,
+) -> None:
+    doc = _sample_config_dict(tmp_path)
+    dist_dir = tmp_path / "dist" / "X-2025.06-SP1"
+    (dist_dir / "build_manifest.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "xverif-toolchain-build.v1",
+                "toolchain_id": "X-2025.06-SP1",
+                "git_revision": "deadbeef1234",
+                "git_dirty": True,
+                "patch_sha256": "abc123",
+            }
+        ),
+        encoding="utf-8",
+    )
+    cfg = load_toolchains_config({CONFIG_ENV: json.dumps(doc)})
+    assert cfg is not None
+    fsdb = _write_sample_fsdb(tmp_path / "w.fsdb")
+    resolved = resolve_toolchain_for_session(config=cfg, backend="xdebug", fsdb=str(fsdb))
+    assert resolved.build_manifest is not None
+    assert resolved.build_manifest["git_dirty"] is True
+    assert resolved.build_manifest["patch_sha256"] == "abc123"
+
+    # ELF xdebug without libexec/xdebug-engine must fail preflight fast
+    elf_xdebug = dist_dir / "xdebug"
+    elf_xdebug.write_bytes(b"\x7fELF\x02\x01\x01\x00" + b"\x00" * 32)
+    elf_xdebug.chmod(0o755)
+    with pytest.raises(ToolchainResolutionError) as caught:
+        resolve_toolchain_for_session(config=cfg, backend="xdebug", fsdb=str(fsdb))
+    assert caught.value.code == "TOOLCHAIN_BINARY_MISSING"
+    assert "xdebug-engine" in caught.value.message
+
+
+def test_env_builder_strips_stale_eda_paths_and_prepares_lsf_fingerprint(tmp_path: Path) -> None:
+    doc = _sample_config_dict(tmp_path)
+    cfg = load_toolchains_config({CONFIG_ENV: json.dumps(doc)})
+    assert cfg is not None
+
+    verdi_target = Path(cfg.toolchains["X-2025.06-SP1"].env["VERDI_HOME"])
+    (verdi_target / "share/NPI/lib/LINUX64").mkdir(parents=True, exist_ok=True)
+    (verdi_target / "platform/linux64/lib/Qt5/lib").mkdir(parents=True, exist_ok=True)
+
+    poisoned_base = {
+        "VERDI_HOME": "/stale/verdi/OLD",
+        "VCS_HOME": "/stale/vcs/OLD",
+        "NOVAS_HOME": "/stale/verdi/OLD",
+        "LD_LIBRARY_PATH": (
+            f"/stale/verdi/OLD/share/NPI/lib/LINUX64:"
+            f"{tmp_path / 'eda/verdi/V-2023.12-SP2/share/NPI/lib/LINUX64'}:"
+            "/usr/local/lib"
+        ),
+        "PATH": f"/stale/vcs/OLD/bin:{tmp_path / 'eda/vcs/V-2023.12-SP2/bin'}:/usr/bin:/bin",
+        "XVERIF_HOME": str(ROOT),
+    }
+
+    child = build_toolchain_env(
+        cfg.toolchains["X-2025.06-SP1"],
+        base_env=poisoned_base,
+        all_entries=cfg.toolchains.values(),
+        repo_root_path=str(ROOT),
+    )
+    assert child["VERDI_HOME"] == str(verdi_target)
+    assert child["NOVAS_HOME"] == str(verdi_target)
+    assert "/stale/verdi/OLD" not in child["LD_LIBRARY_PATH"]
+    assert "V-2023.12-SP2" not in child["LD_LIBRARY_PATH"]
+    assert child["LD_LIBRARY_PATH"].startswith(str(verdi_target / "share/NPI/lib/LINUX64"))
+    assert str(verdi_target / "platform/linux64/lib/Qt5/lib") in child["LD_LIBRARY_PATH"]
+    assert "/usr/local/lib" in child["LD_LIBRARY_PATH"]
+    assert "/stale/vcs/OLD" not in child["PATH"]
+    assert "V-2023.12-SP2" not in child["PATH"]
+    assert str(verdi_target / "bin") in child["PATH"]
+
+    lsf_env, fp = prepare_lsf_session_env(
+        child, cfg.toolchains["X-2025.06-SP1"], base_keys=("XVERIF_HOME",)
+    )
+    assert lsf_env[ENV_FINGERPRINT_ENV] == fp
+    keys = tuple(k for k in lsf_env[ENV_KEYS_ENV].split(",") if k)
+    assert observed_environment_fingerprint(keys, lsf_env) == fp
+
+
+def test_ucapi_abi_checker_passes_on_matching_header_and_fails_on_drift(tmp_path: Path) -> None:
+    if not shutil.which("g++"):
+        pytest.skip("g++ not available")
+    sys.path.insert(0, str(ROOT / "xcov" / "tools"))
+    import check_ucapi_abi
+
+    # Build a minimal valid mock covdb_user.h from xcov/src/coverage/ucapi_abi.h
+    abi_text = (ROOT / "xcov/src/coverage/ucapi_abi.h").read_text(encoding="utf-8")
+    values: dict[str, int] = {}
+    for line in abi_text.splitlines():
+        line = line.strip()
+        if line.startswith("constexpr int k") and "=" in line:
+            lhs, rhs = line.split("=", 1)
+            name = lhs.split()[-1]
+            val = int(rhs.split(";")[0].strip())
+            values[name] = val
+
+    header_lines = ["enum {"]
+    for abi_name, vendor_name in check_ucapi_abi.CONSTANTS:
+        header_lines.append(f"    {vendor_name} = {values[abi_name]},")
+    header_lines.append("};")
+    good_header = tmp_path / "good" / "covdb_user.h"
+    good_header.parent.mkdir(parents=True, exist_ok=True)
+    good_header.write_text("\n".join(header_lines) + "\n", encoding="utf-8")
+
+    ok, msg = check_ucapi_abi.check_ucapi_abi(cxx="g++", header_path=good_header)
+    assert ok is True, msg
+    assert "UCAPI_ABI_OK" in msg
+
+    # Now tamper one enum constant and confirm detection
+    bad_header = tmp_path / "bad" / "covdb_user.h"
+    bad_header.parent.mkdir(parents=True, exist_ok=True)
+    bad_header.write_text(
+        good_header.read_text(encoding="utf-8").replace("covdbCovered = 17,", "covdbCovered = 999,"),
+        encoding="utf-8",
+    )
+    ok_bad, msg_bad = check_ucapi_abi.check_ucapi_abi(cxx="g++", header_path=bad_header)
+    assert ok_bad is False
+    assert "MISMATCH kCovered vs covdbCovered" in msg_bad
+
+
+def test_doctor_and_build_toolchains_dry_run(tmp_path: Path) -> None:
+    doc = _sample_config_dict(tmp_path)
+    for entry in doc["toolchains"].values():
+        Path(entry["env"]["VCS_HOME"]).mkdir(parents=True, exist_ok=True)
+        Path(entry["env"]["VERDI_HOME"]).mkdir(parents=True, exist_ok=True)
+    patch_file = tmp_path / "compat.patch"
+    patch_file.write_text("--- a/README.md\n+++ b/README.md\n", encoding="utf-8")
+    doc["toolchains"]["V-2023.12-SP2+W-2024.09-SP1"]["build"]["patch"] = str(patch_file)
+
+    cfg_path = tmp_path / "toolchains.json"
+    cfg_path.write_text(json.dumps(doc), encoding="utf-8")
+    fsdb = _write_sample_fsdb(tmp_path / "sample.fsdb")
+
+    ok, report = run_doctor(config_arg=str(cfg_path), probes=[str(fsdb)], check_abi=False)
+    assert ok is True
+    assert report["probes"][0]["routing"]["selected"] == "X-2025.06-SP1"
+
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "tools" / "build_toolchains.py"),
+            "--config",
+            str(cfg_path),
+            "--only",
+            "V-2023.12-SP2+W-2024.09-SP1",
+            "--dry-run",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "DRY-RUN: stage" in proc.stdout
+    assert "EXTRA_CXXFLAGS=-DXDEBUG_TEST_FLAG=1" in proc.stdout

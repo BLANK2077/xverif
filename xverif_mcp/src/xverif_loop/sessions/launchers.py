@@ -35,6 +35,7 @@ class LaunchConfig:
     wall_time: Optional[str] = None
     startup_timeout_sec: float = 60.0
     lsf_environment_fingerprint: Optional[str] = None
+    env: Optional[dict[str, str]] = None
 
 
 class LauncherTerminationError(RuntimeError):
@@ -366,6 +367,7 @@ class DirectLauncher(Launcher):
                 "backend": cfg.backend,
                 "launcher": self.mode,
             },
+            env=cfg.env,
         )
         proc.job_name = None
         proc.job_id = None
@@ -423,6 +425,7 @@ class ScheduledLauncher(Launcher):
                 "launcher": self.mode,
             },
             scheduler=self.codec,
+            env=cfg.env,
         )
         proc.job_name = cfg.job_name
         proc.submitted_queue = cfg.queue

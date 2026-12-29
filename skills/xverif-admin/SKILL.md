@@ -1,9 +1,9 @@
 ---
 name: xverif-admin
 description: >
-  用于 xverif 的安装配置、MCP direct/LSF/Slurm backend、ssh 远端 MCP（mcp_ssh）、
-  SDK-free LSF/Slurm CLI、UDS/TCP/file transport、session tombstone/gc、timeout、
-  环境变量、license 和 server 启动排障。普通波形、coverage、bit 或协议查询使用 xverif。
+  用于 xverif 的安装配置、多版本 VCS/Verdi 工具链构建与路由、MCP direct/LSF/Slurm backend、
+  ssh 远端 MCP（mcp_ssh）、SDK-free LSF/Slurm CLI、UDS/TCP/file transport、session tombstone/gc、
+  timeout、环境变量、license 和 server 启动排障。普通波形、coverage、bit 或协议查询使用 xverif。
 ---
 
 # xverif Admin
@@ -19,6 +19,7 @@ description: >
 | 任务 | 读取 |
 | --- | --- |
 | MCP 工具定位与配置 | [MCP overview](references/mcp/overview.md) |
+| 多版本 VCS/Verdi 工具链构建与路由 | [多版本工具链](references/toolchains.md) |
 | ssh 远端 MCP（`mcp_ssh`）配置与排障 | [远端 ssh backend](references/mcp/overview.md) |
 | stateful session 生命周期 | [stateful sessions](references/mcp/stateful-sessions.md) |
 | MCP LSF backend | [MCP LSF](references/mcp/lsf.md) |

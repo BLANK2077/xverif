@@ -7,6 +7,12 @@ from xverif_loop.config import RuntimeConfig, default_xdebug_bin, resolve_mcp_ru
 from xverif_loop.json_contract import strict_json_dumps
 from xverif_loop.logging import StructuredLogger, resolve_logger
 from xverif_loop.sessions.session_manager import McpSessionManager
+from xverif_loop.toolchains import (
+    ToolchainConfigError,
+    ToolchainResolutionError,
+    load_toolchains_config,
+    resolve_toolchain_for_one_shot,
+)
 
 Json = Dict[str, Any]
 
@@ -93,10 +99,41 @@ class XverifDebugAdapter:
             child_action=child_action,
         )
 
+    def _resolve_one_shot_toolchain(self) -> tuple[Optional[str], Optional[dict[str, str]], Optional[Json]]:
+        try:
+            cfg = load_toolchains_config()
+        except ToolchainConfigError as exc:
+            return None, None, {
+                "ok": False,
+                "error": {
+                    "code": "TOOLCHAIN_CONFIG_ERROR",
+                    "message": str(exc),
+                    "error_layer": "toolchain_router",
+                },
+            }
+        if cfg is None:
+            return None, None, None
+        try:
+            resolved = resolve_toolchain_for_one_shot(config=cfg, backend="xdebug")
+        except ToolchainResolutionError as exc:
+            return None, None, exc.to_error_response()
+        return resolved.tool_bin, resolved.env, None
+
     def _one_shot(self, req: Json) -> Json:
         from xverif_mcp.runner import StatelessCliRunner
-        return StatelessCliRunner().run_json(
-            "xdebug", ["--json", "-"], strict_json_dumps(dict(req))
+        tool_bin, env_override, err = self._resolve_one_shot_toolchain()
+        if err is not None:
+            return err
+        runner = StatelessCliRunner()
+        payload = strict_json_dumps(dict(req))
+        if tool_bin is None and env_override is None:
+            return runner.run_json("xdebug", ["--json", "-"], payload)
+        return runner.run_json(
+            "xdebug",
+            ["--json", "-"],
+            payload,
+            tool_bin=tool_bin,
+            env_override=env_override,
         )
 
     def query_one_shot(
@@ -116,12 +153,19 @@ class XverifDebugAdapter:
         if limits is not None:
             request["limits"] = limits
         input_text = strict_json_dumps(request)
+        tool_bin, env_override, err = self._resolve_one_shot_toolchain()
+        if err is not None:
+            return err
         runner = StatelessCliRunner()
+        extra_kwargs: Json = {}
+        if tool_bin is not None or env_override is not None:
+            extra_kwargs["tool_bin"] = tool_bin
+            extra_kwargs["env_override"] = env_override
         if output_format == "json":
-            result = runner.run_json("xdebug", ["--json", "-"], input_text)
+            result = runner.run_json("xdebug", ["--json", "-"], input_text, **extra_kwargs)
             return translate_native_example_for_query(result, session_id=None) if not result.get("ok", True) else result
         if output_format == "xout":
-            result = runner.run_xout("xdebug", ["-"], input_text)
+            result = runner.run_xout("xdebug", ["-"], input_text, **extra_kwargs)
             if isinstance(result, dict) and not result.get("ok", True):
                 err_obj = dict(result["error"]) if isinstance(result.get("error"), dict) else result.get("error")
                 if isinstance(err_obj, dict) and err_obj.get("action") == action:

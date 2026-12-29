@@ -1,5 +1,11 @@
 # xdebug 架构说明书维护日志
 
+## 2026-12-29 多版本 VCS/Verdi 统一编译目录与 MCP / SDK-free CLI 路由
+
+- **统一分版本产物目录与构建隔离**：根 `Makefile` 新增 `XVERIF_DIST_DIR`（默认 `dist/`）、`TOOLCHAIN_ID` 与 `dist` / `dist-xdebug` / `dist-xcov` / `dist-clean` 目标；`xdebug/Makefile` 与 `xcov/Makefile` 支持按 `TOOLCHAIN_ID` 隔离 `build/toolchains/<key>` 中间目录并支持版本级 `CXX`/`EXTRA_CXXFLAGS`/`EXTRA_LDFLAGS`。默认单版本 `make` 保持原路径零破坏，`make clean` 不删除 `dist/`。
+- **跨版本源码适配与 ABI 预检**：新增 `tools/build_toolchains.py`（支持每版本配置 `build.cxx`/`cxxflags`/`ldflags`/`source_dir`/`patch`，补丁在临时隔离副本应用，不污染主工作树）与 `xcov/tools/check_ucapi_abi.py`（对照目标 `$VCS_HOME/linux64/include/covdb_user.h` 校验 98 项 UCAPI 常量）；`build_manifest.json` 记录构建溯源，运行时容忍跨分支/补丁产物。
+- **共享路由层（MCP + SDK-free CLI）**：新增 `xverif_loop/toolchains/`（`config.py`、`detector.py`、`resolver.py`、`env_builder.py`、`doctor.py`）与 `tools/xverif-toolchain-doctor`。未配置 `XVERIF_TOOLCHAINS_CONFIG` 时 100% 保持原单版本行为；配置后纯 Python 零 EDA 依赖探测 `daidir`/`fsdb`/`.vf`/`.vdb` 版本，遵循 `daidir` 优先、精确 `(vcs, verdi)` 对匹配、对未命中时带 warning 回退按 VCS 版本匹配、清理旧 `LD_LIBRARY_PATH` 防污染，并为 LSF 自动计算 per-session `remote_env` 指纹。
+
 ## 2026-12-28 Verdi 2022~2025 跨版本运行时适配
 
 - **链接标签改为 `DT_RUNPATH`**：`xdebug/Makefile` 的 `LDFLAGS` 增加 `-Xlinker --enable-new-dtags`，使 `xdebug/libexec/xdebug-engine` 生成 `DT_RUNPATH` 而非 `DT_RPATH`，运行时可通过 `LD_LIBRARY_PATH` 切换 `VERDI_HOME` 对应的 NPI 库，编译期路径仅作兜底。

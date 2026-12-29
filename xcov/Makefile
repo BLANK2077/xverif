@@ -3,10 +3,24 @@ TOP ?= ..
 CXXSTD := -std=c++17
 include $(TOP)/mk/common_flags.mk
 
-BUILD = build
-EXE   = bin/xcov
+TOOLCHAIN_ID ?=
+OUT_DIR ?=
+ifneq ($(strip $(TOOLCHAIN_ID)),)
+BUILD ?= build/toolchains/$(TOOLCHAIN_ID)
+else
+BUILD ?= build
+endif
+ifneq ($(strip $(OUT_DIR)),)
+EXE   ?= $(OUT_DIR)/xcov
+else
+EXE   ?= bin/xcov
+endif
 
 OPT ?= -O2
+EXTRA_CXXFLAGS ?=
+EXTRA_LDFLAGS  ?=
+CONDA_PYTHON = $(abspath $(TOP)/.conda-xverif/bin/python)
+PYTHON ?= $(if $(wildcard $(CONDA_PYTHON)),$(CONDA_PYTHON),python3)
 
 # Code coverage instrumentation is opt-in; ordinary builds must not change.
 COVERAGE ?= 0
@@ -19,9 +33,9 @@ endif
 CXXFLAGS = $(COMMON_CXXFLAGS) $(OPT) -g -pthread \
            -I$(BUILD) -Isrc \
            -isystem $(TOP)/xdebug/third_party \
-           $(COVERAGE_CXXFLAGS)
+           $(COVERAGE_CXXFLAGS) $(EXTRA_CXXFLAGS)
 
-LDFLAGS = -pthread -ldl -lcrypto -lstdc++fs
+LDFLAGS = -pthread -ldl -lcrypto -lstdc++fs $(EXTRA_LDFLAGS)
 
 CORE_SRCS = \
 	src/core/errors.cpp \
@@ -72,7 +86,10 @@ $(BUILD)/%.o: %.cpp
 
 -include $(DEPS)
 
-clean:
-	rm -rf $(BUILD) bin
+ucapi-abi-check:
+	$(PYTHON) tools/check_ucapi_abi.py --cxx "$(CXX)" --vcs-home "$(VCS_HOME)"
 
-.PHONY: all clean
+clean:
+	rm -rf $(BUILD) $(if $(strip $(OUT_DIR)),$(EXE),bin)
+
+.PHONY: all clean ucapi-abi-check

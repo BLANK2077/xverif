@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(cd "$script_dir/.." && pwd)"
+export XVERIF_HOME="${XVERIF_HOME:-$root}"
+export PYTHONPATH="$root/xverif_mcp/src:$root${PYTHONPATH:+:${PYTHONPATH}}"
+
+python_bin="${PYTHON:-${XVERIF_HOME}/.conda-xverif/bin/python}"
+if [[ ! -x "$python_bin" ]]; then
+  python_bin="python3"
+fi
+
+exec "$python_bin" -m xverif_loop.toolchains.doctor "$@"

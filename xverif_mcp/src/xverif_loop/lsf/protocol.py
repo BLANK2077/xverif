@@ -10,7 +10,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Any, Deque, Dict, Iterable, List, Optional
+from typing import Any, Deque, Dict, Iterable, List, Mapping, Optional
 
 from xverif_loop.config import RuntimeConfig
 from xverif_loop.logging import (
@@ -152,6 +152,7 @@ class JsonlProcess:
         logger: StructuredLogger,
         log_context: Optional[Json] = None,
         scheduler: Optional[SchedulerCodec] = None,
+        env: Optional[Mapping[str, str]] = None,
     ) -> "JsonlProcess":
         args = list(argv)
         proc = subprocess.Popen(
@@ -163,6 +164,7 @@ class JsonlProcess:
             encoding="utf-8",
             errors="replace",
             bufsize=1,
+            env=(dict(env) if env is not None else None),
             start_new_session=True,  # isolate process group for clean kill of children
         )
         item = cls(args, proc, runtime, logger)

@@ -232,10 +232,12 @@ class StatelessCliRunner:
         timeout_sec: Optional[float] = None,
         extra_env: Optional[Dict[str, str]] = None,
         cwd: Optional[str] = None,
+        tool_bin: Optional[str] = None,
+        env_override: Optional[Dict[str, str]] = None,
     ) -> Json:
         effective_timeout = self._effective_timeout(timeout_sec)
         raw = self._run_raw(tool, argv, input_text, effective_timeout, extra_env,
-                            cwd=cwd)
+                            cwd=cwd, tool_bin=tool_bin, env_override=env_override)
         if raw.get("timed_out"):
             return tool_timeout(
                 tool,
@@ -287,9 +289,12 @@ class StatelessCliRunner:
         timeout_sec: Optional[float] = None,
         extra_env: Optional[Dict[str, str]] = None,
         cwd: Optional[str] = None,
+        tool_bin: Optional[str] = None,
+        env_override: Optional[Dict[str, str]] = None,
     ) -> Union[str, Json]:
         effective_timeout = self._effective_timeout(timeout_sec)
-        raw = self._run_raw(tool, argv, input_text, effective_timeout, extra_env, cwd=cwd)
+        raw = self._run_raw(tool, argv, input_text, effective_timeout, extra_env,
+                            cwd=cwd, tool_bin=tool_bin, env_override=env_override)
         if raw.get("timed_out"):
             return tool_timeout(
                 tool,
@@ -338,9 +343,11 @@ class StatelessCliRunner:
         timeout_sec: Optional[float] = None,
         extra_env: Optional[Dict[str, str]] = None,
         cwd: Optional[str] = None,
+        tool_bin: Optional[str] = None,
+        env_override: Optional[Dict[str, str]] = None,
     ) -> dict:
-        cmd = [self.tool_path(tool)] + argv
-        env = dict(os.environ)
+        cmd = [tool_bin or self.tool_path(tool)] + argv
+        env = dict(env_override) if env_override is not None else dict(os.environ)
         if extra_env:
             env.update(extra_env)
         effective_timeout = self._effective_timeout(timeout_sec)

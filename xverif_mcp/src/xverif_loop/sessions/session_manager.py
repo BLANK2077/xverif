@@ -19,6 +19,13 @@ from xverif_loop.logging import StructuredLogger, StructuredLoggingError
 from xverif_loop.sessions.launchers import Launcher, build_launcher
 from xverif_loop.sessions.loop_session import XdebugLoopSession
 from xverif_loop.sessions.capabilities import lifecycle_capability
+from xverif_loop.toolchains import (
+    ToolchainConfigError,
+    ToolchainResolutionError,
+    load_toolchains_config,
+    prepare_lsf_session_env,
+    resolve_toolchain_for_session,
+)
 
 Json = Dict[str, Any]
 
@@ -176,6 +183,7 @@ class McpSessionManager:
                      daidir: Optional[str] = None,
                      queue: Optional[str] = None, resource: Optional[str] = None,
                      run_manifest: Optional[str] = None,
+                     toolchain: Optional[str] = None,
                      native_open_args: Optional[Json] = None,
                      native_open_request_id: Optional[str] = None,
                      **kwargs: Any) -> Json:
@@ -310,10 +318,106 @@ class McpSessionManager:
                 ),
                 operation_started=False,
             )
+        session_bin = self.xdebug_bin
+        child_env: Optional[dict[str, str]] = None
+        session_lsf_fingerprint = self.lsf_environment_fingerprint
+        toolchain_info: Optional[Json] = None
+        toolchain_warnings: tuple[str, ...] = ()
+        try:
+            toolchains_cfg = load_toolchains_config()
+        except ToolchainConfigError as exc:
+            with self._manager_lock:
+                self._opening.discard(name)
+            self.logger.try_session(
+                name,
+                "manager.open.rejected",
+                False,
+                backend=self.backend,
+                launcher=self.mode,
+                error_code="TOOLCHAIN_CONFIG_ERROR",
+            )
+            return self._attach_observability(
+                _error(
+                    "TOOLCHAIN_CONFIG_ERROR",
+                    str(exc),
+                    error_layer="toolchain_router",
+                ),
+                observability_cursor,
+            )
+        if toolchains_cfg is None:
+            if toolchain is not None:
+                with self._manager_lock:
+                    self._opening.discard(name)
+                self.logger.try_session(
+                    name,
+                    "manager.open.rejected",
+                    False,
+                    backend=self.backend,
+                    launcher=self.mode,
+                    error_code="TOOLCHAIN_CONFIG_REQUIRED",
+                )
+                return self._attach_observability(
+                    _error(
+                        "TOOLCHAIN_CONFIG_REQUIRED",
+                        "explicit toolchain parameter requires XVERIF_TOOLCHAINS_CONFIG to be set",
+                        error_layer="toolchain_router",
+                    ),
+                    observability_cursor,
+                )
+        else:
+            try:
+                resolved = resolve_toolchain_for_session(
+                    config=toolchains_cfg,
+                    backend=self.backend,
+                    fsdb=(fsdb if self.backend == "xdebug" else None),
+                    daidir=(daidir if self.backend == "xdebug" else None),
+                    vdb=(fsdb if self.backend == "xcov" else None),
+                    explicit_toolchain=toolchain,
+                )
+            except ToolchainResolutionError as exc:
+                with self._manager_lock:
+                    self._opening.discard(name)
+                self.logger.try_session(
+                    name,
+                    "manager.open.rejected",
+                    False,
+                    backend=self.backend,
+                    launcher=self.mode,
+                    error_code=exc.code,
+                )
+                return self._attach_observability(
+                    exc.to_error_response(),
+                    observability_cursor,
+                )
+            session_bin = resolved.tool_bin
+            child_env = resolved.env
+            toolchain_info = resolved.public_summary(verbose=True)
+            toolchain_warnings = resolved.warnings
+            if self.mode == "lsf":
+                base_keys = tuple(
+                    k for k in os.environ.get("XVERIF_LSF_ENV_KEYS", "").split(",") if k
+                )
+                child_env, session_lsf_fingerprint = prepare_lsf_session_env(
+                    child_env,
+                    resolved.entry,
+                    base_keys=base_keys,
+                )
+            self.logger.try_session(
+                name,
+                "toolchain.resolved",
+                True,
+                backend=self.backend,
+                launcher=self.mode,
+                toolchain_key=resolved.key,
+                vcs_version=resolved.entry.vcs_version,
+                verdi_version=resolved.entry.verdi_version,
+                match_mode=resolved.match_mode,
+                warnings_count=len(toolchain_warnings),
+            )
         try:
             session = XdebugLoopSession(
                 alias=name, fsdb=fsdb, daidir=daidir,
-                launcher=self.launcher, xdebug_bin=self.xdebug_bin,
+                launcher=self.launcher, xdebug_bin=session_bin,
                 requested_queue=queue, requested_resource=resource,
                 queue=actual_queue, resource=actual_resource,
                 job_name=job_name, wall_time=actual_wall_time,
@@ -326,7 +430,10 @@ class McpSessionManager:
                 run_manifest=run_manifest, logger=self.logger,
                 native_open_args=dict(native_open_args or {}),
                 native_open_request_id=native_open_request_id,
-                lsf_environment_fingerprint=self.lsf_environment_fingerprint,
+                lsf_environment_fingerprint=session_lsf_fingerprint,
+                child_env=child_env,
+                toolchain_info=toolchain_info,
+                toolchain_warnings=toolchain_warnings,
             )
         except BaseException:
             with self._manager_lock:
@@ -343,6 +450,13 @@ class McpSessionManager:
                 self._opening.discard(name)
             raise
         if not result.get("ok"):
+            if toolchain_info is not None and isinstance(result.get("error"), dict):
+                tc_err_summary = dict(toolchain_info)
+                tc_err_summary.pop("tool_bin", None)
+                tc_err_summary.pop("build_manifest", None)
+                result["error"].setdefault("toolchain", tc_err_summary)
+            if toolchain_warnings and isinstance(result.get("error"), dict):
+                result["error"].setdefault("warnings", list(toolchain_warnings))
             with self._manager_lock:
                 if session.state in {
                     "cleanup_partial",
@@ -411,8 +525,11 @@ class McpSessionManager:
             session_id=session.session_id,
             public=session.public_json(),
         )
+        open_response: Json = {"ok": True, "session": session.public_json()}
+        if toolchain_warnings:
+            open_response["warnings"] = list(toolchain_warnings)
         return self._attach_observability(
-            {"ok": True, "session": session.public_json()},
+            open_response,
             observability_cursor,
         )
 

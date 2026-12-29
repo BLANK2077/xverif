@@ -342,6 +342,10 @@ pytest --xverif-fixture-clean
 pytest --xverif-results-clean
 ```
 
+### 多版本 VCS/Verdi 工具链
+
+工作环境存在多套 VCS/Verdi 版本时，可用 `make dist TOOLCHAIN_ID=<ver> XVERIF_DIST_DIR=<dir>` 或 `tools/build_toolchains.py` 将各版本 `xdebug`/`libexec/xdebug-engine`/`xcov` 隔离构建到统一目录 `<dist_root>/<ver>/`（支持按版本配置 `cxx`/`cxxflags`/`source_dir`/`patch` 与 `xcov` UCAPI 头文件校验），并通过 `XVERIF_TOOLCHAINS_CONFIG` 让 MCP 与 SDK-free CLI 自动探测 `daidir`/`.fsdb`/`.vf`/`.vdb` 版本并隔离环境启动；未配置该环境变量时 100% 保持原单版本行为。详见 [`xverif_mcp/README.md`](xverif_mcp/README.md) 与 `tools/xverif-toolchain-doctor`。
+
 正式 gate、fixture prepare 和 fixture validation 默认每 30 秒打印一条 `[xverif-progress]` 心跳，展示累计
 时长、完成数以及当前 test/fixture/phase；可用 `--xverif-progress-interval <seconds>` 调整。每次运行在
 `.xverif-test-results/<run>/` 持续写入 `progress.jsonl`，结束时生成按耗时降序的 `timing.json`；gate 的
