@@ -67,8 +67,7 @@ std::string json_response(const Json& j) {
 }
 
 bool contains_xz_value(const std::string& value) {
-    return xdebug_core::logic_value_has_xz(
-        xdebug_core::logic_value_from_fsdb_raw(value, 'h'));
+    return xdebug_core::fsdb_raw_has_xz(value, 'h');
 }
 
 std::string with_value_prefix(const std::string& value, char prefix) {

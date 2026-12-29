@@ -373,7 +373,12 @@ LogicValue logic_value_from_fsdb_raw(const std::string& raw, char radix, int wid
     if (value.valid && width <= 0) {
         value.width = 0;
         value.width_reliable = false;
-        value.display = "'h" + bits_to_hex(value.bits);
+        const size_t quote = value.display.find('\'');
+        if (quote != std::string::npos && quote > 0) {
+            value.display.erase(0, quote);
+        } else if (quote == std::string::npos) {
+            value.display = "'h" + bits_to_hex(value.bits);
+        }
     }
     return value;
 }
@@ -768,6 +773,126 @@ std::string logic_value_compare_key(const LogicValue& value) {
 
 bool logic_value_has_xz(const LogicValue& value) {
     return !value.known || value.has_x || value.has_z;
+}
+
+bool fsdb_raw_has_xz(const std::string& raw, char default_radix) {
+    size_t start = 0;
+    size_t finish = raw.size();
+    while (start < finish &&
+           std::isspace(static_cast<unsigned char>(raw[start]))) {
+        ++start;
+    }
+    while (finish > start &&
+           std::isspace(static_cast<unsigned char>(raw[finish - 1]))) {
+        --finish;
+    }
+    if (start == finish) return true;
+
+    // Fast path for packed struct aggregate literals such as 'b{01,x0}.
+    size_t tick = std::string::npos;
+    for (size_t i = start; i < finish; ++i) {
+        if (raw[i] == '\'') {
+            tick = i;
+            break;
+        }
+    }
+    char r = default_radix ? default_radix : 'h';
+    size_t body_start = start;
+    if (tick != std::string::npos && tick + 1 < finish) {
+        // Check packed struct aggregate form: <digits>'b{...}
+        if (tick + 3 < finish &&
+            (raw[tick + 1] == 'b' || raw[tick + 1] == 'B')) {
+            size_t bpos = tick + 2;
+            while (bpos < finish &&
+                   std::isspace(static_cast<unsigned char>(raw[bpos]))) {
+                ++bpos;
+            }
+            if (bpos < finish && raw[bpos] == '{' && raw[finish - 1] == '}') {
+                bool agg_x = false;
+                bool agg_z = false;
+                if (parse_fsdb_binary_aggregate(
+                        raw.substr(start, finish - start), agg_x, agg_z)) {
+                    return agg_x || agg_z;
+                }
+            }
+        }
+        // Validate optional explicit width prefix.
+        if (tick > start) {
+            long long w = 0;
+            for (size_t i = start; i < tick; ++i) {
+                const unsigned char ch = static_cast<unsigned char>(raw[i]);
+                if (!std::isdigit(ch)) return true;
+                w = w * 10 + (raw[i] - '0');
+                if (w > kMaxLogicLiteralWidth) return true;
+            }
+            if (w <= 0) return true;
+        }
+        r = raw[tick + 1];
+        body_start = tick + 2;
+    } else if (finish - start > 2 && raw[start] == '0' &&
+               (raw[start + 1] == 'x' || raw[start + 1] == 'X')) {
+        r = 'h';
+        body_start = start + 2;
+    } else if (finish - start > 2 && raw[start] == '0' &&
+               (raw[start + 1] == 'b' || raw[start + 1] == 'B')) {
+        r = 'b';
+        body_start = start + 2;
+    }
+
+    const char radix = static_cast<char>(
+        std::tolower(static_cast<unsigned char>(r)));
+    bool any_digit = false;
+    if (radix == 'b') {
+        for (size_t i = body_start; i < finish; ++i) {
+            const unsigned char ch = static_cast<unsigned char>(raw[i]);
+            if (ch == '_' || std::isspace(ch)) continue;
+            if (ch == '0' || ch == '1') {
+                any_digit = true;
+            } else {
+                // Either 'x'/'X'/'z'/'Z' or an invalid character (both yield has_xz=true).
+                return true;
+            }
+        }
+        return !any_digit;
+    }
+    if (radix == 'h') {
+        for (size_t i = body_start; i < finish; ++i) {
+            const unsigned char ch = static_cast<unsigned char>(raw[i]);
+            if (ch == '_' || std::isspace(ch)) continue;
+            if ((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') ||
+                (ch >= 'A' && ch <= 'F')) {
+                any_digit = true;
+            } else {
+                return true;
+            }
+        }
+        return !any_digit;
+    }
+    if (radix == 'o') {
+        for (size_t i = body_start; i < finish; ++i) {
+            const unsigned char ch = static_cast<unsigned char>(raw[i]);
+            if (ch == '_' || std::isspace(ch)) continue;
+            if (ch >= '0' && ch <= '7') {
+                any_digit = true;
+            } else {
+                return true;
+            }
+        }
+        return !any_digit;
+    }
+    if (radix == 'd') {
+        for (size_t i = body_start; i < finish; ++i) {
+            const unsigned char ch = static_cast<unsigned char>(raw[i]);
+            if (ch == '_' || std::isspace(ch)) continue;
+            if (ch >= '0' && ch <= '9') {
+                any_digit = true;
+            } else {
+                return true;
+            }
+        }
+        return !any_digit;
+    }
+    return true;
 }
 
 } // namespace xdebug_core

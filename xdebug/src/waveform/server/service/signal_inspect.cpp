@@ -1,6 +1,10 @@
 #include "../server_internal.h"
 #include "../../io/value_reader.h"
+#include "../../io/vct_scanner.h"
 #include "../../common/clock_sampling_response.h"
+#include "core/value/logic_value.h"
+
+#include <cstring>
 
 namespace xdebug_waveform {
 
@@ -701,77 +705,164 @@ Json ai_signal_anomaly_inspect(const Json& args, std::string& error) {
     Json scan_status = Json::array();
     int finding_count = 0;
     bool analysis_complete = true;
-    auto add_finding = [&](const Json& finding, int& signal_finding_count) {
-        ++finding_count;
-        ++signal_finding_count;
-        if (max_findings < 0 || static_cast<int>(findings.size()) < max_findings)
-            findings.push_back(finding);
+    auto need_finding_detail = [&]() -> bool {
+        return max_findings < 0 || static_cast<int>(findings.size()) < max_findings;
     };
+    npiFsdbTime effective_end = end;
+    npiFsdbTime fsdb_max = 0;
+    if (g_fsdb_file && npi_fsdb_max_time(g_fsdb_file, &fsdb_max) &&
+        effective_end > fsdb_max) {
+        effective_end = fsdb_max;
+    }
     for (const auto& s : args["signals"]) {
         if (!s.is_string() || s.get<std::string>().empty()) {
             error = "signal.anomaly.inspect args.signals entries must be non-empty signal paths";
             return Json();
         }
         std::string signal = s.get<std::string>();
-        fsdbTimeValPairVec_t changes;
-        std::string signal_error;
-        if (!read_signal_changes(signal, begin, end, npiFsdbBinStrVal, changes, signal_error)) {
-            if (signal_error.rfind("SIGNAL_NOT_LEAF:", 0) == 0) {
-                error = signal_error;
-                return Json();
-            }
+        npiFsdbSigHandle sig = npi_fsdb_sig_by_name(g_fsdb_file, signal.c_str(), NULL);
+        if (!sig) {
             analysis_complete = false;
             scan_status.push_back({{"signal", signal}, {"status", "error"},
-                                   {"analysis_complete", false}, {"message", signal_error}});
+                                   {"analysis_complete", false},
+                                   {"message", "Signal not found: " + signal}});
             continue;
         }
+        if (fsdb_signal_is_aggregate_root(sig)) {
+            error = aggregate_signal_error_message(signal);
+            return Json();
+        }
+
+        const FsdbSignalWidth cached_width = fsdb_signal_width(sig);
+        const int sig_width = cached_width.reliable ? cached_width.width : 0;
+        auto format_sig_val = [&](const std::string& raw) -> Json {
+            return xdebug_core::logic_value_json(
+                xdebug_core::logic_value_from_fsdb_raw(raw, 'b', sig_width));
+        };
+
         int signal_finding_count = 0;
-        for (size_t i = 0; i < changes.size(); ++i) {
-            if (check_unknown && contains_xz_value(changes[i].second)) {
-                add_finding({{"type", "unknown_xz"}, {"signal", signal}, {"severity", "warning"},
-                             {"time", format_time(changes[i].first)},
-                             {"value", wave_value_json(
-                                 changes[i].second, 'b', signal)}},
-                            signal_finding_count);
-            }
-            if (check_glitch && i > 0 && i + 1 < changes.size()) {
-                npiFsdbTime width = changes[i + 1].first >= changes[i].first ? changes[i + 1].first - changes[i].first : 0;
-                if (width > 0 && width < glitch_width) {
-                    add_finding({{"type", "glitch"}, {"signal", signal}, {"severity", "info"},
-                                 {"time", format_time(changes[i].first)}, {"pulse_width", format_time(width)}},
-                                signal_finding_count);
+        size_t change_row_count = 0;
+        bool has_prev = false;
+        size_t prev_index = 0;
+        npiFsdbTime prev_time = 0;
+        bool prev_has_xz = false;
+        std::string prev_val;
+        const bool retain_val_always = check_stuck;
+
+        auto emit_prev = [&](bool has_next, npiFsdbTime next_time) {
+            if (check_unknown && prev_has_xz) {
+                ++finding_count;
+                ++signal_finding_count;
+                if (need_finding_detail()) {
+                    findings.push_back({{"type", "unknown_xz"},
+                                        {"signal", signal},
+                                        {"severity", "warning"},
+                                        {"time", format_time(prev_time)},
+                                        {"value", format_sig_val(prev_val)}});
                 }
             }
-            if (check_stuck && i + 1 < changes.size()) {
-                npiFsdbTime width = changes[i + 1].first >= changes[i].first ? changes[i + 1].first - changes[i].first : 0;
-                if (width >= stuck_duration) {
-                    add_finding({{"type", "stuck"}, {"signal", signal}, {"severity", "warning"},
-                                 {"begin", format_time(changes[i].first)}, {"end", format_time(changes[i + 1].first)},
-                                 {"duration", format_time(width)},
-                                 {"value", wave_value_json(
-                                     changes[i].second, 'b', signal)}},
-                                signal_finding_count);
+            if (has_next) {
+                const npiFsdbTime width =
+                    next_time >= prev_time ? next_time - prev_time : 0;
+                if (check_glitch && prev_index > 0 && width > 0 &&
+                    width < glitch_width) {
+                    ++finding_count;
+                    ++signal_finding_count;
+                    if (need_finding_detail()) {
+                        findings.push_back({{"type", "glitch"},
+                                            {"signal", signal},
+                                            {"severity", "info"},
+                                            {"time", format_time(prev_time)},
+                                            {"pulse_width", format_time(width)}});
+                    }
+                }
+                if (check_stuck && width >= stuck_duration) {
+                    ++finding_count;
+                    ++signal_finding_count;
+                    if (need_finding_detail()) {
+                        findings.push_back({{"type", "stuck"},
+                                            {"signal", signal},
+                                            {"severity", "warning"},
+                                            {"begin", format_time(prev_time)},
+                                            {"end", format_time(next_time)},
+                                            {"duration", format_time(width)},
+                                            {"value", format_sig_val(prev_val)}});
+                    }
                 }
             }
+        };
+
+        std::string signal_error;
+        if (!scan_signal_changes_vct(
+                g_fsdb_file, sig, begin, end, npiFsdbBinStrVal,
+                [&](npiFsdbTime cur_time, const char* raw_str) -> bool {
+                    const size_t cur_index = change_row_count++;
+                    if (has_prev) {
+                        emit_prev(true, cur_time);
+                    }
+                    has_prev = true;
+                    prev_index = cur_index;
+                    prev_time = cur_time;
+                    prev_has_xz = false;
+                    if (check_unknown) {
+                        // Zero-allocation fast X/Z check directly on raw_str.
+                        bool has_xz = false;
+                        bool any_bit = false;
+                        for (const char* p = raw_str; *p; ++p) {
+                            const char c = *p;
+                            if (c == '0' || c == '1') {
+                                any_bit = true;
+                            } else if (c == '_' || c == ' ' || c == '\t') {
+                                continue;
+                            } else {
+                                has_xz = true;
+                                break;
+                            }
+                        }
+                        if (!has_xz && !any_bit) has_xz = true;
+                        // Fallback for non-plain literals (e.g. 'b{...} aggregates).
+                        if (has_xz && (std::strchr(raw_str, '\'') != nullptr ||
+                                       std::strchr(raw_str, '{') != nullptr)) {
+                            has_xz = xdebug_core::fsdb_raw_has_xz(raw_str, 'b');
+                        }
+                        prev_has_xz = has_xz;
+                    }
+                    if ((retain_val_always || prev_has_xz) && need_finding_detail()) {
+                        prev_val.assign(raw_str);
+                    } else {
+                        prev_val.clear();
+                    }
+                    return true;
+                },
+                signal_error)) {
+            analysis_complete = false;
+            scan_status.push_back({{"signal", signal}, {"status", "error"},
+                                   {"analysis_complete", false},
+                                   {"message", signal_error}});
+            continue;
         }
-        npiFsdbTime effective_end = end;
-        npiFsdbTime fsdb_max = 0;
-        if (g_fsdb_file && npi_fsdb_max_time(g_fsdb_file, &fsdb_max) &&
-            effective_end > fsdb_max) {
-            effective_end = fsdb_max;
-        }
-        if (check_stuck && !changes.empty() && effective_end >= changes.back().first &&
-            effective_end - changes.back().first >= stuck_duration) {
-            npiFsdbTime width = effective_end - changes.back().first;
-            add_finding({{"type", "stuck"}, {"signal", signal}, {"severity", "warning"},
-                         {"begin", format_time(changes.back().first)}, {"end", format_time(effective_end)},
-                         {"duration", format_time(width)},
-                         {"value", wave_value_json(
-                             changes.back().second, 'b', signal)},
-                         {"open_at_window_end", true}}, signal_finding_count);
+        if (has_prev) {
+            emit_prev(false, 0);
+            if (check_stuck && effective_end >= prev_time &&
+                effective_end - prev_time >= stuck_duration) {
+                const npiFsdbTime width = effective_end - prev_time;
+                ++finding_count;
+                ++signal_finding_count;
+                if (need_finding_detail()) {
+                    findings.push_back({{"type", "stuck"},
+                                        {"signal", signal},
+                                        {"severity", "warning"},
+                                        {"begin", format_time(prev_time)},
+                                        {"end", format_time(effective_end)},
+                                        {"duration", format_time(width)},
+                                        {"value", format_sig_val(prev_val)},
+                                        {"open_at_window_end", true}});
+                }
+            }
         }
         scan_status.push_back({{"signal", signal}, {"status", "ok"},
-                               {"analysis_complete", true}, {"change_row_count", changes.size()},
+                               {"analysis_complete", true},
+                               {"change_row_count", change_row_count},
                                {"finding_count", signal_finding_count},
                                {"no_finding_reason", signal_finding_count == 0
                                    ? Json("no configured rule matched in the requested window") : Json(nullptr)}});

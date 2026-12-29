@@ -56,6 +56,7 @@ void apply_value_width_summary(LogicJson& response);
 std::string logic_value_compact_string(const LogicValue& value);
 std::string logic_value_compare_key(const LogicValue& value);
 bool logic_value_has_xz(const LogicValue& value);
+bool fsdb_raw_has_xz(const std::string& raw, char default_radix = 'h');
 
 bool has_c_hex_prefix(const std::string& text);
 std::string value_format_invalid_message(const std::string& value);

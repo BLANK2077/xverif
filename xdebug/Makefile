@@ -227,6 +227,7 @@ WAVEFORM_SRCS = src/waveform/service/action_support.cpp \
                 src/waveform/server/service/value_scope.cpp \
                 src/waveform/io/fsdb_value_reader.cpp \
                 src/waveform/io/fsdb_scan_utils.cpp \
+                src/waveform/io/vct_scanner.cpp \
                 src/waveform/io/offset.cpp \
                 src/waveform/io/edge_index.cpp \
                 src/waveform/io/cursor_pool.cpp \

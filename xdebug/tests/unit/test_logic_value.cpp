@@ -345,5 +345,38 @@ int main() {
         assert(written_export["summary"]["width_diagnostics"].size() == 1);
     }
 
+    // Batch 1 perf regressions: fsdb_raw_has_xz equivalence across scalar,
+    // wide-bus (1024-bit), sized, aggregate, and invalid literals, plus
+    // unsized display deduplication.
+    {
+        const std::string wide_zeros(1024, '0');
+        std::string wide_with_x = wide_zeros;
+        wide_with_x[512] = 'x';
+        std::string wide_with_z = wide_zeros;
+        wide_with_z[1023] = 'Z';
+        const std::vector<std::pair<std::string, char>> cases = {
+            {"0", 'b'}, {"1", 'b'}, {"0101_1010", 'b'}, {"x", 'b'}, {"01z0", 'b'},
+            {"0000_0000", 'h'}, {"dead_beef", 'h'}, {"deax", 'h'}, {"1Z0", 'h'},
+            {"0x12af", 'h'}, {"0x12gx", 'h'}, {"0b0101", 'h'}, {"0b01x1", 'h'},
+            {"8'hff", 'h'}, {"8'hfx", 'h'}, {"8'b01010101", 'h'}, {"8'b0101z101", 'h'},
+            {"8'o77", 'h'}, {"8'o7x", 'h'}, {"8'd255", 'h'}, {"8'd2x5", 'h'},
+            {"16'b{0101,1010}", 'b'}, {"16'b{0101,10x0}", 'b'}, {"16'b{01z1,1010}", 'b'},
+            {"", 'h'}, {"   ", 'b'}, {"'h", 'h'}, {"8'q1", 'h'}, {"abc'h1", 'h'},
+            {"999999'h1", 'h'}, {"0'h1", 'h'}, {"not_a_value", 'h'},
+            {wide_zeros, 'b'}, {wide_zeros, 'h'}, {wide_with_x, 'b'}, {wide_with_z, 'b'},
+        };
+        for (const auto& item : cases) {
+            const bool fast = fsdb_raw_has_xz(item.first, item.second);
+            const bool oracle = logic_value_has_xz(
+                logic_value_from_fsdb_raw(item.first, item.second));
+            assert(fast == oracle);
+        }
+        // Unsized binary raw display must remain "'h..." without width prefix.
+        const LogicValue unsized_bin = logic_value_from_fsdb_raw("10101100", 'b', 0);
+        assert(unsized_bin.valid);
+        assert(!unsized_bin.width_reliable);
+        assert(unsized_bin.display == "'hac");
+    }
+
     return 0;
 }
