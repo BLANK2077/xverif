@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <string>
 
 namespace xdebug_waveform {
 
@@ -39,17 +40,25 @@ bool scan_signal_changes_vct(
         return false;
     }
 
+    // Coalesce same-timestamp delta VCs using a 1-slot buffer so this scanner
+    // is 100% semantically equivalent to SignalValueReader::scan_changes:
+    // - All transitions with ct <= begin settle into the single initial row at `begin`.
+    // - Transitions sharing any later timestamp ct settle into one row at `ct`.
     npiFsdbValue val;
     val.format = format;
     bool keep = true;
+    bool has_pending = false;
+    npiFsdbTime pending_time = 0;
+    std::string pending_val;
     npiFsdbTime ct = 0;
 
     if (npi_fsdb_goto_time(vct.get(), begin)) {
         if (!npi_fsdb_vct_time(vct.get(), &ct)) return true;
         if (ct > end) return true;
-        const npiFsdbTime emit_time = ct < begin ? begin : ct;
         if (npi_fsdb_vct_value(vct.get(), &val) && val.value.str) {
-            keep = on_change(emit_time, val.value.str);
+            pending_time = ct < begin ? begin : ct;
+            pending_val.assign(val.value.str);
+            has_pending = true;
         }
     } else {
         // Fallback if signal has no record at or before `begin`: try first VC.
@@ -57,8 +66,10 @@ bool scan_signal_changes_vct(
             return true;
         }
         if (ct > end) return true;
-        if (ct >= begin && npi_fsdb_vct_value(vct.get(), &val) && val.value.str) {
-            keep = on_change(ct, val.value.str);
+        if (npi_fsdb_vct_value(vct.get(), &val) && val.value.str) {
+            pending_time = ct < begin ? begin : ct;
+            pending_val.assign(val.value.str);
+            has_pending = true;
         }
     }
 
@@ -69,10 +80,22 @@ bool scan_signal_changes_vct(
         }
         if (!npi_fsdb_vct_time(vct.get(), &ct)) break;
         if (ct > end) break;
-        if (ct < begin) continue;
-        if (npi_fsdb_vct_value(vct.get(), &val) && val.value.str) {
-            keep = on_change(ct, val.value.str);
+        if (!npi_fsdb_vct_value(vct.get(), &val) || !val.value.str) continue;
+        const npiFsdbTime eff_time = ct < begin ? begin : ct;
+        if (!has_pending) {
+            pending_time = eff_time;
+            pending_val.assign(val.value.str);
+            has_pending = true;
+        } else if (eff_time == pending_time) {
+            pending_val.assign(val.value.str);
+        } else {
+            keep = on_change(pending_time, pending_val.c_str());
+            pending_time = eff_time;
+            pending_val.assign(val.value.str);
         }
+    }
+    if (keep && has_pending) {
+        on_change(pending_time, pending_val.c_str());
     }
     return true;
 }

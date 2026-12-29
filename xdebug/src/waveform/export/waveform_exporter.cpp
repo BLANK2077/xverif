@@ -16,6 +16,7 @@
 #include <iomanip>
 #include <sstream>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <vector>
 
 namespace xdebug_waveform {
@@ -33,8 +34,16 @@ struct ExportRow {
 
 struct ScopedFile {
     FILE* fp = nullptr;
-    explicit ScopedFile(FILE* f = nullptr) : fp(f) {}
-    ~ScopedFile() { close(); }
+    std::string temp_path;
+    bool committed = false;
+    explicit ScopedFile(FILE* f = nullptr, std::string tmp = std::string())
+        : fp(f), temp_path(std::move(tmp)) {}
+    ~ScopedFile() {
+        close();
+        if (!committed && !temp_path.empty()) {
+            std::remove(temp_path.c_str());
+        }
+    }
     ScopedFile(const ScopedFile&) = delete;
     ScopedFile& operator=(const ScopedFile&) = delete;
 
@@ -44,7 +53,44 @@ struct ScopedFile {
         fp = nullptr;
         return rc == 0;
     }
+
+    bool publish_to(const std::string& target_path, std::string& error) {
+        if (!close()) {
+            error = "failed to write export file: " + target_path;
+            return false;
+        }
+        if (std::rename(temp_path.c_str(), target_path.c_str()) != 0) {
+            error = "failed to publish export file: " + target_path;
+            return false;
+        }
+        committed = true;
+        return true;
+    }
 };
+
+bool open_temp_export_file(const std::string& target_path,
+                           ScopedFile& out,
+                           std::string& error) {
+    std::string pattern = target_path + ".tmp.XXXXXX";
+    std::vector<char> writable(pattern.begin(), pattern.end());
+    writable.push_back('\0');
+    const int fd = mkstemp(writable.data());
+    if (fd < 0) {
+        error = "failed to open export file: " + target_path;
+        return false;
+    }
+    FILE* fp = fdopen(fd, "wb");
+    if (!fp) {
+        ::close(fd);
+        std::remove(writable.data());
+        error = "failed to open export file: " + target_path;
+        return false;
+    }
+    out.fp = fp;
+    out.temp_path = writable.data();
+    out.committed = false;
+    return true;
+}
 
 bool ensure_dir(const std::string& path) {
     if (path.empty()) return false;
@@ -259,9 +305,8 @@ bool collect_and_write_fallback(npiFsdbFileHandle file,
     if (width == 0) width = 1;
     const std::size_t word_count = std::max<std::size_t>(1, (width + 63) / 64);
 
-    ScopedFile out(std::fopen(path.c_str(), "wb"));
-    if (!out.fp) {
-        error = "failed to open export file: " + path;
+    ScopedFile out;
+    if (!open_temp_export_file(path, out, error)) {
         return false;
     }
     if (format == "u64bin") {
@@ -299,8 +344,7 @@ bool collect_and_write_fallback(npiFsdbFileHandle file,
         }
         if (!flush_text_buf(out.fp, buf, path, error)) return false;
     }
-    if (!out.close()) {
-        error = "failed to write export file: " + path;
+    if (!out.publish_to(path, error)) {
         return false;
     }
     out_row_count = rows.size();
@@ -325,6 +369,10 @@ bool stream_export_signal(npiFsdbFileHandle file,
     npiFsdbSigHandle sig = npi_fsdb_sig_by_name(file, signal.c_str(), nullptr);
     if (!sig) {
         error = "failed to read begin value for signal: " + signal;
+        return false;
+    }
+    if (fsdb_signal_is_aggregate_root(sig)) {
+        error = aggregate_signal_error_message(signal);
         return false;
     }
     VctHandle vct(sig);
@@ -358,20 +406,19 @@ bool stream_export_signal(npiFsdbFileHandle file,
     strip_bin_prefix(val.value.str, raw_ptr, raw_len);
 
     const std::size_t initial_width = raw_len > 0 ? raw_len : 1U;
+    std::size_t max_width = initial_width;
     const std::size_t word_count = std::max<std::size_t>(1, (initial_width + 63) / 64);
 
     std::string pending_bits(raw_ptr, raw_len);
     npiFsdbTime pending_time = begin;
 
-    // Advance VCT while staying at or before `begin` so any same-timestamp
-    // delta transitions at `begin` overwrite the initial row exactly like
-    // collect_rows() did.
+    // Advance VCT through all delta transitions at or before `begin` so the
+    // settled value at `begin` matches SignalValueReader + collect_rows().
     npiFsdbTime next_t = 0;
     bool has_next = false;
     while (npi_fsdb_goto_next(vct.get())) {
         if (!npi_fsdb_vct_time(vct.get(), &next_t)) break;
-        if (next_t < begin) continue;
-        if (next_t == begin) {
+        if (next_t <= begin) {
             if (npi_fsdb_vct_value(vct.get(), &val) && val.value.str) {
                 strip_bin_prefix(val.value.str, raw_ptr, raw_len);
                 if (raw_len > initial_width) {
@@ -379,6 +426,7 @@ bool stream_export_signal(npiFsdbFileHandle file,
                         file, signal, begin, end, format, path,
                         out_row_count, out_width, out_word_count, error);
                 }
+                if (raw_len > max_width) max_width = raw_len;
                 pending_bits.assign(raw_ptr, raw_len);
             }
             continue;
@@ -388,9 +436,8 @@ bool stream_export_signal(npiFsdbFileHandle file,
     }
 
     const bool is_bin = (format == "u64bin");
-    ScopedFile out(std::fopen(path.c_str(), "wb"));
-    if (!out.fp) {
-        error = "failed to open export file: " + path;
+    ScopedFile out;
+    if (!open_temp_export_file(path, out, error)) {
         return false;
     }
 
@@ -454,6 +501,7 @@ bool stream_export_signal(npiFsdbFileHandle file,
                     file, signal, begin, end, format, path,
                     out_row_count, out_width, out_word_count, error);
             }
+            if (raw_len > max_width) max_width = raw_len;
             if (next_t == pending_time) {
                 pending_bits.assign(raw_ptr, raw_len);
             } else {
@@ -476,13 +524,12 @@ bool stream_export_signal(npiFsdbFileHandle file,
     } else {
         if (!flush_text_buf(out.fp, text_buf, path, error)) return false;
     }
-    if (!out.close()) {
-        error = "failed to write export file: " + path;
+    if (!out.publish_to(path, error)) {
         return false;
     }
     out_row_count = row_count;
-    out_width = initial_width;
-    out_word_count = word_count;
+    out_width = max_width;
+    out_word_count = is_bin ? word_count : std::max<std::size_t>(1, (max_width + 63) / 64);
     return true;
 }
 

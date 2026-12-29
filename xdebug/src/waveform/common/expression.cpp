@@ -148,8 +148,7 @@ ExpressionResult Expression::evaluate_slots(const std::vector<ExpressionValue>& 
 void expression_value_from_binary_raw(const std::string& raw, ExpressionValue& out) {
     size_t start = 0;
     if (raw.size() >= 2 && raw[0] == '\'' &&
-        (raw[1] == 'b' || raw[1] == 'B' || raw[1] == 'h' || raw[1] == 'H' ||
-         raw[1] == 'd' || raw[1] == 'D')) {
+        (raw[1] == 'b' || raw[1] == 'B')) {
         start = 2;
     }
     out.bits.clear();
@@ -164,11 +163,17 @@ void expression_value_from_binary_raw(const std::string& raw, ExpressionValue& o
         } else if (c == 'z' || c == 'Z') {
             out.bits.push_back('z');
             known = false;
+        } else if (c == '_' || c == ' ' || c == '\t') {
+            continue;
+        } else {
+            // Non-binary literal (sized, hex/dec/oct, aggregate, etc.):
+            // fall back to full parser for exact semantic equivalence.
+            out = expression_value_from_raw(raw);
+            return;
         }
     }
     if (out.bits.empty()) {
-        out.bits = "x";
-        out.known = false;
+        out = expression_value_from_raw(raw);
     } else {
         out.known = known;
     }

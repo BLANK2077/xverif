@@ -142,6 +142,19 @@ int main() {
         expression_value_from_binary_raw("1100", ev);
         assert(ev.bits == "1100");
         assert(ev.known);
+
+        // Round 1 regression (F-09): non-binary/sized/aggregate inputs must fall
+        // back to expression_value_from_raw with exact semantic parity.
+        const std::vector<std::string> non_binary_samples = {
+            "'h1f", "'d5", "8'b0101", "'b{01,10}", "", "___"
+        };
+        for (const auto& sample : non_binary_samples) {
+            ExpressionValue got;
+            expression_value_from_binary_raw(sample, got);
+            ExpressionValue expected = expression_stream_values_from_raw({{"v", sample}})["v"];
+            assert(got.bits == expected.bits);
+            assert(got.known == expected.known);
+        }
     }
 
     return 0;

@@ -300,6 +300,42 @@ def test_table_export_modes_formats_and_errors(
         )
         assert not zero_per.ok
         assert zero_per.response["error"]["code"] == "INVALID_TIME"
+
+        # Round 1 regression (F-10): @cursor is an absolute time, not a period duration.
+        set_cur = req(
+            "waveform.cursor.set",
+            target,
+            {"name": "tbl_cur", "time": "50ns"},
+        )
+        assert set_cur.ok, set_cur.stdout_raw + set_cur.stderr_raw
+        cursor_per = req(
+            "table.export",
+            target,
+            {
+                "signals": ["ai_complex_top.sig_a"],
+                "sample": {"kind": "period", "period": "@tbl_cur"},
+            },
+        )
+        assert not cursor_per.ok
+        assert cursor_per.response["error"]["code"] == "INVALID_TIME"
+
+        # Round 1 regression (F-08): explicit time_range.end beyond file_max must
+        # clamp to file_max and never extrapolate phantom period samples past EOF.
+        clamped_per = req(
+            "table.export",
+            target,
+            {
+                "signals": ["ai_complex_top.sig_a"],
+                "time_range": {"begin": "0ns", "end": "999999ns"},
+                "sample": {"kind": "period", "period": "100ns"},
+                "time_unit": "ns",
+                "line_limit": 100,
+            },
+        )
+        assert clamped_per.ok, clamped_per.stdout_raw + clamped_per.stderr_raw
+        response_validator.validate(clamped_per.response)
+        assert clamped_per.response["summary"]["row_count"] <= 20
+        assert "scan_complete" not in clamped_per.response["summary"]
     finally:
         closed = req("session.close", target, {"mode": "force"})
         assert closed.ok, closed.stdout_raw + closed.stderr_raw

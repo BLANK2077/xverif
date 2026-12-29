@@ -1,5 +1,7 @@
 #include "atomic_artifact_publisher.h"
 
+#include "core/session/request_deadline.h"
+
 #include <cerrno>
 #include <cstring>
 #include <exception>
@@ -203,6 +205,8 @@ bool publish_atomic_artifact_set(std::vector<AtomicArtifact>& artifacts,
                     error = "artifact writer failed: " + artifact.target_path;
                 return false;
             }
+        } catch (const xdebug_core::RequestDeadlineExceeded&) {
+            throw;
         } catch (const std::exception& exc) {
             error = "artifact writer raised for " + artifact.target_path +
                     ": " + exc.what();

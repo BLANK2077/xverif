@@ -114,7 +114,10 @@ std::shared_ptr<const CachedClockEdges> ClockEdgeCache::get_or_build(
     ClockEdgeKind edge) {
     if (!file || !clock_handle || clock_path.empty()) return nullptr;
     const std::size_t limit = effective_max_bytes();
-    if (limit == 0) return nullptr;
+    if (limit == 0) {
+        if (!entries_.empty()) clear();
+        return nullptr;
+    }
 
     // If the file handle changed outside configure(), invalidate stale entries.
     if (configured_file_ != nullptr && configured_file_ != file) {
@@ -163,9 +166,10 @@ std::shared_ptr<const CachedClockEdges> ClockEdgeCache::get_or_build(
     npiFsdbValue val;
     val.format = npiFsdbBinStrVal;
 
-    // Initialize previous clock state from file_min (matches ClockSampleScanner
-    // strict semantics: an initial '1' at file_min is never treated as a 0->1
-    // edge; edges start from actual transitions strictly after the first node).
+    // Initialize previous clock state from file_min, coalescing all delta VCs
+    // at the initial timestamp (matches SignalValueReader::scan_changes strict
+    // semantics: edges are only detected between distinct timestamps after the
+    // initial timestamp's settled value).
     bool prev_zero = false;
     bool prev_one = false;
     bool has_prev = false;
@@ -188,6 +192,39 @@ std::shared_ptr<const CachedClockEdges> ClockEdgeCache::get_or_build(
     }
 
     if (has_prev) {
+        bool have_group = false;
+        npiFsdbTime group_time = 0;
+        bool group_zero = false;
+        bool group_one = false;
+        bool budget_exceeded = false;
+
+        auto commit_group = [&]() -> bool {
+            bool matched = false;
+            bool is_pos = false;
+            if ((requested == WaveEdge::Posedge || requested == WaveEdge::Dual) &&
+                prev_zero && group_one) {
+                matched = true;
+                is_pos = true;
+            } else if ((requested == WaveEdge::Negedge || requested == WaveEdge::Dual) &&
+                       prev_one && group_zero) {
+                matched = true;
+                is_pos = false;
+            }
+            if (matched) {
+                if (built->times.size() >= max_edges) {
+                    budget_exceeded = true;
+                    return false;
+                }
+                built->times.push_back(group_time);
+                if (edge == ClockEdgeKind::Dual) {
+                    built->kinds.push_back(is_pos ? 1U : 0U);
+                }
+            }
+            prev_zero = group_zero;
+            prev_one = group_one;
+            return true;
+        };
+
         std::size_t steps = 0;
         while (npi_fsdb_goto_next(vct.get())) {
             if ((++steps & 16383U) == 0) {
@@ -199,31 +236,32 @@ std::shared_ptr<const CachedClockEdges> ClockEdgeCache::get_or_build(
             const bool cur_zero = fast_is_zero_bit(val.value.str);
             const bool cur_one = fast_is_one_bit(val.value.str);
 
-            bool matched = false;
-            bool is_pos = false;
-            if ((requested == WaveEdge::Posedge || requested == WaveEdge::Dual) &&
-                prev_zero && cur_one) {
-                matched = true;
-                is_pos = true;
-            } else if ((requested == WaveEdge::Negedge || requested == WaveEdge::Dual) &&
-                       prev_one && cur_zero) {
-                matched = true;
-                is_pos = false;
+            // Coalesce any delta transitions sharing the initial timestamp.
+            if (!have_group && ct <= prev_time) {
+                prev_zero = cur_zero;
+                prev_one = cur_one;
+                continue;
             }
-
-            if (matched) {
-                if (built->times.size() >= max_edges) {
-                    // Exceeds cache budget: abandon caching and let caller fall back to L1.
-                    return nullptr;
-                }
-                built->times.push_back(ct);
-                if (edge == ClockEdgeKind::Dual) {
-                    built->kinds.push_back(is_pos ? 1U : 0U);
-                }
+            if (!have_group) {
+                have_group = true;
+                group_time = ct;
+                group_zero = cur_zero;
+                group_one = cur_one;
+            } else if (ct == group_time) {
+                group_zero = cur_zero;
+                group_one = cur_one;
+            } else {
+                if (!commit_group()) break;
+                group_time = ct;
+                group_zero = cur_zero;
+                group_one = cur_one;
             }
-
-            prev_zero = cur_zero;
-            prev_one = cur_one;
+        }
+        if (!budget_exceeded && have_group) {
+            commit_group();
+        }
+        if (budget_exceeded) {
+            return nullptr;
         }
     }
 
@@ -253,7 +291,10 @@ std::shared_ptr<const CachedClockEdges> ClockEdgeCache::get_or_build_for_window(
     npiFsdbTime end,
     int max_samples) {
     if (!file || !clock_handle || clock_path.empty()) return nullptr;
-    if (effective_max_bytes() == 0) return nullptr;
+    if (effective_max_bytes() == 0) {
+        if (!entries_.empty()) clear();
+        return nullptr;
+    }
 
     if (configured_file_ != nullptr && configured_file_ != file) {
         clear();

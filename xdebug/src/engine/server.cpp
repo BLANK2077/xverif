@@ -130,7 +130,8 @@ std::string g_fsdb_path;
 std::string g_daidir_path;
 
 static void close_fsdb_file() {
-    xdebug_waveform::global_clock_edge_cache().clear();
+    xdebug_waveform::global_clock_edge_cache().configure(
+        nullptr, xdebug_waveform::FsdbIdentity());
     if (xdebug_waveform::g_analysis_repository) {
         xdebug_waveform::g_apb_analyzer.configure_repository(
             nullptr, std::string(), xdebug_waveform::FsdbIdentity());

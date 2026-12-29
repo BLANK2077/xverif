@@ -417,8 +417,12 @@ public:
                 {{"invalid_arg", "args.time_range.end"},
                  {"expected", "end must be greater than or equal to begin"}});
         }
-        opts.begin = begin;
-        opts.end = end;
+        // Clamp export window to waveform [file_min, file_max] so period/raw/
+        // clock_edge all share identical bounds and never extrapolate past EOF.
+        const npiFsdbTime clamped_begin = begin < file_min ? file_min : begin;
+        const npiFsdbTime clamped_end = end > file_max ? file_max : end;
+        opts.begin = clamped_begin;
+        opts.end = clamped_end;
 
         // Parse sampling schedule (default raw).
         std::string sample_kind_str = "raw";
@@ -523,7 +527,12 @@ public:
                 }
                 npiFsdbTime period_ticks = 0;
                 std::string per_err;
-                if (!parse_user_time(period_str.c_str(), false, period_ticks, per_err) ||
+                xdebug_core::TimeParseOptions period_opts;
+                period_opts.allow_max = false;
+                period_opts.use_fsdb_max = false;
+                period_opts.allow_negative = false;
+                if (!xdebug_core::parse_time(g_fsdb_file, period_str,
+                                             period_opts, period_ticks, per_err) ||
                     period_ticks == 0) {
                     return make_handler_error(
                         "INVALID_TIME",

@@ -775,9 +775,10 @@ bool logic_value_has_xz(const LogicValue& value) {
     return !value.known || value.has_x || value.has_z;
 }
 
-bool fsdb_raw_has_xz(const std::string& raw, char default_radix) {
+bool fsdb_raw_has_xz_span(const char* raw, size_t len, char default_radix) {
+    if (!raw) return true;
     size_t start = 0;
-    size_t finish = raw.size();
+    size_t finish = len;
     while (start < finish &&
            std::isspace(static_cast<unsigned char>(raw[start]))) {
         ++start;
@@ -811,7 +812,7 @@ bool fsdb_raw_has_xz(const std::string& raw, char default_radix) {
                 bool agg_x = false;
                 bool agg_z = false;
                 if (parse_fsdb_binary_aggregate(
-                        raw.substr(start, finish - start), agg_x, agg_z)) {
+                        std::string(raw + start, finish - start), agg_x, agg_z)) {
                     return agg_x || agg_z;
                 }
             }
@@ -893,6 +894,15 @@ bool fsdb_raw_has_xz(const std::string& raw, char default_radix) {
         return !any_digit;
     }
     return true;
+}
+
+bool fsdb_raw_has_xz(const char* raw, char default_radix) {
+    if (!raw) return true;
+    return fsdb_raw_has_xz_span(raw, std::strlen(raw), default_radix);
+}
+
+bool fsdb_raw_has_xz(const std::string& raw, char default_radix) {
+    return fsdb_raw_has_xz_span(raw.data(), raw.size(), default_radix);
 }
 
 } // namespace xdebug_core

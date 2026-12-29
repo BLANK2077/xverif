@@ -59,6 +59,13 @@ static void test_bin_and_dec_formatting() {
     assert(fmt_val("'B10XZ", TableValueFormat::Bin) == "10xz");
     assert(fmt_val("1010_0011", TableValueFormat::Bin) == "10100011");
 
+    // Round 1 regression (F-07): underscore-only input must return "" across
+    // all three value formats (Bin, Hex, Dec).
+    assert(fmt_val("___", TableValueFormat::Bin).empty());
+    assert(fmt_val("___", TableValueFormat::Hex).empty());
+    assert(fmt_val("___", TableValueFormat::Dec).empty());
+    assert(fmt_val("'b___", TableValueFormat::Dec).empty());
+
     assert(fmt_val("0", TableValueFormat::Dec) == "0");
     assert(fmt_val("0000", TableValueFormat::Dec) == "0");
     assert(fmt_val("1010", TableValueFormat::Dec) == "10");
@@ -133,6 +140,13 @@ static void test_csv_escaping() {
     dst.clear();
     csv_append_field(dst, "a\tb", 3, '\t');
     assert(dst == "\"a\tb\"");
+
+    // Round 1 regression (F-03): packed-struct aggregate binary literal with commas.
+    std::string agg = fmt_val("'b{0101,0011}", TableValueFormat::Bin);
+    assert(agg == "{0101,0011}");
+    dst.clear();
+    csv_append_field(dst, agg.data(), agg.size(), ',');
+    assert(dst == "\"{0101,0011}\"");
 }
 
 int main() {

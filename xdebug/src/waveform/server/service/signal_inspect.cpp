@@ -805,27 +805,7 @@ Json ai_signal_anomaly_inspect(const Json& args, std::string& error) {
                     prev_time = cur_time;
                     prev_has_xz = false;
                     if (check_unknown) {
-                        // Zero-allocation fast X/Z check directly on raw_str.
-                        bool has_xz = false;
-                        bool any_bit = false;
-                        for (const char* p = raw_str; *p; ++p) {
-                            const char c = *p;
-                            if (c == '0' || c == '1') {
-                                any_bit = true;
-                            } else if (c == '_' || c == ' ' || c == '\t') {
-                                continue;
-                            } else {
-                                has_xz = true;
-                                break;
-                            }
-                        }
-                        if (!has_xz && !any_bit) has_xz = true;
-                        // Fallback for non-plain literals (e.g. 'b{...} aggregates).
-                        if (has_xz && (std::strchr(raw_str, '\'') != nullptr ||
-                                       std::strchr(raw_str, '{') != nullptr)) {
-                            has_xz = xdebug_core::fsdb_raw_has_xz(raw_str, 'b');
-                        }
-                        prev_has_xz = has_xz;
+                        prev_has_xz = xdebug_core::fsdb_raw_has_xz(raw_str, 'b');
                     }
                     if ((retain_val_always || prev_has_xz) && need_finding_detail()) {
                         prev_val.assign(raw_str);

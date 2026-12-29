@@ -143,11 +143,10 @@ struct TableVctCursor {
                                                val_fmt, initial_value);
                         have_init = true;
                     }
-                    // Absorb any delta transitions at exact `begin` and locate
-                    // the first transition strictly after `begin`.
+                    // Absorb all delta transitions at or before `begin` and
+                    // locate the first transition strictly after `begin`.
                     while (npi_fsdb_goto_next(vct) && npi_fsdb_vct_time(vct, &t)) {
-                        if (t < begin) continue;
-                        if (t == begin) {
+                        if (t <= begin) {
                             if (npi_fsdb_vct_value(vct, &val) && val.value.str) {
                                 format_table_bin_value(
                                     val.value.str, std::strlen(val.value.str),
@@ -229,9 +228,13 @@ struct TableVctCursor {
                 return true;
             }
             if (t > end) return true;
-            if (npi_fsdb_goto_next(vct) && npi_fsdb_vct_time(vct, &t) && t <= end) {
-                cur_time = t;
-                active = true;
+            while (npi_fsdb_goto_next(vct) && npi_fsdb_vct_time(vct, &t)) {
+                if (t < begin) continue;
+                if (t <= end) {
+                    cur_time = t;
+                    active = true;
+                }
+                break;
             }
             return true;
         }
@@ -329,14 +332,19 @@ public:
     }
 
     // Build pre-formatted tail ",v0,v1,...,v_{N-1}\n" for repeated rows.
-    // Formatted signal values (hex/bin/dec) only contain [0-9a-fxz] and never
-    // need CSV/TSV quoting.
+    // Hex/Dec values only contain [0-9a-fxz]; Bin values may include aggregate
+    // literals such as {0101,0011} and must still pass through CSV escaping.
     void build_full_tail(const std::vector<std::string>& vals,
                          std::string& tail) const {
         tail.clear();
+        const bool need_escape = (opts_.value_format == TableValueFormat::Bin);
         for (std::size_t i = 0; i < vals.size(); ++i) {
             tail.push_back(sep_);
-            tail.append(vals[i]);
+            if (need_escape) {
+                csv_append_field(tail, vals[i].data(), vals[i].size(), sep_);
+            } else {
+                tail.append(vals[i]);
+            }
         }
         tail.push_back('\n');
     }
@@ -386,10 +394,15 @@ public:
         const bool sparse = (changed_flags != nullptr);
         if (out_) {
             buf_.append(time_tmp_);
+            const bool need_escape = (opts_.value_format == TableValueFormat::Bin);
             for (std::size_t i = 0; i < vals.size(); ++i) {
                 buf_.push_back(sep_);
                 if (!sparse || (*changed_flags)[i]) {
-                    buf_.append(vals[i]);
+                    if (need_escape) {
+                        csv_append_field(buf_, vals[i].data(), vals[i].size(), sep_);
+                    } else {
+                        buf_.append(vals[i]);
+                    }
                 }
             }
             buf_.push_back('\n');
@@ -543,6 +556,10 @@ bool run_raw_export(npiFsdbFileHandle fsdb,
         if (!sink.emit_row(opts.begin, cur_vals, nullptr, error)) {
             return error.empty();
         }
+        std::vector<std::string> last_emitted;
+        if (opts.skip_no_transition) {
+            last_emitted = cur_vals;
+        }
 
         std::size_t steps = 0;
         std::string val_tmp;
@@ -563,7 +580,6 @@ bool run_raw_export(npiFsdbFileHandle fsdb,
                     for (std::size_t pos : umap.output_positions[u]) {
                         cur_vals[pos] = val_tmp;
                         if (opts.skip_no_transition) {
-                            changed_flags[pos] = 1;
                             touched_cols.push_back(pos);
                         }
                     }
@@ -577,12 +593,27 @@ bool run_raw_export(npiFsdbFileHandle fsdb,
                 }
             }
 
+            if (opts.skip_no_transition) {
+                for (std::size_t pos : touched_cols) {
+                    if (cur_vals[pos] != last_emitted[pos]) {
+                        changed_flags[pos] = 1;
+                    }
+                }
+            }
+
             if (!sink.emit_row(t, cur_vals,
                                opts.skip_no_transition ? &changed_flags : nullptr,
                                error)) {
                 return error.empty();
             }
-            for (std::size_t pos : touched_cols) changed_flags[pos] = 0;
+            if (opts.skip_no_transition) {
+                for (std::size_t pos : touched_cols) {
+                    if (changed_flags[pos]) {
+                        last_emitted[pos] = cur_vals[pos];
+                        changed_flags[pos] = 0;
+                    }
+                }
+            }
         }
         return true;
     }
@@ -613,6 +644,10 @@ bool run_raw_export(npiFsdbFileHandle fsdb,
     if (!sink.emit_row(opts.begin, cur_vals, nullptr, error)) {
         return error.empty();
     }
+    std::vector<std::string> last_emitted;
+    if (opts.skip_no_transition) {
+        last_emitted = cur_vals;
+    }
 
     TimeBasedVcIterGuard guard(fsdb);
     npiFsdbTimeBasedVcIter& iter = guard.iter();
@@ -630,11 +665,25 @@ bool run_raw_export(npiFsdbFileHandle fsdb,
     bool keep = true;
 
     auto flush_group = [&]() -> bool {
+        if (opts.skip_no_transition) {
+            for (std::size_t pos : touched_cols) {
+                if (cur_vals[pos] != last_emitted[pos]) {
+                    changed_flags[pos] = 1;
+                }
+            }
+        }
         const bool ok = sink.emit_row(
             group_time, cur_vals,
             opts.skip_no_transition ? &changed_flags : nullptr,
             error);
-        for (std::size_t pos : touched_cols) changed_flags[pos] = 0;
+        if (opts.skip_no_transition) {
+            for (std::size_t pos : touched_cols) {
+                if (changed_flags[pos]) {
+                    last_emitted[pos] = cur_vals[pos];
+                    changed_flags[pos] = 0;
+                }
+            }
+        }
         touched_cols.clear();
         if (!ok) {
             keep = false;
@@ -665,7 +714,6 @@ bool run_raw_export(npiFsdbFileHandle fsdb,
         for (std::size_t pos : umap.output_positions[it->second]) {
             cur_vals[pos] = fmt_tmp;
             if (opts.skip_no_transition) {
-                changed_flags[pos] = 1;
                 touched_cols.push_back(pos);
             }
         }
@@ -1358,6 +1406,7 @@ void format_table_bin_value(const char* raw,
     }
 
     // TableValueFormat::Dec
+    bool any_bit = false;
     bool has_x = false;
     bool has_z = false;
     bool all_z = true;
@@ -1366,6 +1415,7 @@ void format_table_bin_value(const char* raw,
     for (std::size_t i = 0; i < len; ++i) {
         const char c = ptr[i];
         if (c == '_') continue;
+        any_bit = true;
         if (c == '0') {
             all_z = false;
             if (first_one != len) ++sig_bits;
@@ -1379,6 +1429,9 @@ void format_table_bin_value(const char* raw,
             has_x = true;
             all_z = false;
         }
+    }
+    if (!any_bit) {
+        return;
     }
     if (has_x) {
         out.assign("x", 1);

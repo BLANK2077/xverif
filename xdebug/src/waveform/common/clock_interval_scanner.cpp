@@ -48,10 +48,15 @@ struct SignalVctCursor {
                 return true;
             }
             if (t > end) return true;
-            // t < begin: advance to first real change strictly after t (>= begin).
-            if (npi_fsdb_goto_next(vct) && npi_fsdb_vct_time(vct, &t) && t <= end) {
-                cur_time = t;
-                active = true;
+            // t < begin: advance past any delta VCs with t < begin to locate
+            // the first change at or after begin within [begin, end].
+            while (npi_fsdb_goto_next(vct) && npi_fsdb_vct_time(vct, &t)) {
+                if (t < begin) continue;
+                if (t <= end) {
+                    cur_time = t;
+                    active = true;
+                }
+                break;
             }
             return true;
         }
