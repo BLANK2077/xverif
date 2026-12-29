@@ -929,7 +929,12 @@ def xverif_debug_session_open(
     resource: Optional[str] = None,
     toolchain: Optional[str] = None,
 ) -> dict:
-    """Open a loop-backed xdebug session, optionally verifying a published run manifest."""
+    """Open a loop-backed xdebug session, optionally verifying a published run manifest.
+
+    toolchain: optional profile key from XVERIF_TOOLCHAINS_CONFIG to override automatic
+    daidir/fsdb version routing. Omit unless multi-version config is active and explicit
+    selection is required.
+    """
     return debug.session_open(
         name=name, daidir=daidir, fsdb=fsdb, run_manifest=run_manifest, queue=queue,
         resource=resource, toolchain=toolchain,
@@ -1190,7 +1195,12 @@ def xverif_cov_session_open(
     resource: Optional[str] = None,
     toolchain: Optional[str] = None,
 ) -> dict:
-    """Open a loop-backed xcov session, optionally verifying a published run manifest."""
+    """Open a loop-backed xcov session, optionally verifying a published run manifest.
+
+    toolchain: optional profile key from XVERIF_TOOLCHAINS_CONFIG to override automatic
+    vdb version routing. Omit unless multi-version config is active and explicit
+    selection is required.
+    """
     return cov.session_open(
         name=name, vdb=vdb, run_manifest=run_manifest, queue=queue, resource=resource,
         toolchain=toolchain,
@@ -1623,7 +1633,8 @@ TOOL_CATALOG = [
      "description": "Return an action-specific xdebug JSON schema."},
     {"name": "xverif_debug_session_open", "category": "debug", "backend": "xdebug",
      "stateful": True, "requires_session": True,
-     "description": "Open a loop-backed xdebug session, optionally verifying a published run manifest."},
+     "description": "Open a loop-backed xdebug session, optionally verifying a published run manifest "
+                    "(optional toolchain overrides XVERIF_TOOLCHAINS_CONFIG auto-routing; omit by default)."},
     {"name": "xverif_debug_session_list", "category": "debug", "backend": "xdebug",
      "stateful": True, "requires_session": False,
      "description": "List xdebug sessions managed by this server."},
@@ -1649,7 +1660,8 @@ TOOL_CATALOG = [
      "description": "Return an xcov action schema."},
     {"name": "xverif_cov_session_open", "category": "cov", "backend": "xcov",
      "stateful": True, "requires_session": True,
-     "description": "Open a loop-backed xcov session, optionally verifying a published run manifest."},
+     "description": "Open a loop-backed xcov session, optionally verifying a published run manifest "
+                    "(optional toolchain overrides XVERIF_TOOLCHAINS_CONFIG auto-routing; omit by default)."},
     {"name": "xverif_cov_session_list", "category": "cov", "backend": "xcov",
      "stateful": True, "requires_session": False,
      "description": "List xcov sessions managed by this server."},
@@ -1742,6 +1754,15 @@ XVERIF_TOOLS_MAX_BYTES = 10_000
 
 def _xdebug_action_guide(payload: Any) -> str:
     if not isinstance(payload, dict) or payload.get("ok") is not True:
+        err = payload.get("error") if isinstance(payload, dict) else None
+        if isinstance(err, dict):
+            code = err.get("code")
+            message = err.get("message")
+            if code or message:
+                raise RuntimeError(
+                    f"xverif_tools could not load the canonical xdebug action catalog "
+                    f"({code or 'UNKNOWN'}): {message or 'unknown error'}"
+                )
         raise RuntimeError(
             "xverif_tools could not load the canonical xdebug action catalog"
         )

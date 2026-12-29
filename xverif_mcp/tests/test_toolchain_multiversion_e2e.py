@@ -461,3 +461,122 @@ def test_mcp_adapters_one_shot_without_host_eda_env_and_single_version_compat(
     )
     assert err["ok"] is False
     assert err["error"]["code"] == "TOOLCHAIN_CONFIG_REQUIRED"
+
+
+def test_mcp_lsf_never_forces_env_all_and_cleans_opening_on_unexpected_error(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    cfg_path, _ = _setup_multiversion_env(tmp_path)
+    monkeypatch.setenv("XVERIF_TEST_TMPDIR", str(tmp_path / "state_lsf_boundary"))
+    monkeypatch.setenv(CONFIG_ENV, str(cfg_path))
+    monkeypatch.setenv("XVERIF_MCP_BACKEND", "lsf")
+    monkeypatch.setenv("XVERIF_MCP_FAKE_LSF", "1")
+    # Stale SDK-free key in host env must be ignored by MCP LSF
+    monkeypatch.setenv("XVERIF_LSF_ENV_KEYS", "PATH,LD_LIBRARY_PATH,STALE_VAR")
+
+    runtime = resolve_mcp_runtime_config()
+    logger = resolve_logger(runtime)
+    mgr = McpSessionManager(runtime=runtime, logger=logger)
+    try:
+        # 1. MCP LSF must NOT force remote_env.py / '-env all'
+        f1 = _write_sample_fsdb(tmp_path / "mcp_lsf.fsdb", "V-2023.12-SP2", "V-2023.12-SP2")
+        r1 = mgr.open_session(name="mcp_lsf_s1", fsdb=str(f1))
+        assert r1["ok"] is True, r1
+        sess = mgr.sessions["mcp_lsf_s1"]
+        assert sess.lsf_environment_fingerprint is None
+        q1 = mgr.query(session_id="mcp_lsf_s1", action="value.at", args={}, output_format="json")
+        assert q1["data"]["env"]["XVERIF_TEST_MARKER"] == "MARKER_V-2023.12-SP2"
+
+        # 2. Unexpected exception during resolution must NOT leak self._opening
+        def _boom(**_kwargs):
+            raise RuntimeError("simulated unexpected detector failure")
+
+        monkeypatch.setattr(
+            "xverif_loop.sessions.session_manager.resolve_toolchain_for_session",
+            _boom,
+        )
+        with pytest.raises(RuntimeError, match="simulated unexpected detector failure"):
+            mgr.open_session(name="retryable_name", fsdb=str(f1))
+        assert "retryable_name" not in mgr._opening
+    finally:
+        mgr.close_all()
+
+
+def test_xcov_one_shot_preserves_warnings_and_scheduler_doctors_route_toolchains(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    from xverif_mcp.lsf import doctor as lsf_doctor
+    from xverif_mcp.slurm import doctor as slurm_doctor
+
+    cfg_path, _ = _setup_multiversion_env(tmp_path)
+    monkeypatch.setenv("XVERIF_TEST_TMPDIR", str(tmp_path / "state_doctors"))
+    monkeypatch.setenv(CONFIG_ENV, str(cfg_path))
+    monkeypatch.delenv("VERDI_HOME", raising=False)
+    monkeypatch.delenv("VCS_HOME", raising=False)
+
+    # Pure functional VDB triggers default_fallback warning on one-shot xcov request
+    v_func = _write_sample_vdb(tmp_path / "oneshot_func.vdb", None)
+    cov_adapter = XverifCoverageAdapter(mode="direct")
+    resp = cov_adapter.request(
+        {"action": "scope.summary", "target": {"vdb": str(v_func)}},
+        output_format="json",
+    )
+    assert resp["ok"] is True
+    assert resp.get("warnings"), "expected default_fallback warning on xcov one-shot"
+
+    # Both LSF and Slurm doctors honor XVERIF_TOOLCHAINS_CONFIG without host VERDI_HOME
+    lsf_report = lsf_doctor.run(fake=True)
+    assert lsf_report.get("actions_ok") is True, lsf_report
+    assert lsf_report.get("toolchain") == "X-2025.06-SP1"
+
+    slurm_report = slurm_doctor.run(fake=True)
+    assert slurm_report.get("actions_ok") is True, slurm_report
+    assert slurm_report.get("toolchain") == "X-2025.06-SP1"
+
+
+def test_sdk_free_cli_help_no_silent_fallback_and_transient_without_request_id(
+    tmp_path: Path,
+) -> None:
+    cfg_path, doc = _setup_multiversion_env(tmp_path)
+    # Remove default -> -h must fail loudly instead of silently falling back
+    no_default_doc = dict(doc)
+    no_default_doc.pop("default", None)
+    no_default_cfg = tmp_path / "no_default.json"
+    no_default_cfg.write_text(json.dumps(no_default_doc), encoding="utf-8")
+
+    env = dict(os.environ)
+    env["PYTHON"] = sys.executable
+    env["XVERIF_HOME"] = str(ROOT)
+    env["XVERIF_LSF_CLI_FAKE_LSF"] = "1"
+    env["XVERIF_LSF_CLI_SOCKET"] = str(tmp_path / "help_cli.sock")
+    env["XVERIF_LSF_CLI_LOG_DIR"] = str(tmp_path / "help_logs")
+    env["XVERIF_LSF_CLI_IDLE_TIMEOUT_SEC"] = "15"
+    env[CONFIG_ENV] = str(no_default_cfg)
+
+    p_help = subprocess.run(
+        [str(ROOT / "tools" / "xdebug_lsf"), "-h"],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+        check=False,
+    )
+    assert p_help.returncode == 2
+    assert "ERROR:" in p_help.stderr
+
+    # With default set, transient request omitting request_id must still succeed
+    env[CONFIG_ENV] = str(cfg_path)
+    p_transient = subprocess.run(
+        [str(ROOT / "tools" / "xdebug_lsf"), "--json", "-"],
+        input=json.dumps({"api_version": "xdebug.v1", "action": "actions"}),
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+        check=False,
+    )
+    assert p_transient.returncode == 0, p_transient.stderr
+    assert json.loads(p_transient.stdout)["ok"] is True
+

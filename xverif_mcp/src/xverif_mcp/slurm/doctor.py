@@ -23,6 +23,12 @@ from xverif_loop.sessions.launchers import (
     build_launcher,
 )
 from xverif_loop.slurm.salloc import SallocRunner, parse_slurm_job_id
+from xverif_loop.toolchains import (
+    ToolchainConfigError,
+    ToolchainResolutionError,
+    load_toolchains_config,
+    resolve_toolchain_for_one_shot,
+)
 
 
 def _check_mcp_sdk() -> str:
@@ -55,12 +61,38 @@ def run(fake: bool = False) -> Dict[str, object]:
         environment["XVERIF_MCP_FAKE_SLURM"] = "1"
     runtime = resolve_mcp_runtime_config(environment)
     logger = resolve_logger(runtime)
+    xdebug_bin = default_xdebug_bin()
+    child_env: Optional[Dict[str, str]] = None
+    toolchain_key: Optional[str] = None
+    try:
+        tc_cfg = load_toolchains_config(environment)
+        if tc_cfg is not None:
+            resolved = resolve_toolchain_for_one_shot(
+                config=tc_cfg,
+                backend="xdebug",
+                base_env=environment,
+            )
+            xdebug_bin = resolved.tool_bin
+            child_env = resolved.env
+            toolchain_key = resolved.key
+    except (ToolchainConfigError, ToolchainResolutionError) as exc:
+        return {
+            "python_version": sys.version.split()[0],
+            "mcp_sdk_import": _check_mcp_sdk(),
+            "mode": runtime.backend,
+            "xdebug_bin": _check_xdebug_bin(),
+            "error": {"code": "DOCTOR_FAILED", "error_type": type(exc).__name__, "message": str(exc)},
+            "elapsed_ms": int((time.time() - started) * 1000),
+        }
+
     out: Dict[str, object] = {
         "python_version": sys.version.split()[0],
         "mcp_sdk_import": _check_mcp_sdk(),
         "mode": runtime.backend,
-        "xdebug_bin": _check_xdebug_bin(),
+        "xdebug_bin": xdebug_bin if toolchain_key is not None else _check_xdebug_bin(),
     }
+    if toolchain_key is not None:
+        out["toolchain"] = toolchain_key
     try:
         launcher = build_launcher(runtime)
         out["salloc"] = _command_status("salloc", runtime.fake_slurm)
@@ -68,7 +100,8 @@ def run(fake: bool = False) -> Dict[str, object]:
         out["squeue"] = _command_status("squeue", runtime.fake_slurm)
         cfg = LaunchConfig(
             alias="doctor",
-            xdebug_bin=default_xdebug_bin(),
+            xdebug_bin=xdebug_bin,
+            tool_bin=xdebug_bin,
             runtime=runtime,
             logger=logger,
             queue=runtime.slurm_session_partition,
@@ -77,6 +110,7 @@ def run(fake: bool = False) -> Dict[str, object]:
                 runtime.slurm_session_wall_time_sec
             ),
             startup_timeout_sec=30.0,
+            env=child_env,
         )
         handle = launcher.start(cfg)
         try:

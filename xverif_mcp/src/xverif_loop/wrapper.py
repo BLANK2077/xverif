@@ -323,10 +323,7 @@ class LoopWrapperService:
         )
         tc_fp = None
         if scheduler_manager:
-            try:
-                tc_fp = toolchains_config_fingerprint()
-            except ToolchainConfigError:
-                tc_fp = None
+            tc_fp = toolchains_config_fingerprint()
         if lsf_cfg_fp and tc_fp:
             self.config_fingerprint = f"{lsf_cfg_fp}:tc:{tc_fp}"
         elif tc_fp:
@@ -334,8 +331,13 @@ class LoopWrapperService:
         else:
             self.config_fingerprint = lsf_cfg_fp
         if scheduler_manager and self.config_fingerprint is not None:
+            event_name = (
+                "sdk_free.lsf_environment.loaded"
+                if self.mode == "lsf"
+                else f"sdk_free.{self.mode}_environment.loaded"
+            )
             self.logger.server(
-                "sdk_free.lsf_environment.loaded",
+                event_name,
                 True,
                 config_path=os.environ.get("XVERIF_LSF_CLI_LOADED_CONFIG_PATH"),
                 variable_names=[
@@ -385,7 +387,7 @@ class LoopWrapperService:
             if self.has_live_or_unresolved_sessions():
                 return _error(
                     "CONFIG_MISMATCH",
-                    "active SDK-free LSF sessions use a different environment config",
+                    f"active SDK-free {self.mode.upper()} sessions use a different environment config",
                 )
             return {"ok": True, "shutdown": True}
         if method == "native.request":
@@ -678,7 +680,7 @@ class LoopWrapperService:
             tool_bin = resolved.tool_bin
             child_env = resolved.env
             transient_warnings = resolved.warnings
-            if self.runtime.backend == "lsf":
+            if self.runtime.backend == "lsf" and lsf_fp is not None:
                 base_keys = tuple(
                     k for k in os.environ.get("XVERIF_LSF_ENV_KEYS", "").split(",") if k
                 )
@@ -728,6 +730,8 @@ class LoopWrapperService:
             )
             handle.wait_ready(ready_protocol, self.runtime.startup_timeout_sec)
             native = dict(request)
+            if not native.get("request_id"):
+                native["request_id"] = f"req-{alias}"
             if tool in {"xdebug", "xcov"}:
                 native["payload_format"] = output_format
             transport = handle.request(

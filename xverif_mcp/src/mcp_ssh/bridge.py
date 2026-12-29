@@ -236,6 +236,18 @@ async def check(cfg: BridgeConfig) -> int:
     _stderr("ssh argv: " + " ".join(argv[: argv.index(cfg.host) + 2]) + " <bootstrap>")
     _stderr(f"forwarded env: {len(names)} variables ({len(frame_b64)} base64 bytes)")
     _stderr("forwarded env names: " + ", ".join(names))
+    if "XVERIF_TOOLCHAINS_CONFIG" in names:
+        raw_tc = environ.get("XVERIF_TOOLCHAINS_CONFIG", "").strip()
+        if raw_tc.startswith("{"):
+            _stderr(
+                "note: XVERIF_TOOLCHAINS_CONFIG is inline JSON; for large or credentialed "
+                "multi-version configs prefer a 0600 JSON file path on the remote host"
+            )
+        else:
+            _stderr(
+                f"note: XVERIF_TOOLCHAINS_CONFIG path is resolved on remote host {cfg.host} "
+                "(not on the local client machine)"
+            )
     upstream = _Upstream(cfg)
     await upstream.open()
     try:

@@ -59,7 +59,11 @@ SERVER_NAME = "xverif-mcp-ssh"
 
 SSH_CONNECT_TIMEOUT_SEC = "10"
 FRAME_LIMIT_BYTES = 1024 * 1024
+# Linux MAX_ARG_STRLEN is 128 KiB per single argv element; stay safely below it
+# so build_ssh_argv never triggers E2BIG when forwarding large environments.
+MAX_SSH_ARGV_BYTES = 120 * 1024
 FRAME_VERSION_KEY = "xverif_ssh_env_v1"
+TOOLCHAINS_CONFIG_ENV = "XVERIF_TOOLCHAINS_CONFIG"
 
 # A remote environment is not inherited by ssh, so the frame travels as one
 # base64 argument. Values with a sensitive-looking name are dropped, never forwarded.
@@ -263,6 +267,50 @@ def build_payload(cfg: BridgeConfig, frame_b64: str) -> str:
     return base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
 
 
+def _is_sensitive_env_name(name: str) -> bool:
+    upper = name.upper()
+    if any(fragment in upper for fragment in SENSITIVE_FRAGMENTS):
+        return True
+    tokens = [token for token in re.split(r"[^A-Z0-9]+", upper) if token]
+    return any(
+        token in SENSITIVE_NAME_TOKENS or token.startswith(("AUTH", "CRED"))
+        for token in tokens
+    )
+
+
+def _validate_toolchains_config_for_ssh(raw_value: str) -> None:
+    """Block sensitive env keys inside inline XVERIF_TOOLCHAINS_CONFIG over ssh argv."""
+    stripped = raw_value.strip()
+    if not stripped.startswith("{"):
+        return
+    try:
+        doc = json.loads(stripped)
+    except ValueError:
+        return
+    if not isinstance(doc, dict):
+        return
+    toolchains = doc.get("toolchains")
+    if not isinstance(toolchains, dict):
+        return
+    blocked: list[str] = []
+    for tc_key, entry in toolchains.items():
+        if not isinstance(entry, dict):
+            continue
+        env_map = entry.get("env")
+        if not isinstance(env_map, dict):
+            continue
+        for var_name in env_map:
+            if isinstance(var_name, str) and _is_sensitive_env_name(var_name):
+                blocked.append(f"{tc_key}.env.{var_name}")
+    if blocked:
+        raise ConfigError(
+            f"inline {TOOLCHAINS_CONFIG_ENV} contains sensitive variable name(s) "
+            f"({', '.join(sorted(blocked))}) that cannot be sent over ssh argv; "
+            f"store the config in a 0600 JSON file on the remote host and set "
+            f"{TOOLCHAINS_CONFIG_ENV} to that remote path instead"
+        )
+
+
 def build_ssh_argv(cfg: BridgeConfig, frame_b64: str) -> list[str]:
     """Build the ssh command that runs the bootstrap on the remote host.
 
@@ -302,7 +350,15 @@ def build_ssh_argv(cfg: BridgeConfig, frame_b64: str) -> list[str]:
     # `--` prevents a host value beginning with '-' from being parsed as an ssh option.
     argv += ["--", cfg.host, "bash", "-c", shlex.quote(BOOTSTRAP_LAUNCHER), f"{SERVER_NAME}-bootstrap"]
     argv += [shlex.quote(cfg.remote_python), BOOTSTRAP_MODULE]
-    argv += [shlex.quote(build_payload(cfg, frame_b64))]
+    payload_arg = build_payload(cfg, frame_b64)
+    if len(payload_arg.encode("utf-8")) > MAX_SSH_ARGV_BYTES:
+        raise ConfigError(
+            f"ssh bootstrap payload argument is {len(payload_arg)} bytes, exceeding the "
+            f"{MAX_SSH_ARGV_BYTES}-byte per-argument safety limit (Linux MAX_ARG_STRLEN=128 KiB); "
+            f"narrow the MCP client env block, add names to {ENV_ENV_DENY}, or point "
+            f"{TOOLCHAINS_CONFIG_ENV} at a remote JSON file path instead of inline JSON"
+        )
+    argv += [shlex.quote(payload_arg)]
     return argv
 
 
@@ -323,17 +379,7 @@ def forwarded_names(environ: Mapping[str, str], deny: frozenset[str]) -> list[st
             continue
         if name.startswith(SHELL_BOOKKEEPING_PREFIXES):
             continue
-        upper = name.upper()
-        if any(fragment in upper for fragment in SENSITIVE_FRAGMENTS):
-            continue
-        tokens = [
-            token for token in re.split(r"[^A-Z0-9]+", upper) if token
-        ]
-        if any(
-            token in SENSITIVE_NAME_TOKENS
-            or token.startswith(("AUTH", "CRED"))
-            for token in tokens
-        ):
+        if _is_sensitive_env_name(name):
             continue
         names.append(name)
     return sorted(names)
@@ -349,6 +395,8 @@ def build_env_frame(
     location to put ``xverif_mcp/src`` on the remote ``PYTHONPATH``.
     """
     payload = {name: environ[name] for name in forwarded_names(environ, deny)}
+    if TOOLCHAINS_CONFIG_ENV in payload:
+        _validate_toolchains_config_for_ssh(payload[TOOLCHAINS_CONFIG_ENV])
     payload[ENV_REMOTE_ROOT] = remote_root
     frame = json.dumps({FRAME_VERSION_KEY: True, "env": payload}, ensure_ascii=False)
     encoded = frame.encode("utf-8")

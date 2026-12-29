@@ -25,8 +25,6 @@ _TOOLCHAIN_VERIFIED_VARS = (
     "VERDI_HOME",
     "VCS_HOME",
     "NOVAS_HOME",
-    "LD_LIBRARY_PATH",
-    "PATH",
     "XVERIF_HOME",
     "XVERIF_XCOV_BACKEND",
     "XVERIF_XCOV_UCAPI_LIB",
@@ -183,9 +181,20 @@ def prepare_lsf_session_env(
     *,
     base_keys: Sequence[str] = (),
 ) -> tuple[dict[str, str], str]:
-    """Attach per-session LSF fingerprint variables for remote_env verification."""
+    """Attach per-session SDK-free LSF fingerprint variables for remote_env verification.
+
+    Excludes host EDA home variables that build_toolchain_env deliberately stripped
+    (not present in child_env) so pre-existing compute-node env vars cannot trigger
+    false LSF_ENV_MISMATCH failures. Also avoids forcing PATH/LD_LIBRARY_PATH into
+    the SHA-256 fingerprint unless already tracked in base_keys or entry.env.
+    """
     env = dict(child_env)
-    key_set: set[str] = {k for k in base_keys if k}
+    stripped_vars = frozenset(_EDA_HOME_VARS)
+    key_set: set[str] = {
+        k
+        for k in base_keys
+        if k and (k not in stripped_vars or k in env)
+    }
     key_set.update(entry.env.keys())
     for var in _TOOLCHAIN_VERIFIED_VARS:
         if var in env:

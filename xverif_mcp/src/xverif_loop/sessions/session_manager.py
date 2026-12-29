@@ -270,82 +270,63 @@ class McpSessionManager:
                         next_actions=[_reopen_next_action(name, self.backend)],
                     )
             self._opening.add(name)
-        job_name = None
-        actual_queue = (
-            queue if queue is not None else self._session_queue
-        ) if self.launcher.scheduled else None
-        actual_resource = (
-            resource if resource is not None else self._session_resource
-        ) if self.mode == "lsf" else None
-        if self.launcher.scheduled:
-            job_name = f"{self._job_prefix}_{_safe_name(self.backend)}_{_safe_name(name)}"
-        if self.mode == "lsf":
-            actual_wall_time = lsf_wall_time_minutes(
-                self.runtime.lsf_session_wall_time_sec
-            )
-            actual_wall_time_sec = self.runtime.lsf_session_wall_time_sec
-        elif self.mode == "slurm":
-            actual_wall_time = slurm_wall_time_minutes(
-                self.runtime.slurm_session_wall_time_sec
-            )
-            actual_wall_time_sec = self.runtime.slurm_session_wall_time_sec
-        else:
-            actual_wall_time = None
-            actual_wall_time_sec = None
         try:
-            self.logger.session(
-                name,
-                "manager.open.begin",
-                True,
-                backend=self.backend,
-                launcher=self.mode,
-                fsdb=fsdb,
-                daidir=daidir,
-                run_manifest=run_manifest,
-                queue=actual_queue,
-                resource=actual_resource,
-                job_name=job_name,
-                wall_time=actual_wall_time,
-            )
-        except StructuredLoggingError:
-            with self._manager_lock:
-                self._opening.discard(name)
-            return self._observability_error(
-                cursor=observability_cursor,
-                message=(
-                    "session.open was not started because its manager begin "
-                    "event could not be published"
-                ),
-                operation_started=False,
-            )
-        session_bin = self.xdebug_bin
-        child_env: Optional[dict[str, str]] = None
-        session_lsf_fingerprint = self.lsf_environment_fingerprint
-        toolchain_info: Optional[Json] = None
-        toolchain_warnings: tuple[str, ...] = ()
-        try:
-            toolchains_cfg = load_toolchains_config()
-        except ToolchainConfigError as exc:
-            with self._manager_lock:
-                self._opening.discard(name)
-            self.logger.try_session(
-                name,
-                "manager.open.rejected",
-                False,
-                backend=self.backend,
-                launcher=self.mode,
-                error_code="TOOLCHAIN_CONFIG_ERROR",
-            )
-            return self._attach_observability(
-                _error(
-                    "TOOLCHAIN_CONFIG_ERROR",
-                    str(exc),
-                    error_layer="toolchain_router",
-                ),
-                observability_cursor,
-            )
-        if toolchains_cfg is None:
-            if toolchain is not None:
+            job_name = None
+            actual_queue = (
+                queue if queue is not None else self._session_queue
+            ) if self.launcher.scheduled else None
+            actual_resource = (
+                resource if resource is not None else self._session_resource
+            ) if self.mode == "lsf" else None
+            if self.launcher.scheduled:
+                job_name = f"{self._job_prefix}_{_safe_name(self.backend)}_{_safe_name(name)}"
+            if self.mode == "lsf":
+                actual_wall_time = lsf_wall_time_minutes(
+                    self.runtime.lsf_session_wall_time_sec
+                )
+                actual_wall_time_sec = self.runtime.lsf_session_wall_time_sec
+            elif self.mode == "slurm":
+                actual_wall_time = slurm_wall_time_minutes(
+                    self.runtime.slurm_session_wall_time_sec
+                )
+                actual_wall_time_sec = self.runtime.slurm_session_wall_time_sec
+            else:
+                actual_wall_time = None
+                actual_wall_time_sec = None
+            try:
+                self.logger.session(
+                    name,
+                    "manager.open.begin",
+                    True,
+                    backend=self.backend,
+                    launcher=self.mode,
+                    fsdb=fsdb,
+                    daidir=daidir,
+                    run_manifest=run_manifest,
+                    queue=actual_queue,
+                    resource=actual_resource,
+                    job_name=job_name,
+                    wall_time=actual_wall_time,
+                )
+            except StructuredLoggingError:
+                with self._manager_lock:
+                    self._opening.discard(name)
+                return self._observability_error(
+                    cursor=observability_cursor,
+                    message=(
+                        "session.open was not started because its manager begin "
+                        "event could not be published"
+                    ),
+                    operation_started=False,
+                )
+            session_bin = self.xdebug_bin
+            child_env: Optional[dict[str, str]] = None
+            session_lsf_fingerprint = self.lsf_environment_fingerprint
+            toolchain_info: Optional[Json] = None
+            toolchain_warnings: tuple[str, ...] = ()
+            try:
+                toolchains_cfg = load_toolchains_config()
+            except ToolchainConfigError as exc:
                 with self._manager_lock:
                     self._opening.discard(name)
                 self.logger.try_session(
@@ -354,67 +335,88 @@ class McpSessionManager:
                     False,
                     backend=self.backend,
                     launcher=self.mode,
-                    error_code="TOOLCHAIN_CONFIG_REQUIRED",
+                    error_code="TOOLCHAIN_CONFIG_ERROR",
                 )
                 return self._attach_observability(
                     _error(
-                        "TOOLCHAIN_CONFIG_REQUIRED",
-                        "explicit toolchain parameter requires XVERIF_TOOLCHAINS_CONFIG to be set",
+                        "TOOLCHAIN_CONFIG_ERROR",
+                        str(exc),
                         error_layer="toolchain_router",
                     ),
                     observability_cursor,
                 )
-        else:
-            try:
-                resolved = resolve_toolchain_for_session(
-                    config=toolchains_cfg,
-                    backend=self.backend,
-                    fsdb=(fsdb if self.backend == "xdebug" else None),
-                    daidir=(daidir if self.backend == "xdebug" else None),
-                    vdb=(fsdb if self.backend == "xcov" else None),
-                    explicit_toolchain=toolchain,
-                )
-            except ToolchainResolutionError as exc:
-                with self._manager_lock:
-                    self._opening.discard(name)
+            if toolchains_cfg is None:
+                if toolchain is not None:
+                    with self._manager_lock:
+                        self._opening.discard(name)
+                    self.logger.try_session(
+                        name,
+                        "manager.open.rejected",
+                        False,
+                        backend=self.backend,
+                        launcher=self.mode,
+                        error_code="TOOLCHAIN_CONFIG_REQUIRED",
+                    )
+                    return self._attach_observability(
+                        _error(
+                            "TOOLCHAIN_CONFIG_REQUIRED",
+                            "explicit toolchain parameter requires XVERIF_TOOLCHAINS_CONFIG to be set",
+                            error_layer="toolchain_router",
+                        ),
+                        observability_cursor,
+                    )
+            else:
+                try:
+                    resolved = resolve_toolchain_for_session(
+                        config=toolchains_cfg,
+                        backend=self.backend,
+                        fsdb=(fsdb if self.backend == "xdebug" else None),
+                        daidir=(daidir if self.backend == "xdebug" else None),
+                        vdb=(fsdb if self.backend == "xcov" else None),
+                        explicit_toolchain=toolchain,
+                    )
+                except ToolchainResolutionError as exc:
+                    with self._manager_lock:
+                        self._opening.discard(name)
+                    self.logger.try_session(
+                        name,
+                        "manager.open.rejected",
+                        False,
+                        backend=self.backend,
+                        launcher=self.mode,
+                        error_code=exc.code,
+                    )
+                    return self._attach_observability(
+                        exc.to_error_response(),
+                        observability_cursor,
+                    )
+                session_bin = resolved.tool_bin
+                child_env = resolved.env
+                toolchain_info = resolved.public_summary(verbose=True)
+                toolchain_warnings = resolved.warnings
+                # Only update remote_env fingerprint when SDK-free LSF env config
+                # is already active; MCP LSF never forces '-env all' or remote_env.py.
+                if self.mode == "lsf" and self.lsf_environment_fingerprint is not None:
+                    base_keys = tuple(
+                        k for k in os.environ.get("XVERIF_LSF_ENV_KEYS", "").split(",") if k
+                    )
+                    child_env, session_lsf_fingerprint = prepare_lsf_session_env(
+                        child_env,
+                        resolved.entry,
+                        base_keys=base_keys,
+                    )
                 self.logger.try_session(
                     name,
-                    "manager.open.rejected",
-                    False,
+                    "toolchain.resolved",
+                    True,
                     backend=self.backend,
                     launcher=self.mode,
-                    error_code=exc.code,
+                    toolchain_key=resolved.key,
+                    vcs_version=resolved.entry.vcs_version,
+                    verdi_version=resolved.entry.verdi_version,
+                    match_mode=resolved.match_mode,
+                    warnings_count=len(toolchain_warnings),
                 )
-                return self._attach_observability(
-                    exc.to_error_response(),
-                    observability_cursor,
-                )
-            session_bin = resolved.tool_bin
-            child_env = resolved.env
-            toolchain_info = resolved.public_summary(verbose=True)
-            toolchain_warnings = resolved.warnings
-            if self.mode == "lsf":
-                base_keys = tuple(
-                    k for k in os.environ.get("XVERIF_LSF_ENV_KEYS", "").split(",") if k
-                )
-                child_env, session_lsf_fingerprint = prepare_lsf_session_env(
-                    child_env,
-                    resolved.entry,
-                    base_keys=base_keys,
-                )
-            self.logger.try_session(
-                name,
-                "toolchain.resolved",
-                True,
-                backend=self.backend,
-                launcher=self.mode,
-                toolchain_key=resolved.key,
-                vcs_version=resolved.entry.vcs_version,
-                verdi_version=resolved.entry.verdi_version,
-                match_mode=resolved.match_mode,
-                warnings_count=len(toolchain_warnings),
-            )
-        try:
             session = XdebugLoopSession(
                 alias=name, fsdb=fsdb, daidir=daidir,
                 launcher=self.launcher, xdebug_bin=session_bin,

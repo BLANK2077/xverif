@@ -165,11 +165,11 @@ class XverifCoverageAdapter:
 
     def _resolve_one_shot_toolchain(
         self, target: Optional[Json] = None
-    ) -> tuple[Optional[str], Optional[dict[str, str]], Optional[Json]]:
+    ) -> tuple[Optional[str], Optional[dict[str, str]], tuple[str, ...], Optional[Json]]:
         try:
             cfg = load_toolchains_config()
         except ToolchainConfigError as exc:
-            return None, None, {
+            return None, None, (), {
                 "ok": False,
                 "error": {
                     "code": "TOOLCHAIN_CONFIG_ERROR",
@@ -178,7 +178,7 @@ class XverifCoverageAdapter:
                 },
             }
         if cfg is None:
-            return None, None, None
+            return None, None, (), None
         vdb = target.get("vdb") if isinstance(target, dict) else None
         try:
             resolved = resolve_toolchain_for_session(
@@ -187,8 +187,26 @@ class XverifCoverageAdapter:
                 vdb=(vdb if isinstance(vdb, str) and vdb else None),
             )
         except ToolchainResolutionError as exc:
-            return None, None, exc.to_error_response()
-        return resolved.tool_bin, resolved.env, None
+            return None, None, (), exc.to_error_response()
+        return resolved.tool_bin, resolved.env, resolved.warnings, None
+
+    @staticmethod
+    def _attach_warnings(result: Any, warnings: tuple[str, ...]) -> Any:
+        if not warnings or not isinstance(result, dict):
+            return result
+        if result.get("ok") is False and isinstance(result.get("error"), dict):
+            existing = list(result["error"].get("warnings") or [])
+            for item in warnings:
+                if item not in existing:
+                    existing.append(item)
+            result["error"]["warnings"] = existing
+            return result
+        existing = list(result.get("warnings") or [])
+        for item in warnings:
+            if item not in existing:
+                existing.append(item)
+        result["warnings"] = existing
+        return result
 
     def request(self, request: Json, output_format: str = "xout") -> Any:
         from xverif_mcp.runner import StatelessCliRunner
@@ -197,7 +215,7 @@ class XverifCoverageAdapter:
         req = dict(request)
         req.setdefault("api_version", "xcov.v1")
         action_name = req.get("action")
-        tool_bin, env_override, err = self._resolve_one_shot_toolchain(req.get("target"))
+        tool_bin, env_override, tc_warnings, err = self._resolve_one_shot_toolchain(req.get("target"))
         if err is not None:
             return err
         runner = StatelessCliRunner()
@@ -218,17 +236,19 @@ class XverifCoverageAdapter:
                 }
                 if isinstance(action_name, str) and action_name:
                     clean["action"] = action_name
-                return translate_native_example_for_query(
+                translated = translate_native_example_for_query(
                     clean, session_id=None, tool_name="xverif_cov_query",
                 )
-            return result
+                return self._attach_warnings(translated, tc_warnings)
+            return self._attach_warnings(result, tc_warnings)
         if output_format == "json":
             result = runner.run_json("xcov", ["--json", "-"], input_text, **extra_kwargs)
             if isinstance(result, dict) and not result.get("ok", True):
-                return translate_native_example_for_query(
+                translated = translate_native_example_for_query(
                     result, session_id=None, tool_name="xverif_cov_query",
                 )
-            return result
+                return self._attach_warnings(translated, tc_warnings)
+            return self._attach_warnings(result, tc_warnings)
         return {
             "ok": False,
             "error": {
@@ -242,19 +262,22 @@ class XverifCoverageAdapter:
     def _one_shot(self, req: Json) -> Json:
         from xverif_mcp.runner import StatelessCliRunner
         req = dict(req)
-        tool_bin, env_override, err = self._resolve_one_shot_toolchain(req.get("target"))
+        tool_bin, env_override, tc_warnings, err = self._resolve_one_shot_toolchain(req.get("target"))
         if err is not None:
             return err
         runner = StatelessCliRunner()
         payload = strict_json_dumps(req)
         if tool_bin is None and env_override is None:
-            return runner.run_json("xcov", ["--json", "-"], payload)
-        return runner.run_json(
-            "xcov",
-            ["--json", "-"],
-            payload,
-            tool_bin=tool_bin,
-            env_override=env_override,
+            return self._attach_warnings(runner.run_json("xcov", ["--json", "-"], payload), tc_warnings)
+        return self._attach_warnings(
+            runner.run_json(
+                "xcov",
+                ["--json", "-"],
+                payload,
+                tool_bin=tool_bin,
+                env_override=env_override,
+            ),
+            tc_warnings,
         )
 
     def session_open(self, name: str, vdb: str, run_manifest: Optional[str] = None, **kwargs: Any) -> Json:

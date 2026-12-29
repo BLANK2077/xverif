@@ -41,6 +41,7 @@ from xverif_loop.toolchains import (
     load_toolchains_config,
     prepare_lsf_session_env,
     resolve_toolchain_for_one_shot,
+    resolve_toolchain_for_session,
     toolchains_config_fingerprint,
 )
 from xverif_loop.wrapper import (
@@ -442,7 +443,12 @@ def _run_native_request(
     return _emit_transport(tool, transport, output_format)
 
 
-def _print_native_help(tool: str) -> int:
+def _print_native_help(tool: str, backend: str = "lsf") -> int:
+    try:
+        _load_environment_for(backend)
+    except (OSError, EnvironmentConfigError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
     native = default_xdebug_bin() if tool == "xdebug" else default_xcov_bin()
     env = None
     try:
@@ -454,8 +460,9 @@ def _print_native_help(tool: str) -> int:
             )
             native = resolved.tool_bin
             env = resolved.env
-    except (ToolchainConfigError, ToolchainResolutionError):
-        pass
+    except (ToolchainConfigError, ToolchainResolutionError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
     return subprocess.run([native, "-h"], env=env, check=False).returncode
 
 
@@ -468,13 +475,37 @@ def _run_passthrough(tool: str, argv: list[str], backend: str = "lsf") -> int:
     try:
         toolchains_cfg = load_toolchains_config()
         if toolchains_cfg is not None:
-            resolved = resolve_toolchain_for_one_shot(
-                config=toolchains_cfg,
-                backend=tool,
-            )
+            try:
+                resolved = resolve_toolchain_for_one_shot(
+                    config=toolchains_cfg,
+                    backend=tool,
+                )
+            except ToolchainResolutionError as exc:
+                # 'xdebug log ...' does not depend on any EDA/NPI version; when no
+                # default toolchain is configured, pick the first configured entry
+                # explicitly and emit a warning on stderr instead of blocking log ops.
+                if (
+                    tool == "xdebug"
+                    and argv
+                    and argv[0] == "log"
+                    and exc.code == "TOOLCHAIN_DEFAULT_REQUIRED"
+                ):
+                    first_key = sorted(toolchains_cfg.toolchains.keys())[0]
+                    resolved = resolve_toolchain_for_session(
+                        config=toolchains_cfg,
+                        backend=tool,
+                        explicit_toolchain=first_key,
+                    )
+                    print(
+                        f"[xverif warning] no default toolchain configured for 'xdebug log'; "
+                        f"using configured toolchain '{first_key}'.",
+                        file=sys.stderr,
+                    )
+                else:
+                    raise
             native = resolved.tool_bin
             child_env = resolved.env
-            if backend == "lsf":
+            if backend == "lsf" and lsf_fp is not None:
                 base_keys = tuple(
                     k for k in os.environ.get("XVERIF_LSF_ENV_KEYS", "").split(",") if k
                 )
@@ -534,7 +565,7 @@ def _xdebug_main(args: list[str], backend: str) -> int:
         )
         return 2
     if len(args) == 1 and args[0] in {"-h", "-help"}:
-        return _print_native_help("xdebug")
+        return _print_native_help("xdebug", backend)
     try:
         _load_environment_for(backend)
     except (OSError, EnvironmentConfigError) as exc:
@@ -592,7 +623,7 @@ def _xcov_main(args: list[str], backend: str) -> int:
         )
         return 2
     if args in (["-h"], ["--help"]):
-        return _print_native_help("xcov")
+        return _print_native_help("xcov", backend)
     try:
         _load_environment_for(backend)
     except (OSError, EnvironmentConfigError) as exc:

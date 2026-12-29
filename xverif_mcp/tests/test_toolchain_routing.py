@@ -587,3 +587,138 @@ def test_doctor_and_build_toolchains_dry_run(tmp_path: Path) -> None:
     assert proc.returncode == 0, proc.stderr
     assert "DRY-RUN: stage" in proc.stdout
     assert "EXTRA_CXXFLAGS=-DXDEBUG_TEST_FLAG=1" in proc.stdout
+
+
+def test_prepare_lsf_session_env_skips_forced_path_and_stripped_eda_vars(tmp_path: Path) -> None:
+    doc = {
+        "schema_version": SCHEMA_VERSION,
+        "dist_root": str(tmp_path / "dist"),
+        "toolchains": {
+            "V-2023.12-SP2": {
+                "env": {
+                    "VCS_HOME": str(tmp_path / "vcs"),
+                    "CUSTOM_FLAG": "on",
+                }
+            }
+        },
+    }
+    cfg = load_toolchains_config(config_value=json.dumps(doc), repo_root_path=str(ROOT))
+    assert cfg is not None
+    entry = cfg.toolchains["V-2023.12-SP2"]
+    child = build_toolchain_env(
+        entry,
+        base_env={
+            "VERDI_HOME": str(tmp_path / "stale_verdi"),
+            "XVERIF_XCOV_UCAPI_LIB": str(tmp_path / "stale_ucapi.so"),
+            "PATH": "/usr/bin:/bin",
+            "LD_LIBRARY_PATH": "/usr/lib64",
+        },
+        all_entries=cfg.toolchains.values(),
+        repo_root_path=str(ROOT),
+    )
+    assert "VERDI_HOME" not in child
+    assert "XVERIF_XCOV_UCAPI_LIB" not in child
+    lsf_env, fp = prepare_lsf_session_env(
+        child,
+        entry,
+        base_keys=("VERDI_HOME", "XVERIF_XCOV_UCAPI_LIB", "SITE_TAG"),
+    )
+    keys = set(lsf_env[ENV_KEYS_ENV].split(","))
+    assert "VERDI_HOME" not in keys
+    assert "XVERIF_XCOV_UCAPI_LIB" not in keys
+    assert "PATH" not in keys
+    assert "LD_LIBRARY_PATH" not in keys
+    assert {"VCS_HOME", "CUSTOM_FLAG", "SITE_TAG", "XVERIF_HOME"}.issubset(keys)
+    assert observed_environment_fingerprint(tuple(sorted(keys)), lsf_env) == fp
+
+
+def test_env_config_excludes_and_reserves_toolchains_vars(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from xverif_loop.env_config import (
+        EnvironmentConfigError,
+        capture_variables,
+        load_environment_config,
+    )
+
+    captured = capture_variables({
+        "PATH": "/usr/bin",
+        "XVERIF_SITE": "ok",
+        CONFIG_ENV: str(tmp_path / "tc.json"),
+        "XVERIF_DIST_DIR": str(tmp_path / "dist"),
+    })
+    assert CONFIG_ENV not in captured
+    assert "XVERIF_DIST_DIR" not in captured
+
+    bad_cfg = tmp_path / "lsf.env.json"
+    bad_cfg.write_text(
+        json.dumps({
+            "schema_version": "xverif-lsf-env.v1",
+            "variables": {CONFIG_ENV: str(tmp_path / "old.json")},
+        }),
+        encoding="utf-8",
+    )
+    bad_cfg.chmod(0o600)
+    monkeypatch.setenv("XVERIF_LSF_CLI_CONFIG", str(bad_cfg))
+    with pytest.raises(EnvironmentConfigError, match="reserved"):
+        load_environment_config(environ={})
+
+
+def test_mcp_ssh_blocks_sensitive_inline_toolchains_and_oversized_argv(tmp_path: Path) -> None:
+    from mcp_ssh.config import ConfigError, build_env_frame, build_ssh_argv, load_config
+
+    inline_sensitive = json.dumps({
+        "schema_version": SCHEMA_VERSION,
+        "toolchains": {
+            "X-2025.06-SP1": {
+                "env": {
+                    "VERDI_HOME": str(tmp_path / "verdi"),
+                    "SITE_API_TOKEN": "should-not-leak-over-argv",
+                }
+            }
+        },
+    })
+    with pytest.raises(ConfigError, match="sensitive variable name"):
+        build_env_frame(
+            {CONFIG_ENV: inline_sensitive},
+            frozenset(),
+            str(tmp_path / "remote_repo"),
+        )
+
+    inline_huge = json.dumps({
+        "schema_version": SCHEMA_VERSION,
+        "toolchains": {
+            "X-2025.06-SP1": {
+                "env": {
+                    "VERDI_HOME": str(tmp_path / "verdi"),
+                    "BIG_PAYLOAD": "x" * 100_000,
+                }
+            }
+        },
+    })
+    _, frame_b64 = build_env_frame(
+        {CONFIG_ENV: inline_huge},
+        frozenset(),
+        str(tmp_path / "remote_repo"),
+    )
+    cfg = load_config({
+        "XVERIF_MCP_SSH_HOST": "eda-host",
+        "XVERIF_MCP_SSH_REMOTE_ROOT": str(tmp_path / "remote_repo"),
+    })
+    with pytest.raises(ConfigError, match="MAX_ARG_STRLEN"):
+        build_ssh_argv(cfg, frame_b64)
+
+
+def test_xverif_tools_guide_preserves_toolchain_error_code() -> None:
+    from xverif_mcp.server import _xdebug_action_guide
+
+    with pytest.raises(RuntimeError, match="TOOLCHAIN_DEFAULT_REQUIRED"):
+        _xdebug_action_guide({
+            "ok": False,
+            "error": {
+                "code": "TOOLCHAIN_DEFAULT_REQUIRED",
+                "message": "multiple toolchains configured without default",
+            },
+        })
+
