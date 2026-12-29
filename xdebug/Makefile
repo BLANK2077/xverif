@@ -11,8 +11,18 @@ NPI_LDFLAGS ?=
 NPI_LIB ?=
 
 BUILD_INFO = $(BUILD)/build_info.h
+XDEBUG_GIT_REVISION_OVERRIDE ?=
+TOOLCHAIN_ID ?=
+OUT_DIR ?=
+ifneq ($(strip $(TOOLCHAIN_ID)),)
+BUILD    ?= build/toolchains/$(TOOLCHAIN_ID)
+ACTION_METADATA = $(BUILD)/api/generated_action_metadata.inc
+GENERATED_HELP_TEXT = $(BUILD)/api/generated_help_text.inc
+else
+BUILD    ?= build
 ACTION_METADATA = src/api/generated_action_metadata.inc
 GENERATED_HELP_TEXT = src/api/generated_help_text.inc
+endif
 # Code coverage instrumentation is opt-in; ordinary builds must not change.
 COVERAGE ?= 0
 ifeq ($(COVERAGE),1)
@@ -27,13 +37,6 @@ LDFLAGS  = $(NPI_LDFLAGS) -pthread $(if $(NPI_LIB),-Xlinker --enable-new-dtags -
 DEPFLAGS = -MMD -MP
 # Frontend does not need NPI (all NPI is in the engine subprocess).
 FRONTEND_LDFLAGS = -pthread $(EXTRA_LDFLAGS)
-TOOLCHAIN_ID ?=
-OUT_DIR ?=
-ifneq ($(strip $(TOOLCHAIN_ID)),)
-BUILD    ?= build/toolchains/$(TOOLCHAIN_ID)
-else
-BUILD    ?= build
-endif
 ifneq ($(strip $(OUT_DIR)),)
 LIBEXEC  ?= $(OUT_DIR)/libexec
 EXE      ?= $(OUT_DIR)/xdebug
@@ -301,18 +304,20 @@ DEPS = $(sort $(CORE_OBJS:.o=.d) \
 FORCE:
 
 $(ACTION_METADATA): specs/actions/actions.yaml tools/sync_action_metadata.py | python-toolchain-check
-	$(PYTHON) tools/sync_action_metadata.py
+	@mkdir -p $(dir $@)
+	$(PYTHON) tools/sync_action_metadata.py --output $@
 
 $(BUILD)/src/api/action_registry_init.o: $(ACTION_METADATA)
 
 $(GENERATED_HELP_TEXT): help.txt tools/sync_help_text.py | python-toolchain-check
-	$(PYTHON) tools/sync_help_text.py
+	@mkdir -p $(dir $@)
+	$(PYTHON) tools/sync_help_text.py --output $@
 
 $(BUILD)/src/api/help_text.o: $(GENERATED_HELP_TEXT)
 
 $(BUILD_INFO): FORCE specs/actions/actions.yaml
 	@mkdir -p $(dir $@)
-	@rev=$$(git -C $(TOP) rev-parse --short=12 HEAD 2>/dev/null || echo unknown); \
+	@rev=$$(if [ -n "$(XDEBUG_GIT_REVISION_OVERRIDE)" ]; then printf '%s' "$(XDEBUG_GIT_REVISION_OVERRIDE)"; else git -C $(TOP) rev-parse --short=12 HEAD 2>/dev/null || echo unknown; fi); \
 	schema=$$(sha256sum specs/actions/actions.yaml 2>/dev/null | awk '{print $$1}' || echo unknown); \
 	{ echo '#pragma once'; echo "#define XDEBUG_GIT_REVISION \"$$rev\""; \
 	  echo "#define XDEBUG_SCHEMA_REVISION \"$$schema\""; \

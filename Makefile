@@ -4,7 +4,7 @@ CONDA_PYTHON = $(abspath .conda-xverif/bin/python)
 PYTHON ?= $(if $(wildcard $(CONDA_PYTHON)),$(CONDA_PYTHON),python3)
 XVERIF_DIST_DIR ?= $(abspath dist)
 TOOLCHAIN_ID ?= default
-DIST_TOOLCHAIN_DIR = $(XVERIF_DIST_DIR)/$(TOOLCHAIN_ID)
+DIST_TOOLCHAIN_DIR = $(abspath $(XVERIF_DIST_DIR))/$(TOOLCHAIN_ID)
 SKIP_UCAPI_ABI_CHECK ?= 0
 
 all: xdebug xbit xentry xloc xsva xcov xwaveform
@@ -47,9 +47,12 @@ dist: dist-xdebug dist-xcov
 		dirty = bool(subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True).stdout.strip()); \
 		schema_path = pathlib.Path("xdebug/specs/actions/actions.yaml"); \
 		schema_rev = hashlib.sha256(schema_path.read_bytes()).hexdigest() if schema_path.is_file() else "unknown"; \
+		tc_id = os.environ["TOOLCHAIN_ID"]; \
 		manifest = { \
 			"schema_version": "xverif-toolchain-build.v1", \
-			"toolchain_id": os.environ["TOOLCHAIN_ID"], \
+			"toolchain_id": tc_id, \
+			"vcs_version": os.environ.get("TOOLCHAIN_VCS_VERSION") or tc_id, \
+			"verdi_version": os.environ.get("TOOLCHAIN_VERDI_VERSION") or tc_id, \
 			"git_revision": rev, \
 			"git_dirty": dirty, \
 			"schema_revision": schema_rev, \

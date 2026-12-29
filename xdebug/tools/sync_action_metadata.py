@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 
@@ -179,14 +180,19 @@ def render() -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--output", default=None)
     args = parser.parse_args(argv)
+    target = Path(args.output) if args.output else OUTPUT
     expected = render()
     if args.check:
-        if not OUTPUT.exists() or OUTPUT.read_text(encoding="utf-8") != expected:
-            print(f"stale generated action metadata: {OUTPUT.relative_to(ROOT)}")
+        if not target.exists() or target.read_text(encoding="utf-8") != expected:
+            print(f"stale generated action metadata: {target}")
             return 1
         return 0
-    OUTPUT.write_text(expected, encoding="utf-8")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = target.with_name(f".{target.name}.tmp.{os.getpid()}")
+    tmp_path.write_text(expected, encoding="utf-8")
+    os.replace(tmp_path, target)
     return 0
 
 

@@ -6,8 +6,10 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
+import tempfile
 from typing import Any, Sequence
 
 from xverif_loop.config import repo_root
@@ -30,8 +32,16 @@ from xverif_loop.toolchains.resolver import (
     _read_build_manifest,
     resolve_toolchain_for_session,
 )
+from xverif_loop.toolchains.staging import UnsafePatchError, stage_source_with_patch
 
 Json = dict[str, Any]
+
+
+def _summarize_abi_output(raw: str, *, max_lines: int = 8) -> str:
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    if len(lines) <= max_lines:
+        return "\n".join(lines)
+    return "\n".join([*lines[:max_lines], f"... ({len(lines) - max_lines} more lines omitted)"])
 
 
 def _check_abi_for_entry(
@@ -44,76 +54,130 @@ def _check_abi_for_entry(
     cxx = (entry.build.cxx if entry.build and entry.build.cxx else "g++")
     verdi_home = entry.env.get("VERDI_HOME", "")
     vcs_home = entry.env.get("VCS_HOME", "")
+    base_source = (
+        Path(entry.build.source_dir)
+        if (entry.build and entry.build.source_dir)
+        else repo
+    )
+    if not base_source.is_dir():
+        msg = f"configured build.source_dir does not exist ({base_source.name})"
+        if verdi_home:
+            result["npi"] = {"ok": False, "message": msg}
+        if vcs_home and entry.env.get("XVERIF_XCOV_BACKEND", "ucapi") != "urg":
+            result["ucapi"] = {"ok": False, "message": msg}
+        return result
 
-    if verdi_home:
-        npi_inc = Path(verdi_home) / "share" / "NPI" / "inc"
-        npi_l1_inc = Path(verdi_home) / "share" / "NPI" / "L1" / "C" / "inc"
-        npi_lib = Path(verdi_home) / "share" / "NPI" / "lib" / "LINUX64"
-        if not npi_lib.is_dir():
-            npi_lib = Path(verdi_home) / "share" / "NPI" / "lib" / "linux64"
-        probe_script = repo / "xdebug" / "tools" / "check_npi_toolchain.py"
-        if probe_script.is_file() and npi_inc.is_dir() and npi_lib.is_dir():
-            cxxflags = f"-std=c++17 -I{npi_inc} -I{npi_l1_inc}"
-            if entry.build and entry.build.cxxflags:
-                cxxflags = f"{cxxflags} {entry.build.cxxflags}"
-            ldflags = f"-L{npi_lib} -Wl,-rpath-link,{npi_lib} -lnpiL1 -lNPI -ldl -lrt -lz"
-            if entry.build and entry.build.ldflags:
-                ldflags = f"{ldflags} {entry.build.ldflags}"
-            proc = subprocess.run(
-                [
-                    sys.executable,
-                    str(probe_script),
-                    "--cxx",
-                    cxx,
-                    "--cxxflags",
-                    cxxflags,
-                    "--ldflags",
-                    ldflags,
-                ],
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                check=False,
-                env=base_env,
-            )
-            result["npi"] = {
-                "ok": proc.returncode == 0,
-                "message": (proc.stdout or proc.stderr).strip(),
-            }
-        else:
-            result["npi"] = {
-                "ok": False,
-                "message": "NPI include/lib directories not found under VERDI_HOME",
-            }
+    with tempfile.TemporaryDirectory(prefix=f"xverif-abi-{entry.key}-") as stage_tmp:
+        effective_source = base_source
+        if entry.build and entry.build.patch:
+            patch_path = Path(entry.build.patch)
+            staged = Path(stage_tmp) / "src"
+            try:
+                stage_source_with_patch(
+                    base_source,
+                    patch_path,
+                    staged,
+                    dirs=("mk", "xdebug", "xcov"),
+                )
+                effective_source = staged
+            except (RuntimeError, UnsafePatchError, OSError) as exc:
+                err_msg = f"failed to stage patched source for ABI check: {exc}"
+                if verdi_home:
+                    result["npi"] = {"ok": False, "message": err_msg}
+                if vcs_home and entry.env.get("XVERIF_XCOV_BACKEND", "ucapi") != "urg":
+                    result["ucapi"] = {"ok": False, "message": err_msg}
+                return result
 
-    if vcs_home:
-        header = Path(vcs_home) / "linux64" / "include" / "covdb_user.h"
-        probe_script = repo / "xcov" / "tools" / "check_ucapi_abi.py"
-        if probe_script.is_file() and header.is_file():
-            proc = subprocess.run(
-                [
+        if verdi_home:
+            npi_inc = Path(verdi_home) / "share" / "NPI" / "inc"
+            npi_l1_inc = Path(verdi_home) / "share" / "NPI" / "L1" / "C" / "inc"
+            npi_lib = Path(verdi_home) / "share" / "NPI" / "lib" / "LINUX64"
+            if not npi_lib.is_dir():
+                npi_lib = Path(verdi_home) / "share" / "NPI" / "lib" / "linux64"
+            probe_script = effective_source / "xdebug" / "tools" / "check_npi_toolchain.py"
+            if not probe_script.is_file():
+                probe_script = repo / "xdebug" / "tools" / "check_npi_toolchain.py"
+            if probe_script.is_file() and npi_inc.is_dir() and npi_lib.is_dir():
+                cxxflags_parts = [
+                    "-std=c++11",
+                    f"-I{npi_inc}",
+                    f"-I{npi_l1_inc}",
+                ]
+                if entry.build and entry.build.cxxflags:
+                    cxxflags_parts.extend(shlex.split(entry.build.cxxflags))
+                ldflags_parts = [
+                    f"-L{npi_lib}",
+                    f"-Wl,-rpath-link,{npi_lib}",
+                    "-lnpiL1",
+                    "-lNPI",
+                    "-ldl",
+                    "-lrt",
+                    "-lz",
+                ]
+                if entry.build and entry.build.ldflags:
+                    ldflags_parts.extend(shlex.split(entry.build.ldflags))
+                cxxflags = shlex.join(cxxflags_parts)
+                ldflags = shlex.join(ldflags_parts)
+                proc = subprocess.run(
+                    [
+                        sys.executable,
+                        str(probe_script),
+                        f"--cxx={cxx}",
+                        f"--cxxflags={cxxflags}",
+                        f"--ldflags={ldflags}",
+                    ],
+                    text=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    check=False,
+                    env=base_env,
+                )
+                result["npi"] = {
+                    "ok": proc.returncode == 0,
+                    "message": _summarize_abi_output(proc.stdout or proc.stderr),
+                }
+            else:
+                result["npi"] = {
+                    "ok": False,
+                    "message": "NPI include/lib directories not found under VERDI_HOME",
+                }
+
+        if vcs_home and entry.env.get("XVERIF_XCOV_BACKEND", "ucapi") != "urg":
+            header = Path(vcs_home) / "linux64" / "include" / "covdb_user.h"
+            probe_script = effective_source / "xcov" / "tools" / "check_ucapi_abi.py"
+            if not probe_script.is_file():
+                probe_script = repo / "xcov" / "tools" / "check_ucapi_abi.py"
+            xcov_src_dir = effective_source / "xcov" / "src"
+            if probe_script.is_file() and header.is_file():
+                cmd = [
                     sys.executable,
                     str(probe_script),
                     "--cxx",
                     cxx,
                     "--header",
                     str(header),
-                ],
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                check=False,
-                env=base_env,
-            )
-            result["ucapi"] = {
-                "ok": proc.returncode == 0,
-                "message": (proc.stdout or proc.stderr).strip(),
-            }
-        else:
-            result["ucapi"] = {
-                "ok": False,
-                "message": "covdb_user.h not found under VCS_HOME",
-            }
+                    "--xcov-src-dir",
+                    str(xcov_src_dir),
+                ]
+                if entry.build and entry.build.cxxflags:
+                    cmd.append(f"--cxxflags={entry.build.cxxflags}")
+                proc = subprocess.run(
+                    cmd,
+                    text=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    check=False,
+                    env=base_env,
+                )
+                result["ucapi"] = {
+                    "ok": proc.returncode == 0,
+                    "message": _summarize_abi_output(proc.stdout or proc.stderr),
+                }
+            else:
+                result["ucapi"] = {
+                    "ok": False,
+                    "message": "covdb_user.h not found under VCS_HOME",
+                }
     return result
 
 
@@ -124,6 +188,10 @@ def _inspect_entry(
     repo: Path,
     check_abi: bool,
 ) -> Json:
+    verdi_home = entry.env.get("VERDI_HOME")
+    vcs_home = entry.env.get("VCS_HOME")
+    xcov_backend = entry.env.get("XVERIF_XCOV_BACKEND", "ucapi")
+
     xdebug_path = Path(entry.xdebug_bin)
     xdebug_ok = xdebug_path.is_file() and os.access(xdebug_path, os.X_OK)
     engine_path = xdebug_path.resolve().parent / "libexec" / "xdebug-engine"
@@ -131,11 +199,19 @@ def _inspect_entry(
     engine_ok = (not engine_required) or (
         engine_path.is_file() and os.access(engine_path, os.X_OK)
     )
-    xcov_path = Path(entry.xcov_bin)
-    xcov_ok = xcov_path.is_file() and os.access(xcov_path, os.X_OK)
+    xdebug_required = bool(verdi_home)
+    xdebug_effective_ok = (not xdebug_required) or (xdebug_ok and engine_ok)
 
-    verdi_home = entry.env.get("VERDI_HOME")
-    vcs_home = entry.env.get("VCS_HOME")
+    if xcov_backend == "urg":
+        xcov_path = repo / "tools" / "xcov"
+        xcov_ok = xcov_path.is_file() and os.access(xcov_path, os.X_OK)
+        xcov_required = True
+    else:
+        xcov_path = Path(entry.xcov_bin)
+        xcov_ok = xcov_path.is_file() and os.access(xcov_path, os.X_OK)
+        xcov_required = bool(vcs_home)
+    xcov_effective_ok = (not xcov_required) or xcov_ok
+
     verdi_dir_ok = (verdi_home is None) or Path(verdi_home).is_dir()
     vcs_dir_ok = (vcs_home is None) or Path(vcs_home).is_dir()
 
@@ -147,10 +223,13 @@ def _inspect_entry(
             "path": entry.xdebug_bin,
             "executable": xdebug_ok,
             "engine_ok": engine_ok,
+            "required": xdebug_required,
         },
         "xcov_bin": {
-            "path": entry.xcov_bin,
+            "path": str(xcov_path),
+            "backend": xcov_backend,
             "executable": xcov_ok,
+            "required": xcov_required,
         },
         "eda_homes": {
             "verdi_home_configured": bool(verdi_home),
@@ -168,8 +247,10 @@ def _inspect_entry(
             "cxx": entry.build.cxx,
             "cxxflags_set": bool(entry.build.cxxflags),
             "ldflags_set": bool(entry.build.ldflags),
-            "source_dir": entry.build.source_dir,
-            "patch": entry.build.patch,
+            "source_dir_configured": bool(entry.build.source_dir),
+            "source_dir_name": Path(entry.build.source_dir).name if entry.build.source_dir else None,
+            "patch_configured": bool(entry.build.patch),
+            "patch_name": Path(entry.build.patch).name if entry.build.patch else None,
         }
     abi_ok = True
     if check_abi:
@@ -181,7 +262,7 @@ def _inspect_entry(
         abi = _check_abi_for_entry(entry, repo=repo, base_env=child_env)
         item["abi"] = abi
         abi_ok = all(section.get("ok", False) for section in abi.values())
-    item["ok"] = all((xdebug_ok, engine_ok, xcov_ok, verdi_dir_ok, vcs_dir_ok, abi_ok))
+    item["ok"] = all((xdebug_effective_ok, xcov_effective_ok, verdi_dir_ok, vcs_dir_ok, abi_ok))
     return item
 
 

@@ -87,7 +87,7 @@ $(BUILD)/%.o: %.cpp
 -include $(DEPS)
 
 ucapi-abi-check:
-	$(PYTHON) tools/check_ucapi_abi.py --cxx "$(CXX)" --vcs-home "$(VCS_HOME)"
+	$(PYTHON) tools/check_ucapi_abi.py --cxx="$(CXX)" --vcs-home="$(VCS_HOME)" $(if $(strip $(EXTRA_CXXFLAGS)),--cxxflags="$(EXTRA_CXXFLAGS)",)
 
 clean:
 	rm -rf $(BUILD) $(if $(strip $(OUT_DIR)),$(EXE),bin)

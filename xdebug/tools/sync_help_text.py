@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 from pathlib import Path
 
@@ -32,18 +33,27 @@ def render() -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--output", default=None)
     args = parser.parse_args(argv)
+    target = Path(args.output) if args.output else OUTPUT
     generated = render()
     if args.check:
-        if not OUTPUT.exists() or OUTPUT.read_text(encoding="utf-8") != generated:
+        if not target.exists() or target.read_text(encoding="utf-8") != generated:
             raise SystemExit(
                 "ERROR: generated help payload is stale; "
                 "run xdebug/tools/sync_help_text.py"
             )
         print("embedded help payload is synchronized")
         return 0
-    OUTPUT.write_text(generated, encoding="utf-8")
-    print(f"wrote {OUTPUT.relative_to(ROOT)}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = target.with_name(f".{target.name}.tmp.{os.getpid()}")
+    tmp_path.write_text(generated, encoding="utf-8")
+    os.replace(tmp_path, target)
+    try:
+        rel = target.relative_to(ROOT)
+    except ValueError:
+        rel = target
+    print(f"wrote {rel}")
     return 0
 
 

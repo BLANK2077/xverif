@@ -8,7 +8,6 @@ import os
 import shlex
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from typing import Sequence
 
@@ -125,31 +124,14 @@ def _probe_source() -> str:
     lines = [
         '#include "covdb_user.h"',
         '#include "coverage/ucapi_abi.h"',
-        "#include <cstdio>",
         "",
-        "int main() {",
-        "    int mismatches = 0;",
     ]
     for abi_name, vendor_name in CONSTANTS:
         lines.append(
-            f"    if (xcov::ucapi::{abi_name} != static_cast<int>({vendor_name})) {{"
+            f'static_assert(xcov::ucapi::{abi_name} == static_cast<int>({vendor_name}), '
+            f'"MISMATCH {abi_name} vs {vendor_name}");'
         )
-        lines.append(
-            f'        std::fprintf(stderr, "MISMATCH {abi_name} vs {vendor_name}: '
-            f'ucapi_abi=%d covdb_user=%d\\n", '
-            f"xcov::ucapi::{abi_name}, static_cast<int>({vendor_name}));"
-        )
-        lines.append("        ++mismatches;")
-        lines.append("    }")
-    lines.extend(
-        [
-            '    if (mismatches == 0) std::printf("UCAPI_ABI_OK checked=%d\\n", '
-            f"{len(CONSTANTS)});",
-            "    return mismatches == 0 ? 0 : 1;",
-            "}",
-            "",
-        ]
-    )
+    lines.append("")
     return "\n".join(lines)
 
 
@@ -167,6 +149,8 @@ def check_ucapi_abi(
     cxx: str,
     header_path: Path,
     xcov_src_dir: Path | None = None,
+    cxxflags: str | None = None,
+    timeout_sec: float = 30.0,
 ) -> tuple[bool, str]:
     compiler = shlex.split(cxx)
     if not compiler:
@@ -181,68 +165,64 @@ def check_ucapi_abi(
     if not (src_dir / "coverage" / "ucapi_abi.h").is_file():
         return False, f"ucapi_abi.h not found under {src_dir}"
 
-    with tempfile.TemporaryDirectory(prefix="xcov-ucapi-abi-") as tmp:
-        probe_bin = Path(tmp) / "ucapi-abi-probe"
-        compile_cmd = [
-            *compiler,
-            "-std=c++17",
-            f"-I{header_path.parent}",
-            f"-I{src_dir}",
-            "-x",
-            "c++",
-            "-",
-            "-o",
-            str(probe_bin),
-        ]
-        try:
-            comp = subprocess.run(
-                compile_cmd,
-                input=_probe_source(),
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                check=False,
-            )
-        except OSError as exc:
-            return False, f"cannot execute compiler {compiler[0]!r}: {exc}"
-        if comp.returncode != 0:
-            details = "\n".join(
-                part.strip() for part in (comp.stdout, comp.stderr) if part.strip()
-            )
-            return False, (
-                f"UCAPI ABI probe failed to compile against {header_path}. "
-                "Target VCS covdb_user.h may have renamed/removed enum symbols "
-                "and requires source adaptation in xcov/src/coverage/ucapi_abi.h.\n"
-                f"{details}"
-            )
-        run = subprocess.run(
-            [str(probe_bin)],
+    extra_flags = shlex.split(cxxflags) if cxxflags else []
+    # Compile-time static_assert check (-fsyntax-only) avoids emitting or executing
+    # any temporary binary in /tmp, remaining safe on hardened noexec /tmp hosts.
+    compile_cmd = [
+        *compiler,
+        "-std=c++17",
+        *extra_flags,
+        "-fsyntax-only",
+        f"-I{header_path.parent}",
+        f"-I{src_dir}",
+        "-x",
+        "c++",
+        "-",
+    ]
+    try:
+        comp = subprocess.run(
+            compile_cmd,
+            input=_probe_source(),
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             check=False,
+            timeout=timeout_sec,
         )
-        output = "\n".join(
-            part.strip() for part in (run.stdout, run.stderr) if part.strip()
-        )
-        if run.returncode == 0:
-            return True, output
+    except subprocess.TimeoutExpired:
+        return False, f"UCAPI ABI compile-time probe timed out after {timeout_sec:g}s"
+    except OSError as exc:
+        return False, f"cannot execute compiler {compiler[0]!r}: {exc}"
+    if comp.returncode == 0:
+        return True, f"UCAPI_ABI_OK checked={len(CONSTANTS)}"
+    details = "\n".join(
+        part.strip() for part in (comp.stdout, comp.stderr) if part.strip()
+    )
+    if "MISMATCH " in details:
         return False, (
-            f"UCAPI ABI constant mismatch against {header_path}. "
+            f"UCAPI ABI constant mismatch against {header_path.name}. "
             "Adapt xcov/src/coverage/ucapi_abi.h (or provide a per-version patch/source_dir) "
             "before building xcov for this VCS version:\n"
-            f"{output}"
+            f"{details}"
         )
+    return False, (
+        f"UCAPI ABI probe failed to compile against {header_path.name}. "
+        "Target VCS covdb_user.h may have renamed/removed enum symbols "
+        "and requires source adaptation in xcov/src/coverage/ucapi_abi.h:\n"
+        f"{details}"
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
             "Verify xcov/src/coverage/ucapi_abi.h constants against a VCS "
-            "covdb_user.h without running EDA tools or acquiring a license."
+            "covdb_user.h at compile time without running EDA tools, acquiring a license, "
+            "or executing binaries in /tmp."
         )
     )
     parser.add_argument("--cxx", default="g++")
+    parser.add_argument("--cxxflags", default="")
     parser.add_argument("--vcs-home", default="")
     parser.add_argument("--header", default="")
     parser.add_argument("--xcov-src-dir", default="")
@@ -253,6 +233,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             cxx=ns.cxx,
             header_path=header_path,
             xcov_src_dir=Path(ns.xcov_src_dir) if ns.xcov_src_dir else None,
+            cxxflags=ns.cxxflags or None,
         )
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

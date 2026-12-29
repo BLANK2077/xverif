@@ -980,3 +980,149 @@ def test_env_builder_realpath_pythonpath_vcs_lib_precedence_and_source_dir_home(
         load_toolchains_config({CONFIG_ENV: json.dumps(bad_backend)})
 
 
+def test_patch_staging_blocks_traversal_absolute_paths_and_symlinks(tmp_path: Path) -> None:
+    from xverif_loop.toolchains.staging import (
+        UnsafePatchError,
+        apply_patch_safely,
+        validate_patch_content,
+    )
+
+    for bad_patch in (
+        "--- a/../escaped.txt\n+++ b/../escaped.txt\n@@ -1 +1 @@\n-a\n+b\n",
+        "--- /etc/hosts\n+++ /etc/hosts\n@@ -1 +1 @@\n-a\n+b\n",
+        "diff --git a/link b/link\nnew file mode 120000\n--- /dev/null\n+++ b/link\n",
+        "rename from ok.txt\nrename to ../../evil.txt\n",
+    ):
+        with pytest.raises(UnsafePatchError):
+            validate_patch_content(bad_patch)
+
+    # Valid relative patch applies cleanly inside isolated dir without touching outer files
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    (stage / "hello.txt").write_text("before\n", encoding="utf-8")
+    good_patch = tmp_path / "good.patch"
+    good_patch.write_text(
+        "--- a/hello.txt\n+++ b/hello.txt\n@@ -1 +1 @@\n-before\n+after\n",
+        encoding="utf-8",
+    )
+    sha = apply_patch_safely(good_patch, stage)
+    assert len(sha) == 64
+    assert (stage / "hello.txt").read_text(encoding="utf-8") == "after\n"
+    assert not (stage / ".git").exists()
+
+
+def test_doctor_urg_entry_and_patched_ucapi_abi_probe(tmp_path: Path) -> None:
+    if not shutil.which("g++"):
+        pytest.skip("g++ not available")
+    sys.path.insert(0, str(ROOT / "xcov" / "tools"))
+    import check_ucapi_abi
+
+    # Build a drifted covdb_user.h where covdbCovered = 999
+    abi_text = (ROOT / "xcov/src/coverage/ucapi_abi.h").read_text(encoding="utf-8")
+    values: dict[str, int] = {}
+    for line in abi_text.splitlines():
+        s = line.strip()
+        if s.startswith("constexpr int k") and "=" in s:
+            lhs, rhs = s.split("=", 1)
+            values[lhs.split()[-1]] = int(rhs.split(";")[0].strip())
+
+    vcs_dir = tmp_path / "vcs_old"
+    header = vcs_dir / "linux64/include/covdb_user.h"
+    header.parent.mkdir(parents=True)
+    header_lines = ["enum {"]
+    for abi_name, vendor_name in check_ucapi_abi.CONSTANTS:
+        val = 999 if vendor_name == "covdbCovered" else values[abi_name]
+        header_lines.append(f"    {vendor_name} = {val},")
+    header_lines.append("};")
+    header.write_text("\n".join(header_lines) + "\n", encoding="utf-8")
+
+    # Patch xcov/src/coverage/ucapi_abi.h to adapt kCovered = 999
+    patch_file = tmp_path / "adapt_ucapi.patch"
+    patch_file.write_text(
+        "--- a/xcov/src/coverage/ucapi_abi.h\n"
+        "+++ b/xcov/src/coverage/ucapi_abi.h\n"
+        "@@ -74,4 +74,4 @@\n"
+        " constexpr int kCovStatus = 13;\n"
+        " constexpr int kCovCount = 14;\n"
+        "-constexpr int kCovered = 17;\n"
+        "+constexpr int kCovered = 999;\n"
+        " constexpr int kDeepCovered = 18;\n",
+        encoding="utf-8",
+    )
+    xcov_bin_file = tmp_path / "dist/V-OLD/xcov"
+    xcov_bin_file.parent.mkdir(parents=True)
+    xcov_bin_file.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+    xcov_bin_file.chmod(0o755)
+
+    verdi_urg = tmp_path / "verdi_urg"
+    verdi_urg.mkdir()
+    xdebug_urg = tmp_path / "dist/URG-ONLY/xdebug"
+    xdebug_urg.parent.mkdir(parents=True)
+    xdebug_urg.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+    xdebug_urg.chmod(0o755)
+
+    cfg = {
+        "schema_version": SCHEMA_VERSION,
+        "dist_root": str(tmp_path / "dist"),
+        "toolchains": {
+            "V-OLD": {
+                "vcs_version": "V-2023.12-SP2",
+                "verdi_version": "V-2023.12-SP2",
+                "env": {"VCS_HOME": str(vcs_dir)},
+                "build": {"patch": str(patch_file), "cxxflags": "-DXVERIF_ABI_TEST=1"},
+            },
+            "URG-ONLY": {
+                "vcs_version": "X-2025.06-SP1",
+                "verdi_version": "X-2025.06-SP1",
+                "env": {
+                    "VERDI_HOME": str(verdi_urg),
+                    "XVERIF_XCOV_BACKEND": "urg",
+                },
+            },
+        },
+    }
+    cfg_path = tmp_path / "doctor_abi.json"
+    cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+
+    ok, report = run_doctor(config_arg=str(cfg_path), check_abi=True)
+    by_key = {item["key"]: item for item in report["toolchains"]}
+    assert by_key["V-OLD"]["abi"]["ucapi"]["ok"] is True, by_key["V-OLD"]
+    assert by_key["V-OLD"]["ok"] is True
+    # URG-ONLY entry checks repo xcov wrapper instead of requiring C++ xcov_bin
+    assert by_key["URG-ONLY"]["xcov_bin"]["backend"] == "urg"
+    assert by_key["URG-ONLY"]["xcov_bin"]["executable"] is True
+
+
+def test_build_toolchains_merges_manifest_targets(tmp_path: Path) -> None:
+    sys.path.insert(0, str(ROOT / "tools"))
+    import build_toolchains
+
+    doc = _sample_config_dict(tmp_path)
+    cfg = load_toolchains_config({CONFIG_ENV: json.dumps(doc)}, repo_root_path=str(ROOT))
+    assert cfg is not None
+    entry = cfg.toolchains["X-2025.06-SP1"]
+    out_dir = tmp_path / "dist" / "X-2025.06-SP1"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    build_toolchains._write_manifest(
+        out_dir=out_dir,
+        entry=entry,
+        source_dir=ROOT,
+        targets=("xdebug",),
+        git_rev="abc123456789",
+        git_dirty=False,
+        patch_sha256=None,
+    )
+    build_toolchains._write_manifest(
+        out_dir=out_dir,
+        entry=entry,
+        source_dir=ROOT,
+        targets=("xcov",),
+        git_rev="abc123456789",
+        git_dirty=False,
+        patch_sha256=None,
+    )
+    manifest = json.loads((out_dir / "build_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["targets"] == ["xcov", "xdebug"]
+
+
+

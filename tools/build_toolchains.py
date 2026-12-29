@@ -27,22 +27,9 @@ from xverif_loop.toolchains.config import (  # noqa: E402
     load_toolchains_config,
 )
 from xverif_loop.toolchains.env_builder import build_toolchain_env  # noqa: E402
-
-_STAGE_IGNORE = shutil.ignore_patterns(
-    "build",
-    "bin",
-    "libexec",
-    "testdata",
-    "fixtures",
-    "__pycache__",
-    ".pytest_cache",
-    "*.o",
-    "*.d",
-    "*.gcda",
-    "*.gcno",
-    "*.pyc",
-    "xdebug",
-    "tmp",
+from xverif_loop.toolchains.staging import (  # noqa: E402
+    UnsafePatchError,
+    stage_source_with_patch,
 )
 
 
@@ -66,60 +53,16 @@ def _git_metadata(source_dir: Path) -> tuple[str, bool]:
     return rev or "unknown", dirty
 
 
+def _preferred_python(base_source: Path) -> str:
+    for root in (base_source, _REPO_ROOT):
+        cand = root / ".conda-xverif" / "bin" / "python"
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return str(cand)
+    return sys.executable
+
+
 def _stage_patched_source(source_dir: Path, patch_file: Path, dest_dir: Path) -> str:
-    if not patch_file.is_file():
-        raise RuntimeError(f"patch file not found: {patch_file}")
-    patch_bytes = patch_file.read_bytes()
-    patch_sha256 = hashlib.sha256(patch_bytes).hexdigest()
-
-    shutil.copy2(source_dir / "Makefile", dest_dir / "Makefile")
-    shutil.copytree(source_dir / "mk", dest_dir / "mk")
-    shutil.copytree(source_dir / "xdebug", dest_dir / "xdebug", ignore=_STAGE_IGNORE)
-    shutil.copytree(source_dir / "xcov", dest_dir / "xcov", ignore=_STAGE_IGNORE)
-    # Restore xdebug/Makefile or nested files named 'xdebug' if ignored? Only root binary
-    # 'xdebug/xdebug' should be omitted; ensure xdebug/Makefile & xcov/xcov are intact.
-    if not (dest_dir / "xcov" / "xcov").exists() and (source_dir / "xcov" / "xcov").is_dir():
-        shutil.copytree(
-            source_dir / "xcov" / "xcov",
-            dest_dir / "xcov" / "xcov",
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-        )
-
-    git_bin = shutil.which("git")
-    patch_bin = shutil.which("patch")
-    applied = False
-    errors: list[str] = []
-    if git_bin:
-        proc = subprocess.run(
-            [git_bin, "apply", "--unsafe-paths", str(patch_file)],
-            cwd=str(dest_dir),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            check=False,
-        )
-        if proc.returncode == 0:
-            applied = True
-        else:
-            errors.append(f"git apply failed: {(proc.stderr or proc.stdout).strip()}")
-    if not applied and patch_bin:
-        proc = subprocess.run(
-            [patch_bin, "-p1", "--batch", "--forward", "-i", str(patch_file)],
-            cwd=str(dest_dir),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            check=False,
-        )
-        if proc.returncode == 0:
-            applied = True
-        else:
-            errors.append(f"patch -p1 failed: {(proc.stderr or proc.stdout).strip()}")
-    if not applied:
-        raise RuntimeError(
-            f"failed to apply patch {patch_file} in isolated staging dir: {'; '.join(errors)}"
-        )
-    return patch_sha256
+    return stage_source_with_patch(source_dir, patch_file, dest_dir)
 
 
 def _write_manifest(
@@ -132,6 +75,19 @@ def _write_manifest(
     git_dirty: bool,
     patch_sha256: str | None,
 ) -> None:
+    manifest_path = out_dir / "build_manifest.json"
+    merged_targets = list(targets)
+    if manifest_path.is_file():
+        try:
+            previous = json.loads(manifest_path.read_text(encoding="utf-8"))
+            prev_targets = previous.get("targets") if isinstance(previous, dict) else None
+            if isinstance(prev_targets, list):
+                merged_targets = sorted(
+                    {t for t in (*prev_targets, *targets) if isinstance(t, str) and t}
+                )
+        except (OSError, ValueError):
+            pass
+
     schema_path = source_dir / "xdebug" / "specs" / "actions" / "actions.yaml"
     schema_rev = (
         hashlib.sha256(schema_path.read_bytes()).hexdigest()
@@ -149,7 +105,7 @@ def _write_manifest(
         "built_at_utc": datetime.datetime.now(datetime.timezone.utc).strftime(
             "%Y-%m-%dT%H:%M:%SZ"
         ),
-        "targets": list(targets),
+        "targets": merged_targets,
         "verdi_home_set": bool(entry.env.get("VERDI_HOME")),
         "vcs_home_set": bool(entry.env.get("VCS_HOME")),
     }
@@ -159,7 +115,7 @@ def _write_manifest(
         manifest["source_dir"] = entry.build.source_dir
     if entry.build and entry.build.cxx:
         manifest["cxx"] = entry.build.cxx
-    (out_dir / "build_manifest.json").write_text(
+    manifest_path.write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
@@ -188,6 +144,7 @@ def build_entry(
     config: ToolchainsConfig,
     dist_root: Path,
     targets: tuple[str, ...],
+    explicit_targets: bool,
     jobs: int,
     clean_build: bool,
     skip_ucapi_abi_check: bool,
@@ -200,6 +157,7 @@ def build_entry(
         )
     out_dir = dist_root / entry.key
     git_rev, git_dirty = _git_metadata(base_source)
+    helper_python = _preferred_python(base_source)
 
     child_env = build_toolchain_env(
         entry,
@@ -210,7 +168,8 @@ def build_entry(
     make_vars = [
         f"TOOLCHAIN_ID={entry.key}",
         f"OUT_DIR={out_dir}",
-        f"PYTHON={sys.executable}",
+        f"PYTHON={helper_python}",
+        f"XDEBUG_GIT_REVISION_OVERRIDE={git_rev}",
     ]
     if entry.build and entry.build.cxx:
         make_vars.append(f"CXX={entry.build.cxx}")
@@ -218,6 +177,27 @@ def build_entry(
         make_vars.append(f"EXTRA_CXXFLAGS={entry.build.cxxflags}")
     if entry.build and entry.build.ldflags:
         make_vars.append(f"EXTRA_LDFLAGS={entry.build.ldflags}")
+
+    effective_targets: list[str] = []
+    for target in targets:
+        if target == "xdebug" and not child_env.get("VERDI_HOME"):
+            if explicit_targets:
+                raise RuntimeError(
+                    f"toolchain '{entry.key}' cannot build xdebug because VERDI_HOME is not configured"
+                )
+            print(f"SKIP xdebug for '{entry.key}': VERDI_HOME is not configured")
+            continue
+        if target == "xcov" and child_env.get("XVERIF_XCOV_BACKEND") == "urg":
+            if not explicit_targets:
+                print(
+                    f"SKIP C++ xcov for '{entry.key}': XVERIF_XCOV_BACKEND=urg uses repo wrapper"
+                )
+                continue
+        effective_targets.append(target)
+
+    if not effective_targets:
+        print(f"NOTE: no buildable targets selected for '{entry.key}'")
+        return
 
     patch_sha256: str | None = None
     with tempfile.TemporaryDirectory(prefix=f"xverif-build-{entry.key}-") as stage_tmp:
@@ -236,10 +216,15 @@ def build_entry(
         if not dry_run:
             out_dir.mkdir(parents=True, exist_ok=True)
 
-        if "xdebug" in targets:
+        if "xdebug" in effective_targets:
+            xdebug_target_path = Path(entry.xdebug_bin)
+            xdebug_vars = list(make_vars)
+            if xdebug_target_path != out_dir / "xdebug":
+                xdebug_vars.append(f"EXE={xdebug_target_path}")
+                xdebug_vars.append(f"LIBEXEC={xdebug_target_path.parent / 'libexec'}")
             if clean_build:
                 _run_make(
-                    ["make", "-C", str(build_source / "xdebug"), "clean", *make_vars],
+                    ["make", "-C", str(build_source / "xdebug"), "clean", *xdebug_vars],
                     cwd=build_source,
                     env=child_env,
                     dry_run=dry_run,
@@ -251,31 +236,44 @@ def build_entry(
                     "-C",
                     str(build_source / "xdebug"),
                     "all",
-                    *make_vars,
+                    *xdebug_vars,
                 ],
                 cwd=build_source,
                 env=child_env,
                 dry_run=dry_run,
             )
 
-        if "xcov" in targets:
+        if "xcov" in effective_targets:
+            xcov_target_path = Path(entry.xcov_bin)
+            xcov_vars = list(make_vars)
+            if xcov_target_path != out_dir / "xcov":
+                xcov_vars.append(f"EXE={xcov_target_path}")
             vcs_home = child_env.get("VCS_HOME", "")
             covdb_header = Path(vcs_home) / "linux64" / "include" / "covdb_user.h" if vcs_home else None
-            if not skip_ucapi_abi_check and covdb_header and covdb_header.is_file():
-                abi_cmd = [
-                    sys.executable,
-                    str(build_source / "xcov" / "tools" / "check_ucapi_abi.py"),
-                    "--header",
-                    str(covdb_header),
-                    "--xcov-src-dir",
-                    str(build_source / "xcov" / "src"),
-                ]
-                if entry.build and entry.build.cxx:
-                    abi_cmd.extend(["--cxx", entry.build.cxx])
-                _run_make(abi_cmd, cwd=build_source, env=child_env, dry_run=dry_run)
+            if not skip_ucapi_abi_check:
+                if covdb_header and covdb_header.is_file():
+                    abi_cmd = [
+                        helper_python,
+                        str(build_source / "xcov" / "tools" / "check_ucapi_abi.py"),
+                        "--header",
+                        str(covdb_header),
+                        "--xcov-src-dir",
+                        str(build_source / "xcov" / "src"),
+                    ]
+                    if entry.build and entry.build.cxx:
+                        abi_cmd.append(f"--cxx={entry.build.cxx}")
+                    if entry.build and entry.build.cxxflags:
+                        abi_cmd.append(f"--cxxflags={entry.build.cxxflags}")
+                    _run_make(abi_cmd, cwd=build_source, env=child_env, dry_run=dry_run)
+                elif vcs_home:
+                    print(
+                        f"WARNING: covdb_user.h not found under VCS_HOME for '{entry.key}'; "
+                        "skipping UCAPI ABI pre-check",
+                        file=sys.stderr,
+                    )
             if clean_build:
                 _run_make(
-                    ["make", "-C", str(build_source / "xcov"), "clean", *make_vars],
+                    ["make", "-C", str(build_source / "xcov"), "clean", *xcov_vars],
                     cwd=build_source,
                     env=child_env,
                     dry_run=dry_run,
@@ -287,7 +285,7 @@ def build_entry(
                     "-C",
                     str(build_source / "xcov"),
                     "all",
-                    *make_vars,
+                    *xcov_vars,
                 ],
                 cwd=build_source,
                 env=child_env,
@@ -299,7 +297,7 @@ def build_entry(
                 out_dir=out_dir,
                 entry=entry,
                 source_dir=build_source,
-                targets=targets,
+                targets=effective_targets,
                 git_rev=git_rev,
                 git_dirty=git_dirty,
                 patch_sha256=patch_sha256,
@@ -320,7 +318,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--targets",
-        default="xdebug,xcov",
+        default=None,
         help="Comma-separated targets to build: xdebug, xcov (default: xdebug,xcov).",
     )
     parser.add_argument("-j", "--jobs", type=int, default=max(1, min(os.cpu_count() or 1, 8)))
@@ -329,7 +327,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="Print build commands without executing.")
     ns = parser.parse_args(argv)
 
-    raw_targets = tuple(t.strip() for t in ns.targets.split(",") if t.strip())
+    explicit_targets = ns.targets is not None
+    targets_spec = ns.targets if ns.targets is not None else "xdebug,xcov"
+    raw_targets = tuple(t.strip() for t in targets_spec.split(",") if t.strip())
     if not raw_targets or any(t not in {"xdebug", "xcov"} for t in raw_targets):
         print("ERROR: --targets must be a comma-separated subset of xdebug,xcov", file=sys.stderr)
         return 2
@@ -362,12 +362,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 config=config,
                 dist_root=dist_root,
                 targets=raw_targets,
+                explicit_targets=explicit_targets,
                 jobs=max(1, ns.jobs),
                 clean_build=ns.clean_build,
                 skip_ucapi_abi_check=ns.skip_ucapi_abi_check,
                 dry_run=ns.dry_run,
             )
-        except Exception as exc:
+        except (Exception, UnsafePatchError) as exc:
             print(f"ERROR building toolchain {key}: {exc}", file=sys.stderr)
             return 1
     return 0
