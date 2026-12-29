@@ -51,9 +51,11 @@ def _check_abi_for_entry(
     base_env: dict[str, str],
 ) -> Json:
     result: Json = {}
-    cxx = (entry.build.cxx if entry.build and entry.build.cxx else "g++")
+    cxx = (
+        entry.build.cxx if entry.build and entry.build.cxx else None
+    ) or entry.env.get("CXX") or "g++"
     verdi_home = entry.env.get("VERDI_HOME", "")
-    vcs_home = entry.env.get("VCS_HOME", "")
+    vcs_home = entry.env.get("VCS_HOME", "") or entry.env.get("XVERIF_XCOV_UCAPI_HOME", "")
     base_source = (
         Path(entry.build.source_dir)
         if (entry.build and entry.build.source_dir)
@@ -159,8 +161,7 @@ def _check_abi_for_entry(
                 cmd = [
                     sys.executable,
                     str(probe_script),
-                    "--cxx",
-                    cxx,
+                    f"--cxx={cxx}",
                     "--header",
                     str(header),
                     "--xcov-src-dir",
@@ -197,7 +198,14 @@ def _inspect_entry(
 ) -> Json:
     verdi_home = entry.env.get("VERDI_HOME")
     vcs_home = entry.env.get("VCS_HOME")
+    ucapi_home = entry.env.get("XVERIF_XCOV_UCAPI_HOME")
+    ucapi_lib = entry.env.get("XVERIF_XCOV_UCAPI_LIB")
     xcov_backend = entry.env.get("XVERIF_XCOV_BACKEND", "ucapi")
+    child_env = build_toolchain_env(
+        entry,
+        all_entries=config.toolchains.values(),
+        repo_root_path=str(repo),
+    )
 
     xdebug_path = Path(entry.xdebug_bin)
     xdebug_ok = xdebug_path.is_file() and os.access(xdebug_path, os.X_OK)
@@ -210,13 +218,14 @@ def _inspect_entry(
     xdebug_effective_ok = (not xdebug_required) or (xdebug_ok and engine_ok)
 
     if xcov_backend == "urg":
-        xcov_path = repo / "tools" / "xcov"
+        xcov_repo = Path(child_env.get("XVERIF_HOME") or str(repo))
+        xcov_path = xcov_repo / "tools" / "xcov"
         xcov_ok = xcov_path.is_file() and os.access(xcov_path, os.X_OK)
         xcov_required = True
     else:
         xcov_path = Path(entry.xcov_bin)
         xcov_ok = xcov_path.is_file() and os.access(xcov_path, os.X_OK)
-        xcov_required = bool(vcs_home)
+        xcov_required = bool(vcs_home or ucapi_home or ucapi_lib)
     xcov_effective_ok = (not xcov_required) or xcov_ok
 
     verdi_dir_ok = (verdi_home is None) or Path(verdi_home).is_dir()
@@ -261,11 +270,6 @@ def _inspect_entry(
         }
     abi_ok = True
     if check_abi:
-        child_env = build_toolchain_env(
-            entry,
-            all_entries=config.toolchains.values(),
-            repo_root_path=str(repo),
-        )
         abi = _check_abi_for_entry(entry, repo=repo, base_env=child_env)
         item["abi"] = abi
         abi_ok = all(section.get("ok", False) for section in abi.values())

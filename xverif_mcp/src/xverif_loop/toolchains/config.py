@@ -342,6 +342,7 @@ def _parse_document(
                     "env": v.env,
                     "xdebug_bin": v.xdebug_bin,
                     "xcov_bin": v.xcov_bin,
+                    "source_dir": v.build.source_dir if v.build else None,
                 }
                 for k, v in sorted(entries.items())
             },

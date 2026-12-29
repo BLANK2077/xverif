@@ -248,8 +248,11 @@ def build_entry(
             xcov_vars = list(make_vars)
             if xcov_target_path != out_dir / "xcov":
                 xcov_vars.append(f"EXE={xcov_target_path}")
-            vcs_home = child_env.get("VCS_HOME", "")
+            vcs_home = child_env.get("VCS_HOME", "") or child_env.get("XVERIF_XCOV_UCAPI_HOME", "")
             covdb_header = Path(vcs_home) / "linux64" / "include" / "covdb_user.h" if vcs_home else None
+            abi_cxx = (
+                entry.build.cxx if (entry.build and entry.build.cxx) else None
+            ) or entry.env.get("CXX")
             if not skip_ucapi_abi_check:
                 if covdb_header and covdb_header.is_file():
                     abi_cmd = [
@@ -260,14 +263,14 @@ def build_entry(
                         "--xcov-src-dir",
                         str(build_source / "xcov" / "src"),
                     ]
-                    if entry.build and entry.build.cxx:
-                        abi_cmd.append(f"--cxx={entry.build.cxx}")
+                    if abi_cxx:
+                        abi_cmd.append(f"--cxx={abi_cxx}")
                     if entry.build and entry.build.cxxflags:
                         abi_cmd.append(f"--cxxflags={entry.build.cxxflags}")
                     _run_make(abi_cmd, cwd=build_source, env=child_env, dry_run=dry_run)
                 elif vcs_home:
                     print(
-                        f"WARNING: covdb_user.h not found under VCS_HOME for '{entry.key}'; "
+                        f"WARNING: covdb_user.h not found under VCS_HOME/XVERIF_XCOV_UCAPI_HOME for '{entry.key}'; "
                         "skipping UCAPI ABI pre-check",
                         file=sys.stderr,
                     )
@@ -293,15 +296,26 @@ def build_entry(
             )
 
         if not dry_run:
-            _write_manifest(
-                out_dir=out_dir,
-                entry=entry,
-                source_dir=build_source,
-                targets=effective_targets,
-                git_rev=git_rev,
-                git_dirty=git_dirty,
-                patch_sha256=patch_sha256,
-            )
+            manifest_dirs: dict[Path, list[str]] = {out_dir.resolve(): list(effective_targets)}
+            if "xdebug" in effective_targets:
+                xdebug_dir = Path(entry.xdebug_bin).resolve().parent
+                if xdebug_dir != out_dir.resolve():
+                    manifest_dirs.setdefault(xdebug_dir, []).append("xdebug")
+            if "xcov" in effective_targets:
+                xcov_dir = Path(entry.xcov_bin).resolve().parent
+                if xcov_dir != out_dir.resolve():
+                    manifest_dirs.setdefault(xcov_dir, []).append("xcov")
+            for target_dir, target_list in manifest_dirs.items():
+                target_dir.mkdir(parents=True, exist_ok=True)
+                _write_manifest(
+                    out_dir=target_dir,
+                    entry=entry,
+                    source_dir=build_source,
+                    targets=target_list,
+                    git_rev=git_rev,
+                    git_dirty=git_dirty,
+                    patch_sha256=patch_sha256,
+                )
 
 
 def main(argv: Sequence[str] | None = None) -> int:

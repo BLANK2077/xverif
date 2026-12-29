@@ -20,14 +20,18 @@ _EDA_HOME_VARS = (
     "NOVAS_HOME",
     "XVERIF_XCOV_VERDI_HOME",
     "XVERIF_XCOV_BACKEND",
+    "XVERIF_XCOV_PYTHON",
     "XVERIF_XCOV_UCAPI_LIB",
     "XVERIF_XCOV_UCAPI_HOME",
+    "XVERIF_XCOV_SCHEMA_DIR",
+    "PYTHON",
 )
 _EDA_PREFIX_VARS = (
     "VERDI_HOME",
     "VCS_HOME",
     "NOVAS_HOME",
     "XVERIF_XCOV_VERDI_HOME",
+    "XVERIF_XCOV_UCAPI_HOME",
 )
 _TOOLCHAIN_VERIFIED_VARS = (
     "VERDI_HOME",
@@ -36,8 +40,10 @@ _TOOLCHAIN_VERIFIED_VARS = (
     "XVERIF_HOME",
     "XVERIF_XCOV_VERDI_HOME",
     "XVERIF_XCOV_BACKEND",
+    "XVERIF_XCOV_PYTHON",
     "XVERIF_XCOV_UCAPI_LIB",
     "XVERIF_XCOV_UCAPI_HOME",
+    "XVERIF_XCOV_SCHEMA_DIR",
 )
 
 
@@ -204,6 +210,10 @@ def build_toolchain_env(
     if vcs_home:
         derived_ld.extend(_vcs_library_paths(vcs_home))
         derived_bins.append(os.path.join(vcs_home, "bin"))
+
+    ucapi_home = child.get("XVERIF_XCOV_UCAPI_HOME", "")
+    if ucapi_home and ucapi_home != vcs_home:
+        derived_ld.extend(_vcs_library_paths(ucapi_home))
 
     # Explicit user overrides in entry.env precede automatically derived paths.
     final_ld = _dedupe_path_entries([*explicit_ld, *derived_ld, *sanitized_ld])

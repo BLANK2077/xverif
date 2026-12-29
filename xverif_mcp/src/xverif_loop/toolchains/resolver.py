@@ -158,7 +158,7 @@ def _resolve_tool_bin(
                 backend=backend,
             )
         if xcov_backend == "urg":
-            resolved_repo = repo_root_path or child_env.get("XVERIF_HOME") or repo_root()
+            resolved_repo = child_env.get("XVERIF_HOME") or repo_root_path or repo_root()
             return os.path.join(resolved_repo, "tools", "xcov")
         return entry.xcov_bin
     raise ValueError(f"unsupported toolchain backend: {backend}")

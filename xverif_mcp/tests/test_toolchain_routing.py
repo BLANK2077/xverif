@@ -1334,6 +1334,72 @@ def test_mcp_ssh_blocks_recursive_sensitive_keys_in_nonstandard_inline_json(
             )
 
 
+def test_env_builder_isolates_python_schema_dir_ucapi_home_and_fingerprint_tracks_source_dir(
+    tmp_path: Path,
+) -> None:
+    ucapi_dir = tmp_path / "ucapi_root"
+    (ucapi_dir / "linux64/lib").mkdir(parents=True)
+    alt_repo_a = tmp_path / "alt_a"
+    alt_repo_b = tmp_path / "alt_b"
+    for r in (alt_repo_a, alt_repo_b):
+        (r / "xdebug/specs/actions").mkdir(parents=True)
+        (r / "xdebug/specs/actions/actions.yaml").write_text("{}\n", encoding="utf-8")
+        (r / "tools").mkdir(parents=True)
+        w = r / "tools" / "xcov"
+        w.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+        w.chmod(0o755)
+
+    doc_a = {
+        "schema_version": SCHEMA_VERSION,
+        "dist_root": str(tmp_path / "dist"),
+        "toolchains": {
+            "X-2025.06-SP1": {
+                "env": {
+                    "VERDI_HOME": str(tmp_path / "verdi"),
+                    "XVERIF_XCOV_BACKEND": "urg",
+                    "XVERIF_XCOV_PYTHON": str(tmp_path / "verdi_py311"),
+                    "XVERIF_XCOV_UCAPI_HOME": str(ucapi_dir),
+                },
+                "build": {"source_dir": str(alt_repo_a)},
+            }
+        },
+    }
+    doc_b = json.loads(json.dumps(doc_a))
+    doc_b["toolchains"]["X-2025.06-SP1"]["build"]["source_dir"] = str(alt_repo_b)
+
+    cfg_a = load_toolchains_config({CONFIG_ENV: json.dumps(doc_a)}, repo_root_path=str(ROOT))
+    cfg_b = load_toolchains_config({CONFIG_ENV: json.dumps(doc_b)}, repo_root_path=str(ROOT))
+    assert cfg_a is not None and cfg_b is not None
+    assert cfg_a.fingerprint != cfg_b.fingerprint
+
+    child = build_toolchain_env(
+        cfg_a.toolchains["X-2025.06-SP1"],
+        base_env={
+            "PYTHON": str(tmp_path / "host_py314"),
+            "XVERIF_XCOV_PYTHON": str(tmp_path / "stale_py"),
+            "XVERIF_XCOV_SCHEMA_DIR": str(tmp_path / "stale_schemas"),
+            "LD_LIBRARY_PATH": "/usr/local/lib",
+        },
+        all_entries=cfg_a.toolchains.values(),
+        repo_root_path=str(ROOT),
+    )
+    assert "PYTHON" not in child
+    assert child["XVERIF_XCOV_PYTHON"] == str(tmp_path / "verdi_py311")
+    assert "XVERIF_XCOV_SCHEMA_DIR" not in child
+    assert str(ucapi_dir / "linux64/lib") in child["LD_LIBRARY_PATH"]
+
+    # urg xcov wrapper resolves under entry XVERIF_HOME (alt_repo_a) consistently in resolver & doctor
+    res = resolve_toolchain_for_session(
+        config=cfg_a,
+        backend="xcov",
+        explicit_toolchain="X-2025.06-SP1",
+        repo_root_path=str(ROOT),
+        check_binary=True,
+    )
+    assert res.tool_bin == str(alt_repo_a / "tools" / "xcov")
+
+
+
 
 
 

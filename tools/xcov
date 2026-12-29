@@ -20,9 +20,9 @@ case "$backend" in
     exec "$binary" "$@"
     ;;
   urg)
-    python_bin="${PYTHON:-${XVERIF_XCOV_PYTHON:-${XVERIF_HOME}/.conda-xverif/bin/python}}"
+    python_bin="${XVERIF_XCOV_PYTHON:-${PYTHON:-${XVERIF_HOME}/.conda-xverif/bin/python}}"
     command -v "$python_bin" >/dev/null 2>&1 || {
-      echo "ERROR: Python interpreter not found: $python_bin; set PYTHON or XVERIF_XCOV_PYTHON" >&2
+      echo "ERROR: Python interpreter not found: $python_bin; set XVERIF_XCOV_PYTHON or PYTHON" >&2
       exit 2
     }
     export PYTHONPATH="$root/xcov${PYTHONPATH:+:${PYTHONPATH}}"

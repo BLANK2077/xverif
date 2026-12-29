@@ -5,6 +5,7 @@
 #include "session/session_manager.h"
 #include "session/session_transport.h"
 #include "core/common/env_config.h"
+#include "core/common/path_utils.h"
 #include "core/diagnostic_error.h"
 #include "service/handler_error_normalization.h"
 #include "core/logging/action_log.h"
@@ -25,6 +26,7 @@
 #include "waveform/stream/stream_analyzer.h"
 #include "json.hpp"
 
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -962,6 +964,20 @@ int server_main(int argc, char** argv) {
     if (has_fsdb) {
         npi_argv[npi_idx++] = const_cast<char*>("-ssf");
         npi_argv[npi_idx++] = const_cast<char*>(fsdb_arg.c_str());
+    }
+
+    // Isolate each session daemon's CWD inside its own session directory so
+    // concurrent sessions (including multi-version Verdi/NPI runs) never
+    // contend over npiLog/verdiLog/novas.rc in a shared engine work directory.
+    if (xdebug_design::xdebug_design_ensure_session_dir(g_session_id)) {
+        const std::string session_work_dir =
+            xdebug_design::xdebug_design_session_dir(g_session_id) + "/work";
+        if (xdebug_core::ensure_dir_tree(session_work_dir)) {
+            if (chdir(session_work_dir.c_str()) != 0) {
+                server_debug_log("server_main: chdir to %s failed (errno=%d)",
+                                 session_work_dir.c_str(), errno);
+            }
+        }
     }
 
     begin_npi_startup_capture();
