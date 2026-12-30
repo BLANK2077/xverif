@@ -41,6 +41,7 @@ public:
                  std::string& error);
 
 private:
+    bool probe_first_change(std::string& error);
     bool seek(npiFsdbTime time, std::string& error);
     bool advance(npiFsdbTime time, std::string& error);
     bool resolve_value_format();

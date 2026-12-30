@@ -955,16 +955,19 @@ int server_main(int argc, char** argv) {
     if (has_daidir && design_args.size() >= 2 && design_args[0] == "-dbdir")
         g_daidir_path = design_args[1];
 
-    // Build NPI argv: [exe, ...design_args..., -ssf, fsdb_path]
-    // NPI requires -ssf at init/load_design time for active-trace binding.
+    // Build NPI argv: [exe, ...design_args..., (-ssf, fsdb_path when daidir present)]
+    // NPI only requires -ssf at init/load_design time for combined active-trace
+    // binding; waveform-only sessions open the FSDB directly via npi_fsdb_open
+    // so omitting -ssf avoids double-opening the file and extra init heap.
+    const bool pass_ssf_to_npi_init = has_daidir && has_fsdb;
     int npi_argc = 1 + static_cast<int>(design_args.size())
-                   + (has_fsdb ? 2 : 0);
+                   + (pass_ssf_to_npi_init ? 2 : 0);
     char** npi_argv = new char*[npi_argc];
     npi_argv[0] = argv[0];
     int npi_idx = 1;
     for (size_t i = 0; i < design_args.size(); i++)
         npi_argv[npi_idx++] = const_cast<char*>(design_args[i].c_str());
-    if (has_fsdb) {
+    if (pass_ssf_to_npi_init) {
         npi_argv[npi_idx++] = const_cast<char*>("-ssf");
         npi_argv[npi_idx++] = const_cast<char*>(fsdb_arg.c_str());
     }
