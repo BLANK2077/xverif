@@ -54,10 +54,10 @@ int main() {
         // Large /proc/self/status (>32 KiB Groups: line before RssAnon:) must
         // stream cleanly without truncation or heap allocation.
         {
-            char tmpl[] = "/tmp/xdebug_mem_guard_test_XXXXXX";
-            const int fd = mkstemp(tmpl);
+            std::FILE* fp = std::tmpfile();
+            assert(fp != nullptr);
+            const int fd = fileno(fp);
             assert(fd >= 0);
-            unlink(tmpl);
             std::string big_status = "Name:\txdebug-engine\nGroups:\t";
             for (int g = 0; g < 6000; ++g) {
                 big_status += std::to_string(10000 + g);
@@ -77,7 +77,7 @@ int main() {
             std::uint64_t big_anon = 0;
             assert(read_rss_anon_bytes_from_fd(fd, big_anon));
             assert(big_anon == 49152ULL * 1024ULL);
-            close(fd);
+            std::fclose(fp);
         }
     }
 

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <string>
 
 namespace xdebug_design {
@@ -64,7 +65,8 @@ private:
         return a > b ? (a - b) : 0ULL;
     }
     static std::uint64_t saturating_add(std::uint64_t a, std::uint64_t b) {
-        return (UINT64_MAX - a < b) ? UINT64_MAX : (a + b);
+        const std::uint64_t kMax = std::numeric_limits<std::uint64_t>::max();
+        return (kMax - a < b) ? kMax : (a + b);
     }
 
     std::uint64_t vc_cache_max_bytes_ = kDefaultVcCacheMaxBytes;
