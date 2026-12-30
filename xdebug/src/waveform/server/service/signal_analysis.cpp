@@ -9,8 +9,51 @@
 #include "core/value/logic_value.h"
 
 #include <algorithm>
+#include <functional>
 
 namespace xdebug_waveform {
+
+namespace {
+
+bool scan_signal_changes(
+    const std::string& signal,
+    npiFsdbTime begin,
+    npiFsdbTime end,
+    npiFsdbValType fmt,
+    const std::function<bool(npiFsdbTime, const std::string&)>& on_change,
+    std::string& error) {
+    npiFsdbSigHandle sig = npi_fsdb_sig_by_name(g_fsdb_file, signal.c_str(), NULL);
+    if (!sig) {
+        error = "Signal not found: " + signal;
+        return false;
+    }
+    if (fsdb_signal_is_aggregate_root(sig)) {
+        error = aggregate_signal_error_message(signal);
+        return false;
+    }
+    SignalValueReader reader(g_fsdb_file, fmt);
+    ReaderEntry entry;
+    entry.key = signal;
+    entry.path = signal;
+    std::string scan_error;
+    const bool ok = reader.scan_changes(
+        {entry}, begin, end, fmt,
+        [&](npiFsdbTime time, const std::vector<ReaderCell>& values,
+            const std::vector<std::size_t>&) -> bool {
+            const ReaderCell& cell = values[0];
+            if (cell.status != CellStatus::Ok) return true;
+            return on_change(time, cell.raw);
+        },
+        scan_error);
+    if (!ok) {
+        error = scan_error.empty() ? "Failed to scan signal changes"
+                                   : scan_error;
+        return false;
+    }
+    return true;
+}
+
+} // namespace
 
 bool clock_sample_from_args(const Json& args, ClockSampleSpec& spec, std::string& error) {
     ClockSampleParseOptions options;
@@ -42,41 +85,18 @@ bool read_signal_changes(const std::string& signal,
                                 bool* truncated) {
     changes.clear();
     if (truncated) *truncated = false;
-    npiFsdbSigHandle sig = npi_fsdb_sig_by_name(g_fsdb_file, signal.c_str(), NULL);
-    if (!sig) {
-        error = "Signal not found: " + signal;
-        return false;
-    }
-    if (fsdb_signal_is_aggregate_root(sig)) {
-        error = aggregate_signal_error_message(signal);
-        return false;
-    }
-    SignalValueReader reader(g_fsdb_file, fmt);
-    ReaderEntry entry;
-    entry.key = signal;
-    entry.path = signal;
-    std::string scan_error;
-    const bool ok = reader.scan_changes(
-        {entry}, begin, end, fmt,
-        [&](npiFsdbTime time, const std::vector<ReaderCell>& values,
-            const std::vector<std::size_t>&) -> bool {
-            const ReaderCell& cell = values[0];
-            if (cell.status != CellStatus::Ok) return true;
+    return scan_signal_changes(
+        signal, begin, end, fmt,
+        [&](npiFsdbTime time, const std::string& raw) -> bool {
             if (max_changes >= 0 &&
                 static_cast<int>(changes.size()) >= max_changes) {
                 if (truncated) *truncated = true;
                 return false;
             }
-            changes.push_back(std::make_pair(time, cell.raw));
+            changes.emplace_back(time, raw);
             return true;
         },
-        scan_error);
-    if (!ok) {
-        error = scan_error.empty() ? "Failed to scan signal changes"
-                                   : scan_error;
-        return false;
-    }
-    return true;
+        error);
 }
 
 Json changes_to_json(const fsdbTimeValPairVec_t& changes,
@@ -432,19 +452,43 @@ Json ai_signal_changes(const Json& args, std::string& error) {
     const bool include_timeline = mode == "timeline";
     npiFsdbValType fmt = npiFsdbHexStrVal;
     if (!json_value_format(args, fmt, error)) return Json();
-    fsdbTimeValPairVec_t changes;
-    bool truncated = false;
-    if (!read_signal_changes(signal, begin, end, fmt, changes, error, -1, &truncated)) return Json();
-    const size_t total_rows = changes.size();
+
+    // Stream directly into a bounded timeline buffer (at most `limit` rows)
+    // while tracking exact total rows and first/final endpoints in O(1) memory.
+    fsdbTimeValPairVec_t selected;
+    if (include_timeline && limit > 0) {
+        selected.reserve(std::min<size_t>(static_cast<size_t>(limit), 1024U));
+    }
+    size_t total_rows = 0;
+    npiFsdbTime first_time = 0;
+    npiFsdbTime last_time = 0;
+    std::string first_value;
+    std::string last_value;
+    const bool truncated = false;
+    if (!scan_signal_changes(
+            signal, begin, end, fmt,
+            [&](npiFsdbTime time, const std::string& raw) -> bool {
+                if (total_rows == 0) {
+                    first_time = time;
+                    first_value = raw;
+                }
+                last_time = time;
+                last_value = raw;
+                ++total_rows;
+                if (include_timeline &&
+                    (limit < 0 || selected.size() < static_cast<size_t>(limit))) {
+                    selected.emplace_back(time, raw);
+                }
+                return true;
+            },
+            error)) {
+        return Json();
+    }
     const bool includes_initial = total_rows > 0;
     const size_t actual_transitions = includes_initial ? total_rows - 1 : 0;
-    fsdbTimeValPairVec_t selected = changes;
-    bool response_truncated = false;
-    if (include_timeline && limit >= 0 &&
-        selected.size() > static_cast<size_t>(limit)) {
-        response_truncated = true;
-        selected.erase(selected.begin() + limit, selected.end());
-    }
+    const bool response_truncated =
+        include_timeline && limit >= 0 &&
+        total_rows > static_cast<size_t>(limit);
     Json data;
     data["summary"] = {
         {"signal", signal},
@@ -464,13 +508,13 @@ Json ai_signal_changes(const Json& args, std::string& error) {
     data["begin"] = format_time(begin);
     data["end"] = format_time(end);
     data["includes_initial_value"] = includes_initial;
-    if (!changes.empty()) {
+    if (includes_initial) {
         data["initial_value"] = wave_value_json(
-            changes.front().second, json_value_prefix(fmt), signal);
+            first_value, json_value_prefix(fmt), signal);
         data["final_value"] = wave_value_json(
-            changes.back().second, json_value_prefix(fmt), signal);
-        data["first_change"] = format_time(changes.front().first);
-        data["last_change"] = format_time(changes.back().first);
+            last_value, json_value_prefix(fmt), signal);
+        data["first_change"] = format_time(first_time);
+        data["last_change"] = format_time(last_time);
     }
     data["mode"] = mode;
     if (include_timeline) {
@@ -1175,38 +1219,65 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
         const int evidence_limit = args.value("line_limit", 100);
         npiFsdbValType fmt = npiFsdbHexStrVal;
         if (!json_value_format(args, fmt, error)) return Json();
-        fsdbTimeValPairVec_t changes;
-        bool truncated = false;
-        if (!read_signal_changes(signal, begin, end, fmt, changes, error, -1, &truncated)) return Json();
-        Json data;
-        data["summary"] = {{"signal", signal}, {"sampling_mode", "raw_value_changes"},
-                           {"begin", format_time(begin)}, {"end", format_time(end)},
-                           {"actual_transition_count", changes.empty() ? 0 : changes.size() - 1}};
-        data["includes_initial_value"] = !changes.empty();
+        const char value_radix = json_value_prefix(fmt);
+
+        fsdbTimeValPairVec_t selected_evidence;
+        if (evidence_limit > 0) {
+            selected_evidence.reserve(
+                std::min<size_t>(static_cast<size_t>(evidence_limit), 1024U));
+        }
+        size_t total_rows = 0;
+        npiFsdbTime first_time = 0;
+        npiFsdbTime last_time = 0;
+        std::string first_value;
+        std::string last_value;
         int high_bursts = 0;
         npiFsdbTime first_high = 0, last_high = 0, last_fall = 0;
         bool has_first_high = false, has_last_high = false, has_last_fall = false;
         bool prev_high = false;
-        const char value_radix = json_value_prefix(fmt);
-        for (const auto& item : changes) {
-            const xdebug_core::LogicValue parsed =
-                xdebug_core::logic_value_from_fsdb_raw(item.second, value_radix);
-            bool high = parsed.valid && parsed.known &&
-                        parsed.bits.find('1') != std::string::npos;
-            if (high) {
-                if (!prev_high) high_bursts++;
-                if (!has_first_high) {
-                    first_high = item.first;
-                    has_first_high = true;
-                }
-                last_high = item.first;
-                has_last_high = true;
-            } else if (prev_high) {
-                last_fall = item.first;
-                has_last_fall = true;
-            }
-            prev_high = high;
+        const bool truncated = false;
+        if (!scan_signal_changes(
+                signal, begin, end, fmt,
+                [&](npiFsdbTime time, const std::string& raw) -> bool {
+                    if (total_rows == 0) {
+                        first_time = time;
+                        first_value = raw;
+                    }
+                    last_time = time;
+                    last_value = raw;
+                    if (evidence_limit < 0 ||
+                        selected_evidence.size() < static_cast<size_t>(evidence_limit)) {
+                        selected_evidence.emplace_back(time, raw);
+                    }
+                    ++total_rows;
+
+                    const xdebug_core::LogicValue parsed =
+                        xdebug_core::logic_value_from_fsdb_raw(raw, value_radix);
+                    bool high = parsed.valid && parsed.known &&
+                                parsed.bits.find('1') != std::string::npos;
+                    if (high) {
+                        if (!prev_high) high_bursts++;
+                        if (!has_first_high) {
+                            first_high = time;
+                            has_first_high = true;
+                        }
+                        last_high = time;
+                        has_last_high = true;
+                    } else if (prev_high) {
+                        last_fall = time;
+                        has_last_fall = true;
+                    }
+                    prev_high = high;
+                    return true;
+                },
+                error)) {
+            return Json();
         }
+        Json data;
+        data["summary"] = {{"signal", signal}, {"sampling_mode", "raw_value_changes"},
+                           {"begin", format_time(begin)}, {"end", format_time(end)},
+                           {"actual_transition_count", total_rows == 0 ? 0 : total_rows - 1}};
+        data["includes_initial_value"] = total_rows > 0;
         data["activity"] = {
             {"high_burst_count", high_bursts},
             {"first_high_time", has_first_high ? Json(format_time(first_high)) : Json(nullptr)},
@@ -1214,23 +1285,23 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
             {"last_fall_time", has_last_fall ? Json(format_time(last_fall)) : Json(nullptr)},
             {"max_high_cycles", nullptr}
         };
-        if (!changes.empty()) {
+        if (total_rows > 0) {
             data["initial_value"] = wave_value_json(
-                changes.front().second, json_value_prefix(fmt), signal);
+                first_value, value_radix, signal);
             data["final_value"] = wave_value_json(
-                changes.back().second, json_value_prefix(fmt), signal);
-            data["first_change_time"] = format_time(changes.front().first);
-            data["last_change_time"] = format_time(changes.back().first);
+                last_value, value_radix, signal);
+            data["first_change_time"] = format_time(first_time);
+            data["last_change_time"] = format_time(last_time);
         }
         Json evidence = Json::array();
-        for (size_t i = 0; i < changes.size() &&
-             (evidence_limit < 0 || static_cast<int>(i) < evidence_limit); ++i) {
-            evidence.push_back({{"time", format_time(changes[i].first)},
+        for (size_t i = 0; i < selected_evidence.size(); ++i) {
+            evidence.push_back({{"time", format_time(selected_evidence[i].first)},
                                 {"kind", i == 0 ? "initial" : "value_change"},
                                 {"value", wave_value_json(
-                                    changes[i].second, json_value_prefix(fmt), signal)}});
+                                    selected_evidence[i].second, value_radix, signal)}});
         }
-        const bool response_truncated = evidence_limit >= 0 && changes.size() > static_cast<size_t>(evidence_limit);
+        const bool response_truncated =
+            evidence_limit >= 0 && total_rows > static_cast<size_t>(evidence_limit);
         std::vector<std::string> truncation_scopes;
         if (truncated) truncation_scopes.push_back("analysis_changes");
         if (response_truncated) truncation_scopes.push_back("response_evidence");
@@ -1239,7 +1310,7 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
             !truncated,
             !truncated,
             response_truncated,
-            changes.size(),
+            total_rows,
             evidence.size(),
             truncation_scopes);
         data["evidence"] = evidence;
