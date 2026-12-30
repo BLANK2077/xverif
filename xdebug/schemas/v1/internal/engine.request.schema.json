@@ -18336,7 +18336,7 @@
                 "dec"
               ],
               "default": "hex",
-              "description": "返回 LogicValue 的显示格式；不改变比较、采样或底层四态值。"
+              "description": "Bare cell value radix for tabular output: hex (default), bin, or dec (no SystemVerilog width/base prefixes; packed-struct aggregate literals are preserved verbatim). When skip_no_transition=true, transitions are detected on the formatted cell strings."
             }
           },
           "additionalProperties": false,

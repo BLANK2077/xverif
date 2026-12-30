@@ -471,6 +471,259 @@ def test_table_export_modes_formats_and_errors(
         response_validator.validate(clamped_per.response)
         assert clamped_per.response["summary"]["row_count"] <= 20
         assert "scan_complete" not in clamped_per.response["summary"]
+
+        # Round 4 regressions (P1-3, P1-4): degenerate windows (begin > file_max,
+        # begin == end, period > end - begin) and skip_no_transition in clock_edge
+        # and period modes (both preview and file).
+        after_eof = req(
+            "table.export",
+            target,
+            {
+                "signals": ["ai_complex_top.sig_a"],
+                "time_range": {"begin": "999999ns", "end": "999999ns"},
+                "line_limit": 10,
+            },
+        )
+        assert after_eof.ok, after_eof.stdout_raw + after_eof.stderr_raw
+        response_validator.validate(after_eof.response)
+        assert after_eof.response["summary"]["row_count"] == 0
+        assert after_eof.response["data"]["rows"] == []
+
+        single_pt = req(
+            "table.export",
+            target,
+            {
+                "signals": ["ai_complex_top.sig_a", "ai_complex_top.sig_b"],
+                "time_range": {"begin": "50ns", "end": "50ns"},
+                "sample": {"kind": "period", "period": "10ns"},
+                "time_unit": "ns",
+                "line_limit": 10,
+            },
+        )
+        assert single_pt.ok, single_pt.stdout_raw + single_pt.stderr_raw
+        response_validator.validate(single_pt.response)
+        assert single_pt.response["summary"]["row_count"] == 1
+        assert len(single_pt.response["data"]["rows"]) == 1
+        assert single_pt.response["data"]["rows"][0][0] == "50"
+
+        wide_per = req(
+            "table.export",
+            target,
+            {
+                "signals": ["ai_complex_top.sig_a"],
+                "time_range": {"begin": "10ns", "end": "30ns"},
+                "sample": {"kind": "period", "period": "500ns"},
+                "time_unit": "ns",
+                "line_limit": 10,
+            },
+        )
+        assert wide_per.ok, wide_per.stdout_raw + wide_per.stderr_raw
+        response_validator.validate(wide_per.response)
+        assert wide_per.response["summary"]["row_count"] == 1
+        assert wide_per.response["data"]["rows"][0][0] == "10"
+
+        for s_kind, sample_obj in (
+            (
+                "clock_edge",
+                {
+                    "kind": "clock_edge",
+                    "clock": "ai_complex_top.clk",
+                    "edge": "posedge",
+                    "sample_point": "before",
+                },
+            ),
+            ("period", {"kind": "period", "period": "10ns"}),
+        ):
+            snt_csv = tmp_path / f"{s_kind}_snt.csv"
+            snt_w = req(
+                "table.export",
+                target,
+                {
+                    "signals": ["ai_complex_top.sig_a", "ai_complex_top.sig_b"],
+                    "time_range": {"begin": "0ns", "end": "200ns"},
+                    "sample": sample_obj,
+                    "skip_no_transition": True,
+                    "output": {"path": str(snt_csv), "file_format": "csv"},
+                },
+            )
+            assert snt_w.ok, snt_w.stdout_raw + snt_w.stderr_raw
+            response_validator.validate(snt_w.response)
+            with snt_csv.open("r", encoding="utf-8", newline="") as f:
+                snt_rows = list(csv.reader(f))
+            assert len(snt_rows) - 1 == snt_w.response["summary"]["row_count"]
+            assert all(cell != "" for cell in snt_rows[1])
+            # Preview with line_limit=2 must match first 2 written rows and exact row_count.
+            snt_p = req(
+                "table.export",
+                target,
+                {
+                    "signals": ["ai_complex_top.sig_a", "ai_complex_top.sig_b"],
+                    "time_range": {"begin": "0ns", "end": "200ns"},
+                    "sample": sample_obj,
+                    "skip_no_transition": True,
+                    "line_limit": 2,
+                },
+            )
+            assert snt_p.ok, snt_p.stdout_raw + snt_p.stderr_raw
+            response_validator.validate(snt_p.response)
+            assert snt_p.response["summary"]["row_count"] == snt_w.response["summary"]["row_count"]
+            assert snt_p.response["data"]["rows"] == snt_rows[1:3]
+            # Preview with line_limit=0 (fast O(1) skip) must report exact row_count.
+            snt_p0 = req(
+                "table.export",
+                target,
+                {
+                    "signals": ["ai_complex_top.sig_a", "ai_complex_top.sig_b"],
+                    "time_range": {"begin": "0ns", "end": "200ns"},
+                    "sample": sample_obj,
+                    "line_limit": 0,
+                },
+            )
+            assert snt_p0.ok, snt_p0.stdout_raw + snt_p0.stderr_raw
+            response_validator.validate(snt_p0.response)
+            assert snt_p0.response["summary"]["row_count"] == snt_w.response["summary"]["row_count"]
+            assert snt_p0.response["data"]["rows"] == []
+            assert snt_p0.response["summary"]["response_truncated"] is True
+    finally:
+        closed = req("session.close", target, {"mode": "force"})
+        assert closed.ok, closed.stdout_raw + closed.stderr_raw
+
+
+@pytest.mark.contract
+def test_table_export_high_signal_count_vc_iter_parity(
+    cli_runner: CliRunner,
+    stream_wave_fsdb: Path,
+    xdebug_root: Path,
+    tmp_path: Path,
+) -> None:
+    """Round 4 regression (P1-4): verify N > kTableVctMergeThreshold (60) uses
+    TimeBasedVcIterGuard cleanly and matches VCT min-heap subset exports across
+    raw, clock_edge (L2), and period modes (including skip_no_transition)."""
+    response_validator = jsonschema.Draft7Validator(
+        _load_schema(xdebug_root, "table.export.response.schema.json")
+    )
+
+    def req(action: str, target: dict[str, Any], args: dict[str, Any], limits: dict[str, Any] | None = None):
+        payload: dict[str, Any] = {
+            "api_version": "xdebug.v1",
+            "action": action,
+            "target": target,
+            "args": args,
+        }
+        if limits is not None:
+            payload["limits"] = limits
+        return cli_runner.run(payload, output_format="json", timeout_sec=120)
+
+    opened = req(
+        "session.open",
+        {"fsdb": str(stream_wave_fsdb)},
+        {"name": "table_export_high_n"},
+    )
+    assert opened.ok, opened.stdout_raw + opened.stderr_raw
+    target = {"session_id": opened.response["session"]["session_id"]}
+
+    try:
+        listed = req(
+            "scope.list",
+            target,
+            {"path": "", "level": 8, "kind": "signal"},
+            limits={"max_rows": 200},
+        )
+        assert listed.ok, listed.stdout_raw + listed.stderr_raw
+        all_sigs = [
+            item["path"]
+            for item in listed.response["data"]["signals"]
+            if item.get("queryable")
+        ]
+        assert len(all_sigs) > 60, f"expected > 60 signals, got {len(all_sigs)}"
+        clk = "stream_v1_top.clk"
+        assert clk in all_sigs
+        non_clk_sigs = [s for s in all_sigs if s != clk]
+        assert len(non_clk_sigs) > 60
+        subset = [
+            "stream_v1_top.vo_vld",
+            "stream_v1_top.vo_data",
+            "stream_v1_top.ready_vld",
+            "stream_v1_top.ready_rdy",
+        ]
+        for s in subset:
+            assert s in non_clk_sigs
+
+        def export_csv(path: Path, signals: list[str], sample: dict[str, Any], snt: bool = False) -> tuple[dict[str, Any], list[list[str]]]:
+            res = req(
+                "table.export",
+                target,
+                {
+                    "signals": signals,
+                    "time_range": {"begin": "0ns", "end": "2us"},
+                    "sample": sample,
+                    "skip_no_transition": snt,
+                    "output": {"path": str(path), "file_format": "csv"},
+                },
+            )
+            assert res.ok, res.stdout_raw + res.stderr_raw
+            response_validator.validate(res.response)
+            with path.open("r", encoding="utf-8", newline="") as f:
+                return res.response, list(csv.reader(f))
+
+        # 1. clock_edge (L2 ClockEdgeCache + TimeBasedVcIterGuard vs VCT min-heap)
+        for snt in (False, True):
+            sample = {
+                "kind": "clock_edge",
+                "clock": clk,
+                "edge": "posedge",
+                "sample_point": "before",
+            }
+            _, wide_rows = export_csv(tmp_path / f"wide_clk_{snt}.csv", non_clk_sigs, sample, snt=snt)
+            _, sub_rows = export_csv(tmp_path / f"sub_clk_{snt}.csv", subset, sample, snt=snt)
+            assert len(wide_rows) == len(sub_rows) and len(sub_rows) > 10
+            col_idx = [wide_rows[0].index(s) for s in subset]
+            for r_wide, r_sub in zip(wide_rows[1:], sub_rows[1:]):
+                assert r_wide[0] == r_sub[0]
+                assert [r_wide[i] for i in col_idx] == r_sub[1:]
+
+        # 2. period (period_vc_iter vs period_vct)
+        per_sample = {"kind": "period", "period": "20ns"}
+        _, wide_per = export_csv(tmp_path / "wide_per.csv", all_sigs, per_sample)
+        _, sub_per = export_csv(tmp_path / "sub_per.csv", subset, per_sample)
+        assert len(wide_per) == len(sub_per) and len(sub_per) > 10
+        col_idx_p = [wide_per[0].index(s) for s in subset]
+        for r_wide, r_sub in zip(wide_per[1:], sub_per[1:]):
+            assert r_wide[0] == r_sub[0]
+            assert [r_wide[i] for i in col_idx_p] == r_sub[1:]
+
+        # 3. raw (time_based_vc_iter vs vct_min_heap): every subset timestamp must
+        # appear in wide raw export with identical column values.
+        raw_sample = {"kind": "raw"}
+        _, wide_raw = export_csv(tmp_path / "wide_raw.csv", all_sigs, raw_sample)
+        _, sub_raw = export_csv(tmp_path / "sub_raw.csv", subset, raw_sample)
+        col_idx_r = [wide_raw[0].index(s) for s in subset]
+        wide_by_time = {row[0]: [row[i] for i in col_idx_r] for row in wide_raw[1:]}
+        assert len(sub_raw) > 10
+        for r_sub in sub_raw[1:]:
+            assert r_sub[0] in wide_by_time
+            assert wide_by_time[r_sub[0]] == r_sub[1:]
+
+        # 4. Preview fast-skip parity on N > 60 clock_edge & period (line_limit=5)
+        for sample, expected_count in (
+            ({"kind": "clock_edge", "clock": clk, "edge": "posedge", "sample_point": "before"}, len(sub_rows) - 1),
+            (per_sample, len(sub_per) - 1),
+        ):
+            p_res = req(
+                "table.export",
+                target,
+                {
+                    "signals": non_clk_sigs,
+                    "time_range": {"begin": "0ns", "end": "2us"},
+                    "sample": sample,
+                    "line_limit": 5,
+                },
+            )
+            assert p_res.ok, p_res.stdout_raw + p_res.stderr_raw
+            response_validator.validate(p_res.response)
+            assert p_res.response["summary"]["row_count"] == expected_count
+            assert len(p_res.response["data"]["rows"]) == 5
+            assert p_res.response["summary"]["response_truncated"] is True
     finally:
         closed = req("session.close", target, {"mode": "force"})
         assert closed.ok, closed.stdout_raw + closed.stderr_raw

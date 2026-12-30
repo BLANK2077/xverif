@@ -24,7 +24,7 @@ namespace xdebug_waveform {
 
 namespace {
 
-constexpr std::size_t kTableVctMergeThreshold = 64;
+constexpr std::size_t kTableVctMergeThreshold = 60;
 constexpr std::size_t kTableWriteBufferBytes = 256U * 1024U;
 constexpr std::size_t kMaxPreviewBytes = 16U * 1024U * 1024U;
 
@@ -61,9 +61,20 @@ void strip_bin_raw_prefix(const char* raw, const char*& ptr, std::size_t& len) {
     if (len >= 2 && raw[0] == '\'' && (raw[1] == 'b' || raw[1] == 'B')) {
         ptr = raw + 2;
         len -= 2;
-    } else {
-        ptr = raw;
+        return;
     }
+    // Also strip sized binary prefixes such as "16'b{0101,0011}" or "8'b0101".
+    std::size_t digits = 0;
+    while (digits < len && raw[digits] >= '0' && raw[digits] <= '9') {
+        ++digits;
+    }
+    if (digits > 0 && digits + 2 <= len && raw[digits] == '\'' &&
+        (raw[digits + 1] == 'b' || raw[digits + 1] == 'B')) {
+        ptr = raw + digits + 2;
+        len -= digits + 2;
+        return;
+    }
+    ptr = raw;
 }
 
 void format_big_bin_to_dec(const char* bits, std::size_t len, std::string& out) {
@@ -147,7 +158,6 @@ struct TableVctCursor {
         npiFsdbTime t = 0;
 
         initial_value.clear();
-        bool have_init = false;
 
         if (npi_fsdb_goto_time(vct, begin)) {
             if (npi_fsdb_vct_time(vct, &t)) {
@@ -155,7 +165,6 @@ struct TableVctCursor {
                     if (npi_fsdb_vct_value(vct, &val) && val.value.str) {
                         format_table_bin_value(val.value.str, std::strlen(val.value.str),
                                                val_fmt, initial_value);
-                        have_init = true;
                     }
                     // Absorb all delta transitions at or before `begin` and
                     // locate the first transition strictly after `begin`.
@@ -165,7 +174,6 @@ struct TableVctCursor {
                                 format_table_bin_value(
                                     val.value.str, std::strlen(val.value.str),
                                     val_fmt, initial_value);
-                                have_init = true;
                             }
                             continue;
                         }
@@ -189,24 +197,13 @@ struct TableVctCursor {
                 if (npi_fsdb_vct_value(vct, &val) && val.value.str) {
                     format_table_bin_value(val.value.str, std::strlen(val.value.str),
                                            val_fmt, initial_value);
-                    have_init = true;
                 }
                 while (npi_fsdb_goto_next(vct) && npi_fsdb_vct_time(vct, &t)) {
-                    if (t < begin) {
+                    if (t <= begin) {
                         if (npi_fsdb_vct_value(vct, &val) && val.value.str) {
                             format_table_bin_value(
                                 val.value.str, std::strlen(val.value.str),
                                 val_fmt, initial_value);
-                            have_init = true;
-                        }
-                        continue;
-                    }
-                    if (t == begin) {
-                        if (npi_fsdb_vct_value(vct, &val) && val.value.str) {
-                            format_table_bin_value(
-                                val.value.str, std::strlen(val.value.str),
-                                val_fmt, initial_value);
-                            have_init = true;
                         }
                         continue;
                     }
@@ -223,7 +220,6 @@ struct TableVctCursor {
                 active = true;
             }
         }
-        (void)have_init;
         return true;
     }
 
@@ -409,15 +405,16 @@ public:
     bool preview_full() const { return preview_full_; }
 
     // Build pre-formatted tail ",v0,v1,...,v_{N-1}\n" for repeated rows.
-    // Hex/Dec values only contain [0-9a-fxz]; Bin values may include aggregate
-    // literals such as {0101,0011} and must still pass through CSV escaping.
+    // Scalar Hex/Dec values only contain [0-9a-fxz]; Bin values and packed-
+    // struct aggregate literals such as {0101,0011} (preserved across all
+    // radices) must pass through RFC 4180 CSV/TSV escaping.
     void build_full_tail(const std::vector<std::string>& vals,
                          std::string& tail) const {
         tail.clear();
-        const bool need_escape = (opts_.value_format == TableValueFormat::Bin);
+        const bool bin_mode = (opts_.value_format == TableValueFormat::Bin);
         for (std::size_t i = 0; i < vals.size(); ++i) {
             tail.push_back(sep_);
-            if (need_escape) {
+            if (bin_mode || (!vals[i].empty() && vals[i][0] == '{')) {
                 csv_append_field(tail, vals[i].data(), vals[i].size(), sep_);
             } else {
                 tail.append(vals[i]);
@@ -489,11 +486,11 @@ public:
         if (out_) {
             format_table_time_fast(tick, scale_, fsdb_, time_tmp_);
             buf_.append(time_tmp_);
-            const bool need_escape = (opts_.value_format == TableValueFormat::Bin);
+            const bool bin_mode = (opts_.value_format == TableValueFormat::Bin);
             for (std::size_t i = 0; i < vals.size(); ++i) {
                 buf_.push_back(sep_);
                 if (!sparse || (*changed_flags)[i]) {
-                    if (need_escape) {
+                    if (bin_mode || (!vals[i].empty() && vals[i][0] == '{')) {
                         csv_append_field(buf_, vals[i].data(), vals[i].size(), sep_);
                     } else {
                         buf_.append(vals[i]);
@@ -984,6 +981,11 @@ bool run_clock_edge_export(npiFsdbFileHandle fsdb,
         const bool ok = scanner.scan(
             sample_signals, opts.begin, opts.end, npiFsdbBinStrVal, '\0', -1,
             [&](const ClockSample& sample) -> bool {
+                if (sink.preview_full()) {
+                    bool exhausted = false;
+                    sink.try_fast_skip_preview_run(1, exhausted);
+                    return !exhausted;
+                }
                 if (sample.values_changed || !has_emitted) {
                     for (std::size_t i = 0; i < n_cols; ++i) {
                         if (i < sample.values.size()) {
@@ -1179,6 +1181,11 @@ bool run_clock_edge_export(npiFsdbFileHandle fsdb,
 
     const npiFsdbTime scan_end = std::min(opts.end, edges[win_hi - 1]);
 
+    if (sink.preview_full()) {
+        emit_interval(win_hi);
+        return error.empty();
+    }
+
     if (n_uniq <= kTableVctMergeThreshold) {
         std::vector<std::unique_ptr<TableVctCursor> > cursors;
         cursors.reserve(n_uniq);
@@ -1208,7 +1215,7 @@ bool run_clock_edge_export(npiFsdbFileHandle fsdb,
 
         std::size_t steps = 0;
         std::string val_tmp;
-        while (keep && cursor < win_hi && !pq.empty()) {
+        while (keep && !sink.preview_full() && cursor < win_hi && !pq.empty()) {
             if ((++steps & 4095U) == 0) {
                 xdebug_core::request_deadline_checkpoint();
             }
@@ -1216,6 +1223,7 @@ bool run_clock_edge_export(npiFsdbFileHandle fsdb,
             const std::size_t seg_hi = clock_interval_slice_end(
                 edges, cursor, win_hi, t, sample_before_edge);
             if (!emit_interval(seg_hi)) break;
+            if (sink.preview_full()) break;
 
             while (!pq.empty() && pq.top().time == t) {
                 const std::size_t u = pq.top().unique_idx;
@@ -1281,10 +1289,11 @@ bool run_clock_edge_export(npiFsdbFileHandle fsdb,
                 pending_dirty[u] = 0;
             }
             pending_indices.clear();
-            return keep && cursor < win_hi;
+            return keep && !sink.preview_full() && cursor < win_hi;
         };
 
-        while (keep && cursor < win_hi && iter.iter_next(curr_time, changed) > 0) {
+        while (keep && !sink.preview_full() && cursor < win_hi &&
+               iter.iter_next(curr_time, changed) > 0) {
             if ((++steps & 4095U) == 0) {
                 xdebug_core::request_deadline_checkpoint();
             }
@@ -1309,7 +1318,7 @@ bool run_clock_edge_export(npiFsdbFileHandle fsdb,
                 pending_indices.push_back(u);
             }
         }
-        if (keep && cursor < win_hi && have_group) {
+        if (keep && !sink.preview_full() && cursor < win_hi && have_group) {
             flush_group();
         }
         if (!guard.stop()) {
@@ -1518,6 +1527,12 @@ bool run_period_export(npiFsdbFileHandle fsdb,
         return true;
     };
 
+    if (sink.preview_full()) {
+        result.scan_engine = "period_vct";
+        emit_until(opts.end, true);
+        return error.empty();
+    }
+
     if (n_uniq <= kTableVctMergeThreshold) {
         result.scan_engine = "period_vct";
         std::vector<std::unique_ptr<TableVctCursor> > cursors;
@@ -1547,12 +1562,13 @@ bool run_period_export(npiFsdbFileHandle fsdb,
 
         std::size_t steps = 0;
         std::string val_tmp;
-        while (keep && !done_samples && !pq.empty()) {
+        while (keep && !sink.preview_full() && !done_samples && !pq.empty()) {
             if ((++steps & 4095U) == 0) {
                 xdebug_core::request_deadline_checkpoint();
             }
             const npiFsdbTime t = pq.top().time;
             if (!emit_until(t, false)) break;
+            if (sink.preview_full()) break;
 
             while (!pq.empty() && pq.top().time == t) {
                 const std::size_t u = pq.top().unique_idx;
@@ -1615,10 +1631,11 @@ bool run_period_export(npiFsdbFileHandle fsdb,
                 pending_dirty[u] = 0;
             }
             pending_indices.clear();
-            return keep && !done_samples;
+            return keep && !sink.preview_full() && !done_samples;
         };
 
-        while (keep && !done_samples && iter.iter_next(curr_time, changed) > 0) {
+        while (keep && !sink.preview_full() && !done_samples &&
+               iter.iter_next(curr_time, changed) > 0) {
             if ((++steps & 4095U) == 0) {
                 xdebug_core::request_deadline_checkpoint();
             }
@@ -1643,7 +1660,7 @@ bool run_period_export(npiFsdbFileHandle fsdb,
                 pending_indices.push_back(u);
             }
         }
-        if (keep && !done_samples && have_group) {
+        if (keep && !sink.preview_full() && !done_samples && have_group) {
             flush_group();
         }
         if (!guard.stop()) {
@@ -1669,7 +1686,12 @@ void format_table_bin_value(const char* raw,
     strip_bin_raw_prefix(raw, ptr, len);
     if (len == 0) return;
 
-    if (format == TableValueFormat::Bin) {
+    // Packed-struct aggregate literals (e.g. 'b{0101,0011} or 16'b{0101,0011})
+    // have no scalar radix conversion: preserve verbatim (lowercased, without
+    // underscores) across Bin, Hex, and Dec to match logic_value.cpp semantics.
+    const bool is_aggregate =
+        (len >= 2 && ptr[0] == '{' && ptr[len - 1] == '}');
+    if (format == TableValueFormat::Bin || is_aggregate) {
         out.reserve(len);
         for (std::size_t i = 0; i < len; ++i) {
             const char c = ptr[i];

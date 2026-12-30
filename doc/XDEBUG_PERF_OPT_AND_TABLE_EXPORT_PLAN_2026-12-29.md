@@ -143,13 +143,13 @@ flowchart TB
   }
   ```
   - **严格约束（禁止静默忽略）**：
-    - 信号源选择四选一互斥且必选其一：`signals`（非空叶信号数组）、`list`、`axi`、`apb`、`ahb`（复用既有接口配置，自动展开已配置信号，拒绝 aggregate root 返回 `SIGNAL_NOT_LEAF`、不存在信号返回 `SIGNAL_NOT_FOUND`）；
+    - 信号源选择五选一互斥且必选其一：`signals`（非空叶信号数组）、`list`、`axi`、`apb`、`ahb`（复用既有接口配置，自动展开已配置信号，拒绝 aggregate root 返回 `SIGNAL_NOT_LEAF`、不存在信号返回 `SIGNAL_NOT_FOUND`）；
     - `sample` 省略时默认 `kind="raw"`：`clock_edge` 必选 `clock` 且禁止 `period`；`period` 必选正时长 `period` 且禁止 `clock/edge/sample_point`；`raw` 禁止 `clock/edge/sample_point/period`；
     - `output.path` 省略时为 **in-response preview 模式**（`line_limit` 仅在此模式生效，默认 20）；提供 `output.path` 时为 **file export 模式**（拒绝 `line_limit`，必须写明或默认 `file_format="csv"`）；
     - `max_rows` 为扫描/写出预算，耗尽时显式标记 `scan_complete: false`、`analysis_complete: false`、`truncation_scopes: ["export_rows"]`，绝不静默截断；
     - CSV/TSV 表头格式确定且无 banner 噪声：首列 `time(<unit>)`（`time_unit=tick` 时为 `time(1ps)` 等 FSDB 精确刻度整数），后续列严格按请求信号顺序输出 canonical 信号路径；`skip_no_transition=true` 时未变化列留空（首行完整打印初始值）。
 - **Response Schema 要点**（由 `sync_response_schemas.py` + `non_sampling_response_contracts.py` 生成）：
-  - `summary`：`status`（`preview | written`）、`source_kind`、`signal_count`、`sample_kind`、`file_format`、`value_format`、`begin`、`end`、`row_count`、`output_bytes`（written 模式）、`output`（`{path, file_format}`）、标准完整性字段（`scan_complete`、`analysis_complete`、`response_truncated`、`total_count`、`returned_count`、`truncation_scopes`）。
+  - `summary`：`status`（`preview | written`）、`source_kind`、`signal_count`、`sample_kind`、`value_format`、`time_unit`、`begin`、`end`、`row_count`、`output_bytes`（written 模式）、`output`（`{path, file_format}`，仅 written 模式）、标准完整性字段（`scan_complete`、`analysis_complete`、`response_truncated`、`total_count`、`returned_count`、`truncation_scopes`）。
   - `data`：`columns[]`（信号元信息：index/path/width）；preview 模式附带 `rows[]`；written 模式不重复吐全量行，保持响应紧凑。
 
 ---

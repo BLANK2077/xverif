@@ -977,45 +977,47 @@ Json ai_window_verify(const Json& args, std::string& error) {
             const std::size_t apply_cnt = all_decided_after_first ? 1U : seg_cnt;
             consumed = apply_cnt;
             last_sample_time = edge_times[batch.seg_lo + apply_cnt - 1];
-            bool rendered_ready = false;
-            Json rendered_vals;
-            for (std::size_t k = 0; k < apply_cnt; ++k) {
-                if ((k & 1023U) == 0) {
-                    xdebug_core::request_deadline_checkpoint();
+            std::uint64_t per_edge_findings = 0;
+            for (size_t si = 0; si < states.size(); ++si) {
+                if (cached_tris[si] == ExprTri::Unknown || !pass_flags[si]) {
+                    ++per_edge_findings;
                 }
-                bool any_finding_needed = false;
-                for (size_t si = 0; si < states.size(); ++si) {
-                    const ExprTri r = cached_tris[si];
-                    if (r == ExprTri::Unknown || !pass_flags[si]) {
-                        ++finding_count;
-                        if (evidence_limit < 0 ||
-                            static_cast<int>(findings.size()) < evidence_limit) {
-                            if (!rendered_ready) {
-                                rendered_vals = rendered_signal_values(raw_vals);
-                                rendered_ready = true;
-                            }
-                            findings.push_back(
-                                {{"time", format_time(edge_times[batch.seg_lo + k])},
-                                 {"expr", states[si].expr},
-                                 {"mode", states[si].mode},
-                                 {"status", r == ExprTri::Unknown ? "unknown" : "fail"},
-                                 {"signals", rendered_vals}});
-                            any_finding_needed = true;
-                        }
+            }
+            if (per_edge_findings > 0) {
+                bool rendered_ready = false;
+                Json rendered_vals;
+                for (std::size_t k = 0; k < apply_cnt; ++k) {
+                    if ((k & 1023U) == 0) {
+                        xdebug_core::request_deadline_checkpoint();
                     }
-                }
-                // Once evidence_limit is full, bulk-accumulate remaining finding_count.
-                if (!any_finding_needed && k + 1 < apply_cnt && evidence_limit >= 0 &&
-                    static_cast<int>(findings.size()) >= evidence_limit) {
-                    std::uint64_t per_edge_findings = 0;
+                    bool any_finding_needed = false;
                     for (size_t si = 0; si < states.size(); ++si) {
-                        if (cached_tris[si] == ExprTri::Unknown || !pass_flags[si]) {
-                            ++per_edge_findings;
+                        const ExprTri r = cached_tris[si];
+                        if (r == ExprTri::Unknown || !pass_flags[si]) {
+                            ++finding_count;
+                            if (evidence_limit < 0 ||
+                                static_cast<int>(findings.size()) < evidence_limit) {
+                                if (!rendered_ready) {
+                                    rendered_vals = rendered_signal_values(raw_vals);
+                                    rendered_ready = true;
+                                }
+                                findings.push_back(
+                                    {{"time", format_time(edge_times[batch.seg_lo + k])},
+                                     {"expr", states[si].expr},
+                                     {"mode", states[si].mode},
+                                     {"status", r == ExprTri::Unknown ? "unknown" : "fail"},
+                                     {"signals", rendered_vals}});
+                                any_finding_needed = true;
+                            }
                         }
                     }
-                    finding_count +=
-                        static_cast<std::uint64_t>(apply_cnt - k - 1) * per_edge_findings;
-                    break;
+                    // Once evidence_limit is full, bulk-accumulate remaining finding_count.
+                    if (!any_finding_needed && k + 1 < apply_cnt && evidence_limit >= 0 &&
+                        static_cast<int>(findings.size()) >= evidence_limit) {
+                        finding_count +=
+                            static_cast<std::uint64_t>(apply_cnt - k - 1) * per_edge_findings;
+                        break;
+                    }
                 }
             }
             for (size_t si = 0; si < states.size(); ++si) {

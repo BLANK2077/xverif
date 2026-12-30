@@ -2,6 +2,7 @@
 #include "../../io/value_reader.h"
 #include "../../io/vct_scanner.h"
 #include "../../common/clock_sampling_response.h"
+#include "core/session/request_deadline.h"
 #include "core/value/logic_value.h"
 
 #include <cstring>
@@ -714,7 +715,11 @@ Json ai_signal_anomaly_inspect(const Json& args, std::string& error) {
         effective_end > fsdb_max) {
         effective_end = fsdb_max;
     }
+    std::size_t sig_idx = 0;
     for (const auto& s : args["signals"]) {
+        if ((sig_idx++ & 63U) == 0) {
+            xdebug_core::request_deadline_checkpoint();
+        }
         if (!s.is_string() || s.get<std::string>().empty()) {
             error = "signal.anomaly.inspect args.signals entries must be non-empty signal paths";
             return Json();

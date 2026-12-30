@@ -60,7 +60,7 @@ INSTRUCTIONS = """Use xverif for deterministic chip verification: design/FSDB de
 | AXI | axi.config.*, query/statistics/analysis/export, transaction.cursor, channel_stall, latency_outlier, outstanding_timeline, request_response_pair |
 | Streams | stream.config.*, describe/validate/query/export, protocol.handshake.inspect |
 | Events | event.config.*, find/export, counter.statistics |
-| Collections | list.*, waveform.cursor.*, nwave.rc.generate |
+| Collections | list.*, table.export, waveform.cursor.*, nwave.rc.generate |
 
 For key signals/interfaces, build schema-valid JSON and load it with list.load, stream.config.load, axi.config.load, or apb.config.load before inspection. After a successful load, follow recommended_actions; value.at is first and accepts exactly one signal/list/apb/stream/axi selector plus time or ordered unique times. Prefer one value.at multi-time query over repeated batch calls; use list.first_change/export for ranges.
 

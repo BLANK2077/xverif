@@ -283,6 +283,12 @@ ACTION_ARG_OVERRIDES: dict[tuple[str, str], Json] = {
             "description": "Leaf FSDB signal path to export as one table column.",
         },
     },
+    ("table.export", "value_format"): {
+        "description": "Bare cell value radix for tabular output: hex (default), bin, or dec (no SystemVerilog width/base prefixes; packed-struct aggregate literals are preserved verbatim). When skip_no_transition=true, transitions are detected on the formatted cell strings.",
+        "type": "string",
+        "enum": ["hex", "bin", "dec"],
+        "default": "hex",
+    },
     ("table.export", "time_unit"): {
         "description": "Tabular time column formatting unit: tick (exact integer FSDB ticks, header time(<scale>)), ps, ns, or us.",
         "type": "string",

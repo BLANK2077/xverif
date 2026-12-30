@@ -158,12 +158,25 @@ static void test_csv_escaping() {
     csv_append_field(dst, "a\tb", 3, '\t');
     assert(dst == "\"a\tb\"");
 
-    // Round 1 regression (F-03): packed-struct aggregate binary literal with commas.
-    std::string agg = fmt_val("'b{0101,0011}", TableValueFormat::Bin);
-    assert(agg == "{0101,0011}");
+    // Round 1 & Round 4 regressions (F-03, P0-1): packed-struct aggregate binary
+    // literals (both unsized 'b{...} and sized N'b{...}) must be preserved verbatim
+    // across Bin, Hex, and Dec and RFC-4180 escaped in CSV.
+    for (TableValueFormat fmt :
+         {TableValueFormat::Bin, TableValueFormat::Hex, TableValueFormat::Dec}) {
+        assert(fmt_val("'b{0101,0011}", fmt) == "{0101,0011}");
+        assert(fmt_val("'b{01011010,0011}", fmt) == "{01011010,0011}");
+        assert(fmt_val("16'b{0101,0011}", fmt) == "{0101,0011}");
+        assert(fmt_val("8'B{01X0,00Z1}", fmt) == "{01x0,00z1}");
+    }
+    assert(fmt_val("8'b0101_1010", TableValueFormat::Hex) == "5a");
+    assert(fmt_val("8'b0101_1010", TableValueFormat::Dec) == "90");
+    std::string agg = fmt_val("16'b{0101,0011}", TableValueFormat::Hex);
     dst.clear();
     csv_append_field(dst, agg.data(), agg.size(), ',');
     assert(dst == "\"{0101,0011}\"");
+    dst.clear();
+    csv_append_field(dst, agg.data(), agg.size(), '\t');
+    assert(dst == "{0101,0011}");
 }
 
 int main() {

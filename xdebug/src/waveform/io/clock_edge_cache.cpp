@@ -364,6 +364,9 @@ std::shared_ptr<const CachedClockEdges> ClockEdgeCache::get_or_build(
         }
         return hit;
     }
+    if (resident_bytes_ > limit) {
+        evict_until_fits(0, limit);
+    }
     if (is_known_oversized(key, limit)) {
         return nullptr;
     }
@@ -413,6 +416,9 @@ std::shared_ptr<const CachedClockEdges> ClockEdgeCache::get_or_build_for_window(
             evict_until_fits(0, limit);
         }
         return hit;
+    }
+    if (resident_bytes_ > limit) {
+        evict_until_fits(0, limit);
     }
     if (is_known_oversized(key, limit)) {
         return nullptr;
