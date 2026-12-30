@@ -741,3 +741,256 @@ def test_entry_offsets_reject_unknown_key(
     finally:
         _close_session(cli_runner, session_id)
 
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_vc_cache_max_bytes_invalid_value_fails_session_open(
+    cli_runner: CliRunner, xverif_fixture: Any
+) -> None:
+    fsdb = xverif_fixture("xdebug.ai_complex_wave") / "out" / "waves.fsdb"
+    assert fsdb.is_file(), fsdb
+    prev = cli_runner.base_env.get("XDEBUG_NPI_VC_CACHE_MAX_BYTES")
+    cli_runner.base_env["XDEBUG_NPI_VC_CACHE_MAX_BYTES"] = "not_a_number"
+    try:
+        result = cli_runner.run(
+            {
+                "api_version": "xdebug.v1",
+                "action": "session.open",
+                "target": {"fsdb": str(fsdb)},
+                "args": {"name": "vc_cache_invalid_env"},
+            },
+            output_format="json",
+        )
+        assert not result.ok, result.response
+    finally:
+        if prev is None:
+            cli_runner.base_env.pop("XDEBUG_NPI_VC_CACHE_MAX_BYTES", None)
+        else:
+            cli_runner.base_env["XDEBUG_NPI_VC_CACHE_MAX_BYTES"] = prev
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_vc_cache_zero_budget_preserves_repeated_and_combined_queries(
+    cli_runner: CliRunner, xverif_fixture: Any
+) -> None:
+    ref_sid = _design_session(cli_runner, xverif_fixture, "vc_cache_ref")
+    try:
+        ref_raw = _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "value.at",
+                "target": {"session_id": ref_sid},
+                "args": {"signal": "active_driver_tb.q", "time": "50ns"},
+            },
+        )
+        ref_clk = _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "value.at",
+                "target": {"session_id": ref_sid},
+                "args": {
+                    "signal": "active_driver_tb.q",
+                    "time": "50ns",
+                    "clock": "active_driver_tb.clk",
+                    "edge": "posedge",
+                },
+            },
+        )
+        ref_trace = _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "trace.active_driver",
+                "target": {"session_id": ref_sid},
+                "args": {"signal": "active_driver_tb.q", "time": "50ns"},
+            },
+        )
+    finally:
+        _close_session(cli_runner, ref_sid)
+
+    prev = cli_runner.base_env.get("XDEBUG_NPI_VC_CACHE_MAX_BYTES")
+    cli_runner.base_env["XDEBUG_NPI_VC_CACHE_MAX_BYTES"] = "0"
+    zero_sid: str | None = None
+    try:
+        zero_sid = _design_session(cli_runner, xverif_fixture, "vc_cache_zero")
+        for _ in range(2):
+            cur_raw = _run(
+                cli_runner,
+                {
+                    "api_version": "xdebug.v1",
+                    "action": "value.at",
+                    "target": {"session_id": zero_sid},
+                    "args": {"signal": "active_driver_tb.q", "time": "50ns"},
+                },
+            )
+            cur_clk = _run(
+                cli_runner,
+                {
+                    "api_version": "xdebug.v1",
+                    "action": "value.at",
+                    "target": {"session_id": zero_sid},
+                    "args": {
+                        "signal": "active_driver_tb.q",
+                        "time": "50ns",
+                        "clock": "active_driver_tb.clk",
+                        "edge": "posedge",
+                    },
+                },
+            )
+            cur_trace = _run(
+                cli_runner,
+                {
+                    "api_version": "xdebug.v1",
+                    "action": "trace.active_driver",
+                    "target": {"session_id": zero_sid},
+                    "args": {"signal": "active_driver_tb.q", "time": "50ns"},
+                },
+            )
+            assert cur_raw["data"] == ref_raw["data"]
+            assert cur_clk["data"] == ref_clk["data"]
+            assert cur_trace["summary"] == ref_trace["summary"]
+            assert cur_trace["data"] == ref_trace["data"]
+    finally:
+        if zero_sid is not None:
+            _close_session(cli_runner, zero_sid)
+        if prev is None:
+            cli_runner.base_env.pop("XDEBUG_NPI_VC_CACHE_MAX_BYTES", None)
+        else:
+            cli_runner.base_env["XDEBUG_NPI_VC_CACHE_MAX_BYTES"] = prev
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_multi_timestamp_clock_sampled_value_at_matches_single_point(
+    cli_runner: CliRunner, edge_session: str
+) -> None:
+    cases = [
+        ("edge_semantics_tb.clk", "posedge", "strict", ["5ns", "105ns", "395ns"]),
+        ("edge_semantics_tb.clk", "negedge", "strict", ["395ns", "10ns", "105ns"]),
+        ("edge_semantics_tb.clk", "dual", "level1", ["0ns", "395ns", "100ns"]),
+        ("edge_semantics_tb.clk_gated", "posedge", "strict", ["380ns", "5ns", "100ns"]),
+        ("edge_semantics_tb.clk_x", "posedge", "strict", ["120ns", "90ns", "50ns"]),
+        ("edge_semantics_tb.clk_x", "posedge", "level1", ["120ns", "90ns", "50ns"]),
+    ]
+    for clock, edge, semantics, times in cases:
+        batch = _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "value.at",
+                "target": {"session_id": edge_session},
+                "args": {
+                    "signal": "edge_semantics_tb.data_a",
+                    "times": times,
+                    "clock": clock,
+                    "edge": edge,
+                    "sample_point": "before",
+                    "edge_semantics": semantics,
+                },
+            },
+        )
+        batch_samples = batch["data"]["samples"]
+        assert len(batch_samples) == len(times)
+        for sample, ts in zip(batch_samples, times):
+            single = _value_at(
+                cli_runner,
+                edge_session,
+                signal="edge_semantics_tb.data_a",
+                time=ts,
+                clock=clock,
+                edge=edge,
+                edge_semantics=semantics,
+            )
+            assert sample == single["data"]["samples"][0], (clock, edge, semantics, ts)
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_scope_list_bounded_top_k_matches_full_list(
+    cli_runner: CliRunner, xverif_fixture: Any
+) -> None:
+    session_id = _design_session(cli_runner, xverif_fixture, "scope_list_topk")
+    try:
+        for source in ("wave", "design", "merged"):
+            full = _run(
+                cli_runner,
+                {
+                    "api_version": "xdebug.v1",
+                    "action": "scope.list",
+                    "target": {"session_id": session_id},
+                    "args": {
+                        "source": source,
+                        "path": "active_driver_tb",
+                        "level": 2,
+                        "kind": "all",
+                    },
+                    "limits": {"max_rows": 500},
+                },
+            )
+            total_count = full["summary"]["total_count"]
+            assert total_count >= 4, (source, full["summary"])
+
+            def _flatten(resp: dict[str, Any]) -> list[dict[str, Any]]:
+                data = resp["data"]
+                items: list[dict[str, Any]] = []
+                for key in ("modules", "ports", "signals"):
+                    items.extend(data.get(key, []))
+                items.sort(key=lambda item: (item["path"], item["kind"]))
+                return items
+
+            full_items = _flatten(full)
+            assert len(full_items) == total_count
+
+            one = _run(
+                cli_runner,
+                {
+                    "api_version": "xdebug.v1",
+                    "action": "scope.list",
+                    "target": {"session_id": session_id},
+                    "args": {
+                        "source": source,
+                        "path": "active_driver_tb",
+                        "level": 2,
+                        "kind": "all",
+                    },
+                    "limits": {"max_rows": 1},
+                },
+            )
+            assert one["summary"]["returned_count"] == 1
+            assert one["summary"]["total_count"] == total_count
+            assert one["summary"]["total_module_count"] == full["summary"]["total_module_count"]
+            assert one["summary"]["total_port_count"] == full["summary"]["total_port_count"]
+            assert one["summary"]["total_signal_count"] == full["summary"]["total_signal_count"]
+            assert one["summary"]["visited_count"] == full["summary"]["visited_count"]
+            assert one["summary"]["response_truncated"] is True
+            assert _flatten(one) == full_items[:1]
+
+            top3 = _run(
+                cli_runner,
+                {
+                    "api_version": "xdebug.v1",
+                    "action": "scope.list",
+                    "target": {"session_id": session_id},
+                    "args": {
+                        "source": source,
+                        "path": "active_driver_tb",
+                        "level": 2,
+                        "kind": "all",
+                    },
+                    "limits": {"max_rows": 3},
+                },
+            )
+            assert top3["summary"]["returned_count"] == 3
+            assert top3["summary"]["total_count"] == total_count
+            assert top3["summary"]["total_module_count"] == full["summary"]["total_module_count"]
+            assert top3["summary"]["total_port_count"] == full["summary"]["total_port_count"]
+            assert top3["summary"]["total_signal_count"] == full["summary"]["total_signal_count"]
+            assert top3["summary"]["visited_count"] == full["summary"]["visited_count"]
+            assert top3["summary"]["response_truncated"] is True
+            assert _flatten(top3) == full_items[:3]
+    finally:
+        _close_session(cli_runner, session_id)
+

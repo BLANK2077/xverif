@@ -162,6 +162,30 @@ modport/mpport 是侧向关系，计入 visited/object budget，但不增加 hie
 - 高吞吐逐信号原始扫描（`signal.anomaly.inspect`）复用 `VctScanner`（`npiFsdbBinStrVal` +
   `fsdb_raw_has_xz` 零分配检测），高吞吐多信号表格导出复用 `StreamingTableExporter`（`N<=60`
   VCT 最小堆 / `N>60` `TimeBasedVcIterGuard` + 256 KiB 缓冲 + `AtomicArtifactPublisher`）。
+- 点查时钟边沿索引 `EdgeIndexSource` 在远距离时间戳查询（超过 `64` 步线性扩展）时直接重锚定位，
+  避免跨数十万周期把整条时钟边沿表线性物化进内存；`OffsetCursor::read_at` 必须保留 `file_min`
+  预热（实测真实 VCS 多块 FSDB 上对未预热宽信号 VCT 直接 `goto_time` 会触发 NPI 2.6× 大块 mmap VC 分配）。
+- `signal.changes` 与无时钟 `signal.statistics` 共享有界流式扫描 `scan_signal_changes()`，仅缓冲
+  `line_limit` / `evidence_limit` 所需行并实时累计精确计数与首末状态；`scope.list` 使用紧凑记录、
+  有界 Top-K 收集器、按作用域局部去重与局部 `FsdbSigIterGuard` / `FsdbScopeIterGuard`，延迟构造
+  JSON 且同一时刻最多持有一个活跃 NPI 信号迭代器。
+
+## Engine Memory Guard
+
+路径：
+
+- `src/engine/engine_memory_guard.*`
+- `src/core/common/env_config.*`
+
+职责与要求：
+
+- 由 `xdebug-engine` 在每次请求 `ActionResourceScope` 析构后、仍持有 `g_npi_request_mutex` 时通过
+  `ScopedPostActionMemoryMaintenance` 触发，避免与任何活跃 VCT/迭代器或并发 NPI 请求竞态。
+- 通过 `/proc/self/status` 的 `RssAnon` 扣除 `AnalysisRepository` 与 `ClockEdgeCache` 常驻估算估算
+  untracked NPI VC 增长；优先执行 `malloc_trim(0)` 收缩 glibc 堆，超过 `XDEBUG_NPI_VC_CACHE_MAX_BYTES`
+  （默认 64 MiB，`0` 表示每次波形/combined action 后立即卸载）后调用 `npi_fsdb_unload_vc(g_fsdb_file)`
+  并刷新基线。
+- 环境变量只在 engine 启动时严格校验一次，非法值直接启动失败，不允许静默回退默认值。
 
 ## NPI C++ ABI Compatibility
 

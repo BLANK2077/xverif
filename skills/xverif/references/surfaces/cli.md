@@ -13,8 +13,10 @@
   guide 不含 status/`use_when`，完整文本受 10,000 UTF-8 字节硬门禁约束。
 - engine analysis cache 的 soft/hard 预算分别由
   `XDEBUG_ANALYSIS_CACHE_MAX_BYTES`（默认 1 GiB，`0` 关闭主动 soft LRU）和
-  `XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES`（默认 2 GiB，必须为正且不小于 soft）设置。
-  两者只在 engine 启动时严格解析一次；非法值会使 session 启动失败，不会使用默认值兜底。
+  `XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES`（默认 2 GiB，必须为正且不小于 soft）设置；
+  engine 后置 NPI VC 缓存水线由 `XDEBUG_NPI_VC_CACHE_MAX_BYTES`（默认 64 MiB，`0` 表示每次波形
+  action 后立即卸载 VC 缓存，上限 16 GiB）设置。以上变量只在 engine 启动时严格解析一次；
+  非法值会使 session 启动失败，不会使用默认值兜底。
 
 ## 运行前提：解释器
 

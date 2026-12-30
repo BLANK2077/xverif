@@ -1,5 +1,13 @@
 # xdebug 架构说明书维护日志
 
+## 2026-12-30 轻量波形查询与长会话内存优化（方案 1）
+
+- **纯波形初始化瘦身与实测约束**：纯波形 session（仅 `fsdb` 无 `daidir`）初始化 `npi_init` 不再重复透传 `-ssf`，降低 session 打开阶段固定匿名内存；经真实 VCS AXI VIP 多块 FSDB 实测验证，`OffsetCursor::read_at` 保留 `file_min` 预热以避免未预热宽信号 VCT 触发 libNPI 2.6× 大块 mmap VC 分配。
+- **引擎后置匿名内存水线与按需 VC 卸载**：新增 `src/engine/engine_memory_guard.{h,cpp}` 与严格启动校验环境变量 `XDEBUG_NPI_VC_CACHE_MAX_BYTES`（默认 64 MiB，`0` 表示每次波形 action 后立即卸载，上限 16 GiB）。在 `g_npi_request_mutex` 保护下、请求 `ActionResourceScope` 析构后基于 `RssAnon` 扣除 `AnalysisRepository` 与 `ClockEdgeCache` 估算跟踪未受控 NPI VC 增长，按阈值触发 `malloc_trim(0)` 与 `npi_fsdb_unload_vc`，并对 `>= 4 MiB` 大响应发包后追加一次堆收缩；长会话纯 `value.at`（225 MiB 波形、64 总线 + 1024-bit 宽总线）最终 RSS 下降 85%、峰值 HWM 下降 68%。
+- **`scope.list` 有界 Top-K 流式重构**：`src/engine/service/actions/waveform/scope_list.cpp` 与 `FsdbSigIterGuard` 改为紧凑记录 + 有界最大堆 Top-K + 按作用域局部去重 + 局部 RAII 迭代器，延迟到最终 `<= max_rows` 行构造 JSON，50 万信号波形 `scope.list(level=1, max_rows=50)` 峰值 HWM 降幅 68%、耗时提速 7×。
+- **`signal.changes` / 无时钟 `signal.statistics` 有界流式化**：`src/waveform/server/service/signal_analysis.cpp` 抽取共享流式 `scan_signal_changes()`，消除全量 `changes` 向量物化与二次深拷贝，在 O(1) 额外内存下保持全部统计、首末值与证据行完全一致。
+- **`EdgeIndexSource` 远距离直接重锚**：`src/waveform/io/edge_index.{h,cpp}` 在超过 64 步线性扫描时直接重锚定位并释放旧窗口缓冲，225 MiB 波形 30 万周期跨度双点时钟采样 `value.at` 耗时缩短 94.5%（18× 提速）、堆内存降幅 63.5%。
+
 ## 2026-12-29 波形热路径性能优化与原生流式 `table.export` Action
 
 - **异常检测与四态快速路径**：`xdebug_core::fsdb_raw_has_xz` 与 `contains_xz_value` 改为零分配快速扫描（修复宽总线 1024-bit 走 `hex` 反复展开问题）；新增 `src/waveform/io/vct_scanner.{h,cpp}`，`signal.anomaly.inspect` 改用 `npiFsdbBinStrVal` 单遍流式 VCT 扫描（5,324 ms → ~129 ms，提速 41×，保持 findings/counts 逐项等价）。

@@ -347,3 +347,76 @@ def test_clock_sampled_read_after_scan_stays_bracketed(
     assert before == after
     assert after[1] is True, "clock bracket after the scan is incomplete"
     assert after[2] is not None
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_signal_changes_and_raw_statistics_streaming_limit_preserves_exact_totals(
+    cli_runner: CliRunner, complex_wave_fsdb: Any
+) -> None:
+    session_id = _open_session(cli_runner, complex_wave_fsdb)
+    try:
+        full_changes = _action(
+            cli_runner,
+            session_id,
+            "signal.changes",
+            {"signal": CLK, "mode": "timeline", "line_limit": 500},
+        )
+        limited_changes = _action(
+            cli_runner,
+            session_id,
+            "signal.changes",
+            {"signal": CLK, "mode": "timeline", "line_limit": 2},
+        )
+        summary_changes = _action(
+            cli_runner,
+            session_id,
+            "signal.changes",
+            {"signal": CLK, "mode": "summary"},
+        )
+
+        assert full_changes["summary"]["total_count"] > 2
+        for key in ("total_count", "actual_transition_count"):
+            assert limited_changes["summary"][key] == full_changes["summary"][key], key
+            assert summary_changes["summary"][key] == full_changes["summary"][key], key
+        for key in ("initial_value", "final_value", "first_change", "last_change"):
+            assert limited_changes["data"][key] == full_changes["data"][key], key
+            assert summary_changes["data"][key] == full_changes["data"][key], key
+
+        assert limited_changes["summary"]["returned_count"] == 2
+        assert limited_changes["summary"]["response_truncated"] is True
+        assert limited_changes["data"]["changes"] == full_changes["data"]["changes"][:2]
+        assert summary_changes["summary"]["returned_count"] == 0
+        assert "changes" not in summary_changes["data"]
+
+        full_stats = _action(
+            cli_runner,
+            session_id,
+            "signal.statistics",
+            {"signal": HS_DATA, "line_limit": 500},
+        )
+        limited_stats = _action(
+            cli_runner,
+            session_id,
+            "signal.statistics",
+            {"signal": HS_DATA, "line_limit": 2},
+        )
+        for key in ("total_count", "actual_transition_count"):
+            assert limited_stats["summary"][key] == full_stats["summary"][key], key
+        for key in (
+            "initial_value",
+            "final_value",
+            "first_change_time",
+            "last_change_time",
+            "activity",
+        ):
+            assert limited_stats["data"][key] == full_stats["data"][key], key
+        assert len(limited_stats["data"]["evidence"]) == 2
+        assert limited_stats["summary"]["returned_count"] == 2
+        assert limited_stats["summary"]["response_truncated"] is True
+        assert (
+            limited_stats["data"]["evidence"]
+            == full_stats["data"]["evidence"][:2]
+        )
+    finally:
+        _close_session(cli_runner, session_id)

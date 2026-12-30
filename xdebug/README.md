@@ -1046,7 +1046,10 @@ xdebug log bundle --session <id> --out debug_bundle.redacted.tgz --redact
   `1073741824`（1 GiB）；`0` 关闭主动 soft LRU，但 hard limit 仍生效。
 - `XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES`：analysis cache hard limit，默认
   `2147483648`（2 GiB），必须为正整数且不小于 soft budget。
-- 两个 cache 变量只在 engine 启动时严格解析一次；空字符串、负数、空白/尾随字符、溢出、
+- `XDEBUG_NPI_VC_CACHE_MAX_BYTES`：engine 后置 NPI VC 匿名内存水线预算，默认
+  `67108864`（64 MiB，上限 16 GiB）；`0` 表示每次波形/combined action 完成后立即调用
+  `npi_fsdb_unload_vc` 释放 NPI VC 缓存。
+- 以上 cache 变量只在 engine 启动时严格解析一次；空字符串、负数、空白/尾随字符、溢出、
   hard=0 或 soft>hard 都会令 session 启动失败，不会静默使用默认值。
 - AXI query/analysis/cursor/export 与四个 AXI AI action 在同一 engine 内复用一份
   canonical `AxiResult`；address、ID 和 handshake index 按需建立。达到 hard limit 时
