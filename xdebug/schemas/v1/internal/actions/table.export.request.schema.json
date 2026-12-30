@@ -460,9 +460,9 @@
               "items": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Signal-path list or alias-to-path/expression map. Expressions must reference aliases rather than nested paths."
+                "description": "Leaf FSDB signal path to export as one table column."
               },
-              "description": "Signal-path list or alias-to-path/expression map. Expressions must reference aliases rather than nested paths."
+              "description": "Non-empty ordered list of unique leaf FSDB signal paths to export as columns. Mutually exclusive with list, axi, apb, and ahb."
             },
             "skip_no_transition": {
               "type": "boolean",

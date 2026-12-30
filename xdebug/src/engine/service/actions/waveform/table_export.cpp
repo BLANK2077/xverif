@@ -8,6 +8,7 @@
 
 #include "core/npi/time_contract.h"
 #include "core/output/completeness.h"
+#include "core/session/request_deadline.h"
 #include "waveform/ahb/ahb_manager.h"
 #include "waveform/apb/apb_manager.h"
 #include "waveform/axi/axi_manager.h"
@@ -272,7 +273,7 @@ protected:
         return project_xout_summary_fields(
             summary,
             {"status", "source_kind", "signal_count", "sample_kind",
-             "file_format", "value_format", "time_unit", "begin", "end",
+             "value_format", "time_unit", "begin", "end",
              "row_count", "output_bytes", "output", "line_limit",
              "scan_complete", "analysis_complete", "response_truncated",
              "total_count", "returned_count", "truncation_scopes"});
@@ -280,22 +281,12 @@ protected:
 
 public:
     std::string render_xout(const Json& response) const override {
-        xdebug::TextResponseBuilder out("table.export");
+        xdebug::TextResponseBuilder out("xdebug");
+        out.emit_header(action_name());
         const Json summary = response.value("summary", Json::object());
         const Json data = response.value("data", Json::object());
 
-        out.emit_section("summary");
-        const Json projected = project_xout_summary(summary);
-        for (auto it = projected.begin(); it != projected.end(); ++it) {
-            if (it.value().is_object()) {
-                for (auto sub = it.value().begin(); sub != it.value().end(); ++sub) {
-                    out.emit_kv(it.key() + "." + sub.key(),
-                                xdebug::json_to_xout_value(sub.value()));
-                }
-            } else {
-                out.emit_kv(it.key(), xdebug::json_to_xout_value(it.value()));
-            }
-        }
+        xdebug::emit_xout_summary(out, project_xout_summary(summary));
 
         const std::string status = summary.value("status", std::string());
         if (status == "preview" && data.contains("rows") && data["rows"].is_array()) {
@@ -339,7 +330,7 @@ public:
                 out.emit_kv("omitted_columns", std::to_string(total - show));
             }
         }
-        return out.str();
+        return append_common_blocks_xout(out.str(), response);
     }
 
     Json run(ContractBoundRequest& r, EngineActionContext&) const override {
@@ -357,7 +348,11 @@ public:
         StreamingTableOptions opts;
         opts.signals.reserve(paths.size());
         const std::string source_arg = "args." + source_kind;
-        for (const std::string& p : paths) {
+        for (std::size_t idx = 0; idx < paths.size(); ++idx) {
+            if ((idx & 63U) == 0) {
+                xdebug_core::request_deadline_checkpoint();
+            }
+            const std::string& p = paths[idx];
             npiFsdbSigHandle handle =
                 npi_fsdb_sig_by_name(g_fsdb_file, p.c_str(), nullptr);
             if (!handle) {
@@ -673,7 +668,6 @@ public:
             {"source_kind", source_kind},
             {"signal_count", opts.signals.size()},
             {"sample_kind", sample_kind_str},
-            {"file_format", file_fmt_str},
             {"value_format", val_fmt_str},
             {"time_unit", time_unit_str},
             {"begin", xdebug_core::format_time(g_fsdb_file, begin)},
@@ -703,11 +697,13 @@ public:
         out["columns"] = std::move(columns);
         if (opts.preview_mode) {
             Json rows_json = Json::array();
-            for (const auto& row : result.preview_rows) {
+            for (auto& row : result.preview_rows) {
                 Json rj = Json::array();
-                for (const auto& cell : row) rj.push_back(cell);
+                for (auto& cell : row) rj.push_back(std::move(cell));
                 rows_json.push_back(std::move(rj));
             }
+            result.preview_rows.clear();
+            result.preview_rows.shrink_to_fit();
             out["rows"] = std::move(rows_json);
         }
         return out;

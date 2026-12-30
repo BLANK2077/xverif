@@ -410,8 +410,14 @@ bool ClockIntervalScanner::try_scan(const std::vector<ClockSampleSignal>& signal
         // so restore_full_vc_window() hits its zero-cost short-circuit.
         const std::size_t n_uniq = unique_handles.size();
         for (std::size_t u = 0; u < n_uniq; ++u) {
+            if ((u & 63U) == 0) {
+                xdebug_core::request_deadline_checkpoint();
+            }
             VctHandle vct(unique_handles[u]);
-            if (!vct.get()) continue;
+            if (!vct.get()) {
+                error = "Failed to initialize VCT cursor for signal scan";
+                return false;
+            }
             npiFsdbTime t = 0;
             npiFsdbValue val;
             val.format = format;

@@ -445,8 +445,10 @@ public:
             return true;
         }
         format_table_time_fast(tick, scale_, fsdb_, time_tmp_);
+        // Account for std::string SSO/header plus downstream JSON materialization.
+        constexpr std::size_t kPreviewCellOverhead = sizeof(std::string) * 2U;
         std::size_t row_bytes =
-            time_tmp_.size() + (preview_vals.size() + 1U) * 16U;
+            time_tmp_.size() + (preview_vals.size() + 1U) * kPreviewCellOverhead;
         if (!all_empty_preview) {
             for (const auto& v : preview_vals) row_bytes += v.size();
         }
@@ -506,7 +508,9 @@ public:
             return true;
         }
         format_table_time_fast(tick, scale_, fsdb_, time_tmp_);
-        std::size_t row_bytes = time_tmp_.size() + (vals.size() + 1U) * 16U;
+        constexpr std::size_t kPreviewCellOverhead = sizeof(std::string) * 2U;
+        std::size_t row_bytes =
+            time_tmp_.size() + (vals.size() + 1U) * kPreviewCellOverhead;
         for (std::size_t i = 0; i < vals.size(); ++i) {
             if (!sparse || (*changed_flags)[i]) row_bytes += vals[i].size();
         }
@@ -577,18 +581,25 @@ private:
 
 // Direct handle-based initial value reader for N > 64 paths (eliminates
 // redundant SignalValueReader name-resolution roundtrips).
-void read_initial_formatted_by_handles(
+bool read_initial_formatted_by_handles(
     const std::vector<npiFsdbSigHandle>& handles,
     const std::vector<std::vector<std::size_t> >& output_positions,
     npiFsdbTime init_time,
     TableValueFormat val_fmt,
-    std::vector<std::string>& cur_vals) {
+    std::vector<std::string>& cur_vals,
+    std::string& error) {
     std::string fmt_tmp;
     npiFsdbValue val;
     val.format = npiFsdbBinStrVal;
     for (std::size_t u = 0; u < handles.size(); ++u) {
+        if ((u & 63U) == 0) {
+            xdebug_core::request_deadline_checkpoint();
+        }
         VctHandle vct(handles[u]);
-        if (!vct.get()) continue;
+        if (!vct.get()) {
+            error = "failed to create VCT handle for table.export";
+            return false;
+        }
         npiFsdbTime t = 0;
         fmt_tmp.clear();
         bool have_val = false;
@@ -629,6 +640,7 @@ void read_initial_formatted_by_handles(
             }
         }
     }
+    return true;
 }
 
 struct UniqueSignalMap {
@@ -739,6 +751,23 @@ bool run_raw_export(npiFsdbFileHandle fsdb,
                 xdebug_core::request_deadline_checkpoint();
             }
             const npiFsdbTime t = pq.top().time;
+            if (sink.preview_full()) {
+                while (!pq.empty() && pq.top().time == t) {
+                    const std::size_t u = pq.top().unique_idx;
+                    pq.pop();
+                    cursors[u]->advance(opts.end);
+                    if (cursors[u]->active) {
+                        TableHeapNode next_node;
+                        next_node.time = cursors[u]->cur_time;
+                        next_node.unique_idx = u;
+                        pq.push(next_node);
+                    }
+                }
+                bool exhausted = false;
+                sink.try_fast_skip_preview_run(1, exhausted);
+                if (exhausted) return true;
+                continue;
+            }
             touched_cols.clear();
 
             while (!pq.empty() && pq.top().time == t) {
@@ -790,9 +819,11 @@ bool run_raw_export(npiFsdbFileHandle fsdb,
 
     // Large signal count (N > 64): TimeBasedVcIterGuard path.
     result.scan_engine = "time_based_vc_iter";
-    read_initial_formatted_by_handles(
-        umap.handles, umap.output_positions, opts.begin, opts.value_format,
-        cur_vals);
+    if (!read_initial_formatted_by_handles(
+            umap.handles, umap.output_positions, opts.begin, opts.value_format,
+            cur_vals, error)) {
+        return false;
+    }
 
     if (!sink.emit_row(opts.begin, cur_vals, nullptr, error)) {
         return error.empty();
@@ -819,6 +850,16 @@ bool run_raw_export(npiFsdbFileHandle fsdb,
     bool keep = true;
 
     auto flush_group = [&]() -> bool {
+        if (sink.preview_full()) {
+            touched_cols.clear();
+            bool exhausted = false;
+            sink.try_fast_skip_preview_run(1, exhausted);
+            if (exhausted) {
+                keep = false;
+                return false;
+            }
+            return true;
+        }
         if (opts.skip_no_transition) {
             for (std::size_t pos : touched_cols) {
                 touched_mark[pos] = 0;
@@ -859,6 +900,7 @@ bool run_raw_export(npiFsdbFileHandle fsdb,
             if (!flush_group()) break;
             group_time = curr_time;
         }
+        if (sink.preview_full()) continue;
         npiFsdbValue val;
         val.format = npiFsdbBinStrVal;
         if (!iter.get_value(val) || !val.value.str) continue;
@@ -956,7 +998,7 @@ bool run_clock_edge_export(npiFsdbFileHandle fsdb,
                     tail_dirty = true;
                 }
                 if (!opts.skip_no_transition) {
-                    if (tail_dirty) {
+                    if (tail_dirty && sink.is_file_output()) {
                         sink.build_full_tail(cur_fmt, cached_tail);
                         tail_dirty = false;
                     }
@@ -1194,9 +1236,11 @@ bool run_clock_edge_export(npiFsdbFileHandle fsdb,
             }
         }
     } else {
-        read_initial_formatted_by_handles(
-            umap.handles, umap.output_positions, init_time, opts.value_format,
-            cur_vals);
+        if (!read_initial_formatted_by_handles(
+                umap.handles, umap.output_positions, init_time, opts.value_format,
+                cur_vals, error)) {
+            return false;
+        }
 
         TimeBasedVcIterGuard guard(fsdb);
         npiFsdbTimeBasedVcIter& iter = guard.iter();
@@ -1328,15 +1372,19 @@ bool run_period_export(npiFsdbFileHandle fsdb,
 
     auto remaining_samples_in = [&](npiFsdbTime limit_t, bool inclusive_end) -> std::uint64_t {
         if (done_samples) return 0;
+        npiFsdbTime cap = 0;
         if (inclusive_end) {
             if (sample_t > limit_t) return 0;
-            const npiFsdbTime cap = std::min(limit_t, opts.end);
-            return static_cast<std::uint64_t>((cap - sample_t) / opts.period_ticks) + 1ULL;
+            cap = std::min(limit_t, opts.end);
+        } else {
+            if (sample_t >= limit_t) return 0;
+            cap = std::min(limit_t - 1, opts.end);
+            if (sample_t > cap) return 0;
         }
-        if (sample_t >= limit_t) return 0;
-        const npiFsdbTime cap = std::min(limit_t - 1, opts.end);
-        if (sample_t > cap) return 0;
-        return static_cast<std::uint64_t>((cap - sample_t) / opts.period_ticks) + 1ULL;
+        const std::uint64_t quot =
+            static_cast<std::uint64_t>((cap - sample_t) / opts.period_ticks);
+        if (quot == std::numeric_limits<std::uint64_t>::max()) return quot;
+        return quot + 1ULL;
     };
 
     auto advance_sample_by = [&](std::uint64_t steps) {
@@ -1526,9 +1574,11 @@ bool run_period_export(npiFsdbFileHandle fsdb,
         }
     } else {
         result.scan_engine = "period_vc_iter";
-        read_initial_formatted_by_handles(
-            umap.handles, umap.output_positions, opts.begin, opts.value_format,
-            cur_vals);
+        if (!read_initial_formatted_by_handles(
+                umap.handles, umap.output_positions, opts.begin, opts.value_format,
+                cur_vals, error)) {
+            return false;
+        }
 
         TimeBasedVcIterGuard guard(fsdb);
         npiFsdbTimeBasedVcIter& iter = guard.iter();

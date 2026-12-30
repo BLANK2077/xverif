@@ -188,7 +188,7 @@ def verify_report(path: Path, *, expected_primary_by_phase: dict[str, int]) -> N
 
 
 def publish_final_report(source: Path, target: Path = REPORT_PATH) -> None:
-    """Validate and atomically publish one explicit final 73-action review report."""
+    """Validate and atomically publish one explicit final 81-action review report."""
 
     if source.is_symlink():
         raise ValueError("source report must be a regular non-symlink file")
@@ -203,7 +203,7 @@ def publish_final_report(source: Path, target: Path = REPORT_PATH) -> None:
     bodies = read_report_bodies(source)
     if not bodies or any(item.phase != "final" for item in bodies):
         raise ValueError("source report must contain only final-phase bodies")
-    verify_report(source, expected_primary_by_phase={"final": 80})
+    verify_report(source, expected_primary_by_phase={"final": 81})
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
         mode="wb",

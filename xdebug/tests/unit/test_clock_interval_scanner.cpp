@@ -1,7 +1,9 @@
 #include "waveform/common/clock_interval_scanner.h"
 #include "waveform/io/clock_edge_cache.h"
+#include "waveform/io/edge_index.h"
 
 #include <cassert>
+#include <string>
 #include <vector>
 
 using namespace xdebug_waveform;
@@ -79,6 +81,38 @@ int main() {
            parsed == 67108864ULL);
     assert(parse_clock_edge_cache_max_bytes_env("1073741824", parsed) &&
            parsed == ClockEdgeCache::kHardMaxBytes);
+
+    // Round 3 regression (P0-1): single-pass clock value classifier must match
+    // L1 edge_index (is_zero_value / is_one_value) for 1-bit, multi-bit, X/Z,
+    // and empty values across all strict edge transition pairs.
+    const std::vector<std::string> clk_vals = {
+        "0", "1", "x", "X", "z", "Z", "",
+        "0000", "0001", "1010", "1111", "01x0", "01X0", "01z0", "00Z0",
+    };
+    assert(classify_clock_value_for_edge(nullptr) == -1);
+    assert(classify_clock_value_for_edge("") == -1);
+    assert(classify_clock_value_for_edge("0") == 0);
+    assert(classify_clock_value_for_edge("1") == 1);
+    assert(classify_clock_value_for_edge("0000") == 0);
+    assert(classify_clock_value_for_edge("0001") == 1);
+    assert(classify_clock_value_for_edge("1010") == 1);
+    assert(classify_clock_value_for_edge("01x0") == -1);
+    assert(classify_clock_value_for_edge("01z0") == -1);
+    for (const std::string& prev : clk_vals) {
+        for (const std::string& curr : clk_vals) {
+            const int p = classify_clock_value_for_edge(prev.c_str());
+            const int c = classify_clock_value_for_edge(curr.c_str());
+            const bool fast_pos = (p == 0 && c == 1);
+            const bool fast_neg = (p == 1 && c == 0);
+            const bool fast_dual = fast_pos || fast_neg;
+            assert(fast_pos == edge_transition_matches(
+                prev, curr, WaveEdge::Posedge, EdgeSemantics::Strict));
+            assert(fast_neg == edge_transition_matches(
+                prev, curr, WaveEdge::Negedge, EdgeSemantics::Strict));
+            assert(fast_dual == edge_transition_matches(
+                prev, curr, WaveEdge::Dual, EdgeSemantics::Strict));
+        }
+    }
 
     return 0;
 }

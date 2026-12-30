@@ -376,6 +376,22 @@ int main() {
         assert(unsized_bin.valid);
         assert(!unsized_bin.width_reliable);
         assert(unsized_bin.display == "'hac");
+
+        // Round 3 regression (P1-5): fsdb_raw_has_xz_span must respect explicit
+        // length on non-NUL-terminated substrings (never reading past len).
+        const char buf_bin[] = "0101x";
+        assert(!fsdb_raw_has_xz_span(buf_bin, 4, 'b'));
+        assert(fsdb_raw_has_xz_span(buf_bin, 5, 'b'));
+        const char buf_hex[] = "deadbeefz";
+        assert(!fsdb_raw_has_xz_span(buf_hex, 8, 'h'));
+        assert(fsdb_raw_has_xz_span(buf_hex, 9, 'h'));
+        const char buf_sized[] = "8'hfx99";
+        assert(!fsdb_raw_has_xz_span(buf_sized, 4, 'h'));
+        assert(fsdb_raw_has_xz_span(buf_sized, 5, 'h'));
+        const char buf_agg[] = "16'b{01,10}x";
+        assert(!fsdb_raw_has_xz_span(buf_agg, 11, 'b'));
+        // Empty/null raw string matches oracle logic_value_has_xz(invalid) == true.
+        assert(fsdb_raw_has_xz_span(nullptr, 0, 'b'));
     }
 
     return 0;

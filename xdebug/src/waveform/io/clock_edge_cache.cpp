@@ -21,27 +21,40 @@ WaveEdge to_wave_edge(ClockEdgeKind kind) {
     return WaveEdge::Negedge;
 }
 
-// Single-pass 1-bit clock value classifier:
-//   0 -> pure '0', 1 -> pure '1', -1 -> unknown/x/z/empty/mixed.
+// Single-pass clock value classifier matching L1 edge_index semantics
+// (is_zero_value / is_one_value):
+//   - any 'x'/'X'/'z'/'Z' -> -1 (unknown)
+//   - no X/Z and at least one '1' -> 1 (non-zero, including multi-bit e.g. "0001")
+//   - no X/Z, no '1', and at least one '0' -> 0 (all zeros)
+//   - otherwise (empty / null / no binary digits) -> -1
 inline int fast_classify_clock_bit(const char* s) {
     if (!s) return -1;
-    int seen = -1;
+    bool saw_zero = false;
+    bool saw_one = false;
     for (const char* p = s; *p; ++p) {
         const char c = *p;
-        if (c == '0') {
-            if (seen == 1) return -1;
-            seen = 0;
-        } else if (c == '1') {
-            if (seen == 0) return -1;
-            seen = 1;
-        } else if (c == 'x' || c == 'X' || c == 'z' || c == 'Z') {
-            return -1;
+        if (c == 'x' || c == 'X' || c == 'z' || c == 'Z') return -1;
+        if (c == '1') {
+            saw_one = true;
+        } else if (c == '0') {
+            saw_zero = true;
         }
     }
-    return seen;
+    if (saw_one) return 1;
+    return saw_zero ? 0 : -1;
 }
 
 } // namespace
+
+// Out-of-line C++11 definitions for ODR-use safety.
+constexpr std::size_t ClockEdgeCache::kDefaultMaxBytes;
+constexpr std::size_t ClockEdgeCache::kHardMaxBytes;
+constexpr std::size_t ClockEdgeCache::kMaxColdSkipEntries;
+constexpr std::size_t ClockEdgeCache::kMaxOversizedEntries;
+
+int classify_clock_value_for_edge(const char* raw) {
+    return fast_classify_clock_bit(raw);
+}
 
 bool parse_clock_edge_cache_max_bytes_env(const char* raw, std::size_t& out) {
     if (!raw) return false;
@@ -344,8 +357,12 @@ std::shared_ptr<const CachedClockEdges> ClockEdgeCache::get_or_build(
 
     auto found = entries_.find(key);
     if (found != entries_.end()) {
+        std::shared_ptr<const CachedClockEdges> hit = found->second.value;
         lru_.splice(lru_.begin(), lru_, found->second.lru_it);
-        return found->second.value;
+        if (resident_bytes_ > limit) {
+            evict_until_fits(0, limit);
+        }
+        return hit;
     }
     if (is_known_oversized(key, limit)) {
         return nullptr;
@@ -390,8 +407,12 @@ std::shared_ptr<const CachedClockEdges> ClockEdgeCache::get_or_build_for_window(
 
     auto found = entries_.find(key);
     if (found != entries_.end()) {
+        std::shared_ptr<const CachedClockEdges> hit = found->second.value;
         lru_.splice(lru_.begin(), lru_, found->second.lru_it);
-        return found->second.value;
+        if (resident_bytes_ > limit) {
+            evict_until_fits(0, limit);
+        }
+        return hit;
     }
     if (is_known_oversized(key, limit)) {
         return nullptr;

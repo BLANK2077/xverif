@@ -165,7 +165,7 @@ FIRST_SECTION_REQUIRED = {
     "list.create": ("status", "name", "signal_count"),
     "list.delete": ("name", "deleted"),
     "list.export": ("status", "output.path", "output.manifest_path"),
-    "table.export": ("status", "output.path", "row_count"),
+    "table.export": ("status", "output.path", "total_count"),
     "list.first_change": ("name", "changed_signal_count", "diff_found"),
     "list.load": ("loaded", "mode"),
     "list.show": ("name", "signal_count"),

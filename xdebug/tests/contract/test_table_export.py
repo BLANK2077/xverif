@@ -69,6 +69,7 @@ def test_table_export_modes_formats_and_errors(
         assert preview.ok, preview.stdout_raw + preview.stderr_raw
         response_validator.validate(preview.response)
         assert preview.response["summary"]["status"] == "preview"
+        assert "file_format" not in preview.response["summary"]
         assert preview.response["summary"]["source_kind"] == "signals"
         assert preview.response["summary"]["sample_kind"] == "raw"
         assert preview.response["summary"]["signal_count"] == 2
@@ -94,7 +95,9 @@ def test_table_export_modes_formats_and_errors(
         assert written.ok, written.stdout_raw + written.stderr_raw
         response_validator.validate(written.response)
         assert written.response["summary"]["status"] == "written"
+        assert "file_format" not in written.response["summary"]
         assert written.response["summary"]["output"]["path"] == str(csv_path)
+        assert written.response["summary"]["output"]["file_format"] == "csv"
         assert written.response["summary"]["output_bytes"] == csv_path.stat().st_size
         assert "rows" not in written.response["data"]
 
@@ -144,7 +147,8 @@ def test_table_export_modes_formats_and_errors(
         assert clk_res.ok, clk_res.stdout_raw + clk_res.stderr_raw
         response_validator.validate(clk_res.response)
         assert clk_res.response["summary"]["sample_kind"] == "clock_edge"
-        assert clk_res.response["summary"]["file_format"] == "tsv"
+        assert "file_format" not in clk_res.response["summary"]
+        assert clk_res.response["summary"]["output"]["file_format"] == "tsv"
         assert clk_res.response["summary"]["value_format"] == "dec"
         tsv_lines = tsv_path.read_text(encoding="utf-8").splitlines()
         assert tsv_lines[0] == (
@@ -215,9 +219,140 @@ def test_table_export_modes_formats_and_errors(
             output_format="xout",
         )
         assert xout_res.ok, xout_res.stdout_raw + xout_res.stderr_raw
+        assert xout_res.stdout_raw.startswith("@xdebug.table.export.v1\n")
         assert "summary:" in xout_res.stdout_raw
-        assert "preview" in xout_res.stdout_raw
+        assert "preview:" in xout_res.stdout_raw
         assert "ai_complex_top.sig_a" in xout_res.stdout_raw
+
+        # Round 3 regressions (P0-2, P1-5): written-mode XOUT header/sections,
+        # preview line_limit=0 & response_rows truncation, clock_edge after/
+        # negedge/dual, and apb source (clock included in exported columns).
+        xout_csv = tmp_path / "xout_written.csv"
+        xout_written = req(
+            "table.export",
+            target,
+            {
+                "list": "tbl_list",
+                "time_range": {"begin": "0ns", "end": "100ns"},
+                "output": {"path": str(xout_csv), "file_format": "csv"},
+            },
+            output_format="xout",
+        )
+        assert xout_written.ok, xout_written.stdout_raw + xout_written.stderr_raw
+        assert xout_written.stdout_raw.startswith("@xdebug.table.export.v1\n")
+        assert "summary:" in xout_written.stdout_raw
+        assert "output.path" in xout_written.stdout_raw
+        assert "total_count" in xout_written.stdout_raw
+        assert "columns:" in xout_written.stdout_raw
+
+        zero_lim = req(
+            "table.export",
+            target,
+            {
+                "signals": ["ai_complex_top.sig_a", "ai_complex_top.sig_b"],
+                "time_range": {"begin": "0ns", "end": "200ns"},
+                "line_limit": 0,
+            },
+        )
+        assert zero_lim.ok, zero_lim.stdout_raw + zero_lim.stderr_raw
+        response_validator.validate(zero_lim.response)
+        assert zero_lim.response["data"]["rows"] == []
+        assert zero_lim.response["summary"]["row_count"] >= 2
+        assert zero_lim.response["summary"]["response_truncated"] is True
+        assert zero_lim.response["summary"]["truncation_scopes"] == ["response_rows"]
+
+        trunc_prev = req(
+            "table.export",
+            target,
+            {
+                "signals": ["ai_complex_top.sig_a", "ai_complex_top.sig_b"],
+                "time_range": {"begin": "0ns", "end": "200ns"},
+                "line_limit": 1,
+            },
+        )
+        assert trunc_prev.ok, trunc_prev.stdout_raw + trunc_prev.stderr_raw
+        response_validator.validate(trunc_prev.response)
+        assert len(trunc_prev.response["data"]["rows"]) == 1
+        assert trunc_prev.response["summary"]["row_count"] >= 2
+        assert trunc_prev.response["summary"]["response_truncated"] is True
+        assert trunc_prev.response["summary"]["truncation_scopes"] == ["response_rows"]
+
+        for sample_cfg in (
+            {
+                "kind": "clock_edge",
+                "clock": "ai_complex_top.clk",
+                "edge": "posedge",
+                "sample_point": "after",
+            },
+            {
+                "kind": "clock_edge",
+                "clock": "ai_complex_top.clk",
+                "edge": "negedge",
+            },
+            {
+                "kind": "clock_edge",
+                "clock": "ai_complex_top.clk",
+                "edge": "dual",
+                "sample_point": "before",
+            },
+        ):
+            edge_res = req(
+                "table.export",
+                target,
+                {
+                    "signals": ["ai_complex_top.hs_valid", "ai_complex_top.hs_ready"],
+                    "time_range": {"begin": "0ns", "end": "200ns"},
+                    "sample": sample_cfg,
+                    "line_limit": 10,
+                },
+            )
+            assert edge_res.ok, edge_res.stdout_raw + edge_res.stderr_raw
+            response_validator.validate(edge_res.response)
+            assert edge_res.response["summary"]["row_count"] >= 5
+
+        apb_load = req(
+            "apb.config.load",
+            target,
+            {
+                "name": "tbl_apb",
+                "config": {
+                    "clock": "ai_complex_top.clk",
+                    "reset": {
+                        "signal": "ai_complex_top.rst_n",
+                        "polarity": "active_low",
+                    },
+                    "edge": "posedge",
+                    "paddr": "ai_complex_top.counter_inc",
+                    "psel": "ai_complex_top.hs_valid",
+                    "penable": "ai_complex_top.hs_ready",
+                    "pwrite": "ai_complex_top.sig_a",
+                    "pwdata": "ai_complex_top.sig_b",
+                    "prdata": "ai_complex_top.sig_b",
+                },
+            },
+        )
+        assert apb_load.ok, apb_load.stdout_raw + apb_load.stderr_raw
+        apb_tbl = req(
+            "table.export",
+            target,
+            {
+                "apb": "tbl_apb",
+                "time_range": {"begin": "0ns", "end": "200ns"},
+                "sample": {
+                    "kind": "clock_edge",
+                    "clock": "ai_complex_top.clk",
+                    "edge": "posedge",
+                    "sample_point": "before",
+                },
+                "line_limit": 5,
+            },
+        )
+        assert apb_tbl.ok, apb_tbl.stdout_raw + apb_tbl.stderr_raw
+        response_validator.validate(apb_tbl.response)
+        assert apb_tbl.response["summary"]["source_kind"] == "apb"
+        col_paths = [c["path"] for c in apb_tbl.response["data"]["columns"]]
+        assert "ai_complex_top.clk" in col_paths
+        assert apb_tbl.response["summary"]["row_count"] >= 5
 
         # 6. Strict error rejection (zero silent-ignore params)
         bad_schema_cases = [

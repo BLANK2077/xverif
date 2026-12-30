@@ -39,7 +39,6 @@
       "source_kind": "signals",
       "signal_count": 3,
       "sample_kind": "raw",
-      "file_format": "csv",
       "value_format": "hex",
       "time_unit": "tick",
       "begin": "0ns",

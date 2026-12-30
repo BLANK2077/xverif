@@ -45360,13 +45360,6 @@
             "period"
           ]
         },
-        "file_format": {
-          "type": "string",
-          "enum": [
-            "csv",
-            "tsv"
-          ]
-        },
         "value_format": {
           "type": "string",
           "enum": [
@@ -45433,7 +45426,6 @@
       "required": [
         "begin",
         "end",
-        "file_format",
         "line_limit",
         "returned_count",
         "row_count",
@@ -45523,13 +45515,6 @@
             "period"
           ]
         },
-        "file_format": {
-          "type": "string",
-          "enum": [
-            "csv",
-            "tsv"
-          ]
-        },
         "value_format": {
           "type": "string",
           "enum": [
@@ -45617,7 +45602,6 @@
       "required": [
         "begin",
         "end",
-        "file_format",
         "output",
         "output_bytes",
         "returned_count",
@@ -45676,7 +45660,7 @@
       "title": "table.export response",
       "description": "Stream waveform signal values to a CSV/TSV table file or bounded preview.",
       "x-description-zh": "将波形信号值流式导出为 CSV/TSV 表格文件或有界预览。",
-      "x-output_notes": "table.export 成功响应的 summary 字段为 summary.analysis_complete, summary.begin, summary.end, summary.file_format, summary.line_limit, summary.output, summary.output_bytes, summary.response_truncated, summary.returned_count, summary.row_count, summary.sample_kind, summary.scan_complete, summary.signal_count, summary.source_kind, summary.status, summary.time_unit, summary.total_count, summary.truncation_scopes, summary.value_format；data 字段为 data.columns, data.rows, data.time_column。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
+      "x-output_notes": "table.export 成功响应的 summary 字段为 summary.analysis_complete, summary.begin, summary.end, summary.line_limit, summary.output, summary.output_bytes, summary.response_truncated, summary.returned_count, summary.row_count, summary.sample_kind, summary.scan_complete, summary.signal_count, summary.source_kind, summary.status, summary.time_unit, summary.total_count, summary.truncation_scopes, summary.value_format；data 字段为 data.columns, data.rows, data.time_column。未知字段会被拒绝。完整性和裁剪事实使用 summary.scan_complete, summary.analysis_complete, summary.response_truncated, summary.total_count, summary.returned_count, summary.truncation_scopes。",
       "type": "object",
       "properties": {
         "api_version": {

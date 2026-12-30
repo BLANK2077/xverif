@@ -512,7 +512,7 @@ def test_all_runtime_actions_emit_native_xout(
                 staged_report, runner.history,
                 semantic_failures=semantic_failures,
             )
-            expected = {runner.phase: 80}
+            expected = {runner.phase: len(CASES)}
             verify_report(staged_report, expected_primary_by_phase=expected)
             os.replace(staged_report, report_path)
     if runner.phase == "final":

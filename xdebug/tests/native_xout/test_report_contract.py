@@ -113,7 +113,7 @@ def _complete_final_report(path: Path) -> None:
         request={"action": f"action.{index:02d}"}, command=("xdebug", "-"),
         returncode=0, stdout=f"body {index}\n".encode(), stderr=b"",
         elapsed_ms=index, timed_out=False,
-    ) for index in range(80))
+    ) for index in range(81))
     write_report(path, rows)
 
 

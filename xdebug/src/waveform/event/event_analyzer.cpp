@@ -276,8 +276,9 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
     };
 
     auto build_cached_maps = [&](const std::vector<std::string>& raw_values,
-                                 size_t val_offset) {
-        if (cached_maps_ready) return;
+                                 size_t val_offset,
+                                 std::string& map_err) -> bool {
+        if (cached_maps_ready) return true;
         cached_value_map.clear();
         for (size_t i = 0; i < aliases.size(); ++i) {
             const std::string& raw =
@@ -291,14 +292,16 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
             if (!signal_needed[bf.signal_slot]) {
                 load_signal_slot(bf.signal_slot, raw_values, val_offset);
             }
-            std::string ignored_err;
-            slice_field_into_slot(f, ignored_err);
+            if (!slice_field_into_slot(f, map_err)) {
+                return false;
+            }
         }
         for (size_t f = 0; f < bound_fields.size(); ++f) {
             cached_field_map[bound_fields[f].name] =
                 "'b" + slot_values[aliases.size() + f].bits;
         }
         cached_maps_ready = true;
+        return true;
     };
 
     auto need_record_store = [&]() -> bool {
@@ -312,12 +315,13 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
 
     auto emit_match = [&](npiFsdbTime t,
                           const std::vector<std::string>& raw_values,
-                          size_t val_offset) {
+                          size_t val_offset,
+                          std::string& emit_err) -> bool {
         ++matched_count;
         if (matched_count == 1) first_match_time = t;
         last_match_time = t;
-        if (!need_record_store()) return;
-        build_cached_maps(raw_values, val_offset);
+        if (!need_record_store()) return true;
+        if (!build_cached_maps(raw_values, val_offset, emit_err)) return false;
         EventRecord rec;
         rec.time = t;
         rec.signals = cached_value_map;
@@ -326,6 +330,7 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
         rec.field_widths = precomputed_field_widths;
         if (query.retain_last_only && !records.empty()) records[0] = std::move(rec);
         else records.push_back(std::move(rec));
+        return true;
     };
 
     std::uint64_t sample_count = 0;
@@ -378,7 +383,10 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
                         if ((k & 1023U) == 0) {
                             xdebug_core::request_deadline_checkpoint();
                         }
-                        emit_match(edge_times[batch.seg_lo + k], raw_vals, val_offset);
+                        if (!emit_match(edge_times[batch.seg_lo + k], raw_vals,
+                                        val_offset, cb_error)) {
+                            return false;
+                        }
                     }
                     consumed = take;
                     return static_cast<int>(records.size()) < query.limit;
@@ -387,7 +395,9 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
                     if (matched_count == 0) first_match_time = edge_times[batch.seg_lo];
                     matched_count += static_cast<std::uint64_t>(seg_cnt);
                     last_match_time = edge_times[batch.seg_hi - 1];
-                    build_cached_maps(raw_vals, val_offset);
+                    if (!build_cached_maps(raw_vals, val_offset, cb_error)) {
+                        return false;
+                    }
                     EventRecord rec;
                     rec.time = last_match_time;
                     rec.signals = cached_value_map;
@@ -409,7 +419,9 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
                     matched_count += static_cast<std::uint64_t>(seg_cnt);
                     last_match_time = edge_times[batch.seg_hi - 1];
                     if (store > 0) {
-                        build_cached_maps(raw_vals, val_offset);
+                        if (!build_cached_maps(raw_vals, val_offset, cb_error)) {
+                            return false;
+                        }
                         for (std::size_t k = 0; k < store; ++k) {
                             if ((k & 1023U) == 0) {
                                 xdebug_core::request_deadline_checkpoint();
@@ -429,7 +441,10 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
                     if ((k & 1023U) == 0) {
                         xdebug_core::request_deadline_checkpoint();
                     }
-                    emit_match(edge_times[batch.seg_lo + k], raw_vals, val_offset);
+                    if (!emit_match(edge_times[batch.seg_lo + k], raw_vals,
+                                    val_offset, cb_error)) {
+                        return false;
+                    }
                 }
                 return true;
             },
@@ -449,7 +464,9 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
             }
             if (!sample.values_changed && has_cached_eval) {
                 if (!cached_in_reset && cached_matched == ExprTri::True) {
-                    emit_match(sample.time, sample.values, val_offset);
+                    if (!emit_match(sample.time, sample.values, val_offset, error)) {
+                        return false;
+                    }
                 }
                 return query.limit <= 0 || static_cast<int>(records.size()) < query.limit;
             }
@@ -474,7 +491,9 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
             }
             cached_matched = expression_tri_from_value(evaluated.value);
             if (cached_matched == ExprTri::True) {
-                emit_match(sample.time, sample.values, val_offset);
+                if (!emit_match(sample.time, sample.values, val_offset, error)) {
+                    return false;
+                }
             }
             return query.limit <= 0 || static_cast<int>(records.size()) < query.limit;
         }, error, l1_sample_count, truncated)) {

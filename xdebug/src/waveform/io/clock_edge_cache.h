@@ -36,8 +36,10 @@ struct CachedClockEdges {
     }
 };
 
-// Pure helper exposed for unit testing strict env override parsing.
+// Pure helpers exposed for unit testing strict env override parsing and
+// multi-bit clock value classification (must match L1 is_zero_value/is_one_value).
 bool parse_clock_edge_cache_max_bytes_env(const char* raw, std::size_t& out);
+int classify_clock_value_for_edge(const char* raw);
 
 class ClockEdgeCache {
 public:

@@ -276,7 +276,12 @@ ACTION_ARG_OVERRIDES: dict[tuple[str, str], Json] = {
         "type": "string", "enum": ["full", "range"], "default": "full",
     },
     ("table.export", "signals"): {
-        "description": "Ordered non-empty list of unique leaf FSDB signal paths to export as columns. Mutually exclusive with list, axi, apb, and ahb.",
+        "description": "Non-empty ordered list of unique leaf FSDB signal paths to export as columns. Mutually exclusive with list, axi, apb, and ahb.",
+        "items": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Leaf FSDB signal path to export as one table column.",
+        },
     },
     ("table.export", "time_unit"): {
         "description": "Tabular time column formatting unit: tick (exact integer FSDB ticks, header time(<scale>)), ps, ns, or us.",
