@@ -11,6 +11,12 @@
 namespace xdebug_waveform {
 namespace {
 
+// Maximum linear transition steps before re-anchoring VCT cursors directly to
+// a distant query timestamp.  Prevents multi-timestamp point queries (e.g.
+// value.at with clock across distant times) from scanning and storing hundreds
+// of thousands of intervening clock edges.
+constexpr std::size_t kMaxLinearEdgeScanSteps = 64;
+
 bool is_one_value(const std::string& value) {
     bool saw_one = false;
     for (char c : value) {
@@ -158,6 +164,10 @@ void EdgeIndex::prepend(npiFsdbTime time) {
     edges_.push_front(time);
 }
 
+void EdgeIndex::clear() {
+    std::deque<npiFsdbTime>().swap(edges_);
+}
+
 CycleTarget resolve_cycle_target(const EdgeIndex& index, npiFsdbTime base,
                                  long long cycles) {
     CycleTarget target;
@@ -218,20 +228,35 @@ bool EdgeIndexSource::node_is_edge(const std::string& previous,
     return edge_transition_matches(previous, current, edge_, semantics_);
 }
 
-bool EdgeIndexSource::ensure_started(npiFsdbTime anchor, std::string& error) {
-    if (started_) return true;
-    started_ = true;
+bool EdgeIndexSource::anchor_at(npiFsdbTime anchor, std::string& error) {
+    (void)error;
+    index_.clear();
+    empty_ = false;
+    at_file_start_ = false;
+    at_file_end_ = false;
+    right_time_ = 0;
+    right_value_.clear();
+    right_value_valid_ = false;
+    left_time_ = 0;
+    left_value_.clear();
+    left_value_valid_ = false;
+
     if (!file_ || !clock_handle_) {
         empty_ = true;
+        at_file_start_ = true;
+        at_file_end_ = true;
         return true;
     }
-    right_vct_ = npi_fsdb_create_vct(clock_handle_);
-    left_vct_ = npi_fsdb_create_vct(clock_handle_);
+    if (!right_vct_) right_vct_ = npi_fsdb_create_vct(clock_handle_);
+    if (!left_vct_) left_vct_ = npi_fsdb_create_vct(clock_handle_);
     if (!right_vct_ || !left_vct_) {
         empty_ = true;
+        at_file_start_ = true;
+        at_file_end_ = true;
         return true;
     }
 
+    xdebug_core::request_deadline_checkpoint();
     if (semantics_ == EdgeSemantics::Level1) {
         if (!npi_fsdb_goto_time_edge(right_vct_, anchor, npi_edge())) {
             if (!npi_fsdb_goto_first_edge(right_vct_, npi_edge())) {
@@ -240,6 +265,7 @@ bool EdgeIndexSource::ensure_started(npiFsdbTime anchor, std::string& error) {
                 at_file_end_ = true;
                 return true;
             }
+            at_file_start_ = true;
         }
         npiFsdbTime time = 0;
         if (!npi_fsdb_vct_time(right_vct_, &time)) {
@@ -248,18 +274,25 @@ bool EdgeIndexSource::ensure_started(npiFsdbTime anchor, std::string& error) {
         }
         index_.append(time);
         right_time_ = time;
-        if (!npi_fsdb_goto_time_edge(left_vct_, time, npi_edge()) &&
-            !npi_fsdb_goto_first_edge(left_vct_, npi_edge())) {
-            at_file_start_ = true;
+        left_time_ = time;
+        if (!at_file_start_) {
+            if (!npi_fsdb_goto_time_edge(left_vct_, time, npi_edge()) &&
+                !npi_fsdb_goto_first_edge(left_vct_, npi_edge())) {
+                at_file_start_ = true;
+            }
         }
         return true;
     }
 
+    bool jumped_to_first = false;
     if (!npi_fsdb_goto_time(right_vct_, anchor)) {
-        empty_ = true;
-        at_file_start_ = true;
-        at_file_end_ = true;
-        return true;
+        if (!npi_fsdb_goto_first(right_vct_)) {
+            empty_ = true;
+            at_file_start_ = true;
+            at_file_end_ = true;
+            return true;
+        }
+        jumped_to_first = true;
     }
     npiFsdbTime right_time = 0;
     std::string right_value;
@@ -270,6 +303,14 @@ bool EdgeIndexSource::ensure_started(npiFsdbTime anchor, std::string& error) {
     right_time_ = right_time;
     right_value_ = right_value;
     right_value_valid_ = true;
+
+    if (jumped_to_first) {
+        left_time_ = right_time;
+        left_value_ = right_value;
+        left_value_valid_ = true;
+        at_file_start_ = true;
+        return true;
+    }
 
     if (!npi_fsdb_goto_time(left_vct_, anchor)) {
         empty_ = true;
@@ -299,6 +340,12 @@ bool EdgeIndexSource::ensure_started(npiFsdbTime anchor, std::string& error) {
         at_file_start_ = true;
     }
     return true;
+}
+
+bool EdgeIndexSource::ensure_started(npiFsdbTime anchor, std::string& error) {
+    if (started_) return true;
+    started_ = true;
+    return anchor_at(anchor, error);
 }
 
 bool EdgeIndexSource::extend_forward(std::string& error) {
@@ -378,8 +425,17 @@ bool EdgeIndexSource::extend_backward(std::string& error) {
 bool EdgeIndexSource::ensure_forward_until(npiFsdbTime time,
                                            std::string& error) {
     if (empty_) return true;
+    std::size_t steps = 0;
+    bool reanchored = false;
     while (!at_file_end_ && right_time_ < time) {
+        if (!reanchored && steps >= kMaxLinearEdgeScanSteps) {
+            reanchored = true;
+            if (!anchor_at(time, error)) return false;
+            if (empty_) return true;
+            continue;
+        }
         if (!extend_forward(error)) break;
+        ++steps;
     }
     return true;
 }
@@ -387,9 +443,19 @@ bool EdgeIndexSource::ensure_forward_until(npiFsdbTime time,
 bool EdgeIndexSource::ensure_backward_until(npiFsdbTime time,
                                             std::string& error) {
     if (empty_) return true;
+    std::size_t steps = 0;
+    bool reanchored = false;
     while (!at_file_start_ &&
            (index_.empty() || index_.at(0) > time)) {
+        if (!reanchored && left_time_ > time &&
+            steps >= kMaxLinearEdgeScanSteps) {
+            reanchored = true;
+            if (!anchor_at(time, error)) return false;
+            if (empty_) return true;
+            continue;
+        }
         if (!extend_backward(error)) break;
+        ++steps;
     }
     return true;
 }
@@ -399,8 +465,8 @@ bool EdgeIndexSource::previous(npiFsdbTime time, npiFsdbTime& out, bool& found,
     found = false;
     if (!ensure_started(time, error)) return false;
     if (empty_ || time == 0) return true;
-    ensure_forward_until(time, error);
-    ensure_backward_until(time - 1, error);
+    if (!ensure_forward_until(time, error)) return false;
+    if (!ensure_backward_until(time - 1, error)) return false;
     std::size_t index = 0;
     if (!index_.lower_bound(time, index)) {
         if (!index_.empty() && index_.at(index_.size() - 1) < time) {
@@ -421,6 +487,10 @@ bool EdgeIndexSource::next(npiFsdbTime time, npiFsdbTime& out, bool& found,
     found = false;
     if (!ensure_started(time, error)) return false;
     if (empty_) return true;
+    if (!at_file_start_ && left_time_ >= time) {
+        if (!ensure_backward_until(time, error)) return false;
+    }
+    if (!ensure_forward_until(time, error)) return false;
     // The answer is the first edge at or after `time`; keep scanning until such
     // an edge is materialized or the waveform ends.  Merely passing `time` with
     // the scan frontier is not enough (there may be no value change between the
@@ -442,7 +512,10 @@ bool EdgeIndexSource::is_edge(npiFsdbTime time, bool& found,
     found = false;
     if (!ensure_started(time, error)) return false;
     if (empty_) return true;
-    ensure_backward_until(time, error);
+    if (!ensure_forward_until(time, error)) return false;
+    if (!at_file_start_ && left_time_ >= time) {
+        if (!ensure_backward_until(time, error)) return false;
+    }
     while (true) {
         std::size_t index = 0;
         if (index_.lower_bound(time, index)) {
@@ -463,8 +536,8 @@ bool EdgeIndexSource::resolve_cycle(npiFsdbTime base, long long cycles,
         out_of_range = true;
         return true;
     }
-    ensure_forward_until(base, error);
-    ensure_backward_until(base, error);
+    if (!ensure_forward_until(base, error)) return false;
+    if (!ensure_backward_until(base, error)) return false;
 
     std::size_t base_index = 0;
     long long base_rank = -1;

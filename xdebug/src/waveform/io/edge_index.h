@@ -54,6 +54,7 @@ public:
 
     void append(npiFsdbTime time);
     void prepend(npiFsdbTime time);
+    void clear();
 
 private:
     std::deque<npiFsdbTime> edges_;
@@ -101,6 +102,7 @@ public:
 
 private:
     npiFsdbL1Edge_e npi_edge() const;
+    bool anchor_at(npiFsdbTime anchor, std::string& error);
     bool ensure_started(npiFsdbTime anchor, std::string& error);
     bool extend_forward(std::string& error);
     bool extend_backward(std::string& error);

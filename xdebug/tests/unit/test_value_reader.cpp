@@ -93,6 +93,11 @@ int main() {
     duplicate.prepend(5);
     assert(duplicate.at(0) == 5);
     assert(duplicate.at(2) == 20);
+    duplicate.clear();
+    assert(duplicate.empty());
+    assert(duplicate.size() == 0);
+    duplicate.append(100);
+    assert(duplicate.size() == 1 && duplicate.at(0) == 100);
 
     // @+/-Kcycle rank arithmetic.
     EdgeIndex edges = make_index({10, 20, 30, 40});
