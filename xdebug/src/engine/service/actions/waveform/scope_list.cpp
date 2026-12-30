@@ -2,6 +2,7 @@
 #include "service/engine_action_registry.h"
 #include "service/engine_globals.h"
 
+#include "core/npi/resource_guard.h"
 #include "core/output/completeness.h"
 #include "design/hierarchy/relationship_walker.h"
 
@@ -9,21 +10,177 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <fnmatch.h>
 #include <functional>
 #include <memory>
-#include <map>
 #include <set>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace xdebug_design {
 namespace {
 
-struct ScopeItem {
+constexpr std::uint8_t kSourceWave = 1U << 0;
+constexpr std::uint8_t kSourceDesign = 1U << 1;
+constexpr std::uint8_t kQueryable = 1U << 2;
+constexpr std::uint8_t kTraceable = 1U << 3;
+constexpr std::uint8_t kHasWidthField = 1U << 4;
+constexpr std::uint8_t kWidthIsNull = 1U << 5;
+constexpr std::uint8_t kHasModuleNameField = 1U << 6;
+constexpr std::uint8_t kWavePrimary = 1U << 7;
+
+// Compact non-JSON representation kept only for the bounded Top-K rows (or
+// design merge candidates) so recursive waveform listings over hundreds of
+// thousands of signals never materialize one nlohmann::json object per signal.
+struct CompactScopeRecord {
     std::string kind;
-    std::string name;
-    Json value;
+    std::string sort_name;
+    // Empty when identical to sort_name (all wave items).
+    std::string display_name;
+    // Empty when identical to (base_path.empty() ? sort_name : base_path + "." + sort_name).
+    std::string explicit_path;
+    std::string module_name;
+    std::string direction;
+    std::string array_path;
+    int width_value = 0;
+    std::uint8_t flags = 0;
+
+    std::string resolved_path(const std::string& base_path) const {
+        if (!explicit_path.empty()) return explicit_path;
+        return base_path.empty() ? sort_name : (base_path + "." + sort_name);
+    }
+
+    Json to_json(const std::string& base_path) const {
+        const std::string& out_name =
+            display_name.empty() ? sort_name : display_name;
+        const std::string out_path = resolved_path(base_path);
+        Json sources = Json::array();
+        if (flags & kWavePrimary) {
+            if (flags & kSourceWave) sources.push_back("wave");
+            if (flags & kSourceDesign) sources.push_back("design");
+        } else {
+            if (flags & kSourceDesign) sources.push_back("design");
+            if (flags & kSourceWave) sources.push_back("wave");
+        }
+
+        Json value = Json::object();
+        if (flags & kWavePrimary) {
+            value["name"] = out_name;
+            if (flags & kHasModuleNameField) {
+                value["module_name"] = module_name.empty()
+                    ? Json(nullptr) : Json(module_name);
+            }
+            if (!direction.empty()) value["direction"] = direction;
+            if (flags & kHasWidthField) {
+                value["width"] = (flags & kWidthIsNull)
+                    ? Json(nullptr) : Json(width_value);
+            }
+            value["path"] = out_path;
+            value["kind"] = kind;
+            value["sources"] = std::move(sources);
+            value["queryable"] = (flags & kQueryable) != 0;
+            value["traceable"] = (flags & kTraceable) != 0;
+        } else {
+            value["name"] = out_name;
+            value["path"] = out_path;
+            value["kind"] = kind;
+            value["sources"] = std::move(sources);
+            value["queryable"] = (flags & kQueryable) != 0;
+            value["traceable"] = (flags & kTraceable) != 0;
+            if (!module_name.empty()) value["module_name"] = module_name;
+            if (!direction.empty()) value["direction"] = direction;
+            if (!array_path.empty()) value["array_path"] = array_path;
+        }
+        return value;
+    }
+};
+
+struct IdentityKey {
+    std::string kind;
+    std::string path;
+
+    bool operator==(const IdentityKey& other) const {
+        return kind == other.kind && path == other.path;
+    }
+};
+
+struct IdentityKeyHash {
+    std::size_t operator()(const IdentityKey& key) const {
+        const std::size_t h1 = std::hash<std::string>()(key.kind);
+        const std::size_t h2 = std::hash<std::string>()(key.path);
+        return h1 ^ (h2 + 0x9e3779b97f4a7c15ULL + (h1 << 6) + (h1 >> 2));
+    }
+};
+
+bool record_less(const CompactScopeRecord& lhs, const CompactScopeRecord& rhs) {
+    if (lhs.sort_name != rhs.sort_name) return lhs.sort_name < rhs.sort_name;
+    if (lhs.kind != rhs.kind) return lhs.kind < rhs.kind;
+    return lhs.explicit_path < rhs.explicit_path;
+}
+
+class BoundedScopeCollector {
+public:
+    explicit BoundedScopeCollector(int max_rows)
+        : max_rows_(max_rows) {
+        if (max_rows_ > 0) {
+            const std::size_t reserve_count =
+                std::min<std::size_t>(static_cast<std::size_t>(max_rows_), 4096U);
+            items_.reserve(reserve_count);
+        }
+    }
+
+    void add(CompactScopeRecord&& rec) {
+        ++matched_count_;
+        if (rec.kind == "module") ++total_module_count_;
+        else if (rec.kind == "port") ++total_port_count_;
+        else if (rec.kind == "signal") ++total_signal_count_;
+
+        if (max_rows_ == 0) return;
+        if (max_rows_ < 0) {
+            items_.push_back(std::move(rec));
+            return;
+        }
+        const std::size_t limit = static_cast<std::size_t>(max_rows_);
+        if (items_.size() < limit) {
+            items_.push_back(std::move(rec));
+            if (items_.size() == limit) {
+                std::make_heap(items_.begin(), items_.end(), record_less);
+            }
+            return;
+        }
+        // Max-heap: items_.front() is the largest kept record.
+        if (record_less(rec, items_.front())) {
+            std::pop_heap(items_.begin(), items_.end(), record_less);
+            items_.back() = std::move(rec);
+            std::push_heap(items_.begin(), items_.end(), record_less);
+        }
+    }
+
+    std::vector<CompactScopeRecord> finish_sorted() {
+        if (max_rows_ > 0 && items_.size() == static_cast<std::size_t>(max_rows_)) {
+            std::sort_heap(items_.begin(), items_.end(), record_less);
+        } else {
+            std::sort(items_.begin(), items_.end(), record_less);
+        }
+        return std::move(items_);
+    }
+
+    std::size_t matched_count() const { return matched_count_; }
+    std::size_t total_module_count() const { return total_module_count_; }
+    std::size_t total_port_count() const { return total_port_count_; }
+    std::size_t total_signal_count() const { return total_signal_count_; }
+
+private:
+    int max_rows_ = -1;
+    std::vector<CompactScopeRecord> items_;
+    std::size_t matched_count_ = 0;
+    std::size_t total_module_count_ = 0;
+    std::size_t total_port_count_ = 0;
+    std::size_t total_signal_count_ = 0;
 };
 
 std::string trim_copy(const std::string& text) {
@@ -103,18 +260,66 @@ std::string relative_name(const std::string& full_name,
     return full_name;
 }
 
+bool is_direct_child_path(const std::string& scope_path,
+                          const std::string& item_path) {
+    if (scope_path.empty()) {
+        return !item_path.empty() && item_path.find('.') == std::string::npos;
+    }
+    if (item_path.size() <= scope_path.size() + 1) return false;
+    if (item_path.compare(0, scope_path.size(), scope_path) != 0) return false;
+    if (item_path[scope_path.size()] != '.') return false;
+    return item_path.find('.', scope_path.size() + 1) == std::string::npos;
+}
+
 bool contains_regex_hint(const std::string& pattern) {
     static const std::string hints = "[]{}^$()|+";
     return pattern.find_first_of(hints) != std::string::npos;
 }
 
-bool matches_any(const Json& patterns, const std::string& value) {
+bool matches_any(const std::vector<std::string>& patterns,
+                 const std::string& value) {
     for (const auto& pattern : patterns) {
-        if (fnmatch(pattern.get<std::string>().c_str(), value.c_str(), 0) == 0) {
+        if (fnmatch(pattern.c_str(), value.c_str(), 0) == 0) {
             return true;
         }
     }
     return false;
+}
+
+CompactScopeRecord make_wave_module(const std::string& name,
+                                    const std::string& module_name) {
+    CompactScopeRecord rec;
+    rec.kind = "module";
+    rec.sort_name = name;
+    rec.module_name = module_name;
+    rec.flags = kSourceWave | kQueryable | kHasModuleNameField | kWavePrimary;
+    return rec;
+}
+
+CompactScopeRecord make_wave_port(const std::string& name,
+                                  const std::string& direction,
+                                  bool has_width,
+                                  int width_value) {
+    CompactScopeRecord rec;
+    rec.kind = "port";
+    rec.sort_name = name;
+    rec.direction = direction;
+    rec.width_value = has_width ? width_value : 0;
+    rec.flags = kSourceWave | kQueryable | kHasWidthField | kWavePrimary |
+                (has_width ? 0U : kWidthIsNull);
+    return rec;
+}
+
+CompactScopeRecord make_wave_signal(const std::string& name,
+                                    bool has_width,
+                                    int width_value) {
+    CompactScopeRecord rec;
+    rec.kind = "signal";
+    rec.sort_name = name;
+    rec.width_value = has_width ? width_value : 0;
+    rec.flags = kSourceWave | kQueryable | kHasWidthField | kWavePrimary |
+                (has_width ? 0U : kWidthIsNull);
+    return rec;
 }
 
 class ScopeListHandler : public EngineActionHandler {
@@ -171,10 +376,13 @@ public:
                  {"missing_resource", !wave_available && want_wave
                                           ? "waveform" : "design database"}});
         }
+        std::vector<std::string> include_globs;
+        std::vector<std::string> exclude_globs;
         for (const char* field : {"include_patterns", "exclude_patterns"}) {
-            const Json& patterns =
-                std::string(field) == "include_patterns"
-                    ? include_patterns : exclude_patterns;
+            const bool is_include = std::string(field) == "include_patterns";
+            const Json& patterns = is_include ? include_patterns : exclude_patterns;
+            auto& target_globs = is_include ? include_globs : exclude_globs;
+            target_globs.reserve(patterns.size());
             for (const auto& pattern : patterns) {
                 const std::string value = pattern.get<std::string>();
                 if (contains_regex_hint(value)) {
@@ -185,6 +393,7 @@ public:
                          {"expected", "glob patterns using only '*' and '?'"},
                          {"received", value}});
                 }
+                target_globs.push_back(value);
             }
         }
         auto limits = request.limits();
@@ -218,63 +427,137 @@ public:
                  {"next_actions", Json::array({"Call scope.roots to discover valid root paths."})}});
         }
 
-        size_t scanned_row_count = 0;
-        std::vector<ScopeItem> matched_items;
-        std::map<std::pair<std::string, std::string>, std::size_t> item_indexes;
-        std::set<std::string> declared_composite_objects;
+        // Design walk is bounded by kDesignObjectBudget; collect design items
+        // first so merged mode can merge wave+design in O(1) without storing
+        // every unmatched waveform signal in memory.
+        DesignRelationshipWalkResult design_result;
+        std::unordered_map<IdentityKey, CompactScopeRecord, IdentityKeyHash> design_records;
+        size_t design_scanned_count = 0;
+        if (want_design) {
+            constexpr std::size_t kDesignObjectBudget = 100000;
+            design_result = walk_design_relationships(
+                requested_path, level, kDesignObjectBudget, ctx.resources);
+            if (!requested_path.empty() && !design_result.root_found) {
+                if (!want_wave || !wave_root_found) {
+                    return make_handler_error(
+                        "SCOPE_NOT_FOUND",
+                        want_wave
+                            ? ("scope not found in waveform or design: " + requested_path)
+                            : ("design scope not found: " + requested_path),
+                        {{"invalid_arg", "args.path"},
+                         {"missing_name", requested_path},
+                         {"missing_resource", want_wave ? "scope" : "design scope"},
+                         {"expected", want_wave
+                             ? "existing waveform or design scope path; use an empty path only for roots"
+                             : "existing design scope path; use an empty path only for roots"},
+                         {"correct_example", {{"api_version", "xdebug.v1"},
+                                               {"action", "scope.list"},
+                                               {"target", {{"session_id", "wave0"}}},
+                                               {"args", {{"path", "top"},
+                                                         {"level", 0}}}}},
+                         {"next_actions", Json::array({"Call scope.roots to discover valid root paths."})}});
+                }
+            }
+            design_records.reserve(design_result.items.size());
+            for (const auto& item : design_result.items) {
+                const std::string rel_name = relative_name(item.path, path);
+                if (rel_name.empty()) continue;
+                ++design_scanned_count;
+                if (kind != "all" && kind != item.kind) continue;
+                if (!include_globs.empty() &&
+                    !matches_any(include_globs, rel_name)) {
+                    continue;
+                }
+                if (!exclude_globs.empty() &&
+                    matches_any(exclude_globs, rel_name)) {
+                    continue;
+                }
+                const bool is_traceable =
+                    item.kind == "module" || item.kind == "interface" ||
+                    item.kind == "port" || item.kind == "signal" ||
+                    item.kind == "mpport";
+                IdentityKey id{item.kind, item.path};
+                auto existing = design_records.find(id);
+                if (existing == design_records.end()) {
+                    CompactScopeRecord rec;
+                    rec.kind = item.kind;
+                    rec.sort_name = rel_name;
+                    if (item.name != rel_name) rec.display_name = item.name;
+                    const std::string default_path =
+                        path.empty() ? rel_name : (path + "." + rel_name);
+                    if (item.path != default_path) rec.explicit_path = item.path;
+                    rec.module_name = item.module_name;
+                    rec.direction = item.direction;
+                    rec.array_path = item.array_path;
+                    rec.flags = kSourceDesign | (is_traceable ? kTraceable : 0U);
+                    design_records.emplace(std::move(id), std::move(rec));
+                } else {
+                    existing->second.flags |= kSourceDesign;
+                    if (is_traceable) existing->second.flags |= kTraceable;
+                }
+            }
+        }
 
-        auto add_item = [&](const std::string& item_kind,
-                            const std::string& name,
-                            const Json& value) {
-            if (name.empty()) return;
-            ++scanned_row_count;
-            if (kind != "all" && kind != item_kind) return;
-            if (!include_patterns.empty() &&
-                !matches_any(include_patterns, name)) {
+        size_t wave_scanned_count = 0;
+        BoundedScopeCollector collector(max_rows);
+        std::unordered_set<std::string> visited_scope_paths;
+        std::unordered_set<IdentityKey, IdentityKeyHash> global_wave_seen;
+        std::unordered_set<std::string> declared_composite_objects;
+
+        auto emit_wave_item = [&](CompactScopeRecord&& rec,
+                                  const std::string& current_scope_path,
+                                  bool current_scope_unique,
+                                  std::unordered_set<IdentityKey, IdentityKeyHash>& local_seen) {
+            if (rec.sort_name.empty()) return;
+            ++wave_scanned_count;
+            if (kind != "all" && kind != rec.kind) return;
+            if (!include_globs.empty() &&
+                !matches_any(include_globs, rec.sort_name)) {
                 return;
             }
-            if (!exclude_patterns.empty() &&
-                matches_any(exclude_patterns, name)) {
+            if (!exclude_globs.empty() &&
+                matches_any(exclude_globs, rec.sort_name)) {
                 return;
             }
-            Json normalized = value;
-            if (!normalized.contains("name")) normalized["name"] = name;
-            if (!normalized.contains("path"))
-                normalized["path"] = path.empty() ? name : path + "." + name;
-            normalized["kind"] = item_kind;
-            if (!normalized.contains("sources"))
-                normalized["sources"] = Json::array({"wave"});
-            if (!normalized.contains("queryable")) normalized["queryable"] = true;
-            if (!normalized.contains("traceable")) normalized["traceable"] = false;
-            const auto identity = std::make_pair(
-                item_kind, normalized.value("path", name));
-            const auto existing = item_indexes.find(identity);
-            if (existing == item_indexes.end()) {
-                item_indexes.emplace(identity, matched_items.size());
-                matched_items.push_back({item_kind, name, normalized});
-                return;
+            const std::string item_path = rec.resolved_path(path);
+            IdentityKey id{rec.kind, item_path};
+
+            const bool direct = current_scope_unique &&
+                                is_direct_child_path(current_scope_path, item_path);
+            if (direct) {
+                if (!global_wave_seen.empty() &&
+                    global_wave_seen.find(id) != global_wave_seen.end()) {
+                    return;
+                }
+                if (!local_seen.emplace(id).second) return;
+            } else {
+                if (!global_wave_seen.emplace(id).second) return;
             }
-            Json& prior = matched_items[existing->second].value;
-            for (const auto& item_source : normalized["sources"]) {
-                bool present = false;
-                for (const auto& prior_source : prior["sources"])
-                    if (prior_source == item_source) present = true;
-                if (!present) prior["sources"].push_back(item_source);
+
+            if (want_design) {
+                auto found = design_records.find(id);
+                if (found != design_records.end()) {
+                    // Wave is primary in merged mode; merge design's source &
+                    // capability flags onto the wave record.
+                    const std::uint8_t design_flags = found->second.flags;
+                    rec.flags |= (design_flags & (kSourceDesign | kQueryable | kTraceable));
+                    found->second = std::move(rec);
+                    return;
+                }
             }
-            prior["queryable"] = prior.value("queryable", false) ||
-                                   normalized.value("queryable", false);
-            prior["traceable"] = prior.value("traceable", false) ||
-                                  normalized.value("traceable", false);
+            collector.add(std::move(rec));
         };
 
-        auto add_signals = [&](npiFsdbScopeHandle scope) {
-            const std::string scope_path = fsdb_scope_string(
-                npiFsdbScopeFullName, scope);
-            npiFsdbSigIter iter = ctx.resources.own_fsdb_sig_iter(
-                npi_fsdb_iter_sig(scope));
+        auto add_signals = [&](npiFsdbScopeHandle scope,
+                               const std::string& scope_path,
+                               bool scope_unique,
+                               std::unordered_set<IdentityKey, IdentityKeyHash>& local_seen) {
+            xdebug::FsdbSigIterGuard iter(npi_fsdb_iter_sig(scope));
             if (!iter) return;
+            std::size_t step = 0;
             while (npiFsdbSigHandle signal =
-                       npi_fsdb_iter_sig_next(iter)) {
+                       npi_fsdb_iter_sig_next(iter.get())) {
+                if ((++step & 255U) == 0) ctx.checkpoint();
                 const std::string full_name = fsdb_signal_string(
                     npiFsdbSigFullName, signal);
                 int member_direction = npiFsdbDirNone;
@@ -306,8 +589,6 @@ public:
                                 declared_signal,
                                 declared_width_value) &&
                             declared_width_value > 0;
-                        Json declared_width = declared_has_width
-                            ? Json(declared_width_value) : Json(nullptr);
                         if (declared_has_direction &&
                             (declared_direction == npiFsdbDirInput ||
                              declared_direction == npiFsdbDirOutput ||
@@ -317,26 +598,26 @@ public:
                                     ? "input"
                                     : declared_direction == npiFsdbDirOutput
                                         ? "output" : "inout";
-                            add_item(
-                                "port", declared_name,
-                                {{"name", declared_name},
-                                 {"direction", direction_name},
-                                 {"width", declared_width}});
+                            emit_wave_item(
+                                make_wave_port(declared_name, direction_name,
+                                               declared_has_width,
+                                               declared_width_value),
+                                scope_path, scope_unique, local_seen);
                         } else if (
                             member_has_direction &&
                             (member_direction == npiFsdbDirInput ||
                              member_direction == npiFsdbDirOutput ||
                              member_direction == npiFsdbDirInout)) {
-                            add_item(
-                                "port", declared_name,
-                                {{"name", declared_name},
-                                 {"direction", "interface"},
-                                 {"width", nullptr}});
+                            emit_wave_item(
+                                make_wave_port(declared_name, "interface",
+                                               false, 0),
+                                scope_path, scope_unique, local_seen);
                         } else {
-                            add_item(
-                                "signal", declared_name,
-                                {{"name", declared_name},
-                                 {"width", declared_width}});
+                            emit_wave_item(
+                                make_wave_signal(declared_name,
+                                                 declared_has_width,
+                                                 declared_width_value),
+                                scope_path, scope_unique, local_seen);
                         }
                     }
                     continue;
@@ -359,10 +640,10 @@ public:
                             relative_name(candidate_path, path);
                         if (declared_composite_objects.insert(
                                 interface_name).second) {
-                            add_item("port", interface_name,
-                                     {{"name", interface_name},
-                                      {"direction", "interface"},
-                                      {"width", nullptr}});
+                            emit_wave_item(
+                                make_wave_port(interface_name, "interface",
+                                               false, 0),
+                                scope_path, scope_unique, local_seen);
                         }
                         continue;
                     }
@@ -372,68 +653,81 @@ public:
                 const bool has_width = fsdb_signal_integer(
                     npiFsdbSigRangeSize, signal, width_value) &&
                     width_value > 0;
-                Json width = has_width ? Json(width_value) : Json(nullptr);
                 if (member_has_direction &&
                     (member_direction == npiFsdbDirInput ||
                      member_direction == npiFsdbDirOutput ||
                      member_direction == npiFsdbDirInout)) {
-                    std::string direction_name =
+                    const std::string direction_name =
                         member_direction == npiFsdbDirInput ? "input" :
                         member_direction == npiFsdbDirOutput
                             ? "output" : "inout";
-                    add_item("port", name,
-                             {{"name", name},
-                              {"direction", direction_name},
-                              {"width", width}});
+                    emit_wave_item(
+                        make_wave_port(name, direction_name,
+                                       has_width, width_value),
+                        scope_path, scope_unique, local_seen);
                 } else {
-                    add_item("signal", name,
-                             {{"name", name}, {"width", width}});
+                    emit_wave_item(
+                        make_wave_signal(name, has_width, width_value),
+                        scope_path, scope_unique, local_seen);
                 }
             }
         };
 
         std::function<void(npiFsdbScopeHandle, int)> visit_scope;
         visit_scope = [&](npiFsdbScopeHandle scope, int entered_depth) {
-            add_signals(scope);
-            npiFsdbScopeIter iter = ctx.resources.own_fsdb_scope_iter(
-                npi_fsdb_iter_child_scope(scope));
-            if (!iter) return;
-            while (npiFsdbScopeHandle child =
-                       npi_fsdb_iter_scope_next(iter)) {
-                if (is_module_scope(child)) {
-                    const std::string full_name = fsdb_scope_string(
-                        npiFsdbScopeFullName, child);
-                    const std::string name =
-                        relative_name(full_name, path);
-                    const std::string module_name = fsdb_scope_string(
-                        npiFsdbScopeDefName, child);
-                    add_item("module", name,
-                             {{"name", name},
-                              {"module_name",
-                               module_name.empty()
-                                   ? Json(nullptr) : Json(module_name)}});
-                    if (entered_depth < level) {
-                        visit_scope(child, entered_depth + 1);
+            ctx.checkpoint();
+            const std::string scope_path = fsdb_scope_string(
+                npiFsdbScopeFullName, scope);
+            const bool scope_unique =
+                visited_scope_paths.insert(scope_path).second;
+            std::vector<std::pair<npiFsdbScopeHandle, int>> children_to_visit;
+            {
+                std::unordered_set<IdentityKey, IdentityKeyHash> local_seen;
+                add_signals(scope, scope_path, scope_unique, local_seen);
+                xdebug::FsdbScopeIterGuard iter(npi_fsdb_iter_child_scope(scope));
+                if (iter) {
+                    while (npiFsdbScopeHandle child =
+                               npi_fsdb_iter_scope_next(iter.get())) {
+                        ctx.checkpoint();
+                        if (is_module_scope(child)) {
+                            const std::string full_name = fsdb_scope_string(
+                                npiFsdbScopeFullName, child);
+                            const std::string name =
+                                relative_name(full_name, path);
+                            const std::string module_name = fsdb_scope_string(
+                                npiFsdbScopeDefName, child);
+                            emit_wave_item(
+                                make_wave_module(name, module_name),
+                                scope_path, scope_unique, local_seen);
+                            if (entered_depth < level) {
+                                children_to_visit.emplace_back(
+                                    child, entered_depth + 1);
+                            }
+                        } else if (is_interface_instance_scope(child)) {
+                            const std::string full_name = fsdb_scope_string(
+                                npiFsdbScopeFullName, child);
+                            const std::string name =
+                                relative_name(full_name, path);
+                            emit_wave_item(
+                                make_wave_signal(name, false, 0),
+                                scope_path, scope_unique, local_seen);
+                        } else if (is_interface_port_scope(child)) {
+                            const std::string full_name = fsdb_scope_string(
+                                npiFsdbScopeFullName, child);
+                            const std::string name =
+                                relative_name(full_name, path);
+                            emit_wave_item(
+                                make_wave_port(name, "interface", false, 0),
+                                scope_path, scope_unique, local_seen);
+                        } else {
+                            children_to_visit.emplace_back(
+                                child, entered_depth);
+                        }
                     }
-                } else if (is_interface_instance_scope(child)) {
-                    const std::string full_name = fsdb_scope_string(
-                        npiFsdbScopeFullName, child);
-                    const std::string name =
-                        relative_name(full_name, path);
-                    add_item("signal", name,
-                             {{"name", name}, {"width", nullptr}});
-                } else if (is_interface_port_scope(child)) {
-                    const std::string full_name = fsdb_scope_string(
-                        npiFsdbScopeFullName, child);
-                    const std::string name =
-                        relative_name(full_name, path);
-                    add_item("port", name,
-                             {{"name", name},
-                              {"direction", "interface"},
-                              {"width", nullptr}});
-                } else {
-                    visit_scope(child, entered_depth);
                 }
+            }
+            for (const auto& entry : children_to_visit) {
+                visit_scope(entry.first, entry.second);
             }
         };
 
@@ -442,113 +736,69 @@ public:
             !is_interface_port_scope(root_scope)) {
             visit_scope(root_scope, 0);
         } else if (want_wave && !root_scope) {
-            npiFsdbScopeIter iter = ctx.resources.own_fsdb_scope_iter(
-                npi_fsdb_iter_top_scope(g_fsdb_file));
-            if (!iter) {
-                return make_handler_error(
-                    "SCOPE_LIST_FAILED",
-                    "failed to list waveform roots",
-                    {{"missing_resource", "waveform scope roots"}});
-            }
-            while (npiFsdbScopeHandle top =
-                       npi_fsdb_iter_scope_next(iter)) {
-                if (is_module_scope(top)) {
-                    const std::string full_name = fsdb_scope_string(
-                        npiFsdbScopeFullName, top);
-                    const std::string name = relative_name(full_name, path);
-                    const std::string module_name = fsdb_scope_string(
-                        npiFsdbScopeDefName, top);
-                    add_item("module", name,
-                             {{"name", name},
-                              {"module_name",
-                               module_name.empty()
-                                   ? Json(nullptr) : Json(module_name)}});
-                    if (level > 0) visit_scope(top, 1);
-                } else if (is_interface_instance_scope(top)) {
-                    const std::string full_name = fsdb_scope_string(
-                        npiFsdbScopeFullName, top);
-                    const std::string name =
-                        relative_name(full_name, path);
-                    add_item("signal", name,
-                             {{"name", name}, {"width", nullptr}});
-                } else if (is_interface_port_scope(top)) {
-                    const std::string full_name = fsdb_scope_string(
-                        npiFsdbScopeFullName, top);
-                    const std::string name =
-                        relative_name(full_name, path);
-                    add_item("port", name,
-                             {{"name", name},
-                              {"direction", "interface"},
-                              {"width", nullptr}});
-                } else if (level > 0) {
-                    visit_scope(top, 1);
-                }
-            }
-        }
-
-        const size_t wave_visited_count = scanned_row_count;
-        DesignRelationshipWalkResult design_result;
-        if (want_design) {
-            constexpr std::size_t kDesignObjectBudget = 100000;
-            design_result = walk_design_relationships(
-                requested_path, level, kDesignObjectBudget, ctx.resources);
-            if (!requested_path.empty() && !design_result.root_found) {
-                if (!want_wave || !wave_root_found) {
+            std::vector<npiFsdbScopeHandle> top_children_to_visit;
+            {
+                xdebug::FsdbScopeIterGuard iter(
+                    npi_fsdb_iter_top_scope(g_fsdb_file));
+                if (!iter) {
                     return make_handler_error(
-                        "SCOPE_NOT_FOUND",
-                        want_wave
-                            ? ("scope not found in waveform or design: " + requested_path)
-                            : ("design scope not found: " + requested_path),
-                        {{"invalid_arg", "args.path"},
-                         {"missing_name", requested_path},
-                         {"missing_resource", want_wave ? "scope" : "design scope"},
-                         {"expected", want_wave
-                             ? "existing waveform or design scope path; use an empty path only for roots"
-                             : "existing design scope path; use an empty path only for roots"},
-                         {"correct_example", {{"api_version", "xdebug.v1"},
-                                               {"action", "scope.list"},
-                                               {"target", {{"session_id", "wave0"}}},
-                                               {"args", {{"path", "top"},
-                                                         {"level", 0}}}}},
-                         {"next_actions", Json::array({"Call scope.roots to discover valid root paths."})}});
+                        "SCOPE_LIST_FAILED",
+                        "failed to list waveform roots",
+                        {{"missing_resource", "waveform scope roots"}});
+                }
+                const bool top_unique = visited_scope_paths.insert("").second;
+                std::unordered_set<IdentityKey, IdentityKeyHash> local_seen;
+                while (npiFsdbScopeHandle top =
+                           npi_fsdb_iter_scope_next(iter.get())) {
+                    ctx.checkpoint();
+                    if (is_module_scope(top)) {
+                        const std::string full_name = fsdb_scope_string(
+                            npiFsdbScopeFullName, top);
+                        const std::string name = relative_name(full_name, path);
+                        const std::string module_name = fsdb_scope_string(
+                            npiFsdbScopeDefName, top);
+                        emit_wave_item(
+                            make_wave_module(name, module_name),
+                            "", top_unique, local_seen);
+                        if (level > 0) top_children_to_visit.push_back(top);
+                    } else if (is_interface_instance_scope(top)) {
+                        const std::string full_name = fsdb_scope_string(
+                            npiFsdbScopeFullName, top);
+                        const std::string name = relative_name(full_name, path);
+                        emit_wave_item(
+                            make_wave_signal(name, false, 0),
+                            "", top_unique, local_seen);
+                    } else if (is_interface_port_scope(top)) {
+                        const std::string full_name = fsdb_scope_string(
+                            npiFsdbScopeFullName, top);
+                        const std::string name = relative_name(full_name, path);
+                        emit_wave_item(
+                            make_wave_port(name, "interface", false, 0),
+                            "", top_unique, local_seen);
+                    } else if (level > 0) {
+                        top_children_to_visit.push_back(top);
+                    }
                 }
             }
-            for (const auto& item : design_result.items) {
-                Json value = {
-                    {"name", item.name},
-                    {"path", item.path},
-                    {"kind", item.kind},
-                    {"sources", Json::array({"design"})},
-                    {"queryable", false},
-                    {"traceable", item.kind == "module" ||
-                                      item.kind == "interface" ||
-                                      item.kind == "port" ||
-                                      item.kind == "signal" ||
-                                      item.kind == "mpport"}
-                };
-                if (!item.module_name.empty())
-                    value["module_name"] = item.module_name;
-                if (!item.direction.empty()) value["direction"] = item.direction;
-                if (!item.array_path.empty()) value["array_path"] = item.array_path;
-                add_item(item.kind, relative_name(item.path, path), value);
+            for (npiFsdbScopeHandle top : top_children_to_visit) {
+                visit_scope(top, 1);
             }
         }
 
-        std::sort(
-            matched_items.begin(), matched_items.end(),
-            [](const ScopeItem& lhs, const ScopeItem& rhs) {
-                if (lhs.name != rhs.name) return lhs.name < rhs.name;
-                return lhs.kind < rhs.kind;
-            });
+        const size_t wave_visited_count = wave_scanned_count;
+        const size_t scanned_row_count =
+            wave_scanned_count + design_scanned_count;
 
-        size_t total_module_count = 0;
-        size_t total_port_count = 0;
-        size_t total_signal_count = 0;
-        for (const auto& item : matched_items) {
-            if (item.kind == "module") ++total_module_count;
-            else if (item.kind == "port") ++total_port_count;
-            else if (item.kind == "signal") ++total_signal_count;
+        for (auto& kv : design_records) {
+            collector.add(std::move(kv.second));
         }
+
+        const std::vector<CompactScopeRecord> kept_items =
+            collector.finish_sorted();
+        const size_t matched_row_count = collector.matched_count();
+        const size_t total_module_count = collector.total_module_count();
+        const size_t total_port_count = collector.total_port_count();
+        const size_t total_signal_count = collector.total_signal_count();
 
         Json modules = Json::array();
         Json ports = Json::array();
@@ -559,25 +809,19 @@ public:
         Json internal_scopes = Json::array();
         Json modports = Json::array();
         Json mpports = Json::array();
-        const size_t returned_limit =
-            max_rows < 0
-                ? matched_items.size()
-                : std::min(matched_items.size(),
-                           static_cast<size_t>(max_rows));
-        for (size_t index = 0; index < returned_limit; ++index) {
-            const ScopeItem& item = matched_items[index];
-            if (item.kind == "module") modules.push_back(item.value);
-            else if (item.kind == "port") ports.push_back(item.value);
-            else if (item.kind == "signal") signals.push_back(item.value);
-            else if (item.kind == "interface") interfaces.push_back(item.value);
-            else if (item.kind == "interface_array") interface_arrays.push_back(item.value);
-            else if (item.kind == "gen_scope") gen_scopes.push_back(item.value);
-            else if (item.kind == "internal_scope") internal_scopes.push_back(item.value);
-            else if (item.kind == "modport") modports.push_back(item.value);
-            else if (item.kind == "mpport") mpports.push_back(item.value);
+        for (const CompactScopeRecord& item : kept_items) {
+            Json value = item.to_json(path);
+            if (item.kind == "module") modules.push_back(std::move(value));
+            else if (item.kind == "port") ports.push_back(std::move(value));
+            else if (item.kind == "signal") signals.push_back(std::move(value));
+            else if (item.kind == "interface") interfaces.push_back(std::move(value));
+            else if (item.kind == "interface_array") interface_arrays.push_back(std::move(value));
+            else if (item.kind == "gen_scope") gen_scopes.push_back(std::move(value));
+            else if (item.kind == "internal_scope") internal_scopes.push_back(std::move(value));
+            else if (item.kind == "modport") modports.push_back(std::move(value));
+            else if (item.kind == "mpport") mpports.push_back(std::move(value));
         }
 
-        const size_t matched_row_count = matched_items.size();
         const size_t returned_row_count =
             modules.size() + ports.size() + signals.size() + interfaces.size() +
             interface_arrays.size() + gen_scopes.size() + internal_scopes.size() +

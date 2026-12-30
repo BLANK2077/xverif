@@ -20,6 +20,12 @@ struct FsdbScopeIterReleaser {
     }
 };
 
+struct FsdbSigIterReleaser {
+    void operator()(npiFsdbSigIter iter) const {
+        if (iter) npi_fsdb_iter_sig_stop(iter);
+    }
+};
+
 struct FsdbVctReleaser {
     void operator()(npiFsdbVctHandle vct) const {
         if (vct) npi_fsdb_release_vct(vct);
@@ -29,6 +35,7 @@ struct FsdbVctReleaser {
 typedef xdebug_core::UniqueResource<npiHandle, NpiHandleReleaser> NpiHandleGuard;
 typedef xdebug_core::UniqueResource<npiHandle, NpiHandleReleaser> NpiIteratorGuard;
 typedef xdebug_core::UniqueResource<npiFsdbScopeIter, FsdbScopeIterReleaser> FsdbScopeIterGuard;
+typedef xdebug_core::UniqueResource<npiFsdbSigIter, FsdbSigIterReleaser> FsdbSigIterGuard;
 typedef xdebug_core::UniqueResource<npiFsdbVctHandle, FsdbVctReleaser> FsdbVctGuard;
 
 } // namespace xdebug
