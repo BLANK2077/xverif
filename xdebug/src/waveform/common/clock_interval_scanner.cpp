@@ -34,33 +34,98 @@ struct SignalVctCursor {
     SignalVctCursor(const SignalVctCursor&) = delete;
     SignalVctCursor& operator=(const SignalVctCursor&) = delete;
 
-    bool init(npiFsdbSigHandle sig, npiFsdbTime begin, npiFsdbTime end,
-              npiFsdbValType fmt) {
+    // Single-VCT initialization: reads initial value settled at `init_time`
+    // (where init_time = begin > 0 ? begin - 1 : begin) and positions the same
+    // VCT at the first change in [begin, end]. Avoids creating a second VCT or
+    // re-seeking via SignalValueReader for N <= 64.
+    bool init_with_initial(npiFsdbSigHandle sig,
+                           npiFsdbTime init_time,
+                           npiFsdbTime begin,
+                           npiFsdbTime end,
+                           npiFsdbValType fmt,
+                           std::string& initial_out) {
         format = fmt;
+        initial_out.clear();
         vct = npi_fsdb_create_vct(sig);
         if (!vct) return false;
+        npiFsdbValue val;
+        val.format = format;
         npiFsdbTime t = 0;
-        if (npi_fsdb_goto_time(vct, begin)) {
+
+        if (npi_fsdb_goto_time(vct, init_time)) {
             if (!npi_fsdb_vct_time(vct, &t)) return true;
+            if (t <= init_time) {
+                if (npi_fsdb_vct_value(vct, &val) && val.value.str) {
+                    initial_out.assign(val.value.str);
+                }
+                // Absorb any delta VCs at <= init_time; when begin == 0
+                // (init_time == begin == 0), a change at t == 0 must still be
+                // seen as an active event at begin=0 (for sample_after_edge),
+                // matching SignalValueReader::read_initial_values(0) + scan.
+                if (begin == 0) {
+                    while (npi_fsdb_goto_next(vct) && npi_fsdb_vct_time(vct, &t)) {
+                        if (t == 0) {
+                            if (npi_fsdb_vct_value(vct, &val) && val.value.str) {
+                                initial_out.assign(val.value.str);
+                            }
+                            continue;
+                        }
+                        if (t <= end) {
+                            cur_time = t;
+                            active = true;
+                        }
+                        return true;
+                    }
+                    return true;
+                }
+                while (npi_fsdb_goto_next(vct) && npi_fsdb_vct_time(vct, &t)) {
+                    if (t <= init_time) {
+                        if (npi_fsdb_vct_value(vct, &val) && val.value.str) {
+                            initial_out.assign(val.value.str);
+                        }
+                        continue;
+                    }
+                    if (t < begin) continue;
+                    if (t <= end) {
+                        cur_time = t;
+                        active = true;
+                    }
+                    return true;
+                }
+                return true;
+            }
+            // t > init_time: signal starts strictly after init_time.
+            while (t < begin && npi_fsdb_goto_next(vct)) {
+                if (!npi_fsdb_vct_time(vct, &t)) return true;
+            }
             if (t >= begin && t <= end) {
                 cur_time = t;
                 active = true;
-                return true;
-            }
-            if (t > end) return true;
-            // t < begin: advance past any delta VCs with t < begin to locate
-            // the first change at or after begin within [begin, end].
-            while (npi_fsdb_goto_next(vct) && npi_fsdb_vct_time(vct, &t)) {
-                if (t < begin) continue;
-                if (t <= end) {
-                    cur_time = t;
-                    active = true;
-                }
-                break;
             }
             return true;
         }
+
         if (npi_fsdb_goto_first(vct) && npi_fsdb_vct_time(vct, &t)) {
+            if (t <= init_time) {
+                if (npi_fsdb_vct_value(vct, &val) && val.value.str) {
+                    initial_out.assign(val.value.str);
+                }
+                while (npi_fsdb_goto_next(vct) && npi_fsdb_vct_time(vct, &t)) {
+                    if (t <= init_time) {
+                        if (npi_fsdb_vct_value(vct, &val) && val.value.str) {
+                            initial_out.assign(val.value.str);
+                        }
+                        continue;
+                    }
+                    if (t < begin) continue;
+                    if (t <= end) {
+                        cur_time = t;
+                        active = true;
+                    }
+                    return true;
+                }
+                return true;
+            }
             while (t < begin && npi_fsdb_goto_next(vct)) {
                 if (!npi_fsdb_vct_time(vct, &t)) return true;
             }
@@ -124,10 +189,10 @@ bool ClockIntervalScanner::try_scan(const std::vector<ClockSampleSignal>& signal
                                     npiFsdbTime begin,
                                     npiFsdbTime end,
                                     npiFsdbValType format,
-                                    int max_samples,
+                                    std::int64_t max_samples,
                                     const ClockIntervalCallback& callback,
                                     std::string& error,
-                                    int& sample_count,
+                                    std::uint64_t& sample_count,
                                     bool& truncated,
                                     bool& used_fast_path) const {
     xdebug_core::request_deadline_checkpoint();
@@ -145,13 +210,30 @@ bool ClockIntervalScanner::try_scan(const std::vector<ClockSampleSignal>& signal
         return false;
     }
 
-    // If any sampled signal IS the clock signal itself, fall back to L1 to avoid
-    // subtle same-timestamp clock-value aliasing.
-    for (const auto& s : signals) {
-        npiFsdbSigHandle h = s.handle ? s.handle
-                                      : npi_fsdb_sig_by_name(fsdb_, s.path.c_str(), nullptr);
+    // Resolve each signal handle once and deduplicate; if any sampled signal IS
+    // the clock signal itself, fall back to L1 to avoid same-timestamp aliasing.
+    std::vector<npiFsdbSigHandle> unique_handles;
+    std::vector<std::vector<std::size_t> > output_positions;
+    std::unordered_map<npiFsdbSigHandle, std::size_t> handle_to_unique;
+    handle_to_unique.reserve(signals.size() * 2 + 1);
+    unique_handles.reserve(signals.size());
+    output_positions.reserve(signals.size());
+
+    for (std::size_t pos = 0; pos < signals.size(); ++pos) {
+        npiFsdbSigHandle h = signals[pos].handle
+                                 ? signals[pos].handle
+                                 : npi_fsdb_sig_by_name(fsdb_, signals[pos].path.c_str(), nullptr);
         if (!h || h == clock_handle) {
             return true;
+        }
+        auto it = handle_to_unique.find(h);
+        if (it == handle_to_unique.end()) {
+            const std::size_t uidx = unique_handles.size();
+            handle_to_unique[h] = uidx;
+            unique_handles.push_back(h);
+            output_positions.push_back(std::vector<std::size_t>(1, pos));
+        } else {
+            output_positions[it->second].push_back(pos);
         }
     }
 
@@ -174,55 +256,8 @@ bool ClockIntervalScanner::try_scan(const std::vector<ClockSampleSignal>& signal
         return true;
     }
 
-    // Read initial values at init_time = begin > 0 ? begin - 1 : begin using
-    // the exact same reader path as L1 ClockSampleScanner.
-    SignalValueReader reader(fsdb_, format);
-    std::vector<ReaderEntry> unique_entries;
-    std::vector<npiFsdbSigHandle> unique_handles;
-    std::vector<std::vector<std::size_t> > output_positions;
-    std::unordered_map<npiFsdbSigHandle, std::size_t> handle_to_unique;
-    handle_to_unique.reserve(signals.size() * 2 + 1);
-
-    for (std::size_t pos = 0; pos < signals.size(); ++pos) {
-        npiFsdbSigHandle h = signals[pos].handle
-                                 ? signals[pos].handle
-                                 : npi_fsdb_sig_by_name(fsdb_, signals[pos].path.c_str(), nullptr);
-        if (!h) {
-            error = "Signal not found: " + signals[pos].path;
-            return false;
-        }
-        auto it = handle_to_unique.find(h);
-        if (it == handle_to_unique.end()) {
-            const std::size_t uidx = unique_entries.size();
-            handle_to_unique[h] = uidx;
-            ReaderEntry e;
-            e.key = signals[pos].path;
-            e.path = signals[pos].path;
-            unique_entries.push_back(e);
-            unique_handles.push_back(h);
-            output_positions.push_back(std::vector<std::size_t>(1, pos));
-        } else {
-            output_positions[it->second].push_back(pos);
-        }
-    }
-
     std::vector<std::string> current_values(signals.size());
-    if (!unique_entries.empty()) {
-        std::vector<ReaderCell> initial;
-        const npiFsdbTime init_time = begin > 0 ? begin - 1 : begin;
-        if (!reader.read_initial_values(unique_entries, init_time, format,
-                                        initial, error)) {
-            error = "Failed to read initial sampled values";
-            return false;
-        }
-        for (std::size_t u = 0; u < initial.size(); ++u) {
-            if (initial[u].status == CellStatus::Ok) {
-                for (std::size_t pos : output_positions[u]) {
-                    current_values[pos] = initial[u].raw;
-                }
-            }
-        }
-    }
+    const npiFsdbTime init_time = begin > 0 ? begin - 1 : begin;
 
     const bool sample_before_edge =
         spec.edge != ClockEdgeKind::Negedge &&
@@ -233,7 +268,8 @@ bool ClockIntervalScanner::try_scan(const std::vector<ClockSampleSignal>& signal
 
     auto dispatch_segment = [&](std::size_t seg_hi) -> bool {
         if (seg_hi <= cursor) return true;
-        if (max_samples >= 0 && sample_count >= max_samples) {
+        if (max_samples >= 0 &&
+            sample_count >= static_cast<std::uint64_t>(max_samples)) {
             truncated = true;
             keep = false;
             return false;
@@ -241,10 +277,10 @@ bool ClockIntervalScanner::try_scan(const std::vector<ClockSampleSignal>& signal
         std::size_t eff_hi = seg_hi;
         bool hit_budget_after_seg = false;
         if (max_samples >= 0) {
-            const std::size_t remaining =
-                static_cast<std::size_t>(max_samples - sample_count);
-            if (seg_hi - cursor > remaining) {
-                eff_hi = cursor + remaining;
+            const std::uint64_t remaining =
+                static_cast<std::uint64_t>(max_samples) - sample_count;
+            if (static_cast<std::uint64_t>(seg_hi - cursor) > remaining) {
+                eff_hi = cursor + static_cast<std::size_t>(remaining);
                 hit_budget_after_seg = true;
             }
         }
@@ -259,15 +295,13 @@ bool ClockIntervalScanner::try_scan(const std::vector<ClockSampleSignal>& signal
             keep = false;
             return false;
         }
-        sample_count += static_cast<int>(consumed);
+        sample_count += static_cast<std::uint64_t>(consumed);
         cursor += consumed;
         if (!cont) {
             keep = false;
             return false;
         }
         if (hit_budget_after_seg) {
-            // There is at least one more edge in [eff_hi, win_hi) that would
-            // exceed max_samples, matching ClockSampleScanner truncation.
             truncated = true;
             keep = false;
             return false;
@@ -284,13 +318,18 @@ bool ClockIntervalScanner::try_scan(const std::vector<ClockSampleSignal>& signal
 
     if (unique_handles.size() == 1) {
         SignalVctCursor cursor_vct;
-        if (!cursor_vct.init(unique_handles[0], begin, scan_end, format)) {
+        std::string init_tmp;
+        if (!cursor_vct.init_with_initial(unique_handles[0], init_time, begin,
+                                          scan_end, format, init_tmp)) {
             error = "Failed to initialize VCT cursor for signal scan";
             return false;
         }
+        const std::vector<std::size_t>& positions = output_positions[0];
+        for (std::size_t pos : positions) {
+            current_values[pos] = init_tmp;
+        }
         std::size_t vc_steps = 0;
         std::string tmp_val;
-        const std::vector<std::size_t>& positions = output_positions[0];
         const bool single_pos = (positions.size() == 1);
         const std::size_t single_idx = single_pos ? positions[0] : 0;
         while (keep && cursor < win_hi && cursor_vct.active) {
@@ -317,11 +356,16 @@ bool ClockIntervalScanner::try_scan(const std::vector<ClockSampleSignal>& signal
         std::priority_queue<MergeHeapNode, std::vector<MergeHeapNode>,
                             std::greater<MergeHeapNode> >
             pq;
+        std::string init_tmp;
         for (std::size_t u = 0; u < unique_handles.size(); ++u) {
             std::unique_ptr<SignalVctCursor> c(new SignalVctCursor());
-            if (!c->init(unique_handles[u], begin, scan_end, format)) {
+            if (!c->init_with_initial(unique_handles[u], init_time, begin,
+                                      scan_end, format, init_tmp)) {
                 error = "Failed to initialize VCT cursor for signal scan";
                 return false;
+            }
+            for (std::size_t pos : output_positions[u]) {
+                current_values[pos] = init_tmp;
             }
             if (c->active) {
                 MergeHeapNode node;
@@ -361,29 +405,85 @@ bool ClockIntervalScanner::try_scan(const std::vector<ClockSampleSignal>& signal
             }
         }
     } else {
+        // N > 64: read initial values directly via resolved handles (no duplicate
+        // name lookups), and keep TimeBasedVcIterGuard range full when end >= file_max
+        // so restore_full_vc_window() hits its zero-cost short-circuit.
+        const std::size_t n_uniq = unique_handles.size();
+        for (std::size_t u = 0; u < n_uniq; ++u) {
+            VctHandle vct(unique_handles[u]);
+            if (!vct.get()) continue;
+            npiFsdbTime t = 0;
+            npiFsdbValue val;
+            val.format = format;
+            std::string init_str;
+            if (npi_fsdb_goto_time(vct.get(), init_time) &&
+                npi_fsdb_vct_time(vct.get(), &t) && t <= init_time) {
+                if (npi_fsdb_vct_value(vct.get(), &val) && val.value.str) {
+                    init_str.assign(val.value.str);
+                }
+                while (npi_fsdb_goto_next(vct.get()) && npi_fsdb_vct_time(vct.get(), &t) &&
+                       t <= init_time) {
+                    if (npi_fsdb_vct_value(vct.get(), &val) && val.value.str) {
+                        init_str.assign(val.value.str);
+                    }
+                }
+            } else if (npi_fsdb_goto_first(vct.get()) &&
+                       npi_fsdb_vct_time(vct.get(), &t) && t <= init_time) {
+                if (npi_fsdb_vct_value(vct.get(), &val) && val.value.str) {
+                    init_str.assign(val.value.str);
+                }
+                while (npi_fsdb_goto_next(vct.get()) && npi_fsdb_vct_time(vct.get(), &t) &&
+                       t <= init_time) {
+                    if (npi_fsdb_vct_value(vct.get(), &val) && val.value.str) {
+                        init_str.assign(val.value.str);
+                    }
+                }
+            }
+            if (!init_str.empty()) {
+                for (std::size_t pos : output_positions[u]) {
+                    current_values[pos] = init_str;
+                }
+            }
+        }
+
         TimeBasedVcIterGuard guard(fsdb_);
         npiFsdbTimeBasedVcIter& iter = guard.iter();
         for (auto h : unique_handles) iter.add(h);
-        guard.start(begin, scan_end);
+        const npiFsdbTime guard_end =
+            end >= cached->file_max ? end : scan_end;
+        guard.start(begin, guard_end);
 
         bool have_group = false;
         npiFsdbTime group_time = 0;
         npiFsdbTime curr_time = 0;
         npiFsdbSigHandle changed = nullptr;
-        std::vector<std::pair<std::size_t, std::string> > pending_updates;
-        pending_updates.reserve(unique_handles.size());
+        // Pre-allocated reusable staging buffers (zero per-VC heap alloc/free).
+        std::vector<std::string> pending_vals(n_uniq);
+        std::vector<std::uint8_t> pending_dirty(n_uniq, 0);
+        std::vector<std::size_t> pending_indices;
+        pending_indices.reserve(n_uniq);
         std::size_t vc_steps = 0;
 
         auto flush_group = [&]() -> bool {
             const std::size_t seg_hi = clock_interval_slice_end(
                 edges, cursor, win_hi, group_time, sample_before_edge);
-            if (!dispatch_segment(seg_hi)) return false;
-            for (const auto& upd : pending_updates) {
-                for (std::size_t pos : output_positions[upd.first]) {
-                    current_values[pos] = upd.second;
-                }
+            if (!dispatch_segment(seg_hi)) {
+                for (std::size_t u : pending_indices) pending_dirty[u] = 0;
+                pending_indices.clear();
+                return false;
             }
-            pending_updates.clear();
+            for (std::size_t u : pending_indices) {
+                const auto& positions = output_positions[u];
+                if (positions.size() == 1) {
+                    current_values[positions[0]].swap(pending_vals[u]);
+                } else {
+                    for (std::size_t pos : positions) {
+                        current_values[pos] = pending_vals[u];
+                    }
+                }
+                pending_dirty[u] = 0;
+            }
+            pending_indices.clear();
             return keep && cursor < win_hi;
         };
 
@@ -391,6 +491,7 @@ bool ClockIntervalScanner::try_scan(const std::vector<ClockSampleSignal>& signal
             if ((++vc_steps & 4095U) == 0) {
                 xdebug_core::request_deadline_checkpoint();
             }
+            if (curr_time > scan_end) break;
             if (!have_group) {
                 have_group = true;
                 group_time = curr_time;
@@ -403,8 +504,12 @@ bool ClockIntervalScanner::try_scan(const std::vector<ClockSampleSignal>& signal
             if (!iter.get_value(val) || !val.value.str) continue;
             auto it = handle_to_unique.find(changed);
             if (it == handle_to_unique.end()) continue;
-            pending_updates.push_back(
-                std::make_pair(it->second, std::string(val.value.str)));
+            const std::size_t u = it->second;
+            pending_vals[u].assign(val.value.str);
+            if (!pending_dirty[u]) {
+                pending_dirty[u] = 1;
+                pending_indices.push_back(u);
+            }
         }
         if (keep && cursor < win_hi && have_group) {
             flush_group();

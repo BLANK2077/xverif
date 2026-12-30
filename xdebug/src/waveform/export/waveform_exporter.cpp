@@ -174,11 +174,12 @@ void encode_words_from_bits_raw(const char* bits, std::size_t width,
                                 std::size_t word_count,
                                 std::vector<uint64_t>& value_words,
                                 std::vector<uint64_t>& known_words) {
-    value_words.assign(word_count, 0ULL);
-    known_words.assign(word_count, 0ULL);
+    if (value_words.size() != word_count) value_words.resize(word_count);
+    if (known_words.size() != word_count) known_words.resize(word_count);
     const char* p = bits + width;
     std::size_t remaining = width;
-    for (std::size_t w = 0; w < word_count && remaining > 0; ++w) {
+    std::size_t w = 0;
+    for (; w < word_count && remaining > 0; ++w) {
         const std::size_t n = remaining < 64U ? remaining : 64U;
         uint64_t val = 0ULL;
         uint64_t known = 0ULL;
@@ -197,17 +198,26 @@ void encode_words_from_bits_raw(const char* bits, std::size_t width,
         known_words[w] = known;
         remaining -= n;
     }
+    for (; w < word_count; ++w) {
+        value_words[w] = 0ULL;
+        known_words[w] = 0ULL;
+    }
 }
 
 inline void append_u64_le(std::vector<unsigned char>& buf, uint64_t value) {
-    buf.push_back(static_cast<unsigned char>(value & 0xffU));
-    buf.push_back(static_cast<unsigned char>((value >> 8) & 0xffU));
-    buf.push_back(static_cast<unsigned char>((value >> 16) & 0xffU));
-    buf.push_back(static_cast<unsigned char>((value >> 24) & 0xffU));
-    buf.push_back(static_cast<unsigned char>((value >> 32) & 0xffU));
-    buf.push_back(static_cast<unsigned char>((value >> 40) & 0xffU));
-    buf.push_back(static_cast<unsigned char>((value >> 48) & 0xffU));
-    buf.push_back(static_cast<unsigned char>((value >> 56) & 0xffU));
+    unsigned char le[8] = {
+        static_cast<unsigned char>(value & 0xffU),
+        static_cast<unsigned char>((value >> 8) & 0xffU),
+        static_cast<unsigned char>((value >> 16) & 0xffU),
+        static_cast<unsigned char>((value >> 24) & 0xffU),
+        static_cast<unsigned char>((value >> 32) & 0xffU),
+        static_cast<unsigned char>((value >> 40) & 0xffU),
+        static_cast<unsigned char>((value >> 48) & 0xffU),
+        static_cast<unsigned char>((value >> 56) & 0xffU),
+    };
+    const std::size_t old_size = buf.size();
+    buf.resize(old_size + 8U);
+    std::memcpy(&buf[old_size], le, 8U);
 }
 
 bool flush_bin_buf(FILE* fp, std::vector<unsigned char>& buf,
@@ -311,8 +321,12 @@ bool collect_and_write_fallback(npiFsdbFileHandle file,
     }
     if (format == "u64bin") {
         std::vector<unsigned char> buf;
-        buf.reserve(kExportWriteBufferBytes);
+        buf.reserve(kExportWriteBufferBytes + (1 + word_count * 2) * 8);
+        std::size_t written_rows = 0;
         for (const auto& row : rows) {
+            if ((++written_rows & 4095U) == 0) {
+                xdebug_core::request_deadline_checkpoint();
+            }
             append_u64_le(buf, static_cast<uint64_t>(row.time));
             for (std::size_t i = 0; i < word_count; ++i) {
                 append_u64_le(buf, word_from_bits_raw(row.bits.data(), row.bits.size(), i, false));
@@ -328,9 +342,13 @@ bool collect_and_write_fallback(npiFsdbFileHandle file,
         if (!flush_bin_buf(out.fp, buf, path, error)) return false;
     } else {
         std::string buf;
-        buf.reserve(kExportWriteBufferBytes);
+        buf.reserve(kExportWriteBufferBytes + std::max<std::size_t>(256U, width));
         buf.append("time\tvalue_hex\tknown_hex\n");
+        std::size_t written_rows = 0;
         for (const auto& row : rows) {
+            if ((++written_rows & 4095U) == 0) {
+                xdebug_core::request_deadline_checkpoint();
+            }
             buf.append(format_time(row.time));
             buf.push_back('\t');
             append_hex_from_words(buf, row.bits.data(), row.bits.size(), false);
@@ -446,7 +464,8 @@ bool stream_export_signal(npiFsdbFileHandle file,
     if (is_bin) {
         bin_buf.reserve(kExportWriteBufferBytes + (1 + word_count * 2) * 8);
     } else {
-        text_buf.reserve(kExportWriteBufferBytes + 256);
+        text_buf.reserve(kExportWriteBufferBytes +
+                         std::max<std::size_t>(256U, initial_width));
         text_buf.append("time\tvalue_hex\tknown_hex\n");
     }
 
@@ -615,13 +634,18 @@ bool export_signal_list(npiFsdbFileHandle file,
     manifest["row_count"] = total_rows;
 
     std::string manifest_file = options.output_dir + "/manifest.json";
-    std::ofstream mf(manifest_file);
-    if (!mf) {
+    std::string manifest_payload = manifest.dump(2) + "\n";
+    ScopedFile mf;
+    if (!open_temp_export_file(manifest_file, mf, error)) {
         error = "failed to open manifest file: " + manifest_file;
         return false;
     }
-    mf << manifest.dump(2) << "\n";
-    if (!mf) {
+    if (std::fwrite(manifest_payload.data(), 1, manifest_payload.size(), mf.fp) !=
+        manifest_payload.size()) {
+        error = "failed to write manifest file: " + manifest_file;
+        return false;
+    }
+    if (!mf.publish_to(manifest_file, error)) {
         error = "failed to write manifest file: " + manifest_file;
         return false;
     }

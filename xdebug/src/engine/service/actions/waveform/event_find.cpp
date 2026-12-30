@@ -329,7 +329,7 @@ public:
             records.assign(1, last);
         }
 
-        const size_t matched_count = static_cast<size_t>(scan_stats.matched_count);
+        const std::uint64_t matched_count = scan_stats.matched_count;
         const int response_limit = args.value("line_limit", 1000);
         std::map<std::string, int> signal_widths;
         for (const auto& signal : config.signals) {

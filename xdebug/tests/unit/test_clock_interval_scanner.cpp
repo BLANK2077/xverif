@@ -61,5 +61,24 @@ int main() {
     assert(dual.edge_kind_at(1) == ClockEdgeKind::Negedge);
     assert(dual.edge_kind_at(2) == ClockEdgeKind::Posedge);
 
+    // Round 2 regression (P0-1): strict env parser rejects negatives, signs,
+    // trailing junk, overflow, and values above kHardMaxBytes.
+    std::size_t parsed = 12345;
+    assert(!parse_clock_edge_cache_max_bytes_env(nullptr, parsed));
+    assert(!parse_clock_edge_cache_max_bytes_env("", parsed));
+    assert(!parse_clock_edge_cache_max_bytes_env("   ", parsed));
+    assert(!parse_clock_edge_cache_max_bytes_env("-1", parsed));
+    assert(!parse_clock_edge_cache_max_bytes_env(" -1", parsed));
+    assert(!parse_clock_edge_cache_max_bytes_env("+64", parsed));
+    assert(!parse_clock_edge_cache_max_bytes_env("64MB", parsed));
+    assert(!parse_clock_edge_cache_max_bytes_env("64 32", parsed));
+    assert(!parse_clock_edge_cache_max_bytes_env("99999999999999999999999999", parsed));
+    assert(!parse_clock_edge_cache_max_bytes_env("2147483648", parsed)); // > 1 GiB
+    assert(parse_clock_edge_cache_max_bytes_env("0", parsed) && parsed == 0);
+    assert(parse_clock_edge_cache_max_bytes_env(" 67108864 ", parsed) &&
+           parsed == 67108864ULL);
+    assert(parse_clock_edge_cache_max_bytes_env("1073741824", parsed) &&
+           parsed == ClockEdgeCache::kHardMaxBytes);
+
     return 0;
 }

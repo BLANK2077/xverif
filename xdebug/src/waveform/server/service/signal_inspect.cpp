@@ -703,7 +703,7 @@ Json ai_signal_anomaly_inspect(const Json& args, std::string& error) {
     int max_findings = args.value("line_limit", 50);
     Json findings = Json::array();
     Json scan_status = Json::array();
-    int finding_count = 0;
+    std::uint64_t finding_count = 0;
     bool analysis_complete = true;
     auto need_finding_detail = [&]() -> bool {
         return max_findings < 0 || static_cast<int>(findings.size()) < max_findings;
@@ -740,7 +740,7 @@ Json ai_signal_anomaly_inspect(const Json& args, std::string& error) {
                 xdebug_core::logic_value_from_fsdb_raw(raw, 'b', sig_width));
         };
 
-        int signal_finding_count = 0;
+        std::uint64_t signal_finding_count = 0;
         size_t change_row_count = 0;
         bool has_prev = false;
         size_t prev_index = 0;
@@ -795,7 +795,7 @@ Json ai_signal_anomaly_inspect(const Json& args, std::string& error) {
         std::string signal_error;
         if (!scan_signal_changes_vct(
                 g_fsdb_file, sig, begin, end, npiFsdbBinStrVal,
-                [&](npiFsdbTime cur_time, const char* raw_str) -> bool {
+                [&](npiFsdbTime cur_time, const char* raw_str, std::size_t raw_len) -> bool {
                     const size_t cur_index = change_row_count++;
                     if (has_prev) {
                         emit_prev(true, cur_time);
@@ -805,10 +805,10 @@ Json ai_signal_anomaly_inspect(const Json& args, std::string& error) {
                     prev_time = cur_time;
                     prev_has_xz = false;
                     if (check_unknown) {
-                        prev_has_xz = xdebug_core::fsdb_raw_has_xz(raw_str, 'b');
+                        prev_has_xz = xdebug_core::fsdb_raw_has_xz_span(raw_str, raw_len, 'b');
                     }
                     if ((retain_val_always || prev_has_xz) && need_finding_detail()) {
-                        prev_val.assign(raw_str);
+                        prev_val.assign(raw_str, raw_len);
                     } else {
                         prev_val.clear();
                     }
@@ -847,7 +847,8 @@ Json ai_signal_anomaly_inspect(const Json& args, std::string& error) {
                                {"no_finding_reason", signal_finding_count == 0
                                    ? Json("no configured rule matched in the requested window") : Json(nullptr)}});
     }
-    const bool response_truncated = max_findings >= 0 && finding_count > max_findings;
+    const bool response_truncated =
+        max_findings >= 0 && finding_count > static_cast<std::uint64_t>(max_findings);
     Json data;
     data["summary"] = {
         {"signal_count", scan_status.size()},

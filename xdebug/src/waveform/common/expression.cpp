@@ -14,8 +14,8 @@ StreamValue to_stream_value(const ExpressionValue& value) {
     return StreamValue{value.bits, value.known};
 }
 
-ExpressionValue from_stream_value(const StreamValue& value) {
-    return ExpressionValue{value.bits, value.known};
+ExpressionValue from_stream_value(StreamValue&& value) {
+    return ExpressionValue{std::move(value.bits), value.known};
 }
 
 bool is_raw_bit_string(const std::string& text) {
@@ -107,8 +107,9 @@ ExpressionResult Expression::evaluate(const std::map<std::string, ExpressionValu
 
     ExpressionResult result;
     result.ok = true;
-    result.value = from_stream_value(out);
-    if (stream_value_has_xz(out)) {
+    const bool has_xz = stream_value_has_xz(out);
+    result.value = from_stream_value(std::move(out));
+    if (has_xz) {
         result.error_code = "UNKNOWN_VALUE";
         result.message = "expression result contains X/Z";
     }
@@ -137,8 +138,9 @@ ExpressionResult Expression::evaluate_slots(const std::vector<ExpressionValue>& 
 
     ExpressionResult result;
     result.ok = true;
-    result.value = from_stream_value(out);
-    if (stream_value_has_xz(out)) {
+    const bool has_xz = stream_value_has_xz(out);
+    result.value = from_stream_value(std::move(out));
+    if (has_xz) {
         result.error_code = "UNKNOWN_VALUE";
         result.message = "expression result contains X/Z";
     }
@@ -225,9 +227,13 @@ expression_stream_values_from_raw(const std::map<std::string, std::string>& valu
 }
 
 ExprTri expression_tri_from_value(const ExpressionValue& value) {
-    StreamValue stream_value = to_stream_value(value);
-    if (stream_value_has_xz(stream_value)) return ExprTri::Unknown;
-    return stream_value_truthy(stream_value, false) ? ExprTri::True : ExprTri::False;
+    if (!value.known) return ExprTri::Unknown;
+    bool has_one = false;
+    for (char c : value.bits) {
+        if (c == 'x' || c == 'X' || c == 'z' || c == 'Z') return ExprTri::Unknown;
+        if (c == '1') has_one = true;
+    }
+    return has_one ? ExprTri::True : ExprTri::False;
 }
 
 bool expression_evaluate_tri(const std::string& expr,

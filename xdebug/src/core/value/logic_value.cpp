@@ -775,8 +775,33 @@ bool logic_value_has_xz(const LogicValue& value) {
     return !value.known || value.has_x || value.has_z;
 }
 
-bool fsdb_raw_has_xz_span(const char* raw, size_t len, char default_radix) {
-    if (!raw) return true;
+bool fsdb_raw_has_xz_span(const char* raw, std::size_t len, char default_radix) {
+    if (!raw || len == 0) return true;
+
+    // Single-pass fast path for plain binary FSDB strings (e.g. npiFsdbBinStrVal
+    // containing only '0'/'1'/'x'/'X'/'z'/'Z' with no whitespace, tick, or 0x/0b):
+    // early-exits immediately on the first X/Z bit without scanning ahead for '\''.
+    if (default_radix == 'b' || default_radix == 'B') {
+        const unsigned char c0 = static_cast<unsigned char>(raw[0]);
+        if (c0 == '0' || c0 == '1' || c0 == 'x' || c0 == 'X' ||
+            c0 == 'z' || c0 == 'Z') {
+            if (!(len > 2 && c0 == '0' &&
+                  (raw[1] == 'x' || raw[1] == 'X' || raw[1] == 'b' || raw[1] == 'B'))) {
+                bool fell_back = false;
+                for (std::size_t i = 0; i < len; ++i) {
+                    const char c = raw[i];
+                    if (c == '0' || c == '1') continue;
+                    if (c == 'x' || c == 'X' || c == 'z' || c == 'Z') return true;
+                    // Encountered '\'', '_', whitespace, or unexpected char:
+                    // fall through to the general parser below.
+                    fell_back = true;
+                    break;
+                }
+                if (!fell_back) return false;
+            }
+        }
+    }
+
     size_t start = 0;
     size_t finish = len;
     while (start < finish &&

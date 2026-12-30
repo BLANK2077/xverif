@@ -364,7 +364,9 @@ bool ClockSampleScanner::scan(const std::vector<ClockSampleSignal>& signals,
             if (sample_before_edge) {
                 apply_changed_values(values, changed);
             }
-            previous_clock_raw = current.raw;
+            if (std::find(changed.begin(), changed.end(), clock_index) != changed.end()) {
+                previous_clock_raw = current.raw;
+            }
             return true;
         },
         error, &initial);

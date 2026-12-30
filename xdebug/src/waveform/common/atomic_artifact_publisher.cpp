@@ -92,7 +92,10 @@ bool sync_and_measure(const std::string& path, std::uint64_t& bytes,
         return false;
     }
     struct stat info {};
-    const bool stat_ok = fstat(fd, &info) == 0 && S_ISREG(info.st_mode);
+    static_assert(sizeof(info.st_size) >= 8,
+                  "64-bit off_t is required for large streaming artifacts");
+    const bool stat_ok =
+        fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && info.st_size >= 0;
     const int stat_errno = errno;
     const bool sync_ok = stat_ok && fsync(fd) == 0;
     const int sync_errno = errno;

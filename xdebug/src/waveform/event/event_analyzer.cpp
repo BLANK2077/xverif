@@ -1,5 +1,6 @@
 #include "event_analyzer.h"
 #include "event_expr.h"
+#include "core/session/request_deadline.h"
 #include "../common/clock_sampling.h"
 #include "../common/clock_interval_scanner.h"
 #include "../common/expression.h"
@@ -179,13 +180,43 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
     }
     compiled_expr.bind_slots(slot_names);
 
+    // Precompute minimal signal/field sets referenced by compiled_expr so
+    // non-matching intervals skip converting and slicing unused aliases.
+    const std::set<std::string>& expr_aliases = compiled_expr.aliases();
+    std::vector<std::uint8_t> signal_needed(aliases.size(), 0);
+    std::vector<std::uint8_t> field_needed(bound_fields.size(), 0);
+    for (size_t i = 0; i < aliases.size(); ++i) {
+        if (expr_aliases.find(aliases[i]) != expr_aliases.end()) {
+            signal_needed[i] = 1;
+        }
+    }
+    for (size_t f = 0; f < bound_fields.size(); ++f) {
+        if (expr_aliases.find(bound_fields[f].name) != expr_aliases.end()) {
+            field_needed[f] = 1;
+            signal_needed[bound_fields[f].signal_slot] = 1;
+        }
+    }
+    std::vector<size_t> used_signal_slots;
+    used_signal_slots.reserve(aliases.size());
+    for (size_t i = 0; i < aliases.size(); ++i) {
+        if (signal_needed[i]) used_signal_slots.push_back(i);
+    }
+    std::vector<size_t> used_field_indices;
+    std::vector<size_t> unused_field_indices;
+    used_field_indices.reserve(bound_fields.size());
+    for (size_t f = 0; f < bound_fields.size(); ++f) {
+        if (field_needed[f]) used_field_indices.push_back(f);
+        else unused_field_indices.push_back(f);
+    }
+    bool validated_unused_fields = unused_field_indices.empty();
+
     std::vector<ClockSampleSignal> sample_signals;
     if (rst) sample_signals.push_back({"__reset", config.reset.signal, rst});
     for (size_t i = 0; i < aliases.size(); ++i) {
         sample_signals.push_back({aliases[i], paths[i], signal_handles[i]});
     }
 
-    int matched_count = 0;
+    std::uint64_t matched_count = 0;
     npiFsdbTime first_match_time = 0;
     npiFsdbTime last_match_time = 0;
     std::vector<ExpressionValue> slot_values(slot_names.size());
@@ -195,6 +226,54 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
     std::map<std::string, std::string> cached_value_map;
     std::map<std::string, std::string> cached_field_map;
     bool cached_maps_ready = false;
+
+    auto load_signal_slot = [&](size_t slot_idx,
+                                const std::vector<std::string>& raw_values,
+                                size_t val_offset) {
+        if (val_offset + slot_idx < raw_values.size()) {
+            expression_value_from_binary_raw(raw_values[val_offset + slot_idx],
+                                             slot_values[slot_idx]);
+        } else {
+            slot_values[slot_idx].bits = "0";
+            slot_values[slot_idx].known = true;
+        }
+    };
+
+    auto slice_field_into_slot = [&](size_t f, std::string& slice_err) -> bool {
+        const BoundField& bf = bound_fields[f];
+        std::string sliced = extract_slice_from_bits(
+            slot_values[bf.signal_slot].bits, bf.left, bf.right);
+        if (sliced.empty()) {
+            slice_err = "Failed to slice field " + bf.name;
+            return false;
+        }
+        ExpressionValue& fv = slot_values[aliases.size() + f];
+        fv.known = !has_unknown_bit(sliced);
+        fv.bits = std::move(sliced);
+        return true;
+    };
+
+    auto prepare_eval_slots = [&](const std::vector<std::string>& raw_values,
+                                  size_t val_offset,
+                                  std::string& prep_err) -> bool {
+        for (size_t i : used_signal_slots) {
+            load_signal_slot(i, raw_values, val_offset);
+        }
+        for (size_t f : used_field_indices) {
+            if (!slice_field_into_slot(f, prep_err)) return false;
+        }
+        if (!validated_unused_fields) {
+            for (size_t f : unused_field_indices) {
+                const BoundField& bf = bound_fields[f];
+                if (!signal_needed[bf.signal_slot]) {
+                    load_signal_slot(bf.signal_slot, raw_values, val_offset);
+                }
+                if (!slice_field_into_slot(f, prep_err)) return false;
+            }
+            validated_unused_fields = true;
+        }
+        return true;
+    };
 
     auto build_cached_maps = [&](const std::vector<std::string>& raw_values,
                                  size_t val_offset) {
@@ -207,6 +286,14 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
             cached_value_map[aliases[i]] = value_with_prefix(raw, 'b');
         }
         cached_field_map.clear();
+        for (size_t f : unused_field_indices) {
+            const BoundField& bf = bound_fields[f];
+            if (!signal_needed[bf.signal_slot]) {
+                load_signal_slot(bf.signal_slot, raw_values, val_offset);
+            }
+            std::string ignored_err;
+            slice_field_into_slot(f, ignored_err);
+        }
         for (size_t f = 0; f < bound_fields.size(); ++f) {
             cached_field_map[bound_fields[f].name] =
                 "'b" + slot_values[aliases.size() + f].bits;
@@ -241,7 +328,7 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
         else records.push_back(std::move(rec));
     };
 
-    int sample_count = 0;
+    std::uint64_t sample_count = 0;
     bool truncated = false;
     const size_t val_offset = rst ? 1 : 0;
 
@@ -265,25 +352,8 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
                 if (config.has_reset && reset_is_active(config.reset, raw_vals[0])) {
                     return true;
                 }
-                for (size_t i = 0; i < aliases.size(); ++i) {
-                    if (val_offset + i < raw_vals.size()) {
-                        expression_value_from_binary_raw(raw_vals[val_offset + i], slot_values[i]);
-                    } else {
-                        slot_values[i].bits = "0";
-                        slot_values[i].known = true;
-                    }
-                }
-                for (size_t f = 0; f < bound_fields.size(); ++f) {
-                    const BoundField& bf = bound_fields[f];
-                    std::string sliced = extract_slice_from_bits(
-                        slot_values[bf.signal_slot].bits, bf.left, bf.right);
-                    if (sliced.empty()) {
-                        cb_error = "Failed to slice field " + bf.name;
-                        return false;
-                    }
-                    ExpressionValue& fv = slot_values[aliases.size() + f];
-                    fv.known = !has_unknown_bit(sliced);
-                    fv.bits = std::move(sliced);
+                if (!prepare_eval_slots(raw_vals, val_offset, cb_error)) {
+                    return false;
                 }
                 ExpressionResult evaluated = compiled_expr.evaluate_slots(slot_values);
                 if (!evaluated.ok) {
@@ -305,6 +375,9 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
                     const std::size_t take =
                         std::min<std::size_t>(seg_cnt, static_cast<std::size_t>(need));
                     for (std::size_t k = 0; k < take; ++k) {
+                        if ((k & 1023U) == 0) {
+                            xdebug_core::request_deadline_checkpoint();
+                        }
                         emit_match(edge_times[batch.seg_lo + k], raw_vals, val_offset);
                     }
                     consumed = take;
@@ -312,7 +385,7 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
                 }
                 if (query.retain_last_only) {
                     if (matched_count == 0) first_match_time = edge_times[batch.seg_lo];
-                    matched_count += static_cast<int>(seg_cnt);
+                    matched_count += static_cast<std::uint64_t>(seg_cnt);
                     last_match_time = edge_times[batch.seg_hi - 1];
                     build_cached_maps(raw_vals, val_offset);
                     EventRecord rec;
@@ -333,11 +406,14 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
                             : 0;
                     const std::size_t store = std::min(seg_cnt, room);
                     if (matched_count == 0) first_match_time = edge_times[batch.seg_lo];
-                    matched_count += static_cast<int>(seg_cnt);
+                    matched_count += static_cast<std::uint64_t>(seg_cnt);
                     last_match_time = edge_times[batch.seg_hi - 1];
                     if (store > 0) {
                         build_cached_maps(raw_vals, val_offset);
                         for (std::size_t k = 0; k < store; ++k) {
+                            if ((k & 1023U) == 0) {
+                                xdebug_core::request_deadline_checkpoint();
+                            }
                             EventRecord rec;
                             rec.time = edge_times[batch.seg_lo + k];
                             rec.signals = cached_value_map;
@@ -350,6 +426,9 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
                     return true;
                 }
                 for (std::size_t k = 0; k < seg_cnt; ++k) {
+                    if ((k & 1023U) == 0) {
+                        xdebug_core::request_deadline_checkpoint();
+                    }
                     emit_match(edge_times[batch.seg_lo + k], raw_vals, val_offset);
                 }
                 return true;
@@ -359,6 +438,7 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
     }
 
     if (!used_interval_path) {
+    int l1_sample_count = 0;
     ClockSampleScanner scanner(file, clock_sample);
     if (!scanner.scan(sample_signals, query.begin, query.end, npiFsdbBinStrVal, '\0', query.max_samples,
         [&](const ClockSample& sample) -> bool {
@@ -383,25 +463,8 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
             }
             cached_in_reset = false;
 
-            for (size_t i = 0; i < aliases.size(); ++i) {
-                if (val_offset + i < sample.values.size()) {
-                    expression_value_from_binary_raw(sample.values[val_offset + i], slot_values[i]);
-                } else {
-                    slot_values[i].bits = "0";
-                    slot_values[i].known = true;
-                }
-            }
-            for (size_t f = 0; f < bound_fields.size(); ++f) {
-                const BoundField& bf = bound_fields[f];
-                std::string sliced = extract_slice_from_bits(
-                    slot_values[bf.signal_slot].bits, bf.left, bf.right);
-                if (sliced.empty()) {
-                    error = "Failed to slice field " + bf.name;
-                    return false;
-                }
-                ExpressionValue& fv = slot_values[aliases.size() + f];
-                fv.known = !has_unknown_bit(sliced);
-                fv.bits = std::move(sliced);
+            if (!prepare_eval_slots(sample.values, val_offset, error)) {
+                return false;
             }
 
             ExpressionResult evaluated = compiled_expr.evaluate_slots(slot_values);
@@ -414,9 +477,10 @@ bool EventAnalyzer::analyze(npiFsdbFileHandle file,
                 emit_match(sample.time, sample.values, val_offset);
             }
             return query.limit <= 0 || static_cast<int>(records.size()) < query.limit;
-        }, error, sample_count, truncated)) {
+        }, error, l1_sample_count, truncated)) {
         return false;
     }
+    sample_count = static_cast<std::uint64_t>(l1_sample_count);
     }
 
     if (!error.empty()) {

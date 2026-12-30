@@ -6,22 +6,14 @@
 
 #include "npi_L1.h"
 
+#include <cerrno>
 #include <cstdlib>
+#include <limits>
 #include <utility>
 
 namespace xdebug_waveform {
 
 namespace {
-
-bool env_max_bytes_override(std::size_t& out) {
-    const char* raw = std::getenv("XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES");
-    if (!raw || raw[0] == '\0') return false;
-    char* end = nullptr;
-    const unsigned long long parsed = std::strtoull(raw, &end, 10);
-    if (end == raw || *end != '\0') return false;
-    out = static_cast<std::size_t>(parsed);
-    return true;
-}
 
 WaveEdge to_wave_edge(ClockEdgeKind kind) {
     if (kind == ClockEdgeKind::Posedge) return WaveEdge::Posedge;
@@ -29,31 +21,50 @@ WaveEdge to_wave_edge(ClockEdgeKind kind) {
     return WaveEdge::Negedge;
 }
 
-bool fast_is_zero_bit(const char* s) {
-    if (!s) return false;
-    bool saw_zero = false;
+// Single-pass 1-bit clock value classifier:
+//   0 -> pure '0', 1 -> pure '1', -1 -> unknown/x/z/empty/mixed.
+inline int fast_classify_clock_bit(const char* s) {
+    if (!s) return -1;
+    int seen = -1;
     for (const char* p = s; *p; ++p) {
         const char c = *p;
-        if (c == 'x' || c == 'X' || c == 'z' || c == 'Z' || c == '1') return false;
-        if (c == '0') saw_zero = true;
+        if (c == '0') {
+            if (seen == 1) return -1;
+            seen = 0;
+        } else if (c == '1') {
+            if (seen == 0) return -1;
+            seen = 1;
+        } else if (c == 'x' || c == 'X' || c == 'z' || c == 'Z') {
+            return -1;
+        }
     }
-    return saw_zero;
-}
-
-bool fast_is_one_bit(const char* s) {
-    if (!s) return false;
-    bool saw_one = false;
-    for (const char* p = s; *p; ++p) {
-        const char c = *p;
-        if (c == 'x' || c == 'X' || c == 'z' || c == 'Z') return false;
-        if (c == '1') saw_one = true;
-    }
-    return saw_one;
+    return seen;
 }
 
 } // namespace
 
-ClockEdgeCache::ClockEdgeCache(std::size_t max_bytes) : max_bytes_(max_bytes) {}
+bool parse_clock_edge_cache_max_bytes_env(const char* raw, std::size_t& out) {
+    if (!raw) return false;
+    const char* p = raw;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
+    // Require first non-whitespace byte to be an ASCII digit so negative or
+    // signed inputs like "-1", " -1", "+64" can never wrap via strtoull.
+    if (*p < '0' || *p > '9') return false;
+    errno = 0;
+    char* end = nullptr;
+    const unsigned long long parsed = std::strtoull(p, &end, 10);
+    if (errno == ERANGE || end == p) return false;
+    while (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n') ++end;
+    if (*end != '\0') return false;
+    if (parsed > static_cast<unsigned long long>(ClockEdgeCache::kHardMaxBytes)) {
+        return false;
+    }
+    out = static_cast<std::size_t>(parsed);
+    return true;
+}
+
+ClockEdgeCache::ClockEdgeCache(std::size_t max_bytes)
+    : max_bytes_(max_bytes > kHardMaxBytes ? kHardMaxBytes : max_bytes) {}
 
 void ClockEdgeCache::configure(npiFsdbFileHandle file,
                                const FsdbIdentity& identity) {
@@ -70,80 +81,100 @@ void ClockEdgeCache::clear() {
     entries_.clear();
     lru_.clear();
     cold_skips_.clear();
+    oversized_limits_.clear();
     resident_bytes_ = 0;
 }
 
 void ClockEdgeCache::set_max_bytes(std::size_t max_bytes) {
-    max_bytes_ = max_bytes;
+    const std::size_t clamped =
+        max_bytes > kHardMaxBytes ? kHardMaxBytes : max_bytes;
+    if (clamped > max_bytes_) {
+        oversized_limits_.clear();
+    }
+    max_bytes_ = clamped;
     if (max_bytes_ == 0) {
         clear();
     } else {
-        evict_until_fits(0);
+        evict_until_fits(0, effective_max_bytes());
     }
 }
 
 std::size_t ClockEdgeCache::effective_max_bytes() const {
     std::size_t override_bytes = 0;
-    if (env_max_bytes_override(override_bytes)) {
+    if (parse_clock_edge_cache_max_bytes_env(
+            std::getenv("XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES"), override_bytes)) {
         return override_bytes;
     }
     return max_bytes_;
 }
 
-void ClockEdgeCache::evict_until_fits(std::size_t incoming_bytes) {
-    const std::size_t limit = effective_max_bytes();
-    while (!lru_.empty() && resident_bytes_ + incoming_bytes > limit) {
-        const CacheKey oldest = lru_.back();
-        lru_.pop_back();
-        auto it = entries_.find(oldest);
-        if (it != entries_.end()) {
-            if (resident_bytes_ >= it->second.bytes) {
-                resident_bytes_ -= it->second.bytes;
-            } else {
-                resident_bytes_ = 0;
-            }
-            entries_.erase(it);
-        }
-    }
+std::size_t ClockEdgeCache::entry_metadata_bytes(const CacheKey& key) {
+    // Approximate map node + list node + CacheKey + shared_ptr control block.
+    return sizeof(CacheKey) + key.clock_path.capacity() + sizeof(Entry) + 128U;
 }
 
-std::shared_ptr<const CachedClockEdges> ClockEdgeCache::get_or_build(
+bool ClockEdgeCache::evict_until_fits(std::size_t incoming_bytes,
+                                      std::size_t limit) {
+    if (incoming_bytes > limit) return false;
+    const std::size_t target_resident = limit - incoming_bytes;
+    while (!lru_.empty() && resident_bytes_ > target_resident) {
+        EntryMap::iterator oldest = lru_.back();
+        lru_.pop_back();
+        if (resident_bytes_ >= oldest->second.bytes) {
+            resident_bytes_ -= oldest->second.bytes;
+        } else {
+            resident_bytes_ = 0;
+        }
+        entries_.erase(oldest);
+    }
+    return resident_bytes_ <= target_resident;
+}
+
+void ClockEdgeCache::record_oversized(const CacheKey& key, std::size_t limit) {
+    auto it = oversized_limits_.find(key);
+    if (it != oversized_limits_.end()) {
+        if (limit > it->second) it->second = limit;
+        return;
+    }
+    if (oversized_limits_.size() >= kMaxOversizedEntries) {
+        oversized_limits_.clear();
+    }
+    oversized_limits_[key] = limit;
+}
+
+bool ClockEdgeCache::is_known_oversized(const CacheKey& key,
+                                        std::size_t limit) const {
+    auto it = oversized_limits_.find(key);
+    return it != oversized_limits_.end() && limit <= it->second;
+}
+
+std::shared_ptr<const CachedClockEdges> ClockEdgeCache::build_and_insert(
+    const CacheKey& key,
     npiFsdbFileHandle file,
     npiFsdbSigHandle clock_handle,
-    const std::string& clock_path,
-    ClockEdgeKind edge) {
-    if (!file || !clock_handle || clock_path.empty()) return nullptr;
-    const std::size_t limit = effective_max_bytes();
-    if (limit == 0) {
-        if (!entries_.empty()) clear();
-        return nullptr;
-    }
-
-    // If the file handle changed outside configure(), invalidate stale entries.
-    if (configured_file_ != nullptr && configured_file_ != file) {
-        clear();
-        configured_file_ = file;
-        has_configured_identity_ = false;
-    }
-
-    CacheKey key;
-    key.file = file;
-    key.identity = has_configured_identity_ ? configured_identity_ : FsdbIdentity();
-    key.clock_path = clock_path;
-    key.edge = static_cast<int>(edge);
-
-    auto found = entries_.find(key);
-    if (found != entries_.end()) {
-        lru_.splice(lru_.begin(), lru_, found->second.lru_it);
-        return found->second.value;
-    }
-
-    npiFsdbTime file_min = 0;
-    npiFsdbTime file_max = 0;
-    if (!npi_fsdb_min_time(file, &file_min) || !npi_fsdb_max_time(file, &file_max)) {
+    ClockEdgeKind edge,
+    std::size_t limit,
+    npiFsdbTime file_min,
+    npiFsdbTime file_max) {
+    if (is_known_oversized(key, limit)) {
         return nullptr;
     }
     if (file_max < file_min) file_max = file_min;
+
+    const std::size_t meta_bytes = entry_metadata_bytes(key) + sizeof(CachedClockEdges);
+    if (limit <= meta_bytes) {
+        record_oversized(key, limit);
+        return nullptr;
+    }
+
+    const std::size_t elem_bytes =
+        sizeof(npiFsdbTime) +
+        (edge == ClockEdgeKind::Dual ? sizeof(std::uint8_t) : 0);
+    const std::size_t max_edges = (limit - meta_bytes) / elem_bytes;
+    if (max_edges == 0) {
+        record_oversized(key, limit);
+        return nullptr;
+    }
 
     VctHandle vct(clock_handle);
     if (!vct.get()) return nullptr;
@@ -153,15 +184,6 @@ std::shared_ptr<const CachedClockEdges> ClockEdgeCache::get_or_build(
     built->file_min = file_min;
     built->file_max = file_max;
 
-    const std::size_t elem_bytes =
-        sizeof(npiFsdbTime) +
-        (edge == ClockEdgeKind::Dual ? sizeof(std::uint8_t) : 0);
-    const std::size_t max_edges =
-        limit > sizeof(CachedClockEdges)
-            ? (limit - sizeof(CachedClockEdges)) / elem_bytes
-            : 0;
-    if (max_edges == 0) return nullptr;
-
     const WaveEdge requested = to_wave_edge(edge);
     npiFsdbValue val;
     val.format = npiFsdbBinStrVal;
@@ -170,23 +192,20 @@ std::shared_ptr<const CachedClockEdges> ClockEdgeCache::get_or_build(
     // at the initial timestamp (matches SignalValueReader::scan_changes strict
     // semantics: edges are only detected between distinct timestamps after the
     // initial timestamp's settled value).
-    bool prev_zero = false;
-    bool prev_one = false;
+    int prev_state = -1;
     bool has_prev = false;
     npiFsdbTime prev_time = 0;
 
     if (npi_fsdb_goto_time(vct.get(), file_min)) {
         if (npi_fsdb_vct_time(vct.get(), &prev_time) &&
             npi_fsdb_vct_value(vct.get(), &val) && val.value.str) {
-            prev_zero = fast_is_zero_bit(val.value.str);
-            prev_one = fast_is_one_bit(val.value.str);
+            prev_state = fast_classify_clock_bit(val.value.str);
             has_prev = true;
         }
     } else if (npi_fsdb_goto_first(vct.get())) {
         if (npi_fsdb_vct_time(vct.get(), &prev_time) &&
             npi_fsdb_vct_value(vct.get(), &val) && val.value.str) {
-            prev_zero = fast_is_zero_bit(val.value.str);
-            prev_one = fast_is_one_bit(val.value.str);
+            prev_state = fast_classify_clock_bit(val.value.str);
             has_prev = true;
         }
     }
@@ -194,19 +213,18 @@ std::shared_ptr<const CachedClockEdges> ClockEdgeCache::get_or_build(
     if (has_prev) {
         bool have_group = false;
         npiFsdbTime group_time = 0;
-        bool group_zero = false;
-        bool group_one = false;
+        int group_state = -1;
         bool budget_exceeded = false;
 
         auto commit_group = [&]() -> bool {
             bool matched = false;
             bool is_pos = false;
             if ((requested == WaveEdge::Posedge || requested == WaveEdge::Dual) &&
-                prev_zero && group_one) {
+                prev_state == 0 && group_state == 1) {
                 matched = true;
                 is_pos = true;
             } else if ((requested == WaveEdge::Negedge || requested == WaveEdge::Dual) &&
-                       prev_one && group_zero) {
+                       prev_state == 1 && group_state == 0) {
                 matched = true;
                 is_pos = false;
             }
@@ -220,8 +238,7 @@ std::shared_ptr<const CachedClockEdges> ClockEdgeCache::get_or_build(
                     built->kinds.push_back(is_pos ? 1U : 0U);
                 }
             }
-            prev_zero = group_zero;
-            prev_one = group_one;
+            prev_state = group_state;
             return true;
         };
 
@@ -233,66 +250,83 @@ std::shared_ptr<const CachedClockEdges> ClockEdgeCache::get_or_build(
             npiFsdbTime ct = 0;
             if (!npi_fsdb_vct_time(vct.get(), &ct)) break;
             if (!npi_fsdb_vct_value(vct.get(), &val) || !val.value.str) continue;
-            const bool cur_zero = fast_is_zero_bit(val.value.str);
-            const bool cur_one = fast_is_one_bit(val.value.str);
+            const int cur_state = fast_classify_clock_bit(val.value.str);
 
             // Coalesce any delta transitions sharing the initial timestamp.
             if (!have_group && ct <= prev_time) {
-                prev_zero = cur_zero;
-                prev_one = cur_one;
+                prev_state = cur_state;
                 continue;
             }
             if (!have_group) {
                 have_group = true;
                 group_time = ct;
-                group_zero = cur_zero;
-                group_one = cur_one;
+                group_state = cur_state;
             } else if (ct == group_time) {
-                group_zero = cur_zero;
-                group_one = cur_one;
+                group_state = cur_state;
             } else {
                 if (!commit_group()) break;
                 group_time = ct;
-                group_zero = cur_zero;
-                group_one = cur_one;
+                group_state = cur_state;
             }
         }
         if (!budget_exceeded && have_group) {
             commit_group();
         }
         if (budget_exceeded) {
+            record_oversized(key, limit);
             return nullptr;
         }
     }
 
-    built->times.shrink_to_fit();
-    built->kinds.shrink_to_fit();
-    const std::size_t bytes = built->estimated_bytes();
-    if (bytes > limit) return nullptr;
+    // Only shrink if slack exceeds 25% to avoid unnecessary full-vector memcpy.
+    if (built->times.capacity() > built->times.size() + built->times.size() / 4U) {
+        built->times.shrink_to_fit();
+    }
+    if (built->kinds.capacity() > built->kinds.size() + built->kinds.size() / 4U) {
+        built->kinds.shrink_to_fit();
+    }
+    const std::size_t bytes = built->estimated_bytes() + entry_metadata_bytes(key);
+    if (bytes > limit) {
+        // Retry once after tightening exact capacity if slack pushed over limit.
+        built->times.shrink_to_fit();
+        built->kinds.shrink_to_fit();
+        const std::size_t tight_bytes =
+            built->estimated_bytes() + entry_metadata_bytes(key);
+        if (tight_bytes > limit) {
+            record_oversized(key, limit);
+            return nullptr;
+        }
+    }
+    const std::size_t final_bytes =
+        built->estimated_bytes() + entry_metadata_bytes(key);
+    if (!evict_until_fits(final_bytes, limit)) {
+        record_oversized(key, limit);
+        return nullptr;
+    }
 
-    evict_until_fits(bytes);
-    lru_.push_front(key);
     Entry entry;
     entry.value = built;
-    entry.bytes = bytes;
-    entry.lru_it = lru_.begin();
-    entries_[key] = entry;
+    entry.bytes = final_bytes;
+    auto inserted = entries_.insert(std::make_pair(key, entry));
+    lru_.push_front(inserted.first);
+    inserted.first->second.lru_it = lru_.begin();
     cold_skips_.erase(key);
-    resident_bytes_ += bytes;
+    oversized_limits_.erase(key);
+    resident_bytes_ += final_bytes;
     return built;
 }
 
-std::shared_ptr<const CachedClockEdges> ClockEdgeCache::get_or_build_for_window(
+std::shared_ptr<const CachedClockEdges> ClockEdgeCache::get_or_build(
     npiFsdbFileHandle file,
     npiFsdbSigHandle clock_handle,
     const std::string& clock_path,
-    ClockEdgeKind edge,
-    npiFsdbTime begin,
-    npiFsdbTime end,
-    int max_samples) {
+    ClockEdgeKind edge) {
     if (!file || !clock_handle || clock_path.empty()) return nullptr;
-    if (effective_max_bytes() == 0) {
-        if (!entries_.empty()) clear();
+    const std::size_t limit = effective_max_bytes();
+    if (limit == 0) {
+        if (!entries_.empty() || !cold_skips_.empty() || !oversized_limits_.empty()) {
+            clear();
+        }
         return nullptr;
     }
 
@@ -313,12 +347,63 @@ std::shared_ptr<const CachedClockEdges> ClockEdgeCache::get_or_build_for_window(
         lru_.splice(lru_.begin(), lru_, found->second.lru_it);
         return found->second.value;
     }
+    if (is_known_oversized(key, limit)) {
+        return nullptr;
+    }
 
     npiFsdbTime file_min = 0;
     npiFsdbTime file_max = 0;
+    if (!npi_fsdb_min_time(file, &file_min) || !npi_fsdb_max_time(file, &file_max)) {
+        return nullptr;
+    }
+    return build_and_insert(key, file, clock_handle, edge, limit, file_min, file_max);
+}
+
+std::shared_ptr<const CachedClockEdges> ClockEdgeCache::get_or_build_for_window(
+    npiFsdbFileHandle file,
+    npiFsdbSigHandle clock_handle,
+    const std::string& clock_path,
+    ClockEdgeKind edge,
+    npiFsdbTime begin,
+    npiFsdbTime end,
+    std::int64_t max_samples) {
+    if (!file || !clock_handle || clock_path.empty()) return nullptr;
+    const std::size_t limit = effective_max_bytes();
+    if (limit == 0) {
+        if (!entries_.empty() || !cold_skips_.empty() || !oversized_limits_.empty()) {
+            clear();
+        }
+        return nullptr;
+    }
+
+    if (configured_file_ != nullptr && configured_file_ != file) {
+        clear();
+        configured_file_ = file;
+        has_configured_identity_ = false;
+    }
+
+    CacheKey key;
+    key.file = file;
+    key.identity = has_configured_identity_ ? configured_identity_ : FsdbIdentity();
+    key.clock_path = clock_path;
+    key.edge = static_cast<int>(edge);
+
+    auto found = entries_.find(key);
+    if (found != entries_.end()) {
+        lru_.splice(lru_.begin(), lru_, found->second.lru_it);
+        return found->second.value;
+    }
+    if (is_known_oversized(key, limit)) {
+        return nullptr;
+    }
+
+    npiFsdbTime file_min = 0;
+    npiFsdbTime file_max = 0;
+    if (!npi_fsdb_min_time(file, &file_min) || !npi_fsdb_max_time(file, &file_max)) {
+        return nullptr;
+    }
     bool small_window = false;
-    if (npi_fsdb_min_time(file, &file_min) && npi_fsdb_max_time(file, &file_max) &&
-        file_max > file_min && end >= begin) {
+    if (file_max > file_min && end >= begin) {
         const npiFsdbTime total_span = file_max - file_min;
         const npiFsdbTime req_span = end - begin;
         if (req_span < total_span / 8ULL) {
@@ -327,14 +412,17 @@ std::shared_ptr<const CachedClockEdges> ClockEdgeCache::get_or_build_for_window(
     }
     const bool tiny_budget = (max_samples >= 0 && max_samples <= 5000);
     if (small_window || tiny_budget) {
-        std::size_t& skips = cold_skips_[key];
-        if (skips == 0) {
-            skips = 1;
+        auto it = cold_skips_.find(key);
+        if (it == cold_skips_.end()) {
+            if (cold_skips_.size() >= kMaxColdSkipEntries) {
+                cold_skips_.clear();
+            }
+            cold_skips_[key] = 1U;
             return nullptr;
         }
     }
 
-    return get_or_build(file, clock_handle, clock_path, edge);
+    return build_and_insert(key, file, clock_handle, edge, limit, file_min, file_max);
 }
 
 ClockEdgeCache& global_clock_edge_cache() {

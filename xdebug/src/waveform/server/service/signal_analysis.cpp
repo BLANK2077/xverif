@@ -1,4 +1,5 @@
 #include "../server_internal.h"
+#include "core/session/request_deadline.h"
 #include "../../common/expression.h"
 #include "../../common/clock_interval_scanner.h"
 #include "../../common/clock_sample_parse.h"
@@ -899,9 +900,9 @@ Json ai_window_verify(const Json& args, std::string& error) {
         std::string expr;
         std::string mode;
         Expression compiled;
-        int pass = 0;
-        int fail = 0;
-        int unknown = 0;
+        std::uint64_t pass = 0;
+        std::uint64_t fail = 0;
+        std::uint64_t unknown = 0;
         bool decided() const {
             if (mode == "eventually") return pass > 0;
             return fail > 0 || unknown > 0;
@@ -918,16 +919,17 @@ Json ai_window_verify(const Json& args, std::string& error) {
         states.push_back(std::move(st));
     }
 
-    int samples = 0;
+    std::uint64_t samples = 0;
     bool truncated = false;
     bool decisive_proof = false;
     Json findings = Json::array();
-    int finding_count = 0;
+    std::uint64_t finding_count = 0;
     bool have_sample = false;
     npiFsdbTime first_sample_time = 0;
     npiFsdbTime last_sample_time = 0;
     std::vector<ExpressionValue> slot_values(aliases.size());
     std::vector<ExprTri> cached_tris(states.size(), ExprTri::False);
+    std::vector<std::uint8_t> pass_flags(states.size(), 0);
     bool has_cached_tris = false;
     bool used_interval_path = false;
     ClockIntervalScanner interval_scanner(g_fsdb_file, clock_sample);
@@ -952,7 +954,6 @@ Json ai_window_verify(const Json& args, std::string& error) {
                 }
             }
             bool all_decided_after_first = true;
-            std::vector<bool> pass_flags(states.size(), false);
             for (size_t si = 0; si < states.size(); ++si) {
                 CondState& st = states[si];
                 ExpressionResult eval_res = st.compiled.evaluate_slots(slot_values);
@@ -966,7 +967,7 @@ Json ai_window_verify(const Json& args, std::string& error) {
                 if (st.mode == "eventually") pass = (r == ExprTri::True);
                 else if (st.mode == "never") pass = (r == ExprTri::False);
                 else pass = (r == ExprTri::True);
-                pass_flags[si] = pass;
+                pass_flags[si] = pass ? 1U : 0U;
                 const bool would_be_decided =
                     st.decided() ||
                     (st.mode == "eventually" ? (r == ExprTri::True)
@@ -979,6 +980,9 @@ Json ai_window_verify(const Json& args, std::string& error) {
             bool rendered_ready = false;
             Json rendered_vals;
             for (std::size_t k = 0; k < apply_cnt; ++k) {
+                if ((k & 1023U) == 0) {
+                    xdebug_core::request_deadline_checkpoint();
+                }
                 bool any_finding_needed = false;
                 for (size_t si = 0; si < states.size(); ++si) {
                     const ExprTri r = cached_tris[si];
@@ -1003,22 +1007,23 @@ Json ai_window_verify(const Json& args, std::string& error) {
                 // Once evidence_limit is full, bulk-accumulate remaining finding_count.
                 if (!any_finding_needed && k + 1 < apply_cnt && evidence_limit >= 0 &&
                     static_cast<int>(findings.size()) >= evidence_limit) {
-                    std::size_t per_edge_findings = 0;
+                    std::uint64_t per_edge_findings = 0;
                     for (size_t si = 0; si < states.size(); ++si) {
                         if (cached_tris[si] == ExprTri::Unknown || !pass_flags[si]) {
                             ++per_edge_findings;
                         }
                     }
-                    finding_count += static_cast<int>((apply_cnt - k - 1) * per_edge_findings);
+                    finding_count +=
+                        static_cast<std::uint64_t>(apply_cnt - k - 1) * per_edge_findings;
                     break;
                 }
             }
             for (size_t si = 0; si < states.size(); ++si) {
                 CondState& st = states[si];
                 const ExprTri r = cached_tris[si];
-                if (r == ExprTri::Unknown) st.unknown += static_cast<int>(apply_cnt);
-                else if (pass_flags[si]) st.pass += static_cast<int>(apply_cnt);
-                else st.fail += static_cast<int>(apply_cnt);
+                if (r == ExprTri::Unknown) st.unknown += static_cast<std::uint64_t>(apply_cnt);
+                else if (pass_flags[si]) st.pass += static_cast<std::uint64_t>(apply_cnt);
+                else st.fail += static_cast<std::uint64_t>(apply_cnt);
             }
             if (all_decided_after_first) {
                 decisive_proof = true;
@@ -1029,6 +1034,7 @@ Json ai_window_verify(const Json& args, std::string& error) {
         error, samples, truncated, used_interval_path);
     if (!ok) return Json();
     if (!used_interval_path) {
+    int l1_samples = 0;
     ClockSampleScanner scanner(g_fsdb_file, clock_sample);
     ok = scanner.scan(sample_signals, begin, end, npiFsdbBinStrVal, '\0', max_samples,
         [&](const ClockSample& sample) -> bool {
@@ -1085,13 +1091,14 @@ Json ai_window_verify(const Json& args, std::string& error) {
                 return false;
             }
             return true;
-        }, error, samples, truncated);
+        }, error, l1_samples, truncated);
     if (!ok) return Json();
+    samples = static_cast<std::uint64_t>(l1_samples);
     }
 
     Json conds = Json::array();
     bool all_passed = true;
-    int failed_samples = 0, unknown_samples = 0;
+    std::uint64_t failed_samples = 0, unknown_samples = 0;
     for (const auto& st : states) {
         bool passed = false;
         if (st.mode == "eventually") passed = st.pass > 0;
@@ -1109,7 +1116,8 @@ Json ai_window_verify(const Json& args, std::string& error) {
     const bool scan_complete = !truncated;
     const bool analysis_complete =
         !vacuous_zero_edges && (decisive_proof || scan_complete);
-    const bool response_truncated = evidence_limit >= 0 && finding_count > evidence_limit;
+    const bool response_truncated =
+        evidence_limit >= 0 && finding_count > static_cast<std::uint64_t>(evidence_limit);
     const std::string verdict = !analysis_complete ? "inconclusive" :
                                 all_passed ? "pass" : "fail";
     Json data;
@@ -1248,10 +1256,10 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
 
     const int evidence_limit = args.value("line_limit", 100);
     const int max_samples = args.value("max_samples", -1);
-    int samples = 0, known = 0, unknown = 0;
-    int high_cycles = 0, low_cycles = 0;
-    int high_bursts = 0, current_high = 0, max_high_cycles = 0;
-    int transitions = 0;
+    std::uint64_t samples = 0, known = 0, unknown = 0;
+    std::uint64_t high_cycles = 0, low_cycles = 0;
+    std::uint64_t high_bursts = 0, current_high = 0, max_high_cycles = 0;
+    std::uint64_t transitions = 0;
     bool truncated = false;
     bool have_known = false;
     std::string first_bits, final_bits, min_bits, max_bits, prev_bits;
@@ -1262,7 +1270,7 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
     bool prev_high = false;
     bool prev_was_unknown = false;
     Json evidence = Json::array();
-    int evidence_count = 0;
+    std::uint64_t evidence_count = 0;
     const int stat_sig_width = signal_width.reliable ? signal_width.width : 0;
     auto add_evidence = [&](npiFsdbTime time, const std::string& kind, const std::string& raw_val) {
         ++evidence_count;
@@ -1297,7 +1305,7 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
                 const std::string& raw_val = missing ? std::string("'bx") : raw_vals[0];
 
                 if (missing || xdebug_core::fsdb_raw_has_xz(raw_val, 'b')) {
-                    unknown += static_cast<int>(seg_cnt);
+                    unknown += static_cast<std::uint64_t>(seg_cnt);
                     const std::size_t room =
                         evidence_limit < 0
                             ? seg_cnt
@@ -1311,13 +1319,16 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
                             xdebug_core::logic_value_from_fsdb_raw(
                                 raw_val, 'b', stat_sig_width));
                         for (std::size_t k = 0; k < emit_n; ++k) {
+                            if ((k & 1023U) == 0) {
+                                xdebug_core::request_deadline_checkpoint();
+                            }
                             evidence.push_back(
                                 {{"time", format_time(edge_times[batch.seg_lo + k])},
                                  {"kind", "unknown"},
                                  {"value", rendered_v}});
                         }
                     }
-                    evidence_count += static_cast<int>(seg_cnt);
+                    evidence_count += static_cast<std::uint64_t>(seg_cnt);
                     if (have_known && !prev_was_unknown) {
                         transitions++;
                         if (!has_first_change) {
@@ -1340,17 +1351,17 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
 
                 std::string bits = bit_string_from_value(raw_val);
                 if (bits.empty()) {
-                    unknown += static_cast<int>(seg_cnt);
+                    unknown += static_cast<std::uint64_t>(seg_cnt);
                     prev_was_unknown = true;
                     return true;
                 }
-                known += static_cast<int>(seg_cnt);
+                known += static_cast<std::uint64_t>(seg_cnt);
                 const bool nonzero = bits.find('1') != std::string::npos;
                 const bool high = (nonzero && bits.size() == 1);
                 if (!nonzero) {
-                    low_cycles += static_cast<int>(seg_cnt);
+                    low_cycles += static_cast<std::uint64_t>(seg_cnt);
                 } else if (high) {
-                    high_cycles += static_cast<int>(seg_cnt);
+                    high_cycles += static_cast<std::uint64_t>(seg_cnt);
                 }
                 if (high) {
                     if (!prev_high) {
@@ -1361,7 +1372,7 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
                             has_first_high = true;
                         }
                     }
-                    current_high += static_cast<int>(seg_cnt);
+                    current_high += static_cast<std::uint64_t>(seg_cnt);
                     last_high_time = t_last;
                     has_last_high = true;
                 } else if (prev_high) {
@@ -1407,6 +1418,7 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
     }
 
     if (!used_stat_interval) {
+    int l1_samples = 0;
     ClockSampleScanner scanner(g_fsdb_file, clock_sample);
     if (!scanner.scan(sample_signals, begin, end, npiFsdbBinStrVal, '\0', max_samples,
         [&](const ClockSample& sample) -> bool {
@@ -1525,7 +1537,8 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
             }
             prev_was_unknown = false;
             return true;
-        }, error, samples, truncated)) return Json();
+        }, error, l1_samples, truncated)) return Json();
+    samples = static_cast<std::uint64_t>(l1_samples);
     }
     if (prev_high && current_high > max_high_cycles) max_high_cycles = current_high;
 
@@ -1541,7 +1554,7 @@ Json ai_signal_statistics(const Json& args, std::string& error) {
         {"end", format_time(end)}
     };
     const bool response_truncated =
-        evidence_limit >= 0 && evidence_count > evidence_limit;
+        evidence_limit >= 0 && evidence_count > static_cast<std::uint64_t>(evidence_limit);
     std::vector<std::string> truncation_scopes;
     if (truncated) truncation_scopes.push_back("analysis_samples");
     if (response_truncated) truncation_scopes.push_back("response_evidence");

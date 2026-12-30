@@ -86,6 +86,23 @@ static void test_bin_and_dec_formatting() {
     std::string pow100 = "1" + std::string(100, '0');
     assert(fmt_val(pow100.c_str(), TableValueFormat::Dec) ==
            "1267650600228229401496703205376");
+
+    // Round 2 regression (P1-6): 29-bit chunked big-int decimal accuracy across
+    // chunk boundaries (128-bit max, 256-bit alternating, 1024-bit power + 1).
+    std::string max128(128, '1');
+    assert(fmt_val(max128.c_str(), TableValueFormat::Dec) ==
+           "340282366920938463463374607431768211455");
+    std::string pow128_plus1 = "1" + std::string(127, '0') + "1";
+    assert(fmt_val(pow128_plus1.c_str(), TableValueFormat::Dec) ==
+           "340282366920938463463374607431768211457");
+    std::string with_underscores =
+        "1_" + std::string(29, '0') + "_" + std::string(29, '0') + "_" +
+        std::string(6, '0');
+    assert(fmt_val(with_underscores.c_str(), TableValueFormat::Dec) ==
+           "18446744073709551616");
+    std::string pow256 = "1" + std::string(256, '0');
+    assert(fmt_val(pow256.c_str(), TableValueFormat::Dec) ==
+           "115792089237316195423570985008687907853269984665640564039457584007913129639936");
 }
 
 static void test_time_scale_formatting() {

@@ -26,6 +26,7 @@ namespace {
 
 constexpr std::size_t kTableVctMergeThreshold = 64;
 constexpr std::size_t kTableWriteBufferBytes = 256U * 1024U;
+constexpr std::size_t kMaxPreviewBytes = 16U * 1024U * 1024U;
 
 inline void append_u64_dec(std::string& out, std::uint64_t value) {
     char buf[24];
@@ -70,25 +71,38 @@ void format_big_bin_to_dec(const char* bits, std::size_t len, std::string& out) 
     std::vector<std::uint32_t> limbs;
     limbs.reserve(len / 28 + 2);
     limbs.push_back(0);
+
+    // Ingest up to 29 bits per pass: limbs[j] * 2^29 + carry < 10^9 * 2^29 + 2^29 < 2^64.
+    std::uint64_t chunk_val = 0;
+    unsigned chunk_bits = 0;
+    auto flush_chunk = [&]() {
+        if (chunk_bits == 0) return;
+        const std::uint64_t mult = 1ULL << chunk_bits;
+        std::uint64_t carry = chunk_val;
+        for (std::size_t j = 0; j < limbs.size(); ++j) {
+            const std::uint64_t cur =
+                static_cast<std::uint64_t>(limbs[j]) * mult + carry;
+            limbs[j] = static_cast<std::uint32_t>(cur % kBase);
+            carry = cur / kBase;
+        }
+        while (carry != 0ULL) {
+            limbs.push_back(static_cast<std::uint32_t>(carry % kBase));
+            carry /= kBase;
+        }
+        chunk_val = 0;
+        chunk_bits = 0;
+    };
+
     for (std::size_t i = 0; i < len; ++i) {
         const char c = bits[i];
         if (c == '_') continue;
-        std::uint64_t carry = (c == '1') ? 1ULL : 0ULL;
-        for (std::size_t j = 0; j < limbs.size(); ++j) {
-            const std::uint64_t cur =
-                (static_cast<std::uint64_t>(limbs[j]) << 1) + carry;
-            if (cur >= kBase) {
-                limbs[j] = static_cast<std::uint32_t>(cur - kBase);
-                carry = 1ULL;
-            } else {
-                limbs[j] = static_cast<std::uint32_t>(cur);
-                carry = 0ULL;
-            }
-        }
-        if (carry != 0ULL) {
-            limbs.push_back(static_cast<std::uint32_t>(carry));
+        chunk_val = (chunk_val << 1) | ((c == '1') ? 1ULL : 0ULL);
+        if (++chunk_bits == 29U) {
+            flush_chunk();
         }
     }
+    flush_chunk();
+
     out.clear();
     append_u64_dec(out, limbs.back());
     for (std::size_t i = limbs.size() - 1; i > 0; --i) {
@@ -213,32 +227,65 @@ struct TableVctCursor {
         return true;
     }
 
-    // Initialize VCT for clock_edge mode: locates first change in [begin, end].
-    bool init_from_begin_inclusive(npiFsdbSigHandle sig,
-                                   npiFsdbTime begin,
-                                   npiFsdbTime end) {
+    // Single-VCT initialization for clock_edge mode: reads formatted initial value
+    // settled at `init_time` (begin > 0 ? begin - 1 : begin) and positions the
+    // same VCT at the first change in [begin, end] (or > 0 when begin == 0).
+    bool init_with_initial_formatted(npiFsdbSigHandle sig,
+                                     npiFsdbTime init_time,
+                                     npiFsdbTime begin,
+                                     npiFsdbTime end,
+                                     TableValueFormat val_fmt,
+                                     std::string& initial_value) {
         vct = npi_fsdb_create_vct(sig);
         if (!vct) return false;
+        npiFsdbValue val;
+        val.format = npiFsdbBinStrVal;
         npiFsdbTime t = 0;
-        if (npi_fsdb_goto_time(vct, begin)) {
-            if (!npi_fsdb_vct_time(vct, &t)) return true;
-            if (t >= begin && t <= end) {
-                cur_time = t;
-                active = true;
-                return true;
+        initial_value.clear();
+
+        auto absorb_and_advance = [&]() {
+            if (npi_fsdb_vct_value(vct, &val) && val.value.str) {
+                format_table_bin_value(val.value.str, std::strlen(val.value.str),
+                                       val_fmt, initial_value);
             }
-            if (t > end) return true;
             while (npi_fsdb_goto_next(vct) && npi_fsdb_vct_time(vct, &t)) {
+                if (t <= init_time) {
+                    if (npi_fsdb_vct_value(vct, &val) && val.value.str) {
+                        format_table_bin_value(
+                            val.value.str, std::strlen(val.value.str),
+                            val_fmt, initial_value);
+                    }
+                    continue;
+                }
                 if (t < begin) continue;
                 if (t <= end) {
                     cur_time = t;
                     active = true;
                 }
-                break;
+                return;
+            }
+        };
+
+        if (npi_fsdb_goto_time(vct, init_time)) {
+            if (!npi_fsdb_vct_time(vct, &t)) return true;
+            if (t <= init_time) {
+                absorb_and_advance();
+                return true;
+            }
+            while (t < begin && npi_fsdb_goto_next(vct)) {
+                if (!npi_fsdb_vct_time(vct, &t)) return true;
+            }
+            if (t >= begin && t <= end) {
+                cur_time = t;
+                active = true;
             }
             return true;
         }
         if (npi_fsdb_goto_first(vct) && npi_fsdb_vct_time(vct, &t)) {
+            if (t <= init_time) {
+                absorb_and_advance();
+                return true;
+            }
             while (t < begin && npi_fsdb_goto_next(vct)) {
                 if (!npi_fsdb_vct_time(vct, &t)) return true;
             }
@@ -294,7 +341,8 @@ public:
           scale_(scale),
           fsdb_(fsdb),
           opts_(opts),
-          result_(result) {
+          result_(result),
+          preview_full_(!out_stream && opts.line_limit == 0) {
         if (out_) {
             buf_.reserve(kTableWriteBufferBytes + 4096);
         }
@@ -331,6 +379,35 @@ public:
         return true;
     }
 
+    // Fast-path for preview mode once preview_rows is full: advances row_count
+    // for `count` steady rows in O(1) without formatting per-row timestamps.
+    bool try_fast_skip_preview_run(std::uint64_t count, bool& budget_exhausted) {
+        budget_exhausted = false;
+        if (out_ || !preview_full_ || count == 0) return false;
+        if (opts_.max_rows > 0) {
+            const std::uint64_t limit = static_cast<std::uint64_t>(opts_.max_rows);
+            if (result_.row_count >= limit) {
+                result_.truncated_by_max_rows = true;
+                budget_exhausted = true;
+                return true;
+            }
+            const std::uint64_t rem = limit - result_.row_count;
+            if (count > rem) {
+                result_.row_count = limit;
+                result_.truncated_by_max_rows = true;
+                result_.response_truncated = true;
+                budget_exhausted = true;
+                return true;
+            }
+        }
+        result_.row_count += count;
+        result_.response_truncated = true;
+        return true;
+    }
+
+    bool is_file_output() const { return out_ != nullptr; }
+    bool preview_full() const { return preview_full_; }
+
     // Build pre-formatted tail ",v0,v1,...,v_{N-1}\n" for repeated rows.
     // Hex/Dec values only contain [0-9a-fxz]; Bin values may include aggregate
     // literals such as {0101,0011} and must still pass through CSV escaping.
@@ -357,27 +434,43 @@ public:
                             std::string& error) {
         if (!check_budget_before_row()) return false;
         ++result_.row_count;
-        format_table_time_fast(tick, scale_, fsdb_, time_tmp_);
         if (out_) {
+            format_table_time_fast(tick, scale_, fsdb_, time_tmp_);
             buf_.append(time_tmp_);
             buf_.append(tail);
             return maybe_flush(error);
         }
-        if (opts_.line_limit < 0 ||
-            result_.preview_rows.size() < static_cast<std::size_t>(opts_.line_limit)) {
-            if (all_empty_preview) {
-                std::vector<std::string> row = empty_preview_cells_;
-                row[0] = time_tmp_;
-                result_.preview_rows.push_back(std::move(row));
-            } else {
-                std::vector<std::string> row;
-                row.reserve(preview_vals.size() + 1);
-                row.push_back(time_tmp_);
-                for (const auto& v : preview_vals) row.push_back(v);
-                result_.preview_rows.push_back(std::move(row));
-            }
-        } else {
+        if (preview_full_) {
             result_.response_truncated = true;
+            return true;
+        }
+        format_table_time_fast(tick, scale_, fsdb_, time_tmp_);
+        std::size_t row_bytes =
+            time_tmp_.size() + (preview_vals.size() + 1U) * 16U;
+        if (!all_empty_preview) {
+            for (const auto& v : preview_vals) row_bytes += v.size();
+        }
+        if (!result_.preview_rows.empty() &&
+            preview_bytes_ + row_bytes > kMaxPreviewBytes) {
+            preview_full_ = true;
+            result_.response_truncated = true;
+            return true;
+        }
+        if (all_empty_preview) {
+            std::vector<std::string> row = empty_preview_cells_;
+            row[0] = time_tmp_;
+            result_.preview_rows.push_back(std::move(row));
+        } else {
+            std::vector<std::string> row;
+            row.reserve(preview_vals.size() + 1);
+            row.push_back(time_tmp_);
+            for (const auto& v : preview_vals) row.push_back(v);
+            result_.preview_rows.push_back(std::move(row));
+        }
+        preview_bytes_ += row_bytes;
+        if (opts_.line_limit >= 0 &&
+            result_.preview_rows.size() >= static_cast<std::size_t>(opts_.line_limit)) {
+            preview_full_ = true;
         }
         return true;
     }
@@ -390,9 +483,9 @@ public:
                   std::string& error) {
         if (!check_budget_before_row()) return false;
         ++result_.row_count;
-        format_table_time_fast(tick, scale_, fsdb_, time_tmp_);
         const bool sparse = (changed_flags != nullptr);
         if (out_) {
+            format_table_time_fast(tick, scale_, fsdb_, time_tmp_);
             buf_.append(time_tmp_);
             const bool need_escape = (opts_.value_format == TableValueFormat::Bin);
             for (std::size_t i = 0; i < vals.size(); ++i) {
@@ -408,21 +501,36 @@ public:
             buf_.push_back('\n');
             return maybe_flush(error);
         }
-        if (opts_.line_limit < 0 ||
-            result_.preview_rows.size() < static_cast<std::size_t>(opts_.line_limit)) {
-            std::vector<std::string> row;
-            row.reserve(vals.size() + 1);
-            row.push_back(time_tmp_);
-            for (std::size_t i = 0; i < vals.size(); ++i) {
-                if (!sparse || (*changed_flags)[i]) {
-                    row.push_back(vals[i]);
-                } else {
-                    row.push_back(std::string());
-                }
-            }
-            result_.preview_rows.push_back(std::move(row));
-        } else {
+        if (preview_full_) {
             result_.response_truncated = true;
+            return true;
+        }
+        format_table_time_fast(tick, scale_, fsdb_, time_tmp_);
+        std::size_t row_bytes = time_tmp_.size() + (vals.size() + 1U) * 16U;
+        for (std::size_t i = 0; i < vals.size(); ++i) {
+            if (!sparse || (*changed_flags)[i]) row_bytes += vals[i].size();
+        }
+        if (!result_.preview_rows.empty() &&
+            preview_bytes_ + row_bytes > kMaxPreviewBytes) {
+            preview_full_ = true;
+            result_.response_truncated = true;
+            return true;
+        }
+        std::vector<std::string> row;
+        row.reserve(vals.size() + 1);
+        row.push_back(time_tmp_);
+        for (std::size_t i = 0; i < vals.size(); ++i) {
+            if (!sparse || (*changed_flags)[i]) {
+                row.push_back(vals[i]);
+            } else {
+                row.push_back(std::string());
+            }
+        }
+        result_.preview_rows.push_back(std::move(row));
+        preview_bytes_ += row_bytes;
+        if (opts_.line_limit >= 0 &&
+            result_.preview_rows.size() >= static_cast<std::size_t>(opts_.line_limit)) {
+            preview_full_ = true;
         }
         return true;
     }
@@ -443,6 +551,7 @@ public:
 private:
     bool maybe_flush(std::string& error) {
         if (!out_ || buf_.size() < kTableWriteBufferBytes) return true;
+        xdebug_core::request_deadline_checkpoint();
         out_->write(buf_.data(), static_cast<std::streamsize>(buf_.size()));
         if (!(*out_)) {
             error = "failed to write streaming table output";
@@ -458,11 +567,69 @@ private:
     npiFsdbFileHandle fsdb_ = nullptr;
     const StreamingTableOptions& opts_;
     StreamingTableResult& result_;
+    bool preview_full_ = false;
+    std::size_t preview_bytes_ = 0;
     std::string buf_;
     std::string time_tmp_;
     std::string empty_tail_;
     std::vector<std::string> empty_preview_cells_;
 };
+
+// Direct handle-based initial value reader for N > 64 paths (eliminates
+// redundant SignalValueReader name-resolution roundtrips).
+void read_initial_formatted_by_handles(
+    const std::vector<npiFsdbSigHandle>& handles,
+    const std::vector<std::vector<std::size_t> >& output_positions,
+    npiFsdbTime init_time,
+    TableValueFormat val_fmt,
+    std::vector<std::string>& cur_vals) {
+    std::string fmt_tmp;
+    npiFsdbValue val;
+    val.format = npiFsdbBinStrVal;
+    for (std::size_t u = 0; u < handles.size(); ++u) {
+        VctHandle vct(handles[u]);
+        if (!vct.get()) continue;
+        npiFsdbTime t = 0;
+        fmt_tmp.clear();
+        bool have_val = false;
+        if (npi_fsdb_goto_time(vct.get(), init_time) &&
+            npi_fsdb_vct_time(vct.get(), &t) && t <= init_time) {
+            if (npi_fsdb_vct_value(vct.get(), &val) && val.value.str) {
+                format_table_bin_value(val.value.str, std::strlen(val.value.str),
+                                       val_fmt, fmt_tmp);
+                have_val = true;
+            }
+            while (npi_fsdb_goto_next(vct.get()) &&
+                   npi_fsdb_vct_time(vct.get(), &t) && t <= init_time) {
+                if (npi_fsdb_vct_value(vct.get(), &val) && val.value.str) {
+                    format_table_bin_value(val.value.str, std::strlen(val.value.str),
+                                           val_fmt, fmt_tmp);
+                    have_val = true;
+                }
+            }
+        } else if (npi_fsdb_goto_first(vct.get()) &&
+                   npi_fsdb_vct_time(vct.get(), &t) && t <= init_time) {
+            if (npi_fsdb_vct_value(vct.get(), &val) && val.value.str) {
+                format_table_bin_value(val.value.str, std::strlen(val.value.str),
+                                       val_fmt, fmt_tmp);
+                have_val = true;
+            }
+            while (npi_fsdb_goto_next(vct.get()) &&
+                   npi_fsdb_vct_time(vct.get(), &t) && t <= init_time) {
+                if (npi_fsdb_vct_value(vct.get(), &val) && val.value.str) {
+                    format_table_bin_value(val.value.str, std::strlen(val.value.str),
+                                           val_fmt, fmt_tmp);
+                    have_val = true;
+                }
+            }
+        }
+        if (have_val) {
+            for (std::size_t pos : output_positions[u]) {
+                cur_vals[pos] = fmt_tmp;
+            }
+        }
+    }
+}
 
 struct UniqueSignalMap {
     std::vector<npiFsdbSigHandle> handles;
@@ -564,6 +731,7 @@ bool run_raw_export(npiFsdbFileHandle fsdb,
         std::size_t steps = 0;
         std::string val_tmp;
         std::vector<std::size_t> touched_cols;
+        std::vector<std::uint8_t> touched_mark(n_cols, 0);
         touched_cols.reserve(n_cols);
 
         while (!pq.empty()) {
@@ -579,7 +747,8 @@ bool run_raw_export(npiFsdbFileHandle fsdb,
                 if (cursors[u]->read_formatted(opts.value_format, val_tmp)) {
                     for (std::size_t pos : umap.output_positions[u]) {
                         cur_vals[pos] = val_tmp;
-                        if (opts.skip_no_transition) {
+                        if (opts.skip_no_transition && !touched_mark[pos]) {
+                            touched_mark[pos] = 1;
                             touched_cols.push_back(pos);
                         }
                     }
@@ -595,6 +764,7 @@ bool run_raw_export(npiFsdbFileHandle fsdb,
 
             if (opts.skip_no_transition) {
                 for (std::size_t pos : touched_cols) {
+                    touched_mark[pos] = 0;
                     if (cur_vals[pos] != last_emitted[pos]) {
                         changed_flags[pos] = 1;
                     }
@@ -620,26 +790,9 @@ bool run_raw_export(npiFsdbFileHandle fsdb,
 
     // Large signal count (N > 64): TimeBasedVcIterGuard path.
     result.scan_engine = "time_based_vc_iter";
-    {
-        SignalValueReader reader(fsdb, npiFsdbBinStrVal);
-        std::vector<ReaderCell> initial;
-        if (!reader.read_initial_values(umap.reader_entries, opts.begin,
-                                        npiFsdbBinStrVal, initial, error)) {
-            error = "Failed to read initial values for table export";
-            return false;
-        }
-        std::string fmt_tmp;
-        for (std::size_t u = 0; u < initial.size(); ++u) {
-            if (initial[u].status == CellStatus::Ok) {
-                format_table_bin_value(initial[u].raw.data(),
-                                       initial[u].raw.size(),
-                                       opts.value_format, fmt_tmp);
-                for (std::size_t pos : umap.output_positions[u]) {
-                    cur_vals[pos] = fmt_tmp;
-                }
-            }
-        }
-    }
+    read_initial_formatted_by_handles(
+        umap.handles, umap.output_positions, opts.begin, opts.value_format,
+        cur_vals);
 
     if (!sink.emit_row(opts.begin, cur_vals, nullptr, error)) {
         return error.empty();
@@ -660,6 +813,7 @@ bool run_raw_export(npiFsdbFileHandle fsdb,
     npiFsdbSigHandle changed = nullptr;
     std::string fmt_tmp;
     std::vector<std::size_t> touched_cols;
+    std::vector<std::uint8_t> touched_mark(n_cols, 0);
     touched_cols.reserve(n_cols);
     std::size_t steps = 0;
     bool keep = true;
@@ -667,6 +821,7 @@ bool run_raw_export(npiFsdbFileHandle fsdb,
     auto flush_group = [&]() -> bool {
         if (opts.skip_no_transition) {
             for (std::size_t pos : touched_cols) {
+                touched_mark[pos] = 0;
                 if (cur_vals[pos] != last_emitted[pos]) {
                     changed_flags[pos] = 1;
                 }
@@ -713,7 +868,8 @@ bool run_raw_export(npiFsdbFileHandle fsdb,
                                opts.value_format, fmt_tmp);
         for (std::size_t pos : umap.output_positions[it->second]) {
             cur_vals[pos] = fmt_tmp;
-            if (opts.skip_no_transition) {
+            if (opts.skip_no_transition && !touched_mark[pos]) {
+                touched_mark[pos] = 1;
                 touched_cols.push_back(pos);
             }
         }
@@ -757,8 +913,9 @@ bool run_clock_edge_export(npiFsdbFileHandle fsdb,
 
     std::shared_ptr<const CachedClockEdges> cached;
     if (!includes_clock) {
-        cached = global_clock_edge_cache().get_or_build(
-            fsdb, clock_handle, spec.clock, spec.edge);
+        cached = global_clock_edge_cache().get_or_build_for_window(
+            fsdb, clock_handle, spec.clock, spec.edge, opts.begin, opts.end,
+            opts.max_rows);
     }
 
     // L1 fallback when cache is disabled/over-budget or clock itself is exported.
@@ -844,27 +1001,7 @@ bool run_clock_edge_export(npiFsdbFileHandle fsdb,
     }
 
     std::vector<std::string> cur_vals(n_cols);
-    {
-        SignalValueReader reader(fsdb, npiFsdbBinStrVal);
-        std::vector<ReaderCell> initial;
-        const npiFsdbTime init_time = opts.begin > 0 ? opts.begin - 1 : opts.begin;
-        if (!reader.read_initial_values(umap.reader_entries, init_time,
-                                        npiFsdbBinStrVal, initial, error)) {
-            error = "Failed to read initial values for clock_edge table export";
-            return false;
-        }
-        std::string fmt_tmp;
-        for (std::size_t u = 0; u < initial.size(); ++u) {
-            if (initial[u].status == CellStatus::Ok) {
-                format_table_bin_value(initial[u].raw.data(),
-                                       initial[u].raw.size(),
-                                       opts.value_format, fmt_tmp);
-                for (std::size_t pos : umap.output_positions[u]) {
-                    cur_vals[pos] = fmt_tmp;
-                }
-            }
-        }
-    }
+    const npiFsdbTime init_time = opts.begin > 0 ? opts.begin - 1 : opts.begin;
 
     const bool sample_before_edge =
         spec.edge != ClockEdgeKind::Negedge &&
@@ -876,14 +1013,60 @@ bool run_clock_edge_export(npiFsdbFileHandle fsdb,
     std::string cached_tail;
     std::vector<std::string> last_emitted(n_cols);
     std::vector<std::uint8_t> changed_flags(n_cols, 0);
+    std::vector<std::uint8_t> dirty_mark(n_cols, 0);
+    std::vector<std::size_t> dirty_cols;
+    dirty_cols.reserve(n_cols);
+
+    auto mark_dirty = [&](std::size_t pos) {
+        if (opts.skip_no_transition && !dirty_mark[pos]) {
+            dirty_mark[pos] = 1;
+            dirty_cols.push_back(pos);
+        }
+    };
 
     auto emit_interval = [&](std::size_t seg_hi) -> bool {
         if (seg_hi <= cursor) return true;
+        const std::size_t run_len = seg_hi - cursor;
+        bool budget_exhausted = false;
+        if (sink.try_fast_skip_preview_run(
+                static_cast<std::uint64_t>(run_len), budget_exhausted)) {
+            has_emitted = true;
+            cursor = seg_hi;
+            if (opts.skip_no_transition) {
+                for (std::size_t pos : dirty_cols) dirty_mark[pos] = 0;
+                dirty_cols.clear();
+            }
+            if (budget_exhausted) {
+                keep = false;
+                return false;
+            }
+            return true;
+        }
         if (!opts.skip_no_transition) {
-            sink.build_full_tail(cur_vals, cached_tail);
+            if (run_len == 1) {
+                if (!sink.emit_row(edges[cursor], cur_vals, nullptr, error)) {
+                    keep = false;
+                    return false;
+                }
+                has_emitted = true;
+                cursor = seg_hi;
+                return true;
+            }
+            if (sink.is_file_output()) {
+                sink.build_full_tail(cur_vals, cached_tail);
+            }
             for (std::size_t k = cursor; k < seg_hi; ++k) {
-                if ((k & 16383U) == 0) {
+                if ((k & 4095U) == 0) {
                     xdebug_core::request_deadline_checkpoint();
+                }
+                if (sink.try_fast_skip_preview_run(
+                        static_cast<std::uint64_t>(seg_hi - k),
+                        budget_exhausted)) {
+                    if (budget_exhausted) {
+                        keep = false;
+                        return false;
+                    }
+                    break;
                 }
                 if (!sink.emit_row_with_tail(
                         edges[k], cached_tail, cur_vals, false, error)) {
@@ -905,24 +1088,42 @@ bool run_clock_edge_export(npiFsdbFileHandle fsdb,
                 return false;
             }
             last_emitted = cur_vals;
+            for (std::size_t pos : dirty_cols) dirty_mark[pos] = 0;
+            dirty_cols.clear();
             has_emitted = true;
         } else {
-            for (std::size_t i = 0; i < n_cols; ++i) {
-                if (cur_vals[i] != last_emitted[i]) {
-                    changed_flags[i] = 1;
-                    last_emitted[i] = cur_vals[i];
-                } else {
-                    changed_flags[i] = 0;
+            for (std::size_t pos : dirty_cols) {
+                dirty_mark[pos] = 0;
+                if (cur_vals[pos] != last_emitted[pos]) {
+                    changed_flags[pos] = 1;
                 }
             }
-            if (!sink.emit_row(edges[cursor], cur_vals, &changed_flags, error)) {
+            const bool ok_first =
+                sink.emit_row(edges[cursor], cur_vals, &changed_flags, error);
+            for (std::size_t pos : dirty_cols) {
+                if (changed_flags[pos]) {
+                    last_emitted[pos] = cur_vals[pos];
+                    changed_flags[pos] = 0;
+                }
+            }
+            dirty_cols.clear();
+            if (!ok_first) {
                 keep = false;
                 return false;
             }
         }
         for (std::size_t k = cursor + 1; k < seg_hi; ++k) {
-            if ((k & 16383U) == 0) {
+            if ((k & 4095U) == 0) {
                 xdebug_core::request_deadline_checkpoint();
+            }
+            if (sink.try_fast_skip_preview_run(
+                    static_cast<std::uint64_t>(seg_hi - k),
+                    budget_exhausted)) {
+                if (budget_exhausted) {
+                    keep = false;
+                    return false;
+                }
+                break;
             }
             if (!sink.emit_row_with_tail(
                     edges[k], sink.empty_tail(), cur_vals, true, error)) {
@@ -942,11 +1143,17 @@ bool run_clock_edge_export(npiFsdbFileHandle fsdb,
         std::priority_queue<TableHeapNode, std::vector<TableHeapNode>,
                             std::greater<TableHeapNode> >
             pq;
+        std::string init_tmp;
         for (std::size_t u = 0; u < n_uniq; ++u) {
             std::unique_ptr<TableVctCursor> c(new TableVctCursor());
-            if (!c->init_from_begin_inclusive(umap.handles[u], opts.begin, scan_end)) {
+            if (!c->init_with_initial_formatted(umap.handles[u], init_time,
+                                                opts.begin, scan_end,
+                                                opts.value_format, init_tmp)) {
                 error = "Failed to initialize VCT cursor for clock_edge export";
                 return false;
+            }
+            for (std::size_t pos : umap.output_positions[u]) {
+                cur_vals[pos] = init_tmp;
             }
             if (c->active) {
                 TableHeapNode node;
@@ -974,6 +1181,7 @@ bool run_clock_edge_export(npiFsdbFileHandle fsdb,
                 if (cursors[u]->read_formatted(opts.value_format, val_tmp)) {
                     for (std::size_t pos : umap.output_positions[u]) {
                         cur_vals[pos] = val_tmp;
+                        mark_dirty(pos);
                     }
                 }
                 cursors[u]->advance(scan_end);
@@ -986,30 +1194,49 @@ bool run_clock_edge_export(npiFsdbFileHandle fsdb,
             }
         }
     } else {
+        read_initial_formatted_by_handles(
+            umap.handles, umap.output_positions, init_time, opts.value_format,
+            cur_vals);
+
         TimeBasedVcIterGuard guard(fsdb);
         npiFsdbTimeBasedVcIter& iter = guard.iter();
         for (auto h : umap.handles) iter.add(h);
-        guard.start(opts.begin, scan_end);
+        const npiFsdbTime guard_end =
+            opts.end >= cached->file_max ? opts.end : scan_end;
+        guard.start(opts.begin, guard_end);
 
         bool have_group = false;
         npiFsdbTime group_time = 0;
         npiFsdbTime curr_time = 0;
         npiFsdbSigHandle changed = nullptr;
-        std::vector<std::pair<std::size_t, std::string> > pending_updates;
-        pending_updates.reserve(n_uniq);
-        std::string fmt_tmp;
+        std::vector<std::string> pending_vals(n_uniq);
+        std::vector<std::uint8_t> pending_dirty(n_uniq, 0);
+        std::vector<std::size_t> pending_indices;
+        pending_indices.reserve(n_uniq);
         std::size_t steps = 0;
 
         auto flush_group = [&]() -> bool {
             const std::size_t seg_hi = clock_interval_slice_end(
                 edges, cursor, win_hi, group_time, sample_before_edge);
-            if (!emit_interval(seg_hi)) return false;
-            for (const auto& upd : pending_updates) {
-                for (std::size_t pos : umap.output_positions[upd.first]) {
-                    cur_vals[pos] = upd.second;
-                }
+            if (!emit_interval(seg_hi)) {
+                for (std::size_t u : pending_indices) pending_dirty[u] = 0;
+                pending_indices.clear();
+                return false;
             }
-            pending_updates.clear();
+            for (std::size_t u : pending_indices) {
+                const auto& positions = umap.output_positions[u];
+                if (positions.size() == 1) {
+                    cur_vals[positions[0]].swap(pending_vals[u]);
+                    mark_dirty(positions[0]);
+                } else {
+                    for (std::size_t pos : positions) {
+                        cur_vals[pos] = pending_vals[u];
+                        mark_dirty(pos);
+                    }
+                }
+                pending_dirty[u] = 0;
+            }
+            pending_indices.clear();
             return keep && cursor < win_hi;
         };
 
@@ -1017,6 +1244,7 @@ bool run_clock_edge_export(npiFsdbFileHandle fsdb,
             if ((++steps & 4095U) == 0) {
                 xdebug_core::request_deadline_checkpoint();
             }
+            if (curr_time > scan_end) break;
             if (!have_group) {
                 have_group = true;
                 group_time = curr_time;
@@ -1029,9 +1257,13 @@ bool run_clock_edge_export(npiFsdbFileHandle fsdb,
             if (!iter.get_value(val) || !val.value.str) continue;
             auto it = umap.handle_to_unique.find(changed);
             if (it == umap.handle_to_unique.end()) continue;
+            const std::size_t u = it->second;
             format_table_bin_value(val.value.str, std::strlen(val.value.str),
-                                   opts.value_format, fmt_tmp);
-            pending_updates.push_back(std::make_pair(it->second, fmt_tmp));
+                                   opts.value_format, pending_vals[u]);
+            if (!pending_dirty[u]) {
+                pending_dirty[u] = 1;
+                pending_indices.push_back(u);
+            }
         }
         if (keep && cursor < win_hi && have_group) {
             flush_group();
@@ -1070,17 +1302,51 @@ bool run_period_export(npiFsdbFileHandle fsdb,
     std::vector<std::string> cur_vals(n_cols);
     std::vector<std::string> last_emitted(n_cols);
     std::vector<std::uint8_t> changed_flags(n_cols, 0);
+    std::vector<std::uint8_t> dirty_mark(n_cols, 0);
+    std::vector<std::size_t> dirty_cols;
+    dirty_cols.reserve(n_cols);
     std::string cached_tail;
     bool has_emitted = false;
     bool keep = true;
     npiFsdbTime sample_t = opts.begin;
     bool done_samples = false;
 
+    auto mark_dirty = [&](std::size_t pos) {
+        if (opts.skip_no_transition && !dirty_mark[pos]) {
+            dirty_mark[pos] = 1;
+            dirty_cols.push_back(pos);
+        }
+    };
+
     auto advance_sample_time = [&]() {
         if (opts.end - sample_t < opts.period_ticks) {
             done_samples = true;
         } else {
             sample_t += opts.period_ticks;
+        }
+    };
+
+    auto remaining_samples_in = [&](npiFsdbTime limit_t, bool inclusive_end) -> std::uint64_t {
+        if (done_samples) return 0;
+        if (inclusive_end) {
+            if (sample_t > limit_t) return 0;
+            const npiFsdbTime cap = std::min(limit_t, opts.end);
+            return static_cast<std::uint64_t>((cap - sample_t) / opts.period_ticks) + 1ULL;
+        }
+        if (sample_t >= limit_t) return 0;
+        const npiFsdbTime cap = std::min(limit_t - 1, opts.end);
+        if (sample_t > cap) return 0;
+        return static_cast<std::uint64_t>((cap - sample_t) / opts.period_ticks) + 1ULL;
+    };
+
+    auto advance_sample_by = [&](std::uint64_t steps) {
+        if (steps == 0 || done_samples) return;
+        const std::uint64_t max_steps =
+            static_cast<std::uint64_t>((opts.end - sample_t) / opts.period_ticks);
+        if (steps > max_steps) {
+            done_samples = true;
+        } else {
+            sample_t += static_cast<npiFsdbTime>(steps) * opts.period_ticks;
         }
     };
 
@@ -1093,12 +1359,48 @@ bool run_period_export(npiFsdbFileHandle fsdb,
         };
         if (!in_range(sample_t)) return true;
 
+        const std::uint64_t run_count = remaining_samples_in(limit_t, inclusive_end);
+        bool budget_exhausted = false;
+        if (sink.try_fast_skip_preview_run(run_count, budget_exhausted)) {
+            has_emitted = true;
+            advance_sample_by(run_count);
+            if (opts.skip_no_transition) {
+                for (std::size_t pos : dirty_cols) dirty_mark[pos] = 0;
+                dirty_cols.clear();
+            }
+            if (budget_exhausted) {
+                keep = false;
+                return false;
+            }
+            return true;
+        }
+
         if (!opts.skip_no_transition) {
-            sink.build_full_tail(cur_vals, cached_tail);
+            if (run_count == 1ULL) {
+                if (!sink.emit_row(sample_t, cur_vals, nullptr, error)) {
+                    keep = false;
+                    return false;
+                }
+                advance_sample_time();
+                has_emitted = true;
+                return true;
+            }
+            if (sink.is_file_output()) {
+                sink.build_full_tail(cur_vals, cached_tail);
+            }
             std::size_t emitted_in_run = 0;
             while (!done_samples && in_range(sample_t)) {
-                if ((++emitted_in_run & 16383U) == 0) {
+                if ((++emitted_in_run & 4095U) == 0) {
                     xdebug_core::request_deadline_checkpoint();
+                }
+                const std::uint64_t rem = remaining_samples_in(limit_t, inclusive_end);
+                if (sink.try_fast_skip_preview_run(rem, budget_exhausted)) {
+                    advance_sample_by(rem);
+                    if (budget_exhausted) {
+                        keep = false;
+                        return false;
+                    }
+                    break;
                 }
                 if (!sink.emit_row_with_tail(
                         sample_t, cached_tail, cur_vals, false, error)) {
@@ -1117,18 +1419,27 @@ bool run_period_export(npiFsdbFileHandle fsdb,
                 return false;
             }
             last_emitted = cur_vals;
+            for (std::size_t pos : dirty_cols) dirty_mark[pos] = 0;
+            dirty_cols.clear();
             has_emitted = true;
             advance_sample_time();
         } else {
-            for (std::size_t i = 0; i < n_cols; ++i) {
-                if (cur_vals[i] != last_emitted[i]) {
-                    changed_flags[i] = 1;
-                    last_emitted[i] = cur_vals[i];
-                } else {
-                    changed_flags[i] = 0;
+            for (std::size_t pos : dirty_cols) {
+                dirty_mark[pos] = 0;
+                if (cur_vals[pos] != last_emitted[pos]) {
+                    changed_flags[pos] = 1;
                 }
             }
-            if (!sink.emit_row(sample_t, cur_vals, &changed_flags, error)) {
+            const bool ok_first =
+                sink.emit_row(sample_t, cur_vals, &changed_flags, error);
+            for (std::size_t pos : dirty_cols) {
+                if (changed_flags[pos]) {
+                    last_emitted[pos] = cur_vals[pos];
+                    changed_flags[pos] = 0;
+                }
+            }
+            dirty_cols.clear();
+            if (!ok_first) {
                 keep = false;
                 return false;
             }
@@ -1137,8 +1448,17 @@ bool run_period_export(npiFsdbFileHandle fsdb,
 
         std::size_t emitted_in_run = 0;
         while (!done_samples && in_range(sample_t)) {
-            if ((++emitted_in_run & 16383U) == 0) {
+            if ((++emitted_in_run & 4095U) == 0) {
                 xdebug_core::request_deadline_checkpoint();
+            }
+            const std::uint64_t rem = remaining_samples_in(limit_t, inclusive_end);
+            if (sink.try_fast_skip_preview_run(rem, budget_exhausted)) {
+                advance_sample_by(rem);
+                if (budget_exhausted) {
+                    keep = false;
+                    return false;
+                }
+                break;
             }
             if (!sink.emit_row_with_tail(
                     sample_t, sink.empty_tail(), cur_vals, true, error)) {
@@ -1192,6 +1512,7 @@ bool run_period_export(npiFsdbFileHandle fsdb,
                 if (cursors[u]->read_formatted(opts.value_format, val_tmp)) {
                     for (std::size_t pos : umap.output_positions[u]) {
                         cur_vals[pos] = val_tmp;
+                        mark_dirty(pos);
                     }
                 }
                 cursors[u]->advance(opts.end);
@@ -1205,26 +1526,9 @@ bool run_period_export(npiFsdbFileHandle fsdb,
         }
     } else {
         result.scan_engine = "period_vc_iter";
-        {
-            SignalValueReader reader(fsdb, npiFsdbBinStrVal);
-            std::vector<ReaderCell> initial;
-            if (!reader.read_initial_values(umap.reader_entries, opts.begin,
-                                            npiFsdbBinStrVal, initial, error)) {
-                error = "Failed to read initial values for period export";
-                return false;
-            }
-            std::string fmt_tmp;
-            for (std::size_t u = 0; u < initial.size(); ++u) {
-                if (initial[u].status == CellStatus::Ok) {
-                    format_table_bin_value(initial[u].raw.data(),
-                                           initial[u].raw.size(),
-                                           opts.value_format, fmt_tmp);
-                    for (std::size_t pos : umap.output_positions[u]) {
-                        cur_vals[pos] = fmt_tmp;
-                    }
-                }
-            }
-        }
+        read_initial_formatted_by_handles(
+            umap.handles, umap.output_positions, opts.begin, opts.value_format,
+            cur_vals);
 
         TimeBasedVcIterGuard guard(fsdb);
         npiFsdbTimeBasedVcIter& iter = guard.iter();
@@ -1235,19 +1539,32 @@ bool run_period_export(npiFsdbFileHandle fsdb,
         npiFsdbTime group_time = 0;
         npiFsdbTime curr_time = 0;
         npiFsdbSigHandle changed = nullptr;
-        std::vector<std::pair<std::size_t, std::string> > pending_updates;
-        pending_updates.reserve(n_uniq);
-        std::string fmt_tmp;
+        std::vector<std::string> pending_vals(n_uniq);
+        std::vector<std::uint8_t> pending_dirty(n_uniq, 0);
+        std::vector<std::size_t> pending_indices;
+        pending_indices.reserve(n_uniq);
         std::size_t steps = 0;
 
         auto flush_group = [&]() -> bool {
-            if (!emit_until(group_time, false)) return false;
-            for (const auto& upd : pending_updates) {
-                for (std::size_t pos : umap.output_positions[upd.first]) {
-                    cur_vals[pos] = upd.second;
-                }
+            if (!emit_until(group_time, false)) {
+                for (std::size_t u : pending_indices) pending_dirty[u] = 0;
+                pending_indices.clear();
+                return false;
             }
-            pending_updates.clear();
+            for (std::size_t u : pending_indices) {
+                const auto& positions = umap.output_positions[u];
+                if (positions.size() == 1) {
+                    cur_vals[positions[0]].swap(pending_vals[u]);
+                    mark_dirty(positions[0]);
+                } else {
+                    for (std::size_t pos : positions) {
+                        cur_vals[pos] = pending_vals[u];
+                        mark_dirty(pos);
+                    }
+                }
+                pending_dirty[u] = 0;
+            }
+            pending_indices.clear();
             return keep && !done_samples;
         };
 
@@ -1268,9 +1585,13 @@ bool run_period_export(npiFsdbFileHandle fsdb,
             if (!iter.get_value(val) || !val.value.str) continue;
             auto it = umap.handle_to_unique.find(changed);
             if (it == umap.handle_to_unique.end()) continue;
+            const std::size_t u = it->second;
             format_table_bin_value(val.value.str, std::strlen(val.value.str),
-                                   opts.value_format, fmt_tmp);
-            pending_updates.push_back(std::make_pair(it->second, fmt_tmp));
+                                   opts.value_format, pending_vals[u]);
+            if (!pending_dirty[u]) {
+                pending_dirty[u] = 1;
+                pending_indices.push_back(u);
+            }
         }
         if (keep && !done_samples && have_group) {
             flush_group();

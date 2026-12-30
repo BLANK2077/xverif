@@ -17,7 +17,7 @@ bool scan_signal_changes_vct(
     npiFsdbTime begin,
     npiFsdbTime end,
     npiFsdbValType format,
-    const std::function<bool(npiFsdbTime, const char*)>& on_change,
+    const std::function<bool(npiFsdbTime, const char*, std::size_t)>& on_change,
     std::string& error) {
     if (!file || !sig) {
         error = "invalid FSDB file or signal handle";
@@ -89,13 +89,13 @@ bool scan_signal_changes_vct(
         } else if (eff_time == pending_time) {
             pending_val.assign(val.value.str);
         } else {
-            keep = on_change(pending_time, pending_val.c_str());
+            keep = on_change(pending_time, pending_val.data(), pending_val.size());
             pending_time = eff_time;
             pending_val.assign(val.value.str);
         }
     }
     if (keep && has_pending) {
-        on_change(pending_time, pending_val.c_str());
+        on_change(pending_time, pending_val.data(), pending_val.size());
     }
     return true;
 }

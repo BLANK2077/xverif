@@ -26,8 +26,8 @@ struct CachedClockEdges {
     npiFsdbTime file_max = 0;
 
     std::size_t estimated_bytes() const {
-        return times.size() * sizeof(npiFsdbTime) +
-               kinds.size() * sizeof(std::uint8_t) + sizeof(*this);
+        return times.capacity() * sizeof(npiFsdbTime) +
+               kinds.capacity() * sizeof(std::uint8_t) + sizeof(*this);
     }
 
     ClockEdgeKind edge_kind_at(std::size_t index) const {
@@ -36,9 +36,15 @@ struct CachedClockEdges {
     }
 };
 
+// Pure helper exposed for unit testing strict env override parsing.
+bool parse_clock_edge_cache_max_bytes_env(const char* raw, std::size_t& out);
+
 class ClockEdgeCache {
 public:
     static constexpr std::size_t kDefaultMaxBytes = 64ULL * 1024ULL * 1024ULL;
+    static constexpr std::size_t kHardMaxBytes = 1024ULL * 1024ULL * 1024ULL;
+    static constexpr std::size_t kMaxColdSkipEntries = 1024U;
+    static constexpr std::size_t kMaxOversizedEntries = 256U;
 
     explicit ClockEdgeCache(std::size_t max_bytes = kDefaultMaxBytes);
 
@@ -54,8 +60,8 @@ public:
 
     // Return cached strict clock edges for (file, clock_path, edge).
     // Returns nullptr if caching is disabled (max_bytes == 0), if the clock
-    // exceeds the cache byte budget, or if building encounters an error
-    // (in which case callers fall back cleanly to L1 streaming scan).
+    // exceeds the cache byte budget (negative-cached to avoid repeated full
+    // scans), or if building encounters an error (callers fall back to L1).
     std::shared_ptr<const CachedClockEdges> get_or_build(
         npiFsdbFileHandle file,
         npiFsdbSigHandle clock_handle,
@@ -73,7 +79,7 @@ public:
         ClockEdgeKind edge,
         npiFsdbTime begin,
         npiFsdbTime end,
-        int max_samples);
+        std::int64_t max_samples);
 
 private:
     struct CacheKey {
@@ -90,23 +96,39 @@ private:
         }
     };
 
+    struct Entry;
+    using EntryMap = std::map<CacheKey, Entry>;
+    using LruList = std::list<EntryMap::iterator>;
+
     struct Entry {
         std::shared_ptr<const CachedClockEdges> value;
         std::size_t bytes = 0;
-        std::list<CacheKey>::iterator lru_it;
+        LruList::iterator lru_it;
     };
 
-    void evict_until_fits(std::size_t incoming_bytes);
+    bool evict_until_fits(std::size_t incoming_bytes, std::size_t limit);
     std::size_t effective_max_bytes() const;
+    static std::size_t entry_metadata_bytes(const CacheKey& key);
+    void record_oversized(const CacheKey& key, std::size_t limit);
+    bool is_known_oversized(const CacheKey& key, std::size_t limit) const;
+    std::shared_ptr<const CachedClockEdges> build_and_insert(
+        const CacheKey& key,
+        npiFsdbFileHandle file,
+        npiFsdbSigHandle clock_handle,
+        ClockEdgeKind edge,
+        std::size_t limit,
+        npiFsdbTime file_min,
+        npiFsdbTime file_max);
 
     npiFsdbFileHandle configured_file_ = nullptr;
     FsdbIdentity configured_identity_;
     bool has_configured_identity_ = false;
     std::size_t max_bytes_ = kDefaultMaxBytes;
     std::size_t resident_bytes_ = 0;
-    std::list<CacheKey> lru_;
-    std::map<CacheKey, Entry> entries_;
+    LruList lru_;
+    EntryMap entries_;
     std::map<CacheKey, std::size_t> cold_skips_;
+    std::map<CacheKey, std::size_t> oversized_limits_;
 };
 
 // Session-scoped global clock edge cache owned by the unified engine process.

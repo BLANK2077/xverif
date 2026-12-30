@@ -2,6 +2,7 @@
 
 #include "event_config.h"
 #include "npi_fsdb.h"
+#include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
@@ -17,8 +18,8 @@ struct EventRecord {
 };
 
 struct EventScanStats {
-    int sample_count = 0;
-    int matched_count = 0;
+    std::uint64_t sample_count = 0;
+    std::uint64_t matched_count = 0;
     npiFsdbTime first_match_time = 0;
     npiFsdbTime last_match_time = 0;
     bool sample_budget_exhausted = false;

@@ -5,6 +5,7 @@
 #include "npi_fsdb.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -58,10 +59,10 @@ public:
                   npiFsdbTime begin,
                   npiFsdbTime end,
                   npiFsdbValType format,
-                  int max_samples,
+                  std::int64_t max_samples,
                   const ClockIntervalCallback& callback,
                   std::string& error,
-                  int& sample_count,
+                  std::uint64_t& sample_count,
                   bool& truncated,
                   bool& used_fast_path) const;
 
