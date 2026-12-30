@@ -637,25 +637,33 @@ static int file_transport_loop(const std::string& file_dir) {
         last_heartbeat_us = 0;
         last_active = time(nullptr);
         touch_current_generation(registry, last_active);
-        Json response = error_response("INVALID_REQUEST", "invalid file transport request");
         bool quit = false;
-        bool ok = claim.ready &&
-                  run_file_request_through_handler(Json::parse(claim.request.dump()), response, quit);
-        std::string status = ok && response.value("ok", false) ? "ok" :
-                             (ok ? "action_error" : "server_error");
-        std::string message = ok ? std::string() : "file transport handler returned invalid response";
-        xdebug_core::Json error = xdebug_core::Json::object();
-        if (status != "ok") {
-            if (response.contains("error") && response["error"].is_object()) {
-                error = xdebug_core::Json::parse(response["error"].dump());
-            } else {
-                error = {{"code", status}, {"message", message}};
+        std::size_t file_response_wire_bytes = 0;
+        {
+            Json response = error_response("INVALID_REQUEST", "invalid file transport request");
+            bool ok = claim.ready &&
+                      run_file_request_through_handler(Json::parse(claim.request.dump()), response, quit);
+            std::string status = ok && response.value("ok", false) ? "ok" :
+                                 (ok ? "action_error" : "server_error");
+            std::string message = ok ? std::string() : "file transport handler returned invalid response";
+            xdebug_core::Json error = xdebug_core::Json::object();
+            if (status != "ok") {
+                if (response.contains("error") && response["error"].is_object()) {
+                    error = xdebug_core::Json::parse(response["error"].dump());
+                } else {
+                    error = {{"code", status}, {"message", message}};
+                }
+            }
+            if (claim.ready) {
+                const std::string dumped_response = response.dump();
+                file_response_wire_bytes = dumped_response.size();
+                xdebug_core::file_exchange_complete_claim(file_dir, claim,
+                                                          xdebug_core::Json::parse(dumped_response),
+                                                          status == "ok", status, message, worker, error);
             }
         }
-        if (claim.ready) {
-            xdebug_core::file_exchange_complete_claim(file_dir, claim,
-                                                      xdebug_core::Json::parse(response.dump()),
-                                                      status == "ok", status, message, worker, error);
+        if (file_response_wire_bytes >= kLargeResponseTrimThresholdBytes) {
+            (void)malloc_trim(0);
         }
         if (quit) break;
     }
@@ -666,9 +674,11 @@ static int file_transport_loop(const std::string& file_dir) {
 static bool handle_client_impl(int client_fd,
                                bool& should_quit,
                                bool* auth_passed,
-                               std::size_t& sent_wire_bytes) {
+                               std::size_t& sent_wire_bytes,
+                               bool& ran_data_action) {
     should_quit = false;
     sent_wire_bytes = 0;
+    ran_data_action = false;
     if (auth_passed != nullptr) *auth_passed = false;
     try {
     std::string line;
@@ -762,41 +772,10 @@ static bool handle_client_impl(int client_fd,
     xdebug_core::parse_value_render_format(value_format, render_format);
     xdebug_core::ScopedValueRenderFormat value_render_scope(render_format);
     Json data;
-    struct ScopedPostActionMemoryMaintenance {
-        bool can_unload_vc = false;
-        explicit ScopedPostActionMemoryMaintenance(bool unload_enabled)
-            : can_unload_vc(unload_enabled) {}
-        ~ScopedPostActionMemoryMaintenance() {
-            const EngineMemoryMaintenanceResult mem_res =
-                g_memory_controller.maintain_after_action(
-                    can_unload_vc && g_has_waveform && g_fsdb_file != nullptr,
-                    current_non_vc_resident_bytes(),
-                    read_process_rss_anon_bytes,
-                    []() { (void)malloc_trim(0); },
-                    []() {
-                        if (g_fsdb_file) {
-                            (void)npi_fsdb_unload_vc(g_fsdb_file);
-                        }
-                    });
-            if (mem_res.unloaded_vc || mem_res.trimmed_heap) {
-                server_debug_log(
-                    "memory_maintenance: trimmed_heap=%d unloaded_vc=%d anon_before=%llu anon_after=%llu baseline=%llu",
-                    mem_res.trimmed_heap ? 1 : 0,
-                    mem_res.unloaded_vc ? 1 : 0,
-                    static_cast<unsigned long long>(mem_res.anon_before_bytes),
-                    static_cast<unsigned long long>(mem_res.anon_after_bytes),
-                    static_cast<unsigned long long>(mem_res.baseline_adjusted_anon_bytes));
-            }
-        }
-    };
+    ran_data_action = true;
     try {
         std::lock_guard<std::mutex> execution_guard(
             g_npi_request_mutex);
-        // Declared before ActionResourceScope so C++ reverse destruction
-        // releases all vendor VCT/iterator handles first, then runs heap trim
-        // and bounded NPI VC unloading while execution_guard is still held.
-        ScopedPostActionMemoryMaintenance memory_maintenance(
-            g_has_waveform && g_fsdb_file != nullptr);
         // The resource scope lives inside the guarded try block so all owned
         // vendor handles are released before a cooperative timeout is
         // reported as confirmed to the caller.
@@ -885,10 +864,43 @@ static bool handle_client_impl(int client_fd,
 
 static bool handle_client(int client_fd, bool& should_quit, bool* auth_passed) {
     std::size_t sent_wire_bytes = 0;
+    bool ran_data_action = false;
     const bool ok = handle_client_impl(
-        client_fd, should_quit, auth_passed, sent_wire_bytes);
+        client_fd, should_quit, auth_passed, sent_wire_bytes, ran_data_action);
+    // Run heap trimming and NPI VC watermark maintenance AFTER
+    // handle_client_impl() returns so ActionResourceScope, request/line, and
+    // any large `data` / `resp` / `xout_response` JSON trees have all been
+    // destroyed before RssAnon is sampled.
     if (sent_wire_bytes >= kLargeResponseTrimThresholdBytes) {
         (void)malloc_trim(0);
+    }
+    if (ran_data_action && !should_quit) {
+        try {
+            std::lock_guard<std::mutex> execution_guard(g_npi_request_mutex);
+            const EngineMemoryMaintenanceResult mem_res =
+                g_memory_controller.maintain_after_action(
+                    g_has_waveform && g_fsdb_file != nullptr,
+                    current_non_vc_resident_bytes(),
+                    read_process_rss_anon_bytes,
+                    []() { (void)malloc_trim(0); },
+                    []() {
+                        if (g_fsdb_file) {
+                            (void)npi_fsdb_unload_vc(g_fsdb_file);
+                        }
+                    });
+            if (mem_res.unloaded_vc || mem_res.trimmed_heap) {
+                server_debug_log(
+                    "memory_maintenance: trimmed_heap=%d unloaded_vc=%d anon_before=%llu anon_after=%llu baseline=%llu",
+                    mem_res.trimmed_heap ? 1 : 0,
+                    mem_res.unloaded_vc ? 1 : 0,
+                    static_cast<unsigned long long>(mem_res.anon_before_bytes),
+                    static_cast<unsigned long long>(mem_res.anon_after_bytes),
+                    static_cast<unsigned long long>(mem_res.baseline_adjusted_anon_bytes));
+            }
+        } catch (...) {
+            // Post-action maintenance is best-effort and must never terminate
+            // the engine process.
+        }
     }
     return ok;
 }

@@ -1,5 +1,6 @@
 #include "common/env_config.h"
 
+#include <cctype>
 #include <cerrno>
 #include <algorithm>
 #include <climits>
@@ -248,8 +249,22 @@ int xdebug_session_idle_timeout_sec(std::string& error) {
 bool xdebug_npi_vc_cache_max_bytes(long long& value, std::string& error) {
     static constexpr long long kDefaultBytes = 64LL * 1024LL * 1024LL;
     static constexpr long long kMaxBytes = 16LL * 1024LL * 1024LL * 1024LL;
-    return env_ll("XDEBUG_NPI_VC_CACHE_MAX_BYTES", kDefaultBytes, 0LL, kMaxBytes,
-                  value, error);
+    const char* raw = std::getenv("XDEBUG_NPI_VC_CACHE_MAX_BYTES");
+    if (raw == nullptr) {
+        value = kDefaultBytes;
+        return true;
+    }
+    if (raw[0] == '\0' || !std::isdigit(static_cast<unsigned char>(raw[0]))) {
+        error = range_error("XDEBUG_NPI_VC_CACHE_MAX_BYTES", "integer", 0LL, kMaxBytes);
+        return false;
+    }
+    long long parsed = 0;
+    if (!parse_ll_value(raw, parsed) || parsed < 0LL || parsed > kMaxBytes) {
+        error = range_error("XDEBUG_NPI_VC_CACHE_MAX_BYTES", "integer", 0LL, kMaxBytes);
+        return false;
+    }
+    value = parsed;
+    return true;
 }
 
 int xdebug_file_transport_timeout_ms() {

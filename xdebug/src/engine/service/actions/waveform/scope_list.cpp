@@ -260,17 +260,6 @@ std::string relative_name(const std::string& full_name,
     return full_name;
 }
 
-bool is_direct_child_path(const std::string& scope_path,
-                          const std::string& item_path) {
-    if (scope_path.empty()) {
-        return !item_path.empty() && item_path.find('.') == std::string::npos;
-    }
-    if (item_path.size() <= scope_path.size() + 1) return false;
-    if (item_path.compare(0, scope_path.size(), scope_path) != 0) return false;
-    if (item_path[scope_path.size()] != '.') return false;
-    return item_path.find('.', scope_path.size() + 1) == std::string::npos;
-}
-
 bool contains_regex_hint(const std::string& pattern) {
     static const std::string hints = "[]{}^$()|+";
     return pattern.find_first_of(hints) != std::string::npos;
@@ -500,14 +489,51 @@ public:
 
         size_t wave_scanned_count = 0;
         BoundedScopeCollector collector(max_rows);
-        std::unordered_set<std::string> visited_scope_paths;
-        std::unordered_set<IdentityKey, IdentityKeyHash> global_wave_seen;
+        using LocalSeenSet = std::unordered_set<IdentityKey, IdentityKeyHash>;
+        // Active scopes along the current DFS ancestor stack: maps scope_path
+        // to its live local dedup set. Same-scope_path handles (and transparent
+        // non-module children sharing scope_path) are merged into a single
+        // visit_scope_group activation, so direct children and ancestor-targeted
+        // emissions (e.g. npi_fsdb_parent_sig) deduplicate exactly without
+        // retaining per-signal strings from completed sibling subtrees.
+        std::unordered_map<std::string, LocalSeenSet*> active_scope_seen;
+        std::unordered_set<std::string> completed_scope_paths;
+        std::unordered_set<npiFsdbScopeHandle> visited_scope_handles;
+        LocalSeenSet global_wave_seen;
         std::unordered_set<std::string> declared_composite_objects;
 
-        auto emit_wave_item = [&](CompactScopeRecord&& rec,
-                                  const std::string& current_scope_path,
-                                  bool current_scope_unique,
-                                  std::unordered_set<IdentityKey, IdentityKeyHash>& local_seen) {
+        struct ScopedActiveScopeSeen {
+            std::unordered_map<std::string, LocalSeenSet*>& active;
+            std::unordered_set<std::string>& completed;
+            std::string key;
+            bool owns = false;
+            ScopedActiveScopeSeen(
+                std::unordered_map<std::string, LocalSeenSet*>& active_map,
+                std::unordered_set<std::string>& completed_set,
+                const std::string& scope_key,
+                LocalSeenSet& local_set)
+                : active(active_map), completed(completed_set), key(scope_key) {
+                if (active.find(key) == active.end()) {
+                    active.emplace(key, &local_set);
+                    owns = true;
+                }
+            }
+            ~ScopedActiveScopeSeen() {
+                if (owns) {
+                    active.erase(key);
+                    completed.insert(key);
+                }
+            }
+        };
+
+        auto parent_scope_of = [](const std::string& full_path) -> std::string {
+            const size_t dot = full_path.rfind('.');
+            return dot == std::string::npos
+                ? std::string()
+                : full_path.substr(0, dot);
+        };
+
+        auto emit_wave_item = [&](CompactScopeRecord&& rec) {
             if (rec.sort_name.empty()) return;
             ++wave_scanned_count;
             if (kind != "all" && kind != rec.kind) return;
@@ -522,14 +548,16 @@ public:
             const std::string item_path = rec.resolved_path(path);
             IdentityKey id{rec.kind, item_path};
 
-            const bool direct = current_scope_unique &&
-                                is_direct_child_path(current_scope_path, item_path);
-            if (direct) {
+            const std::string parent_path = parent_scope_of(item_path);
+            auto active_it = active_scope_seen.find(parent_path);
+            if (active_it != active_scope_seen.end() &&
+                completed_scope_paths.find(parent_path) ==
+                    completed_scope_paths.end()) {
                 if (!global_wave_seen.empty() &&
                     global_wave_seen.find(id) != global_wave_seen.end()) {
                     return;
                 }
-                if (!local_seen.emplace(id).second) return;
+                if (!active_it->second->emplace(id).second) return;
             } else {
                 if (!global_wave_seen.emplace(id).second) return;
             }
@@ -537,8 +565,12 @@ public:
             if (want_design) {
                 auto found = design_records.find(id);
                 if (found != design_records.end()) {
-                    // Wave is primary in merged mode; merge design's source &
-                    // capability flags onto the wave record.
+                    // Wave is primary in merged mode; keep the first wave
+                    // record for a given (kind, path) and merge design's source
+                    // & capability flags onto it.
+                    if ((found->second.flags & kSourceWave) != 0U) {
+                        return;
+                    }
                     const std::uint8_t design_flags = found->second.flags;
                     rec.flags |= (design_flags & (kSourceDesign | kQueryable | kTraceable));
                     found->second = std::move(rec);
@@ -549,9 +581,7 @@ public:
         };
 
         auto add_signals = [&](npiFsdbScopeHandle scope,
-                               const std::string& scope_path,
-                               bool scope_unique,
-                               std::unordered_set<IdentityKey, IdentityKeyHash>& local_seen) {
+                               const std::string& scope_path) {
             xdebug::FsdbSigIterGuard iter(npi_fsdb_iter_sig(scope));
             if (!iter) return;
             std::size_t step = 0;
@@ -601,8 +631,7 @@ public:
                             emit_wave_item(
                                 make_wave_port(declared_name, direction_name,
                                                declared_has_width,
-                                               declared_width_value),
-                                scope_path, scope_unique, local_seen);
+                                               declared_width_value));
                         } else if (
                             member_has_direction &&
                             (member_direction == npiFsdbDirInput ||
@@ -610,14 +639,12 @@ public:
                              member_direction == npiFsdbDirInout)) {
                             emit_wave_item(
                                 make_wave_port(declared_name, "interface",
-                                               false, 0),
-                                scope_path, scope_unique, local_seen);
+                                               false, 0));
                         } else {
                             emit_wave_item(
                                 make_wave_signal(declared_name,
                                                  declared_has_width,
-                                                 declared_width_value),
-                                scope_path, scope_unique, local_seen);
+                                                 declared_width_value));
                         }
                     }
                     continue;
@@ -642,8 +669,7 @@ public:
                                 interface_name).second) {
                             emit_wave_item(
                                 make_wave_port(interface_name, "interface",
-                                               false, 0),
-                                scope_path, scope_unique, local_seen);
+                                               false, 0));
                         }
                         continue;
                     }
@@ -663,80 +689,123 @@ public:
                             ? "output" : "inout";
                     emit_wave_item(
                         make_wave_port(name, direction_name,
-                                       has_width, width_value),
-                        scope_path, scope_unique, local_seen);
+                                       has_width, width_value));
                 } else {
                     emit_wave_item(
-                        make_wave_signal(name, has_width, width_value),
-                        scope_path, scope_unique, local_seen);
+                        make_wave_signal(name, has_width, width_value));
                 }
             }
         };
 
-        std::function<void(npiFsdbScopeHandle, int)> visit_scope;
-        visit_scope = [&](npiFsdbScopeHandle scope, int entered_depth) {
+        struct ScopeVisitGroup {
+            std::string scope_path;
+            std::vector<std::pair<npiFsdbScopeHandle, int>> entries;
+        };
+
+        auto append_grouped_scope = [&](
+                                        std::vector<ScopeVisitGroup>& groups,
+                                        std::unordered_map<std::string, size_t>& group_index,
+                                        const std::string& child_path,
+                                        npiFsdbScopeHandle handle,
+                                        int child_depth) {
+            auto it = group_index.find(child_path);
+            if (it == group_index.end()) {
+                const size_t pos = groups.size();
+                group_index.emplace(child_path, pos);
+                ScopeVisitGroup g;
+                g.scope_path = child_path;
+                g.entries.emplace_back(handle, child_depth);
+                groups.push_back(std::move(g));
+            } else {
+                groups[it->second].entries.emplace_back(handle, child_depth);
+            }
+        };
+
+        std::function<void(ScopeVisitGroup)> visit_scope_group;
+        visit_scope_group = [&](ScopeVisitGroup group) {
             ctx.checkpoint();
-            const std::string scope_path = fsdb_scope_string(
-                npiFsdbScopeFullName, scope);
-            const bool scope_unique =
-                visited_scope_paths.insert(scope_path).second;
-            std::vector<std::pair<npiFsdbScopeHandle, int>> children_to_visit;
-            {
-                std::unordered_set<IdentityKey, IdentityKeyHash> local_seen;
-                add_signals(scope, scope_path, scope_unique, local_seen);
+            LocalSeenSet local_seen;
+            ScopedActiveScopeSeen active_guard(
+                active_scope_seen, completed_scope_paths,
+                group.scope_path, local_seen);
+
+            std::vector<ScopeVisitGroup> child_groups;
+            std::unordered_map<std::string, size_t> child_group_index;
+            for (size_t idx = 0; idx < group.entries.size(); ++idx) {
+                const npiFsdbScopeHandle scope = group.entries[idx].first;
+                const int entered_depth = group.entries[idx].second;
+                if (!visited_scope_handles.insert(scope).second) continue;
+                ctx.checkpoint();
+                add_signals(scope, group.scope_path);
                 xdebug::FsdbScopeIterGuard iter(npi_fsdb_iter_child_scope(scope));
-                if (iter) {
-                    while (npiFsdbScopeHandle child =
-                               npi_fsdb_iter_scope_next(iter.get())) {
-                        ctx.checkpoint();
-                        if (is_module_scope(child)) {
-                            const std::string full_name = fsdb_scope_string(
-                                npiFsdbScopeFullName, child);
-                            const std::string name =
-                                relative_name(full_name, path);
-                            const std::string module_name = fsdb_scope_string(
-                                npiFsdbScopeDefName, child);
-                            emit_wave_item(
-                                make_wave_module(name, module_name),
-                                scope_path, scope_unique, local_seen);
-                            if (entered_depth < level) {
-                                children_to_visit.emplace_back(
+                if (!iter) continue;
+                while (npiFsdbScopeHandle child =
+                           npi_fsdb_iter_scope_next(iter.get())) {
+                    ctx.checkpoint();
+                    if (is_module_scope(child)) {
+                        const std::string full_name = fsdb_scope_string(
+                            npiFsdbScopeFullName, child);
+                        const std::string name =
+                            relative_name(full_name, path);
+                        const std::string module_name = fsdb_scope_string(
+                            npiFsdbScopeDefName, child);
+                        emit_wave_item(make_wave_module(name, module_name));
+                        if (entered_depth < level) {
+                            if (full_name == group.scope_path) {
+                                group.entries.emplace_back(
                                     child, entered_depth + 1);
+                            } else {
+                                append_grouped_scope(
+                                    child_groups, child_group_index,
+                                    full_name, child, entered_depth + 1);
                             }
-                        } else if (is_interface_instance_scope(child)) {
-                            const std::string full_name = fsdb_scope_string(
-                                npiFsdbScopeFullName, child);
-                            const std::string name =
-                                relative_name(full_name, path);
-                            emit_wave_item(
-                                make_wave_signal(name, false, 0),
-                                scope_path, scope_unique, local_seen);
-                        } else if (is_interface_port_scope(child)) {
-                            const std::string full_name = fsdb_scope_string(
-                                npiFsdbScopeFullName, child);
-                            const std::string name =
-                                relative_name(full_name, path);
-                            emit_wave_item(
-                                make_wave_port(name, "interface", false, 0),
-                                scope_path, scope_unique, local_seen);
+                        }
+                    } else if (is_interface_instance_scope(child)) {
+                        const std::string full_name = fsdb_scope_string(
+                            npiFsdbScopeFullName, child);
+                        const std::string name =
+                            relative_name(full_name, path);
+                        emit_wave_item(make_wave_signal(name, false, 0));
+                    } else if (is_interface_port_scope(child)) {
+                        const std::string full_name = fsdb_scope_string(
+                            npiFsdbScopeFullName, child);
+                        const std::string name =
+                            relative_name(full_name, path);
+                        emit_wave_item(
+                            make_wave_port(name, "interface", false, 0));
+                    } else {
+                        const std::string child_path = fsdb_scope_string(
+                            npiFsdbScopeFullName, child);
+                        if (child_path == group.scope_path) {
+                            group.entries.emplace_back(child, entered_depth);
                         } else {
-                            children_to_visit.emplace_back(
-                                child, entered_depth);
+                            append_grouped_scope(
+                                child_groups, child_group_index,
+                                child_path, child, entered_depth);
                         }
                     }
                 }
             }
-            for (const auto& entry : children_to_visit) {
-                visit_scope(entry.first, entry.second);
+            child_group_index.clear();
+            for (auto& child_group : child_groups) {
+                visit_scope_group(std::move(child_group));
             }
         };
 
         if (want_wave && root_scope &&
             !is_interface_instance_scope(root_scope) &&
             !is_interface_port_scope(root_scope)) {
-            visit_scope(root_scope, 0);
+            ScopeVisitGroup root_group;
+            root_group.scope_path =
+                fsdb_scope_string(npiFsdbScopeFullName, root_scope);
+            root_group.entries.emplace_back(root_scope, 0);
+            visit_scope_group(std::move(root_group));
         } else if (want_wave && !root_scope) {
-            std::vector<npiFsdbScopeHandle> top_children_to_visit;
+            LocalSeenSet top_local_seen;
+            ScopedActiveScopeSeen top_guard(
+                active_scope_seen, completed_scope_paths, "", top_local_seen);
+            std::vector<ScopeVisitGroup> top_groups;
+            std::unordered_map<std::string, size_t> top_group_index;
             {
                 xdebug::FsdbScopeIterGuard iter(
                     npi_fsdb_iter_top_scope(g_fsdb_file));
@@ -746,8 +815,6 @@ public:
                         "failed to list waveform roots",
                         {{"missing_resource", "waveform scope roots"}});
                 }
-                const bool top_unique = visited_scope_paths.insert("").second;
-                std::unordered_set<IdentityKey, IdentityKeyHash> local_seen;
                 while (npiFsdbScopeHandle top =
                            npi_fsdb_iter_scope_next(iter.get())) {
                     ctx.checkpoint();
@@ -757,31 +824,35 @@ public:
                         const std::string name = relative_name(full_name, path);
                         const std::string module_name = fsdb_scope_string(
                             npiFsdbScopeDefName, top);
-                        emit_wave_item(
-                            make_wave_module(name, module_name),
-                            "", top_unique, local_seen);
-                        if (level > 0) top_children_to_visit.push_back(top);
+                        emit_wave_item(make_wave_module(name, module_name));
+                        if (level > 0) {
+                            append_grouped_scope(
+                                top_groups, top_group_index,
+                                full_name, top, 1);
+                        }
                     } else if (is_interface_instance_scope(top)) {
                         const std::string full_name = fsdb_scope_string(
                             npiFsdbScopeFullName, top);
                         const std::string name = relative_name(full_name, path);
-                        emit_wave_item(
-                            make_wave_signal(name, false, 0),
-                            "", top_unique, local_seen);
+                        emit_wave_item(make_wave_signal(name, false, 0));
                     } else if (is_interface_port_scope(top)) {
                         const std::string full_name = fsdb_scope_string(
                             npiFsdbScopeFullName, top);
                         const std::string name = relative_name(full_name, path);
                         emit_wave_item(
-                            make_wave_port(name, "interface", false, 0),
-                            "", top_unique, local_seen);
+                            make_wave_port(name, "interface", false, 0));
                     } else if (level > 0) {
-                        top_children_to_visit.push_back(top);
+                        const std::string full_name = fsdb_scope_string(
+                            npiFsdbScopeFullName, top);
+                        append_grouped_scope(
+                            top_groups, top_group_index,
+                            full_name, top, 1);
                     }
                 }
             }
-            for (npiFsdbScopeHandle top : top_children_to_visit) {
-                visit_scope(top, 1);
+            top_group_index.clear();
+            for (auto& top_group : top_groups) {
+                visit_scope_group(std::move(top_group));
             }
         }
 

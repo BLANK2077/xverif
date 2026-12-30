@@ -4,55 +4,108 @@
 #include <cctype>
 #include <cerrno>
 #include <cstdlib>
-#include <fstream>
+#include <cstring>
+#include <fcntl.h>
 #include <limits>
-#include <sstream>
+#include <unistd.h>
 
 namespace xdebug_design {
+namespace {
+
+bool parse_rss_anon_line(const char* line, std::size_t line_len,
+                         std::uint64_t& rss_anon_bytes) {
+    static const char kPrefix[] = "RssAnon:";
+    static constexpr std::size_t kPrefixLen = sizeof(kPrefix) - 1;
+    if (line_len < kPrefixLen ||
+        std::memcmp(line, kPrefix, kPrefixLen) != 0) {
+        return false;
+    }
+    std::size_t pos = kPrefixLen;
+    while (pos < line_len && (line[pos] == ' ' || line[pos] == '\t')) {
+        ++pos;
+    }
+    if (pos >= line_len || line[pos] < '0' || line[pos] > '9') {
+        return false;
+    }
+    constexpr std::uint64_t kMaxKb =
+        std::numeric_limits<std::uint64_t>::max() / 1024ULL;
+    std::uint64_t kb = 0;
+    while (pos < line_len && line[pos] >= '0' && line[pos] <= '9') {
+        const std::uint64_t digit = static_cast<std::uint64_t>(line[pos] - '0');
+        if (kb > (kMaxKb - digit) / 10ULL) {
+            return false;
+        }
+        kb = kb * 10ULL + digit;
+        ++pos;
+    }
+    const std::size_t unit_ws_start = pos;
+    while (pos < line_len && (line[pos] == ' ' || line[pos] == '\t')) {
+        ++pos;
+    }
+    if (pos == unit_ws_start || pos + 2 > line_len ||
+        line[pos] != 'k' || line[pos + 1] != 'B') {
+        return false;
+    }
+    pos += 2;
+    while (pos < line_len &&
+           (line[pos] == ' ' || line[pos] == '\t' || line[pos] == '\r')) {
+        ++pos;
+    }
+    if (pos != line_len) {
+        return false;
+    }
+    rss_anon_bytes = kb * 1024ULL;
+    return true;
+}
+
+bool parse_rss_anon_buffer(const char* data, std::size_t len,
+                           std::uint64_t& rss_anon_bytes) {
+    static const char kPrefix[] = "RssAnon:";
+    static constexpr std::size_t kPrefixLen = sizeof(kPrefix) - 1;
+    std::size_t start = 0;
+    while (start < len) {
+        std::size_t end = start;
+        while (end < len && data[end] != '\n') ++end;
+        const std::size_t line_len = end - start;
+        if (line_len >= kPrefixLen &&
+            std::memcmp(data + start, kPrefix, kPrefixLen) == 0) {
+            return parse_rss_anon_line(data + start, line_len, rss_anon_bytes);
+        }
+        start = end + 1;
+    }
+    return false;
+}
+
+} // namespace
 
 constexpr std::uint64_t EngineMemoryController::kDefaultVcCacheMaxBytes;
 constexpr std::uint64_t EngineMemoryController::kDefaultHeapTrimThresholdBytes;
 
 bool parse_rss_anon_bytes_from_status_text(const std::string& status_text,
                                            std::uint64_t& rss_anon_bytes) {
-    std::istringstream iss(status_text);
-    std::string line;
-    static const char kPrefix[] = "RssAnon:";
-    static constexpr std::size_t kPrefixLen = sizeof(kPrefix) - 1;
-    while (std::getline(iss, line)) {
-        if (line.size() < kPrefixLen ||
-            line.compare(0, kPrefixLen, kPrefix) != 0) {
-            continue;
-        }
-        const char* p = line.c_str() + kPrefixLen;
-        while (*p && std::isspace(static_cast<unsigned char>(*p))) ++p;
-        if (*p < '0' || *p > '9') return false;
-        errno = 0;
-        char* end = nullptr;
-        const unsigned long long kb = std::strtoull(p, &end, 10);
-        if (errno == ERANGE || end == p) return false;
-        if (kb > std::numeric_limits<std::uint64_t>::max() / 1024ULL) {
-            return false;
-        }
-        rss_anon_bytes = static_cast<std::uint64_t>(kb) * 1024ULL;
-        return true;
-    }
-    return false;
+    return parse_rss_anon_buffer(
+        status_text.data(), status_text.size(), rss_anon_bytes);
 }
 
 bool read_process_rss_anon_bytes(std::uint64_t& rss_anon_bytes) {
-    std::ifstream status("/proc/self/status");
-    if (!status.is_open()) return false;
-    std::string line;
-    static const char kPrefix[] = "RssAnon:";
-    static constexpr std::size_t kPrefixLen = sizeof(kPrefix) - 1;
-    while (std::getline(status, line)) {
-        if (line.size() >= kPrefixLen &&
-            line.compare(0, kPrefixLen, kPrefix) == 0) {
-            return parse_rss_anon_bytes_from_status_text(line, rss_anon_bytes);
+    // Zero-heap POSIX read so post-action memory maintenance cannot throw
+    // std::bad_alloc even when invoked right after an OOM failure.
+    const int fd = open("/proc/self/status", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    char buf[8192];
+    std::size_t total = 0;
+    while (total < sizeof(buf)) {
+        const ssize_t n = read(fd, buf + total, sizeof(buf) - total);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            close(fd);
+            return false;
         }
+        if (n == 0) break;
+        total += static_cast<std::size_t>(n);
     }
-    return false;
+    close(fd);
+    return parse_rss_anon_buffer(buf, total, rss_anon_bytes);
 }
 
 EngineMemoryController::EngineMemoryController(

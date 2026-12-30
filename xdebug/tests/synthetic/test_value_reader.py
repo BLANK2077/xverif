@@ -750,18 +750,23 @@ def test_vc_cache_max_bytes_invalid_value_fails_session_open(
     fsdb = xverif_fixture("xdebug.ai_complex_wave") / "out" / "waves.fsdb"
     assert fsdb.is_file(), fsdb
     prev = cli_runner.base_env.get("XDEBUG_NPI_VC_CACHE_MAX_BYTES")
-    cli_runner.base_env["XDEBUG_NPI_VC_CACHE_MAX_BYTES"] = "not_a_number"
     try:
-        result = cli_runner.run(
-            {
-                "api_version": "xdebug.v1",
-                "action": "session.open",
-                "target": {"fsdb": str(fsdb)},
-                "args": {"name": "vc_cache_invalid_env"},
-            },
-            output_format="json",
-        )
-        assert not result.ok, result.response
+        for invalid in ("", " 64", "+64", "-1", "not_a_number"):
+            cli_runner.base_env["XDEBUG_NPI_VC_CACHE_MAX_BYTES"] = invalid
+            result = cli_runner.run(
+                {
+                    "api_version": "xdebug.v1",
+                    "action": "session.open",
+                    "target": {"fsdb": str(fsdb)},
+                    "args": {"name": "vc_cache_invalid_env"},
+                },
+                output_format="json",
+            )
+            assert not result.ok, (invalid, result.response)
+            err = result.response["error"]
+            assert err["code"] == "INVALID_CONFIG", (invalid, err)
+            assert err["config_key"] == "XDEBUG_NPI_VC_CACHE_MAX_BYTES", (invalid, err)
+            assert err["recoverable"] is False, (invalid, err)
     finally:
         if prev is None:
             cli_runner.base_env.pop("XDEBUG_NPI_VC_CACHE_MAX_BYTES", None)
@@ -867,10 +872,17 @@ def test_vc_cache_zero_budget_preserves_repeated_and_combined_queries(
 def test_multi_timestamp_clock_sampled_value_at_matches_single_point(
     cli_runner: CliRunner, edge_session: str
 ) -> None:
+    # edge_semantics_tb.clk toggles every 5ns across [0, 1000ns] (200 transitions /
+    # 100 posedges / 100 negedges), so jumps between 5ns and 995ns exceed the
+    # 64-step linear scan cap in BOTH forward and backward directions for BOTH
+    # strict and level1 semantics.
     cases = [
-        ("edge_semantics_tb.clk", "posedge", "strict", ["5ns", "105ns", "395ns"]),
-        ("edge_semantics_tb.clk", "negedge", "strict", ["395ns", "10ns", "105ns"]),
-        ("edge_semantics_tb.clk", "dual", "level1", ["0ns", "395ns", "100ns"]),
+        ("edge_semantics_tb.clk", "posedge", "strict", ["5ns", "995ns", "15ns", "505ns"]),
+        ("edge_semantics_tb.clk", "negedge", "strict", ["990ns", "10ns", "980ns", "500ns"]),
+        ("edge_semantics_tb.clk", "posedge", "level1", ["5ns", "995ns", "15ns", "505ns"]),
+        ("edge_semantics_tb.clk", "dual", "level1", ["0ns", "995ns", "15ns", "500ns"]),
+        ("edge_semantics_tb.clk_high0", "posedge", "strict", ["0ns", "985ns", "10ns"]),
+        ("edge_semantics_tb.clk_high0", "posedge", "level1", ["0ns", "985ns", "10ns"]),
         ("edge_semantics_tb.clk_gated", "posedge", "strict", ["380ns", "5ns", "100ns"]),
         ("edge_semantics_tb.clk_x", "posedge", "strict", ["120ns", "90ns", "50ns"]),
         ("edge_semantics_tb.clk_x", "posedge", "level1", ["120ns", "90ns", "50ns"]),
@@ -905,6 +917,45 @@ def test_multi_timestamp_clock_sampled_value_at_matches_single_point(
                 edge_semantics=semantics,
             )
             assert sample == single["data"]["samples"][0], (clock, edge, semantics, ts)
+
+    # Also verify cycle-offset resolution across a >64-step re-anchor jump.
+    offset_times = ["5ns", "975ns", "15ns"]
+    offset_batch = _run(
+        cli_runner,
+        {
+            "api_version": "xdebug.v1",
+            "action": "value.at",
+            "target": {"session_id": edge_session},
+            "args": {
+                "signal": "edge_semantics_tb.data_a",
+                "times": offset_times,
+                "offset": {
+                    "unit": "cycle",
+                    "cycles": 1,
+                    "clock": "edge_semantics_tb.clk",
+                },
+            },
+        },
+    )
+    for sample, ts in zip(offset_batch["data"]["samples"], offset_times):
+        single = _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "value.at",
+                "target": {"session_id": edge_session},
+                "args": {
+                    "signal": "edge_semantics_tb.data_a",
+                    "time": ts,
+                    "offset": {
+                        "unit": "cycle",
+                        "cycles": 1,
+                        "clock": "edge_semantics_tb.clk",
+                    },
+                },
+            },
+        )
+        assert sample == single["data"]["samples"][0], ts
 
 
 @pytest.mark.synthetic
@@ -991,6 +1042,44 @@ def test_scope_list_bounded_top_k_matches_full_list(
             assert top3["summary"]["visited_count"] == full["summary"]["visited_count"]
             assert top3["summary"]["response_truncated"] is True
             assert _flatten(top3) == full_items[:3]
+
+            filtered_full = _run(
+                cli_runner,
+                {
+                    "api_version": "xdebug.v1",
+                    "action": "scope.list",
+                    "target": {"session_id": session_id},
+                    "args": {
+                        "source": source,
+                        "path": "active_driver_tb",
+                        "level": 2,
+                        "kind": "all",
+                        "exclude_patterns": ["*clk"],
+                    },
+                    "limits": {"max_rows": 500},
+                },
+            )
+            filtered_items = _flatten(filtered_full)
+            assert all(item["name"] != "clk" for item in filtered_items)
+            if len(filtered_items) >= 2:
+                filtered_one = _run(
+                    cli_runner,
+                    {
+                        "api_version": "xdebug.v1",
+                        "action": "scope.list",
+                        "target": {"session_id": session_id},
+                        "args": {
+                            "source": source,
+                            "path": "active_driver_tb",
+                            "level": 2,
+                            "kind": "all",
+                            "exclude_patterns": ["*clk"],
+                        },
+                        "limits": {"max_rows": 1},
+                    },
+                )
+                assert filtered_one["summary"]["total_count"] == len(filtered_items)
+                assert _flatten(filtered_one) == filtered_items[:1]
     finally:
         _close_session(cli_runner, session_id)
 

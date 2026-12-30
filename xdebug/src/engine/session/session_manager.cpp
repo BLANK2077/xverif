@@ -664,6 +664,17 @@ SessionEnsureResult SessionManager::ensure_session(
                                          {{"transport", requested_transport}});
         return result;
     }
+    long long npi_vc_cache_max_bytes = 0;
+    std::string vc_cache_error;
+    if (!xdebug_core::xdebug_npi_vc_cache_max_bytes(
+            npi_vc_cache_max_bytes, vc_cache_error)) {
+        result.status = "invalid_config";
+        result.message = "invalid_config: " + vc_cache_error;
+        xdebug_core::log_lifecycle_event(
+            "engine", session_name, "ensure_session.invalid_config", false,
+            {{"message", vc_cache_error}, {"component", "npi_vc_cache"}});
+        return result;
+    }
 
     SessionLifecycleLease lease(session_name);
     if (!lease.locked()) {

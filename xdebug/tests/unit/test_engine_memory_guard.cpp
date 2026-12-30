@@ -32,6 +32,16 @@ int main() {
         assert(!parse_rss_anon_bytes_from_status_text("VmRSS:\t100 kB\n", bytes));
         assert(!parse_rss_anon_bytes_from_status_text("RssAnon:\tabc kB\n", bytes));
         assert(!parse_rss_anon_bytes_from_status_text("RssAnon:\t-5 kB\n", bytes));
+        assert(!parse_rss_anon_bytes_from_status_text("RssAnon:\t100\n", bytes));
+        assert(!parse_rss_anon_bytes_from_status_text("RssAnon:\t100kB\n", bytes));
+        assert(!parse_rss_anon_bytes_from_status_text("RssAnon:\t100 MB\n", bytes));
+        assert(!parse_rss_anon_bytes_from_status_text("RssAnon:\t100abc\n", bytes));
+        assert(!parse_rss_anon_bytes_from_status_text("RssAnon:\t100 kB extra\n", bytes));
+        assert(!parse_rss_anon_bytes_from_status_text(
+            "RssAnon:\t18014398509481984 kB\n", bytes));
+        assert(parse_rss_anon_bytes_from_status_text(
+            "RssAnon:\t100 kB  \r\n", bytes));
+        assert(bytes == 100ULL * 1024ULL);
 
         std::uint64_t self_anon = 0;
         assert(read_process_rss_anon_bytes(self_anon));

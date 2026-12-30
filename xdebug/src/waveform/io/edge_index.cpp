@@ -270,6 +270,8 @@ bool EdgeIndexSource::anchor_at(npiFsdbTime anchor, std::string& error) {
         npiFsdbTime time = 0;
         if (!npi_fsdb_vct_time(right_vct_, &time)) {
             empty_ = true;
+            at_file_start_ = true;
+            at_file_end_ = true;
             return true;
         }
         index_.append(time);
@@ -298,6 +300,8 @@ bool EdgeIndexSource::anchor_at(npiFsdbTime anchor, std::string& error) {
     std::string right_value;
     if (!read_node(right_vct_, right_time, right_value)) {
         empty_ = true;
+        at_file_start_ = true;
+        at_file_end_ = true;
         return true;
     }
     right_time_ = right_time;
@@ -314,12 +318,16 @@ bool EdgeIndexSource::anchor_at(npiFsdbTime anchor, std::string& error) {
 
     if (!npi_fsdb_goto_time(left_vct_, anchor)) {
         empty_ = true;
+        at_file_start_ = true;
+        at_file_end_ = true;
         return true;
     }
     npiFsdbTime left_time = 0;
     std::string left_value;
     if (!read_node(left_vct_, left_time, left_value)) {
         empty_ = true;
+        at_file_start_ = true;
+        at_file_end_ = true;
         return true;
     }
 

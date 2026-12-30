@@ -71,10 +71,28 @@ int main() {
     assert(setenv("XDEBUG_NPI_VC_CACHE_MAX_BYTES", "134217728", 1) == 0);
     assert(xdebug_core::xdebug_npi_vc_cache_max_bytes(vc_max_bytes, error));
     assert(vc_max_bytes == 134217728LL);
-    assert(setenv("XDEBUG_NPI_VC_CACHE_MAX_BYTES", "-1", 1) == 0);
-    error.clear();
-    assert(!xdebug_core::xdebug_npi_vc_cache_max_bytes(vc_max_bytes, error));
-    assert(error.find("XDEBUG_NPI_VC_CACHE_MAX_BYTES") != std::string::npos);
+    assert(setenv("XDEBUG_NPI_VC_CACHE_MAX_BYTES", "17179869184", 1) == 0);
+    assert(xdebug_core::xdebug_npi_vc_cache_max_bytes(vc_max_bytes, error));
+    assert(vc_max_bytes == 16LL * 1024LL * 1024LL * 1024LL);
+    const char* invalid_vc_values[] = {
+        "",
+        " ",
+        " 64",
+        "\t0",
+        "64 ",
+        "+64",
+        "-1",
+        "abc",
+        "64MB",
+        "17179869185",
+        "99999999999999999999999999",
+    };
+    for (const char* invalid : invalid_vc_values) {
+        assert(setenv("XDEBUG_NPI_VC_CACHE_MAX_BYTES", invalid, 1) == 0);
+        error.clear();
+        assert(!xdebug_core::xdebug_npi_vc_cache_max_bytes(vc_max_bytes, error));
+        assert(error.find("XDEBUG_NPI_VC_CACHE_MAX_BYTES") != std::string::npos);
+    }
 
     reset_env();
     return 0;
