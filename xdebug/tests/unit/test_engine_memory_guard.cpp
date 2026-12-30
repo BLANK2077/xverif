@@ -1,0 +1,163 @@
+#include "engine/engine_memory_guard.h"
+
+#include <cassert>
+#include <cstdint>
+#include <string>
+
+using xdebug_design::EngineMemoryController;
+using xdebug_design::EngineMemoryMaintenanceResult;
+using xdebug_design::parse_rss_anon_bytes_from_status_text;
+using xdebug_design::read_process_rss_anon_bytes;
+
+namespace {
+
+constexpr std::uint64_t MiB(std::uint64_t n) {
+    return n * 1024ULL * 1024ULL;
+}
+
+} // namespace
+
+int main() {
+    // 1. /proc/self/status RssAnon parsing.
+    {
+        std::uint64_t bytes = 0;
+        const std::string sample =
+            "Name:\txdebug-engine\n"
+            "VmRSS:\t   92160 kB\n"
+            "RssAnon:\t   30720 kB\n"
+            "RssFile:\t   61440 kB\n";
+        assert(parse_rss_anon_bytes_from_status_text(sample, bytes));
+        assert(bytes == 30720ULL * 1024ULL);
+
+        assert(!parse_rss_anon_bytes_from_status_text("VmRSS:\t100 kB\n", bytes));
+        assert(!parse_rss_anon_bytes_from_status_text("RssAnon:\tabc kB\n", bytes));
+        assert(!parse_rss_anon_bytes_from_status_text("RssAnon:\t-5 kB\n", bytes));
+
+        std::uint64_t self_anon = 0;
+        assert(read_process_rss_anon_bytes(self_anon));
+        assert(self_anon > 0);
+    }
+
+    // 2. Below trim & VC budgets: neither trim nor unload fires.
+    {
+        EngineMemoryController ctrl(MiB(64), MiB(16));
+        ctrl.reset_baseline(MiB(30), 0);
+        std::uint64_t fake_anon = MiB(40); // +10 MiB < 16 MiB
+        int trims = 0;
+        int unloads = 0;
+        auto res = ctrl.maintain_after_action(
+            true, 0,
+            [&](std::uint64_t& out) { out = fake_anon; return true; },
+            [&]() { ++trims; },
+            [&]() { ++unloads; });
+        assert(!res.trimmed_heap);
+        assert(!res.unloaded_vc);
+        assert(trims == 0 && unloads == 0);
+        assert(ctrl.baseline_adjusted_anon_bytes() == MiB(30));
+    }
+
+    // 3. Pure C++ heap spike >= 16 MiB: trim returns memory, VC stays warm!
+    {
+        EngineMemoryController ctrl(MiB(64), MiB(16));
+        ctrl.reset_baseline(MiB(30), 0);
+        std::uint64_t fake_anon = MiB(110); // +80 MiB temporary heap
+        int trims = 0;
+        int unloads = 0;
+        auto res = ctrl.maintain_after_action(
+            true, 0,
+            [&](std::uint64_t& out) { out = fake_anon; return true; },
+            [&]() { ++trims; fake_anon = MiB(34); }, // trim frees 76 MiB
+            [&]() { ++unloads; });
+        assert(res.trimmed_heap);
+        assert(!res.unloaded_vc);
+        assert(trims == 1 && unloads == 0);
+        assert(res.anon_after_bytes == MiB(34));
+    }
+
+    // 4. NPI VC block growth >= 64 MiB: trim does not reclaim it, so VC unload runs
+    //    and baseline updates to post-unload level (preventing thrashing if permanent
+    //    non-VC metadata grew slightly).
+    {
+        EngineMemoryController ctrl(MiB(64), MiB(16));
+        ctrl.reset_baseline(MiB(30), 0);
+        std::uint64_t fake_anon = MiB(100); // +70 MiB VC blocks
+        int trims = 0;
+        int unloads = 0;
+        auto res = ctrl.maintain_after_action(
+            true, 0,
+            [&](std::uint64_t& out) { out = fake_anon; return true; },
+            [&]() { ++trims; },
+            [&]() { ++unloads; fake_anon = MiB(35); }); // +5 MiB permanent metadata remains
+        assert(res.trimmed_heap);
+        assert(res.unloaded_vc);
+        assert(trims == 2 && unloads == 1);
+        assert(res.anon_after_bytes == MiB(35));
+        assert(ctrl.baseline_adjusted_anon_bytes() == MiB(35));
+
+        // Next small action at 40 MiB (+5 MiB above new baseline 35 MiB) does not thrash.
+        fake_anon = MiB(40);
+        auto res2 = ctrl.maintain_after_action(
+            true, 0,
+            [&](std::uint64_t& out) { out = fake_anon; return true; },
+            [&]() { ++trims; },
+            [&]() { ++unloads; });
+        assert(!res2.trimmed_heap && !res2.unloaded_vc);
+        assert(unloads == 1);
+    }
+
+    // 5. Resident AnalysisRepository / ClockEdgeCache growth is excluded from VC delta.
+    {
+        EngineMemoryController ctrl(MiB(64), MiB(16));
+        ctrl.reset_baseline(MiB(30), 0);
+        std::uint64_t fake_anon = MiB(240);      // +210 MiB total anon
+        std::uint64_t non_vc_cache = MiB(200);   // 200 MiB belongs to AnalysisRepository
+        int trims = 0;
+        int unloads = 0;
+        auto res = ctrl.maintain_after_action(
+            true, non_vc_cache,
+            [&](std::uint64_t& out) { out = fake_anon; return true; },
+            [&]() { ++trims; },
+            [&]() { ++unloads; });
+        assert(!res.trimmed_heap && !res.unloaded_vc);
+        assert(trims == 0 && unloads == 0);
+    }
+
+    // 6. Budget == 0 unloads immediately on waveform actions, never on design-only.
+    {
+        EngineMemoryController ctrl(0, MiB(16));
+        ctrl.reset_baseline(MiB(30), 0);
+        std::uint64_t fake_anon = MiB(31);
+        int trims = 0;
+        int unloads = 0;
+        auto res_design = ctrl.maintain_after_action(
+            false, 0,
+            [&](std::uint64_t& out) { out = fake_anon; return true; },
+            [&]() { ++trims; },
+            [&]() { ++unloads; });
+        assert(!res_design.unloaded_vc && unloads == 0);
+
+        auto res_wave = ctrl.maintain_after_action(
+            true, 0,
+            [&](std::uint64_t& out) { out = fake_anon; return true; },
+            [&]() { ++trims; },
+            [&]() { ++unloads; fake_anon = MiB(30); });
+        assert(res_wave.unloaded_vc && res_wave.trimmed_heap);
+        assert(unloads == 1 && trims == 1);
+    }
+
+    // 7. Lowering baseline when anon drops externally (e.g. TimeBasedVcIter reload).
+    {
+        EngineMemoryController ctrl(MiB(64), MiB(16));
+        ctrl.reset_baseline(MiB(50), 0);
+        std::uint64_t fake_anon = MiB(30);
+        auto res = ctrl.maintain_after_action(
+            true, 0,
+            [&](std::uint64_t& out) { out = fake_anon; return true; },
+            []() {},
+            []() {});
+        assert(!res.trimmed_heap && !res.unloaded_vc);
+        assert(ctrl.baseline_adjusted_anon_bytes() == MiB(30));
+    }
+
+    return 0;
+}

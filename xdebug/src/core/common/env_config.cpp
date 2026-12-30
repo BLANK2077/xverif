@@ -245,6 +245,13 @@ int xdebug_session_idle_timeout_sec(std::string& error) {
     return value;
 }
 
+bool xdebug_npi_vc_cache_max_bytes(long long& value, std::string& error) {
+    static constexpr long long kDefaultBytes = 64LL * 1024LL * 1024LL;
+    static constexpr long long kMaxBytes = 16LL * 1024LL * 1024LL * 1024LL;
+    return env_ll("XDEBUG_NPI_VC_CACHE_MAX_BYTES", kDefaultBytes, 0LL, kMaxBytes,
+                  value, error);
+}
+
 int xdebug_file_transport_timeout_ms() {
     FileTransportEnvConfig config;
     std::string error;

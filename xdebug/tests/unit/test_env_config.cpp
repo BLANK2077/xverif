@@ -13,6 +13,7 @@ void reset_env() {
     unsetenv("XDEBUG_DEBUG");
     unsetenv("XDEBUG_SESSION_START_TIMEOUT_SEC");
     unsetenv("XDEBUG_FILE_TRANSPORT_TIMEOUT_MS");
+    unsetenv("XDEBUG_NPI_VC_CACHE_MAX_BYTES");
 }
 
 } // namespace
@@ -59,6 +60,21 @@ int main() {
                xdebug_core::TransportTimeoutOverrideMs()) == 42000);
     assert(xdebug_core::effective_file_transport_request_timeout_ms(
                xdebug_core::TransportTimeoutOverrideMs(17)) == 17);
+
+    long long vc_max_bytes = -1;
+    error.clear();
+    assert(xdebug_core::xdebug_npi_vc_cache_max_bytes(vc_max_bytes, error));
+    assert(vc_max_bytes == 64LL * 1024LL * 1024LL);
+    assert(setenv("XDEBUG_NPI_VC_CACHE_MAX_BYTES", "0", 1) == 0);
+    assert(xdebug_core::xdebug_npi_vc_cache_max_bytes(vc_max_bytes, error));
+    assert(vc_max_bytes == 0LL);
+    assert(setenv("XDEBUG_NPI_VC_CACHE_MAX_BYTES", "134217728", 1) == 0);
+    assert(xdebug_core::xdebug_npi_vc_cache_max_bytes(vc_max_bytes, error));
+    assert(vc_max_bytes == 134217728LL);
+    assert(setenv("XDEBUG_NPI_VC_CACHE_MAX_BYTES", "-1", 1) == 0);
+    error.clear();
+    assert(!xdebug_core::xdebug_npi_vc_cache_max_bytes(vc_max_bytes, error));
+    assert(error.find("XDEBUG_NPI_VC_CACHE_MAX_BYTES") != std::string::npos);
 
     reset_env();
     return 0;

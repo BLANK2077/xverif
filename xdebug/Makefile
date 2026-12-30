@@ -106,6 +106,7 @@ APP_SRCS = src/main.cpp \
            src/runtime/work_dir.cpp
 
 ENGINE_SRCS = src/engine/main.cpp \
+              src/engine/engine_memory_guard.cpp \
               src/engine/engine_query.cpp \
               src/engine/server.cpp \
               src/engine/session/session_registry.cpp \
@@ -398,6 +399,7 @@ endef
 
 $(eval $(call CPP_UNIT_BINARY,test_core_types,$(CORE_OBJS) $(CORE_NPI_OBJS),$(LDFLAGS)))
 $(eval $(call CPP_UNIT_BINARY,test_env_config,$(CORE_OBJS),$(FRONTEND_LDFLAGS)))
+$(eval $(call CPP_UNIT_BINARY,test_engine_memory_guard,$(BUILD)/src/engine/engine_memory_guard.o,))
 $(eval $(call CPP_UNIT_BINARY,test_unique_resource,,))
 
 # Compile the compatibility adapter against an original test double, without

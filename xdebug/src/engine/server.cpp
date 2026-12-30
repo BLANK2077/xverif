@@ -1,4 +1,5 @@
 #include "server.h"
+#include "engine/engine_memory_guard.h"
 #include "../design/common/xdebug_design_paths.h"
 #include "../design/protocol/protocol.h"
 #include "session/session_registry.h"
@@ -50,6 +51,7 @@
 #include <thread>
 #include <ctime>
 #include <exception>
+#include <malloc.h>
 #include <mutex>
 
 #include "npi.h"
@@ -96,7 +98,20 @@ static volatile sig_atomic_t g_stop_signal = 0;
 // strictly serialized even if a future transport implementation dispatches
 // accepted clients concurrently.
 static std::mutex g_npi_request_mutex;
+static EngineMemoryController g_memory_controller;
 static constexpr int kTransportIoTimeoutMs = 30000;
+static constexpr std::size_t kLargeResponseTrimThresholdBytes = 4ULL * 1024ULL * 1024ULL;
+
+static std::uint64_t current_non_vc_resident_bytes() {
+    std::uint64_t total =
+        static_cast<std::uint64_t>(
+            xdebug_waveform::global_clock_edge_cache().resident_bytes());
+    if (xdebug_waveform::g_analysis_repository) {
+        const auto stats = xdebug_waveform::g_analysis_repository->stats();
+        total += stats.resident_estimated_bytes + stats.metadata_estimated_bytes;
+    }
+    return total;
+}
 
 static void touch_current_generation(
     xdebug_engine::SessionRegistry& registry,
@@ -482,8 +497,9 @@ static Json schema_validation_error_response(const Json& request,
     return error_response(canonical_error);
 }
 
-static bool send_response(int fd, const Json& response) {
+static bool send_response(int fd, const Json& response, std::size_t* wire_bytes = nullptr) {
     std::string wire = response.dump() + "\n";
+    if (wire_bytes != nullptr) *wire_bytes = wire.size();
     return send_all(fd, wire.c_str(), wire.size());
 }
 
@@ -647,8 +663,12 @@ static int file_transport_loop(const std::string& file_dir) {
     return 0;
 }
 
-static bool handle_client(int client_fd, bool& should_quit, bool* auth_passed) {
+static bool handle_client_impl(int client_fd,
+                               bool& should_quit,
+                               bool* auth_passed,
+                               std::size_t& sent_wire_bytes) {
     should_quit = false;
+    sent_wire_bytes = 0;
     if (auth_passed != nullptr) *auth_passed = false;
     try {
     std::string line;
@@ -742,9 +762,41 @@ static bool handle_client(int client_fd, bool& should_quit, bool* auth_passed) {
     xdebug_core::parse_value_render_format(value_format, render_format);
     xdebug_core::ScopedValueRenderFormat value_render_scope(render_format);
     Json data;
+    struct ScopedPostActionMemoryMaintenance {
+        bool can_unload_vc = false;
+        explicit ScopedPostActionMemoryMaintenance(bool unload_enabled)
+            : can_unload_vc(unload_enabled) {}
+        ~ScopedPostActionMemoryMaintenance() {
+            const EngineMemoryMaintenanceResult mem_res =
+                g_memory_controller.maintain_after_action(
+                    can_unload_vc && g_has_waveform && g_fsdb_file != nullptr,
+                    current_non_vc_resident_bytes(),
+                    read_process_rss_anon_bytes,
+                    []() { (void)malloc_trim(0); },
+                    []() {
+                        if (g_fsdb_file) {
+                            (void)npi_fsdb_unload_vc(g_fsdb_file);
+                        }
+                    });
+            if (mem_res.unloaded_vc || mem_res.trimmed_heap) {
+                server_debug_log(
+                    "memory_maintenance: trimmed_heap=%d unloaded_vc=%d anon_before=%llu anon_after=%llu baseline=%llu",
+                    mem_res.trimmed_heap ? 1 : 0,
+                    mem_res.unloaded_vc ? 1 : 0,
+                    static_cast<unsigned long long>(mem_res.anon_before_bytes),
+                    static_cast<unsigned long long>(mem_res.anon_after_bytes),
+                    static_cast<unsigned long long>(mem_res.baseline_adjusted_anon_bytes));
+            }
+        }
+    };
     try {
         std::lock_guard<std::mutex> execution_guard(
             g_npi_request_mutex);
+        // Declared before ActionResourceScope so C++ reverse destruction
+        // releases all vendor VCT/iterator handles first, then runs heap trim
+        // and bounded NPI VC unloading while execution_guard is still held.
+        ScopedPostActionMemoryMaintenance memory_maintenance(
+            g_has_waveform && g_fsdb_file != nullptr);
         // The resource scope lives inside the guarded try block so all owned
         // vendor handles are released before a cooperative timeout is
         // reported as confirmed to the caller.
@@ -810,23 +862,35 @@ static bool handle_client(int client_fd, bool& should_quit, bool* auth_passed) {
         data = std::move(xout_response["data"]);
         Json resp = ok_response(std::move(data));
         resp["__xout"] = std::move(rendered_xout);
-        return send_response(client_fd, resp);
+        return send_response(client_fd, resp, &sent_wire_bytes);
     }
     Json resp = ok_response(std::move(data));
-    return send_response(client_fd, resp);
+    return send_response(client_fd, resp, &sent_wire_bytes);
     } catch (const std::exception& e) {
         return send_response(
             client_fd,
             error_response(
                 "INTERNAL_ENGINE_EXCEPTION",
-                std::string("unhandled server request exception: ") + e.what()));
+                std::string("unhandled server request exception: ") + e.what()),
+            &sent_wire_bytes);
     } catch (...) {
         return send_response(
             client_fd,
             error_response(
                 "INTERNAL_ENGINE_EXCEPTION",
-                "unhandled server request exception"));
+                "unhandled server request exception"),
+            &sent_wire_bytes);
     }
+}
+
+static bool handle_client(int client_fd, bool& should_quit, bool* auth_passed) {
+    std::size_t sent_wire_bytes = 0;
+    const bool ok = handle_client_impl(
+        client_fd, should_quit, auth_passed, sent_wire_bytes);
+    if (sent_wire_bytes >= kLargeResponseTrimThresholdBytes) {
+        (void)malloc_trim(0);
+    }
+    return ok;
 }
 
 int server_main(int argc, char** argv) {
@@ -907,6 +971,19 @@ int server_main(int argc, char** argv) {
         {{"soft_max_bytes", cache_config.soft_max_bytes},
          {"hard_max_bytes", cache_config.hard_max_bytes},
          {"estimator_safety_factor", cache_config.estimator_safety_factor}});
+    long long npi_vc_cache_max_bytes =
+        static_cast<long long>(EngineMemoryController::kDefaultVcCacheMaxBytes);
+    std::string vc_cache_error;
+    if (!xdebug_core::xdebug_npi_vc_cache_max_bytes(
+            npi_vc_cache_max_bytes, vc_cache_error)) {
+        fprintf(stderr, "%s\n", vc_cache_error.c_str());
+        xdebug_core::log_lifecycle_event(
+            "engine", g_session_id, "server.invalid_config", false,
+            {{"message", vc_cache_error}, {"component", "npi_vc_cache"}});
+        return 1;
+    }
+    g_memory_controller.configure(
+        static_cast<std::uint64_t>(npi_vc_cache_max_bytes));
     log_environment_snapshot(argc, argv);
     open_crash_marker();
     maybe_run_crash_marker_test_hook();
@@ -1139,6 +1216,14 @@ int server_main(int argc, char** argv) {
     xdebug_waveform::analysis_probe().record(
         "engine_initialized", "engine", g_session_id);
     delete[] npi_argv;
+
+    {
+        std::uint64_t init_anon_bytes = 0;
+        if (read_process_rss_anon_bytes(init_anon_bytes)) {
+            g_memory_controller.reset_baseline(
+                init_anon_bytes, current_non_vc_resident_bytes());
+        }
+    }
 
     // Set up signal handlers
     install_stop_signal_handlers();

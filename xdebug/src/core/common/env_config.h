@@ -55,6 +55,7 @@ bool xdebug_debug_enabled();
 
 int xdebug_session_start_timeout_sec(std::string& error);
 int xdebug_session_idle_timeout_sec(std::string& error);
+bool xdebug_npi_vc_cache_max_bytes(long long& value, std::string& error);
 
 int xdebug_file_transport_timeout_ms();
 int xdebug_file_transport_ping_timeout_ms();

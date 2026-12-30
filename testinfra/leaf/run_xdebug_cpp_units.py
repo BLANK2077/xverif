@@ -9,6 +9,7 @@ from pathlib import Path
 BINARIES = (
     "test_core_types",
     "test_env_config",
+    "test_engine_memory_guard",
     "test_unique_resource",
     "test_npi_compat",
     "test_action_log",
