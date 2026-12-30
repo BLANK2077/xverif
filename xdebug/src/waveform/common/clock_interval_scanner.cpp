@@ -2,7 +2,6 @@
 
 #include "core/session/request_deadline.h"
 #include "waveform/io/fsdb_scan_utils.h"
-#include "waveform/io/value_reader.h"
 
 #include "npi_L1.h"
 
@@ -58,26 +57,8 @@ struct SignalVctCursor {
                 if (npi_fsdb_vct_value(vct, &val) && val.value.str) {
                     initial_out.assign(val.value.str);
                 }
-                // Absorb any delta VCs at <= init_time; when begin == 0
-                // (init_time == begin == 0), a change at t == 0 must still be
-                // seen as an active event at begin=0 (for sample_after_edge),
-                // matching SignalValueReader::read_initial_values(0) + scan.
-                if (begin == 0) {
-                    while (npi_fsdb_goto_next(vct) && npi_fsdb_vct_time(vct, &t)) {
-                        if (t == 0) {
-                            if (npi_fsdb_vct_value(vct, &val) && val.value.str) {
-                                initial_out.assign(val.value.str);
-                            }
-                            continue;
-                        }
-                        if (t <= end) {
-                            cur_time = t;
-                            active = true;
-                        }
-                        return true;
-                    }
-                    return true;
-                }
+                // Absorb any delta VCs at <= init_time and position at the first
+                // change in [begin, end] (strictly > 0 when begin == init_time == 0).
                 while (npi_fsdb_goto_next(vct) && npi_fsdb_vct_time(vct, &t)) {
                     if (t <= init_time) {
                         if (npi_fsdb_vct_value(vct, &val) && val.value.str) {

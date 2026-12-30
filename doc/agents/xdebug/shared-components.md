@@ -160,8 +160,8 @@ modport/mpport 是侧向关系，计入 visited/object budget，但不增加 hie
   区间驱动扫描，缓存不可用或采样信号含时钟本身时无缝回落 L1 `ClockSampleScanner`；表达式热循环
   使用 `Expression::bind_slots` / `evaluate_slots` 槽位求值。
 - 高吞吐逐信号原始扫描（`signal.anomaly.inspect`）复用 `VctScanner`（`npiFsdbBinStrVal` +
-  `fsdb_raw_has_xz` 零分配检测），高吞吐多信号表格导出复用 `StreamingTableExporter`（`N<=64`
-  VCT 最小堆 / `N>64` `TimeBasedVcIterGuard` + 256 KiB 缓冲 + `AtomicArtifactPublisher`）。
+  `fsdb_raw_has_xz` 零分配检测），高吞吐多信号表格导出复用 `StreamingTableExporter`（`N<=60`
+  VCT 最小堆 / `N>60` `TimeBasedVcIterGuard` + 256 KiB 缓冲 + `AtomicArtifactPublisher`）。
 
 ## NPI C++ ABI Compatibility
 

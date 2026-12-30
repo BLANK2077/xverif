@@ -6,7 +6,6 @@
 #include "waveform/common/clock_interval_scanner.h"
 #include "waveform/io/clock_edge_cache.h"
 #include "waveform/io/fsdb_scan_utils.h"
-#include "waveform/io/value_reader.h"
 
 #include "npi_L1.h"
 
@@ -576,8 +575,8 @@ private:
     std::vector<std::string> empty_preview_cells_;
 };
 
-// Direct handle-based initial value reader for N > 64 paths (eliminates
-// redundant SignalValueReader name-resolution roundtrips).
+// Direct handle-based initial value reader for N > kTableVctMergeThreshold
+// paths (eliminates redundant SignalValueReader name-resolution roundtrips).
 bool read_initial_formatted_by_handles(
     const std::vector<npiFsdbSigHandle>& handles,
     const std::vector<std::vector<std::size_t> >& output_positions,
@@ -642,7 +641,6 @@ bool read_initial_formatted_by_handles(
 
 struct UniqueSignalMap {
     std::vector<npiFsdbSigHandle> handles;
-    std::vector<ReaderEntry> reader_entries;
     std::vector<std::vector<std::size_t> > output_positions;
     std::unordered_map<npiFsdbSigHandle, std::size_t> handle_to_unique;
 
@@ -650,7 +648,6 @@ struct UniqueSignalMap {
                const std::vector<TableSignalColumn>& cols,
                std::string& error) {
         handles.clear();
-        reader_entries.clear();
         output_positions.clear();
         handle_to_unique.clear();
         handle_to_unique.reserve(cols.size() * 2 + 1);
@@ -669,10 +666,6 @@ struct UniqueSignalMap {
                 const std::size_t uidx = handles.size();
                 handle_to_unique[h] = uidx;
                 handles.push_back(h);
-                ReaderEntry e;
-                e.key = cols[pos].path;
-                e.path = cols[pos].path;
-                reader_entries.push_back(e);
                 output_positions.push_back(std::vector<std::size_t>(1, pos));
             } else {
                 output_positions[it->second].push_back(pos);
@@ -814,7 +807,7 @@ bool run_raw_export(npiFsdbFileHandle fsdb,
         return true;
     }
 
-    // Large signal count (N > 64): TimeBasedVcIterGuard path.
+    // Large signal count (N > kTableVctMergeThreshold): TimeBasedVcIterGuard path.
     result.scan_engine = "time_based_vc_iter";
     if (!read_initial_formatted_by_handles(
             umap.handles, umap.output_positions, opts.begin, opts.value_format,
