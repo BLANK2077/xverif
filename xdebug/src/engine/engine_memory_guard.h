@@ -63,11 +63,16 @@ private:
     static std::uint64_t saturating_sub(std::uint64_t a, std::uint64_t b) {
         return a > b ? (a - b) : 0ULL;
     }
+    static std::uint64_t saturating_add(std::uint64_t a, std::uint64_t b) {
+        return (UINT64_MAX - a < b) ? UINT64_MAX : (a + b);
+    }
 
     std::uint64_t vc_cache_max_bytes_ = kDefaultVcCacheMaxBytes;
     std::uint64_t heap_trim_threshold_bytes_ = kDefaultHeapTrimThresholdBytes;
     std::uint64_t baseline_adjusted_anon_bytes_ = 0;
+    std::uint64_t next_trim_adjusted_anon_bytes_ = 0;
     bool has_baseline_ = false;
+    bool has_trim_watermark_ = false;
 };
 
 } // namespace xdebug_design

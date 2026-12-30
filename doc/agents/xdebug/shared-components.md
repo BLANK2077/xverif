@@ -185,8 +185,9 @@ modport/mpport 是侧向关系，计入 visited/object budget，但不增加 hie
   抬高基线或在异常栈展开期间触发 `std::terminate()`。
 - 通过零堆分配流式 POSIX 读取 `/proc/self/status` 的 `RssAnon`（支持超长 `Groups:` 行且严格校验
   `kB` 单位）扣除 `AnalysisRepository` 与 `ClockEdgeCache` 常驻估算，追踪 untracked NPI VC 增长；
-  优先执行 `malloc_trim(0)` 收缩 glibc 堆，超过 `XDEBUG_NPI_VC_CACHE_MAX_BYTES`（默认 64 MiB，`0`
-  表示每次波形/combined action 后立即卸载）后调用 `npi_fsdb_unload_vc(g_fsdb_file)` 并刷新基线。
+  优先执行带迟滞水线的 `malloc_trim(0)` 收缩 glibc 堆（修剪后推进下一次修剪水线，避免常驻 VC 低于
+  预算时逐请求重复扫描堆），超过 `XDEBUG_NPI_VC_CACHE_MAX_BYTES`（默认 64 MiB，`0` 表示每次
+  波形/combined action 后立即卸载）后先尝试一次修剪再调用 `npi_fsdb_unload_vc(g_fsdb_file)` 并刷新基线。
 - 环境变量在 `SessionManager::ensure_session` 与 `server_main` 均严格校验（拒绝空串、空白、
   `+`/`-` 号与越界值），非法值返回结构化 `INVALID_CONFIG`，不允许静默回退默认值。
 

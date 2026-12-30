@@ -145,6 +145,7 @@ void EngineMemoryController::configure(std::uint64_t vc_cache_max_bytes,
                                        std::uint64_t heap_trim_threshold_bytes) {
     vc_cache_max_bytes_ = vc_cache_max_bytes;
     heap_trim_threshold_bytes_ = heap_trim_threshold_bytes;
+    has_trim_watermark_ = false;
 }
 
 void EngineMemoryController::reset_baseline(std::uint64_t rss_anon_bytes,
@@ -152,6 +153,7 @@ void EngineMemoryController::reset_baseline(std::uint64_t rss_anon_bytes,
     baseline_adjusted_anon_bytes_ =
         saturating_sub(rss_anon_bytes, non_vc_resident_bytes);
     has_baseline_ = true;
+    has_trim_watermark_ = false;
 }
 
 EngineMemoryMaintenanceResult EngineMemoryController::maintain_after_action(
@@ -174,6 +176,7 @@ EngineMemoryMaintenanceResult EngineMemoryController::maintain_after_action(
                 trim_heap();
                 result.trimmed_heap = true;
             }
+            has_trim_watermark_ = false;
         }
         result.baseline_adjusted_anon_bytes = baseline_adjusted_anon_bytes_;
         return result;
@@ -186,8 +189,10 @@ EngineMemoryMaintenanceResult EngineMemoryController::maintain_after_action(
     if (!has_baseline_) {
         baseline_adjusted_anon_bytes_ = adjusted;
         has_baseline_ = true;
+        has_trim_watermark_ = false;
     } else if (adjusted < baseline_adjusted_anon_bytes_) {
         baseline_adjusted_anon_bytes_ = adjusted;
+        has_trim_watermark_ = false;
     }
 
     // Budget == 0 means keep no NPI VC blocks resident across waveform actions.
@@ -206,6 +211,7 @@ EngineMemoryMaintenanceResult EngineMemoryController::maintain_after_action(
             baseline_adjusted_anon_bytes_ =
                 saturating_sub(post_anon, non_vc_resident_bytes);
         }
+        has_trim_watermark_ = false;
         result.baseline_adjusted_anon_bytes = baseline_adjusted_anon_bytes_;
         return result;
     }
@@ -216,10 +222,35 @@ EngineMemoryMaintenanceResult EngineMemoryController::maintain_after_action(
             ? std::min(heap_trim_threshold_bytes_, vc_cache_max_bytes_)
             : heap_trim_threshold_bytes_;
 
+    if (effective_trim_threshold > 0ULL) {
+        const std::uint64_t min_watermark =
+            saturating_add(baseline_adjusted_anon_bytes_, effective_trim_threshold);
+        if (!has_trim_watermark_) {
+            next_trim_adjusted_anon_bytes_ = min_watermark;
+            has_trim_watermark_ = true;
+        } else {
+            const std::uint64_t clamped_watermark =
+                std::max(min_watermark,
+                         saturating_add(adjusted, effective_trim_threshold));
+            if (clamped_watermark < next_trim_adjusted_anon_bytes_) {
+                next_trim_adjusted_anon_bytes_ = clamped_watermark;
+            }
+        }
+    }
+
     // Trim freed glibc heap first so temporary C++ allocations or evicted
-    // caches return to the OS without unnecessarily evicting warm NPI VC blocks.
-    if (effective_trim_threshold > 0ULL && delta >= effective_trim_threshold &&
-        trim_heap) {
+    // caches return to the OS without unnecessarily evicting warm NPI VC
+    // blocks. Hysteresis advances next_trim_adjusted_anon_bytes_ after a trim
+    // so persistent NPI VC residency below vc_cache_max_bytes_ does not trigger
+    // redundant malloc_trim(0) scans on every subsequent request; reaching
+    // vc_cache_max_bytes_ still always attempts one trim before unloading VC.
+    const bool hit_trim_watermark =
+        effective_trim_threshold > 0ULL &&
+        adjusted >= next_trim_adjusted_anon_bytes_;
+    const bool hit_vc_budget =
+        can_unload_vc && vc_cache_max_bytes_ > 0ULL &&
+        delta >= vc_cache_max_bytes_;
+    if ((hit_trim_watermark || hit_vc_budget) && trim_heap) {
         trim_heap();
         result.trimmed_heap = true;
         std::uint64_t post_trim_anon = anon;
@@ -231,6 +262,11 @@ EngineMemoryMaintenanceResult EngineMemoryController::maintain_after_action(
                 baseline_adjusted_anon_bytes_ = adjusted;
             }
             delta = saturating_sub(adjusted, baseline_adjusted_anon_bytes_);
+        }
+        if (effective_trim_threshold > 0ULL) {
+            next_trim_adjusted_anon_bytes_ =
+                saturating_add(adjusted, effective_trim_threshold);
+            has_trim_watermark_ = true;
         }
     }
 
@@ -248,6 +284,7 @@ EngineMemoryMaintenanceResult EngineMemoryController::maintain_after_action(
             baseline_adjusted_anon_bytes_ =
                 saturating_sub(post_unload_anon, non_vc_resident_bytes);
         }
+        has_trim_watermark_ = false;
     }
 
     result.baseline_adjusted_anon_bytes = baseline_adjusted_anon_bytes_;

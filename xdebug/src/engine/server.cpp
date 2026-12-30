@@ -554,21 +554,39 @@ static bool run_file_request_through_handler(const Json& request,
     std::string wire = request.dump() + "\n";
     int sv[2] = {-1, -1};
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) return false;
+    struct SocketPairGuard {
+        int* fds;
+        ~SocketPairGuard() {
+            if (fds[0] >= 0) {
+                shutdown(fds[0], SHUT_RDWR);
+                close(fds[0]);
+                fds[0] = -1;
+            }
+            if (fds[1] >= 0) {
+                close(fds[1]);
+                fds[1] = -1;
+            }
+        }
+    } sock_guard{sv};
     bool handler_quit = false;
     std::size_t worker_wire_bytes = 0;
     bool worker_ran_data_action = false;
-    std::thread worker([&]() {
+    const int worker_fd = sv[1];
+    std::thread worker([worker_fd, &handler_quit, &worker_wire_bytes,
+                        &worker_ran_data_action]() {
         // Call handle_client_impl() directly (without running post-action
         // memory maintenance yet): the main thread still holds `wire`,
         // `output`, `request`, and `claim` until file_exchange_complete_claim
         // finishes, so file_transport_loop runs maintenance after all of them
         // are destroyed.
         handle_client_impl(
-            sv[1], handler_quit, nullptr, worker_wire_bytes,
+            worker_fd, handler_quit, nullptr, worker_wire_bytes,
             worker_ran_data_action);
-        shutdown(sv[1], SHUT_WR);
-        close(sv[1]);
+        shutdown(worker_fd, SHUT_WR);
+        close(worker_fd);
     });
+    // Ownership of sv[1] transferred to worker once std::thread construction succeeds.
+    sv[1] = -1;
     struct WorkerCleanupGuard {
         int& fd;
         std::thread& thread;

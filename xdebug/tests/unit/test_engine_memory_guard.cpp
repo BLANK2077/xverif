@@ -202,5 +202,37 @@ int main() {
         assert(ctrl.baseline_adjusted_anon_bytes() == MiB(30));
     }
 
+    // 8. Trim hysteresis: persistent VC growth >= 16 MiB and < 64 MiB trims
+    //    once at +16 MiB and does not repeat malloc_trim(0) on every small
+    //    subsequent growth step until +16 MiB more or VC budget is reached.
+    {
+        EngineMemoryController ctrl(MiB(64), MiB(16));
+        ctrl.reset_baseline(MiB(30), 0);
+        std::uint64_t fake_anon = MiB(50); // +20 MiB persistent VC
+        int trims = 0;
+        int unloads = 0;
+        auto run_once = [&]() {
+            return ctrl.maintain_after_action(
+                true, 0,
+                [&](std::uint64_t& out) { out = fake_anon; return true; },
+                [&]() { ++trims; }, // VC cannot be freed by malloc_trim
+                [&]() { ++unloads; fake_anon = MiB(30); });
+        };
+        auto r1 = run_once();
+        assert(r1.trimmed_heap && !r1.unloaded_vc && trims == 1 && unloads == 0);
+        fake_anon = MiB(55); // +5 MiB more (< +16 MiB hysteresis step)
+        auto r2 = run_once();
+        assert(!r2.trimmed_heap && !r2.unloaded_vc && trims == 1 && unloads == 0);
+        fake_anon = MiB(64); // +14 MiB more (< +16 MiB hysteresis step)
+        auto r3 = run_once();
+        assert(!r3.trimmed_heap && !r3.unloaded_vc && trims == 1 && unloads == 0);
+        fake_anon = MiB(66); // +16 MiB more -> trims again
+        auto r4 = run_once();
+        assert(r4.trimmed_heap && !r4.unloaded_vc && trims == 2 && unloads == 0);
+        fake_anon = MiB(94); // +64 MiB >= VC budget -> trims then unloads
+        auto r5 = run_once();
+        assert(r5.trimmed_heap && r5.unloaded_vc && trims == 4 && unloads == 1);
+    }
+
     return 0;
 }

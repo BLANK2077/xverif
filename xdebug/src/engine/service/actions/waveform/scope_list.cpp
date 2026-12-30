@@ -633,10 +633,6 @@ public:
                 const std::string parent_path = parent_scope_of(item_path);
                 auto active_it = active_scope_seen.find(parent_path);
                 if (active_it != active_scope_seen.end()) {
-                    if (!global_wave_seen.empty() &&
-                        global_wave_seen.find(id) != global_wave_seen.end()) {
-                        return;
-                    }
                     if (!active_it->second->emplace(id).second) return;
                 } else {
                     if (!ensure_global_dedup()) return;
