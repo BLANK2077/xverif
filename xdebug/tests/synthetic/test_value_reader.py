@@ -767,6 +767,7 @@ def test_vc_cache_max_bytes_invalid_value_fails_session_open(
             assert err["code"] == "INVALID_CONFIG", (invalid, err)
             assert err["config_key"] == "XDEBUG_NPI_VC_CACHE_MAX_BYTES", (invalid, err)
             assert err["recoverable"] is False, (invalid, err)
+            assert "XDEBUG_NPI_VC_CACHE_MAX_BYTES" in err.get("startup_reason", ""), (invalid, err)
     finally:
         if prev is None:
             cli_runner.base_env.pop("XDEBUG_NPI_VC_CACHE_MAX_BYTES", None)
@@ -861,6 +862,65 @@ def test_vc_cache_zero_budget_preserves_repeated_and_combined_queries(
     finally:
         if zero_sid is not None:
             _close_session(cli_runner, zero_sid)
+        if prev is None:
+            cli_runner.base_env.pop("XDEBUG_NPI_VC_CACHE_MAX_BYTES", None)
+        else:
+            cli_runner.base_env["XDEBUG_NPI_VC_CACHE_MAX_BYTES"] = prev
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
+def test_vc_cache_zero_budget_works_over_file_transport(
+    cli_runner: CliRunner, xverif_fixture: Any
+) -> None:
+    fsdb = xverif_fixture("xdebug.ai_complex_wave") / "out" / "waves.fsdb"
+    assert fsdb.is_file(), fsdb
+    prev = cli_runner.base_env.get("XDEBUG_NPI_VC_CACHE_MAX_BYTES")
+    cli_runner.base_env["XDEBUG_NPI_VC_CACHE_MAX_BYTES"] = "0"
+    session_id: str | None = None
+    try:
+        opened = _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "session.open",
+                "target": {"fsdb": str(fsdb)},
+                "args": {"name": "vc_cache_zero_file", "transport": "file"},
+            },
+        )
+        session_id = opened["session"]["session_id"]
+        first = _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "value.at",
+                "target": {"session_id": session_id},
+                "args": {
+                    "signal": "ai_complex_top.sig_a",
+                    "time": "100ns",
+                    "clock": "ai_complex_top.clk",
+                    "edge": "posedge",
+                },
+            },
+        )
+        second = _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "value.at",
+                "target": {"session_id": session_id},
+                "args": {
+                    "signal": "ai_complex_top.sig_a",
+                    "time": "100ns",
+                    "clock": "ai_complex_top.clk",
+                    "edge": "posedge",
+                },
+            },
+        )
+        assert second["data"] == first["data"]
+    finally:
+        if session_id is not None:
+            _close_session(cli_runner, session_id)
         if prev is None:
             cli_runner.base_env.pop("XDEBUG_NPI_VC_CACHE_MAX_BYTES", None)
         else:

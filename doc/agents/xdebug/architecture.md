@@ -139,7 +139,7 @@ frontend 不链接也不加载 `libNPI.so` / `libnpiL1.so`；所有 NPI/FSDB/eng
 - 管理 engine 子进程、工作目录、transport endpoint、ready/ping/query/quit。
 - 将 action request 转发给 engine service，并把 response 返回 frontend。
 - 纯波形 session（仅 `fsdb` 无 `daidir`）初始化 `npi_init` 时不传 `-ssf`，避免 vendor 在 `npi_fsdb_open` 之前额外构建重复上下文；仅在同时具备 `daidir` 与 `fsdb` 时透传 `-ssf`。
-- `EngineMemoryController` 在 `handle_client_impl()` 返回后（此时 `ActionResourceScope`、请求对象以及大响应 `data`/`resp`/`xout_response` 均已析构）、`g_npi_request_mutex` 保护下运行后置内存水线维护：若发包体积 `>= 4 MiB` 先做一次 `malloc_trim(0)`，随后通过零堆分配 POSIX 读取 `/proc/self/status` 的 `RssAnon` 扣除 `AnalysisRepository` 与 `ClockEdgeCache` 常驻估算，超出 16 MiB 触发 `malloc_trim(0)`，超出 `XDEBUG_NPI_VC_CACHE_MAX_BYTES`（默认 64 MiB，`0` 表示每次波形 action 后立即卸载，上限 16 GiB；启动前由 `SessionManager` 与 `server_main` 严格校验）触发 `npi_fsdb_unload_vc` 并回刷基线。
+- `EngineMemoryController` 在所有传输路径（UDS/TCP 的 `handle_client` 与 `file` transport 的 `file_transport_loop`）的请求/响应/claim 缓冲区与 `ActionResourceScope` 全部析构后、于 `g_npi_request_mutex` 保护下运行后置内存水线维护：若发包体积 `>= 4 MiB` 先做一次 `malloc_trim(0)`，随后通过零堆分配流式 POSIX 读取 `/proc/self/status` 的 `RssAnon` 扣除 `AnalysisRepository` 与 `ClockEdgeCache` 常驻估算，超出 16 MiB 触发 `malloc_trim(0)`，超出 `XDEBUG_NPI_VC_CACHE_MAX_BYTES`（默认 64 MiB，`0` 表示每次波形 action 后立即卸载，上限 16 GiB；启动前由 `SessionManager` 与 `server_main` 严格校验）触发 `npi_fsdb_unload_vc` 并回刷基线。
 
 修改要求：
 

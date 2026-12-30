@@ -670,6 +670,7 @@ SessionEnsureResult SessionManager::ensure_session(
             npi_vc_cache_max_bytes, vc_cache_error)) {
         result.status = "invalid_config";
         result.message = "invalid_config: " + vc_cache_error;
+        result.startup_reason = result.message;
         xdebug_core::log_lifecycle_event(
             "engine", session_name, "ensure_session.invalid_config", false,
             {{"message", vc_cache_error}, {"component", "npi_vc_cache"}});

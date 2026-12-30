@@ -18,6 +18,9 @@ struct EngineMemoryMaintenanceResult {
 bool parse_rss_anon_bytes_from_status_text(const std::string& status_text,
                                            std::uint64_t& rss_anon_bytes);
 
+// Stream-read `RssAnon:` from an open file descriptor without heap allocation.
+bool read_rss_anon_bytes_from_fd(int fd, std::uint64_t& rss_anon_bytes);
+
 // Read current process `RssAnon` in bytes from `/proc/self/status`.
 bool read_process_rss_anon_bytes(std::uint64_t& rss_anon_bytes);
 

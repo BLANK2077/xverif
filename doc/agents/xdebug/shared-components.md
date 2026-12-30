@@ -179,13 +179,14 @@ modport/mpport 是侧向关系，计入 visited/object budget，但不增加 hie
 
 职责与要求：
 
-- 由 `xdebug-engine` 在 `handle_client_impl()` 返回并释放 `ActionResourceScope` 及响应 `Json` 后、
+- 由 `xdebug-engine` 在全部传输路径（UDS/TCP 的 `handle_client` 与 `file` transport 的
+  `file_transport_loop`）完全释放 `ActionResourceScope` 及所有请求/响应/claim 缓冲后、
   持有 `g_npi_request_mutex` 且以 `try/catch(...)` 保护运行，避免大响应存活时误触发 VC 卸载、
   抬高基线或在异常栈展开期间触发 `std::terminate()`。
-- 通过零堆分配 POSIX 读取 `/proc/self/status` 的 `RssAnon`（严格校验 `kB` 单位）扣除
-  `AnalysisRepository` 与 `ClockEdgeCache` 常驻估算，追踪 untracked NPI VC 增长；优先执行
-  `malloc_trim(0)` 收缩 glibc 堆，超过 `XDEBUG_NPI_VC_CACHE_MAX_BYTES`（默认 64 MiB，`0` 表示
-  每次波形/combined action 后立即卸载）后调用 `npi_fsdb_unload_vc(g_fsdb_file)` 并刷新基线。
+- 通过零堆分配流式 POSIX 读取 `/proc/self/status` 的 `RssAnon`（支持超长 `Groups:` 行且严格校验
+  `kB` 单位）扣除 `AnalysisRepository` 与 `ClockEdgeCache` 常驻估算，追踪 untracked NPI VC 增长；
+  优先执行 `malloc_trim(0)` 收缩 glibc 堆，超过 `XDEBUG_NPI_VC_CACHE_MAX_BYTES`（默认 64 MiB，`0`
+  表示每次波形/combined action 后立即卸载）后调用 `npi_fsdb_unload_vc(g_fsdb_file)` 并刷新基线。
 - 环境变量在 `SessionManager::ensure_session` 与 `server_main` 均严格校验（拒绝空串、空白、
   `+`/`-` 号与越界值），非法值返回结构化 `INVALID_CONFIG`，不允许静默回退默认值。
 

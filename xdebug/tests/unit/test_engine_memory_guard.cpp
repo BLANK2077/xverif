@@ -2,12 +2,16 @@
 
 #include <cassert>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <string>
+#include <unistd.h>
 
 using xdebug_design::EngineMemoryController;
 using xdebug_design::EngineMemoryMaintenanceResult;
 using xdebug_design::parse_rss_anon_bytes_from_status_text;
 using xdebug_design::read_process_rss_anon_bytes;
+using xdebug_design::read_rss_anon_bytes_from_fd;
 
 namespace {
 
@@ -46,6 +50,35 @@ int main() {
         std::uint64_t self_anon = 0;
         assert(read_process_rss_anon_bytes(self_anon));
         assert(self_anon > 0);
+
+        // Large /proc/self/status (>32 KiB Groups: line before RssAnon:) must
+        // stream cleanly without truncation or heap allocation.
+        {
+            char tmpl[] = "/tmp/xdebug_mem_guard_test_XXXXXX";
+            const int fd = mkstemp(tmpl);
+            assert(fd >= 0);
+            unlink(tmpl);
+            std::string big_status = "Name:\txdebug-engine\nGroups:\t";
+            for (int g = 0; g < 6000; ++g) {
+                big_status += std::to_string(10000 + g);
+                big_status.push_back(' ');
+            }
+            big_status += "\nVmRSS:\t   92160 kB\nRssAnon:\t   49152 kB";
+            assert(big_status.size() > 32768U);
+            const char* p = big_status.data();
+            std::size_t rem = big_status.size();
+            while (rem > 0) {
+                const ssize_t w = write(fd, p, rem);
+                assert(w > 0);
+                p += w;
+                rem -= static_cast<std::size_t>(w);
+            }
+            assert(lseek(fd, 0, SEEK_SET) == 0);
+            std::uint64_t big_anon = 0;
+            assert(read_rss_anon_bytes_from_fd(fd, big_anon));
+            assert(big_anon == 49152ULL * 1024ULL);
+            close(fd);
+        }
     }
 
     // 2. Below trim & VC budgets: neither trim nor unload fires.

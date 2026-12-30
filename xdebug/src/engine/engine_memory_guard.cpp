@@ -87,25 +87,52 @@ bool parse_rss_anon_bytes_from_status_text(const std::string& status_text,
         status_text.data(), status_text.size(), rss_anon_bytes);
 }
 
-bool read_process_rss_anon_bytes(std::uint64_t& rss_anon_bytes) {
-    // Zero-heap POSIX read so post-action memory maintenance cannot throw
-    // std::bad_alloc even when invoked right after an OOM failure.
-    const int fd = open("/proc/self/status", O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return false;
-    char buf[8192];
-    std::size_t total = 0;
-    while (total < sizeof(buf)) {
-        const ssize_t n = read(fd, buf + total, sizeof(buf) - total);
+bool read_rss_anon_bytes_from_fd(int fd, std::uint64_t& rss_anon_bytes) {
+    // Zero-heap streaming line reader so arbitrarily long `/proc/self/status`
+    // lines (e.g. `Groups:` with hundreds of supplementary EDA groups) never
+    // truncate `RssAnon:` and OOM conditions cannot trigger std::bad_alloc.
+    char chunk[1024];
+    char line[128];
+    std::size_t line_len = 0;
+    bool line_overflow = false;
+    while (true) {
+        const ssize_t n = read(fd, chunk, sizeof(chunk));
         if (n < 0) {
             if (errno == EINTR) continue;
-            close(fd);
             return false;
         }
-        if (n == 0) break;
-        total += static_cast<std::size_t>(n);
+        if (n == 0) {
+            if (!line_overflow && line_len > 0) {
+                return parse_rss_anon_line(line, line_len, rss_anon_bytes);
+            }
+            return false;
+        }
+        for (ssize_t i = 0; i < n; ++i) {
+            const char c = chunk[i];
+            if (c == '\n') {
+                if (!line_overflow && line_len > 0 &&
+                    parse_rss_anon_line(line, line_len, rss_anon_bytes)) {
+                    return true;
+                }
+                line_len = 0;
+                line_overflow = false;
+            } else if (!line_overflow) {
+                if (line_len < sizeof(line)) {
+                    line[line_len++] = c;
+                } else {
+                    line_overflow = true;
+                }
+            }
+        }
     }
+}
+
+bool read_process_rss_anon_bytes(std::uint64_t& rss_anon_bytes) {
+    const int fd = open("/proc/self/status", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    const bool ok = read_rss_anon_bytes_from_fd(fd, rss_anon_bytes);
     close(fd);
-    return parse_rss_anon_buffer(buf, total, rss_anon_bytes);
+    return ok;
 }
 
 EngineMemoryController::EngineMemoryController(

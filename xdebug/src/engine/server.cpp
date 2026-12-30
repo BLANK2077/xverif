@@ -503,6 +503,14 @@ static bool send_response(int fd, const Json& response, std::size_t* wire_bytes 
     return send_all(fd, wire.c_str(), wire.size());
 }
 
+static bool handle_client_impl(int client_fd,
+                               bool& should_quit,
+                               bool* auth_passed,
+                               std::size_t& sent_wire_bytes,
+                               bool& ran_data_action);
+static void run_post_action_memory_maintenance(std::size_t response_wire_bytes,
+                                               bool ran_data_action,
+                                               bool should_quit);
 static bool handle_client(int client_fd, bool& should_quit, bool* auth_passed = nullptr);
 
 static bool constant_time_equal(const std::string& left,
@@ -533,13 +541,28 @@ static std::string request_transport_auth_token(const Json& request) {
     return token_it->get<std::string>();
 }
 
-static bool run_file_request_through_handler(const Json& request, Json& response, bool& should_quit) {
+static bool run_file_request_through_handler(const Json& request,
+                                             Json& response,
+                                             bool& should_quit,
+                                             std::size_t& sent_wire_bytes,
+                                             bool& ran_data_action) {
     should_quit = false;
+    sent_wire_bytes = 0;
+    ran_data_action = false;
     int sv[2] = {-1, -1};
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) return false;
     bool handler_quit = false;
+    std::size_t worker_wire_bytes = 0;
+    bool worker_ran_data_action = false;
     std::thread worker([&]() {
-        handle_client(sv[1], handler_quit);
+        // Call handle_client_impl() directly (without running post-action
+        // memory maintenance yet): the main thread still holds `wire`,
+        // `output`, `request`, and `claim` until file_exchange_complete_claim
+        // finishes, so file_transport_loop runs maintenance after all of them
+        // are destroyed.
+        handle_client_impl(
+            sv[1], handler_quit, nullptr, worker_wire_bytes,
+            worker_ran_data_action);
         shutdown(sv[1], SHUT_WR);
         close(sv[1]);
     });
@@ -557,6 +580,8 @@ static bool run_file_request_through_handler(const Json& request, Json& response
     close(sv[0]);
     worker.join();
     should_quit = handler_quit;
+    sent_wire_bytes = worker_wire_bytes;
+    ran_data_action = worker_ran_data_action;
     try {
         response = Json::parse(output);
         return response.is_object();
@@ -624,47 +649,60 @@ static int file_transport_loop(const std::string& file_dir) {
                 file_dir, agent_id, xdebug_core::file_exchange_claim_timeout_ms(0));
             last_stale_scan_us = now_us;
         }
-        xdebug_core::FileClaimResult claim = xdebug_core::file_exchange_claim_one(file_dir, agent_id);
-        if (!claim.claimed) {
+        bool claimed = false;
+        bool quit = false;
+        bool ran_data_action = false;
+        std::size_t max_response_wire_bytes = 0;
+        {
+            xdebug_core::FileClaimResult claim =
+                xdebug_core::file_exchange_claim_one(file_dir, agent_id);
+            claimed = claim.claimed;
+            if (claimed) {
+                consecutive_idle_polls = 0;
+                current_poll_ms = base_poll_ms;
+                last_heartbeat_us = 0;
+                last_active = time(nullptr);
+                touch_current_generation(registry, last_active);
+                Json response = error_response("INVALID_REQUEST", "invalid file transport request");
+                std::size_t sent_wire_bytes = 0;
+                bool ok = claim.ready &&
+                          run_file_request_through_handler(
+                              Json::parse(claim.request.dump()),
+                              response, quit, sent_wire_bytes, ran_data_action);
+                max_response_wire_bytes = sent_wire_bytes;
+                std::string status = ok && response.value("ok", false) ? "ok" :
+                                     (ok ? "action_error" : "server_error");
+                std::string message = ok ? std::string() : "file transport handler returned invalid response";
+                xdebug_core::Json error = xdebug_core::Json::object();
+                if (status != "ok") {
+                    if (response.contains("error") && response["error"].is_object()) {
+                        error = xdebug_core::Json::parse(response["error"].dump());
+                    } else {
+                        error = {{"code", status}, {"message", message}};
+                    }
+                }
+                if (claim.ready) {
+                    const std::string dumped_response = response.dump();
+                    max_response_wire_bytes = std::max(
+                        max_response_wire_bytes, dumped_response.size());
+                    xdebug_core::file_exchange_complete_claim(
+                        file_dir, claim,
+                        xdebug_core::Json::parse(dumped_response),
+                        status == "ok", status, message, worker, error);
+                }
+            }
+        }
+        if (!claimed) {
             usleep(static_cast<useconds_t>(current_poll_ms) * 1000U);
             if (++consecutive_idle_polls >= 20 && current_poll_ms < max_idle_poll_ms) {
                 current_poll_ms = std::min(current_poll_ms * 2, max_idle_poll_ms);
             }
             continue;
         }
-        consecutive_idle_polls = 0;
-        current_poll_ms = base_poll_ms;
-        last_heartbeat_us = 0;
-        last_active = time(nullptr);
-        touch_current_generation(registry, last_active);
-        bool quit = false;
-        std::size_t file_response_wire_bytes = 0;
-        {
-            Json response = error_response("INVALID_REQUEST", "invalid file transport request");
-            bool ok = claim.ready &&
-                      run_file_request_through_handler(Json::parse(claim.request.dump()), response, quit);
-            std::string status = ok && response.value("ok", false) ? "ok" :
-                                 (ok ? "action_error" : "server_error");
-            std::string message = ok ? std::string() : "file transport handler returned invalid response";
-            xdebug_core::Json error = xdebug_core::Json::object();
-            if (status != "ok") {
-                if (response.contains("error") && response["error"].is_object()) {
-                    error = xdebug_core::Json::parse(response["error"].dump());
-                } else {
-                    error = {{"code", status}, {"message", message}};
-                }
-            }
-            if (claim.ready) {
-                const std::string dumped_response = response.dump();
-                file_response_wire_bytes = dumped_response.size();
-                xdebug_core::file_exchange_complete_claim(file_dir, claim,
-                                                          xdebug_core::Json::parse(dumped_response),
-                                                          status == "ok", status, message, worker, error);
-            }
-        }
-        if (file_response_wire_bytes >= kLargeResponseTrimThresholdBytes) {
-            (void)malloc_trim(0);
-        }
+        // All claim/request/response/dumped buffers are now destroyed, so
+        // RssAnon reflects only persistent engine state.
+        run_post_action_memory_maintenance(
+            max_response_wire_bytes, ran_data_action, quit);
         if (quit) break;
     }
     xdebug_core::log_lifecycle_event("engine", g_session_id, "transport.file_loop_end", true);
@@ -862,46 +900,53 @@ static bool handle_client_impl(int client_fd,
     }
 }
 
+static void run_post_action_memory_maintenance(std::size_t response_wire_bytes,
+                                               bool ran_data_action,
+                                               bool should_quit) {
+    // Run heap trimming and NPI VC watermark maintenance AFTER request/response
+    // buffers and ActionResourceScope have all been destroyed so RssAnon
+    // reflects only persistent engine state.
+    if (response_wire_bytes >= kLargeResponseTrimThresholdBytes) {
+        (void)malloc_trim(0);
+    }
+    if (!ran_data_action || should_quit) {
+        return;
+    }
+    try {
+        std::lock_guard<std::mutex> execution_guard(g_npi_request_mutex);
+        const EngineMemoryMaintenanceResult mem_res =
+            g_memory_controller.maintain_after_action(
+                g_has_waveform && g_fsdb_file != nullptr,
+                current_non_vc_resident_bytes(),
+                read_process_rss_anon_bytes,
+                []() { (void)malloc_trim(0); },
+                []() {
+                    if (g_fsdb_file) {
+                        (void)npi_fsdb_unload_vc(g_fsdb_file);
+                    }
+                });
+        if (mem_res.unloaded_vc || mem_res.trimmed_heap) {
+            server_debug_log(
+                "memory_maintenance: trimmed_heap=%d unloaded_vc=%d anon_before=%llu anon_after=%llu baseline=%llu",
+                mem_res.trimmed_heap ? 1 : 0,
+                mem_res.unloaded_vc ? 1 : 0,
+                static_cast<unsigned long long>(mem_res.anon_before_bytes),
+                static_cast<unsigned long long>(mem_res.anon_after_bytes),
+                static_cast<unsigned long long>(mem_res.baseline_adjusted_anon_bytes));
+        }
+    } catch (...) {
+        // Post-action maintenance is best-effort and must never terminate
+        // the engine process.
+    }
+}
+
 static bool handle_client(int client_fd, bool& should_quit, bool* auth_passed) {
     std::size_t sent_wire_bytes = 0;
     bool ran_data_action = false;
     const bool ok = handle_client_impl(
         client_fd, should_quit, auth_passed, sent_wire_bytes, ran_data_action);
-    // Run heap trimming and NPI VC watermark maintenance AFTER
-    // handle_client_impl() returns so ActionResourceScope, request/line, and
-    // any large `data` / `resp` / `xout_response` JSON trees have all been
-    // destroyed before RssAnon is sampled.
-    if (sent_wire_bytes >= kLargeResponseTrimThresholdBytes) {
-        (void)malloc_trim(0);
-    }
-    if (ran_data_action && !should_quit) {
-        try {
-            std::lock_guard<std::mutex> execution_guard(g_npi_request_mutex);
-            const EngineMemoryMaintenanceResult mem_res =
-                g_memory_controller.maintain_after_action(
-                    g_has_waveform && g_fsdb_file != nullptr,
-                    current_non_vc_resident_bytes(),
-                    read_process_rss_anon_bytes,
-                    []() { (void)malloc_trim(0); },
-                    []() {
-                        if (g_fsdb_file) {
-                            (void)npi_fsdb_unload_vc(g_fsdb_file);
-                        }
-                    });
-            if (mem_res.unloaded_vc || mem_res.trimmed_heap) {
-                server_debug_log(
-                    "memory_maintenance: trimmed_heap=%d unloaded_vc=%d anon_before=%llu anon_after=%llu baseline=%llu",
-                    mem_res.trimmed_heap ? 1 : 0,
-                    mem_res.unloaded_vc ? 1 : 0,
-                    static_cast<unsigned long long>(mem_res.anon_before_bytes),
-                    static_cast<unsigned long long>(mem_res.anon_after_bytes),
-                    static_cast<unsigned long long>(mem_res.baseline_adjusted_anon_bytes));
-            }
-        } catch (...) {
-            // Post-action maintenance is best-effort and must never terminate
-            // the engine process.
-        }
-    }
+    run_post_action_memory_maintenance(
+        sent_wire_bytes, ran_data_action, should_quit);
     return ok;
 }
 
