@@ -151,73 +151,31 @@ bool OffsetCursor::advance(npiFsdbTime time, std::string& error) {
     return true;
 }
 
-bool OffsetCursor::probe_first_change(std::string& error) {
-    (void)error;
-    if (first_time_known_) return true;
-    first_time_known_ = true;
-    if (!vct_.valid()) {
-        first_time_found_ = false;
-        has_position_ = false;
-        return true;
-    }
-    xdebug_core::request_deadline_checkpoint();
-    if (!npi_fsdb_goto_first(vct_.get())) {
-        first_time_found_ = false;
-        has_position_ = false;
-        return true;
-    }
-    npiFsdbTime first_time = 0;
-    if (!npi_fsdb_vct_time(vct_.get(), &first_time)) {
-        first_time_found_ = false;
-        has_position_ = false;
-        return true;
-    }
-    first_time_found_ = true;
-    first_change_time_ = first_time;
-    position_time_ = first_time;
-    has_position_ = true;
-    at_eof_ = false;
-    return true;
-}
-
 bool OffsetCursor::read_at(npiFsdbTime file_min, npiFsdbTime time,
                            bool strictly_before, bool& before_first,
                            std::string& raw, char& radix,
                            npiFsdbTime& value_time, bool& has_value_time,
                            std::string& error) {
-    (void)file_min;
     before_first = false;
     has_value_time = false;
-    if (!vct_.valid()) {
+    // Prime at file_min before seeking a later timestamp: on real VCS-dumped
+    // multi-block FSDBs, calling npi_fsdb_goto_time(vct, target) directly on an
+    // unprimed wide-signal VCT causes libNPI to bulk-allocate a ~2.6x larger
+    // mmap VC table (+21 MiB vs +8 MiB on 1024-bit AXI rdata) that persists
+    // until npi_fsdb_unload_vc.
+    if (!primed_) {
+        if (!prime(file_min, error)) return false;
+    }
+    if (!first_time_found_) {
         before_first = true;
         return true;
     }
-    if (first_time_known_) {
-        if (!first_time_found_ || time < first_change_time_) {
-            before_first = true;
-            return true;
-        }
+    if (time < first_change_time_) {
+        before_first = true;
+        return true;
     }
     if (!has_position_ || time < position_time_) {
-        if (!seek(time, error)) {
-            // npi_fsdb_goto_time returns false both when `time` precedes the
-            // signal's first value change and when the signal has no changes.
-            // Probe the first change lazily only on this miss path so normal
-            // point reads do not decompress the t=file_min VC block.
-            if (!probe_first_change(error)) return false;
-            if (!first_time_found_ || time < first_change_time_) {
-                before_first = true;
-                return true;
-            }
-            return false;
-        }
-        if (position_time_ > time) {
-            first_time_known_ = true;
-            first_time_found_ = true;
-            first_change_time_ = position_time_;
-            before_first = true;
-            return true;
-        }
+        if (!seek(time, error)) return false;
     } else if (time > position_time_) {
         if (!advance(time, error)) return false;
     }
@@ -225,10 +183,6 @@ bool OffsetCursor::read_at(npiFsdbTime file_min, npiFsdbTime time,
 
     while (strictly_before && position_time_ == time) {
         if (!npi_fsdb_goto_prev(vct_.get())) {
-            first_time_known_ = true;
-            first_time_found_ = true;
-            first_change_time_ = position_time_;
-            has_position_ = false;
             before_first = true;
             return true;
         }
