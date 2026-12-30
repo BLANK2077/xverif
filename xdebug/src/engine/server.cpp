@@ -549,6 +549,9 @@ static bool run_file_request_through_handler(const Json& request,
     should_quit = false;
     sent_wire_bytes = 0;
     ran_data_action = false;
+    // Serialize request before creating the socketpair/worker thread so any
+    // exception cannot unwind across a live joinable std::thread.
+    std::string wire = request.dump() + "\n";
     int sv[2] = {-1, -1};
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) return false;
     bool handler_quit = false;
@@ -566,7 +569,21 @@ static bool run_file_request_through_handler(const Json& request,
         shutdown(sv[1], SHUT_WR);
         close(sv[1]);
     });
-    std::string wire = request.dump() + "\n";
+    struct WorkerCleanupGuard {
+        int& fd;
+        std::thread& thread;
+        ~WorkerCleanupGuard() {
+            if (fd >= 0) {
+                shutdown(fd, SHUT_RDWR);
+                close(fd);
+                fd = -1;
+            }
+            if (thread.joinable()) {
+                thread.join();
+            }
+        }
+    } cleanup_guard{sv[0], worker};
+
     send_all(sv[0], wire.c_str(), wire.size());
     shutdown(sv[0], SHUT_WR);
     std::string output;
@@ -578,6 +595,7 @@ static bool run_file_request_through_handler(const Json& request,
         output.append(buf, n);
     }
     close(sv[0]);
+    sv[0] = -1;
     worker.join();
     should_quit = handler_quit;
     sent_wire_bytes = worker_wire_bytes;
