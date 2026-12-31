@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "xverif": {
+      "type": "stdio",
+      "command": "python3",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/scripts/xverif_plugin.py",
+        "serve"
+      ]
+    }
+  }
+}

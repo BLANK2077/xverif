@@ -378,6 +378,30 @@ suites:
     deterministic: true
     cost: {class: fast, estimate_sec: 3}
 
+  - id: skills.plugin
+    owner: skills
+    level: component
+    intent: [contract]
+    domains: [skill, mcp]
+    runner: {kind: pytest, path: skills/tests/test_plugin.py}
+    capabilities: [child_process]
+    hermetic: false
+    deterministic: true
+    gates: [fast, regression, nightly]
+    cost: {class: fast, estimate_sec: 10}
+
+  - id: skills.plugin_mcp
+    owner: skills
+    level: component
+    intent: [contract, smoke]
+    domains: [skill, mcp]
+    runner: {kind: pytest, path: skills/tests/test_plugin_mcp.py}
+    capabilities: [child_process, mcp_process]
+    hermetic: false
+    deterministic: true
+    gates: [regression, nightly]
+    cost: {class: fast, estimate_sec: 15}
+
   - id: skills.public_docs
     owner: skills
     level: static

@@ -190,6 +190,8 @@ MCP 工具入口使用对称的 `xverif_cov_session_open/list/doctor/close/kill/
 
 ## Agent 与 MCP 接入
 
+Codex、Claude Code、Antigravity CLI 和 OpenCode 可按[插件安装指南](doc/plugin.md)接入。默认使用插件自带的源码。需要共享运行时，可将 `XVERIF_HOME` 指向已有部署的绝对路径。同一宿主只选一种注册方式，避免重复加载。
+
 `tools/xverif-mcp` 是统一 stdio MCP server（`python -m xverif_mcp.server`），xdebug 作为设计/波形 stateful backend，xcov 作为 coverage stateful backend，xbit/xentry/xloc/xsva 以 stateless CLI adapter 接入。
 如果 AI 客户端在登录机、NPI/FSDB 查询需要跑到 LSF 或 Slurm 计算节点，可以设置 `XVERIF_MCP_BACKEND=lsf`（经 `bsub -I`）或 `XVERIF_MCP_BACKEND=slurm`（经 `salloc`），让 MCP wrapper 启动集群内 per-session stdio-loop 进程。不同 session 并行，同一 session 串行。
 MCP 始终提供全部工具组、状态修改和文件输出能力；配置项与旧版本迁移见 [MCP README](xverif_mcp/README.md)。

@@ -1,0 +1,13 @@
+{
+  "name": "xverif",
+  "owner": {
+    "name": "BLANK2077"
+  },
+  "plugins": [
+    {
+      "name": "xverif",
+      "source": "./",
+      "description": "Chip verification skills and MCP tools for FSDB debug, coverage, bit calculations, entry decoding, logs and SVA."
+    }
+  ]
+}

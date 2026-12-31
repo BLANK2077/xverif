@@ -1,0 +1,8 @@
+{
+  "name": "xverif",
+  "version": "1.1.0",
+  "description": "Chip verification skills and MCP tools for FSDB debug, coverage, bit calculations, entry decoding, logs and SVA.",
+  "repository": "https://github.com/BLANK2077/xverif",
+  "license": "MIT",
+  "mcpServers": "./.claude-plugin/mcp.json"
+}
