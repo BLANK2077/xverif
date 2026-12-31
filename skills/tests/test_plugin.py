@@ -33,7 +33,9 @@ def plugin(tmp_path, monkeypatch):
 
 
 def test_marketplaces_and_manifests():
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"][
+        "version"
+    ]
     for manifest, market, config, token in (
         ("plugin.json", ".agents/plugins/marketplace.json", "mcp.json", "PLUGIN_ROOT"),
         (
@@ -211,3 +213,34 @@ def test_launch_prepends_existing_pythonpath(plugin, monkeypatch):
     plugin.launch(doctor=False, require_native=False)
     parts = captured["env"]["PYTHONPATH"].split(os.pathsep)
     assert parts == [str(ROOT / "xverif_mcp/src"), str(ROOT), "/existing/site-packages"]
+
+
+def test_sources_include_xdebug_examples_and_runtime_checks_manifest(
+    plugin, tmp_path, monkeypatch
+):
+    staged = set(plugin.sources())
+    assert Path("xdebug/examples/requests-invalid/manifest.json") in staged
+    assert Path("xdebug/examples/requests/value.at.basic.json") in staged
+    for rel in (
+        "xverif_mcp/src/xverif_mcp/server.py",
+        "xdebug/specs/actions/actions.yaml",
+        "tools/xdebug",
+        "tools/xcov",
+        "xbit/src/xbit/__init__.py",
+        "xentry/src/xentry/api.py",
+        "xsva/xsva/contracts.py",
+        "xloc/xloc/resolver.py",
+        "xverif_mcp/src/xverif_loop/config.py",
+    ):
+        target = tmp_path / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("ok", encoding="utf-8")
+    monkeypatch.setenv("XVERIF_HOME", str(tmp_path))
+    with pytest.raises(ValueError, match=r"requests-invalid[/\\]manifest\.json"):
+        plugin.runtime()
+
+
+def test_main_rejects_non_posix(plugin, monkeypatch):
+    monkeypatch.setattr(plugin.os, "name", "nt")
+    with pytest.raises(ValueError, match="POSIX/Linux"):
+        plugin.main()

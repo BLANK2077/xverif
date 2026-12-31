@@ -46,6 +46,7 @@ INPUTS = (
     "xdebug/tools",
     "xdebug/specs",
     "xdebug/schemas",
+    "xdebug/examples",
     "xdebug/third_party",
     "xcov/Makefile",
     "xcov/src",
@@ -80,7 +81,7 @@ def env_dir() -> Path:
 
 
 def venv_python(directory: Path) -> Path:
-    return directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    return directory / "bin/python"
 
 
 def _publish_directory(stage: Path, target: Path) -> None:
@@ -220,6 +221,7 @@ def runtime() -> tuple[str, Path]:
     for rel in (
         "xverif_mcp/src/xverif_mcp/server.py",
         "xdebug/specs/actions/actions.yaml",
+        "xdebug/examples/requests-invalid/manifest.json",
         "tools/xdebug",
         "tools/xcov",
         "xbit/src/xbit/__init__.py",
@@ -287,12 +289,12 @@ def launch(doctor: bool, require_native: bool) -> None:
         return
     # Leave stdout exclusively to the MCP stdio protocol.
     argv = [str(python), "-P", "-B", "-m", "xverif_mcp.server"]
-    if os.name == "nt":
-        raise SystemExit(subprocess.call(argv, env=env))
     os.execve(python, argv, env)
 
 
 def main() -> None:
+    if os.name != "posix":
+        raise ValueError("xverif plugin requires a POSIX/Linux environment")
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("init", help="install Python dependencies in a private cache")
