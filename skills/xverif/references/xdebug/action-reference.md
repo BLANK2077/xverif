@@ -51,7 +51,7 @@
 | `session.doctor` | stable | session | 诊断当前 session。 | 检查 session 资源、路径和可访问状态。 | 定位 daidir/fsdb/session 绑定问题。 | none |
 | `session.gc` | stable | none | 清理过期 session。 | 扫描 session 管理状态并回收可释放项。 | 避免长期运行时积累无用资源。 | none |
 | `session.list` | stable | session | 列出当前 session。 | 读取 SessionManager 中的活动 session 元数据。 | 确认已有 session_id 和资源类型。 | none |
-| `session.open` | stable | any | 打开 design/waveform session。 | 解析 target 中的 daidir/fsdb；可选 `target.run_manifest` 会在启动前校验 published state、canonical path、size 与 SHA-256；每次 backend open 前 frontend 都绑定 cleanup token，沿用 managed wrapper 提供值或 fail-closed 地内部高熵生成，catalog 只原子保存其 SHA-256 digest。 | 建立后续 design/waveform 查询的资源上下文。 | required: name；ownership_token 仅是 managed wrapper 可选提供的 conditional-cleanup token；普通 CLI caller 省略，但 frontend 仍绑定内部 token，所有输出禁止回显 |
+| `session.open` | stable | any | 打开 design/waveform session。 | 解析 target 中的 daidir/fsdb；可选 `target.run_manifest` 会在启动前校验 published state、canonical path、size 与 SHA-256；可选四个 `*_cache_max_bytes`（上限 256 GiB）仅覆盖本 session 子进程内部缓存预算（`npi_vc_cache_max_bytes` 默认 64 MiB 且仅为动作后 VC 卸载水线，不限制进程总 RSS）；每次 backend open 前 frontend 都绑定 cleanup token，沿用 managed wrapper 提供值或 fail-closed 地内部高熵生成，catalog 只原子保存其 SHA-256 digest。 | 建立后续 design/waveform 查询的资源上下文。 | required: name；optional: transport, bind_host, host, port, npi_vc_cache_max_bytes, analysis_cache_max_bytes, analysis_cache_hard_max_bytes, clock_edge_cache_max_bytes（上限 256 GiB，hard>=1 且 soft<=hard）；ownership_token 仅是 managed wrapper 可选提供的 conditional-cleanup token，普通 CLI caller 省略，所有输出禁止回显 |
 ## Design Actions
 | action | status | resource | purpose | how it works | objective | args contract |
 | --- | --- | --- | --- | --- | --- | --- |

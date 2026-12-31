@@ -333,6 +333,7 @@ AI MCP client
 | --- | --- |
 | `XVERIF_MCP_BACKEND=lsf` | 启用 LSF backend |
 | `XVERIF_LSF_BSUB` | 覆盖 `bsub` 命令，便于站点 wrapper 或测试 fake runner |
+| `XVERIF_LSF_BSUB_ARGS` | 默认 LSF 提交参数（如 `-q bigmem -M 262144 -R "rusage[mem=262144]"`）；可在 `session.open` 用 `bsub_args` 按会话覆盖 |
 | `XVERIF_MCP_TIMEOUT_SEC` | MCP one-shot CLI 调用超时（默认 360s）；session 请求使用 `XVERIF_MCP_REQUEST_TIMEOUT_SEC` |
 | `PYTHON` | 指定运行 MCP/LSF CLI wrapper 的 Python，建议使用 Python 3.11+ |
 | `XVERIF_HOME` | 指向仓库根目录，便于计算节点找到 `tools/xdebug` |
@@ -1042,15 +1043,11 @@ xdebug log bundle --session <id> --out debug_bundle.redacted.tgz --redact
 
 可选环境变量：
 
-- `XDEBUG_ANALYSIS_CACHE_MAX_BYTES`：engine analysis cache soft budget，默认
-  `1073741824`（1 GiB）；`0` 关闭主动 soft LRU，但 hard limit 仍生效。
-- `XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES`：analysis cache hard limit，默认
-  `2147483648`（2 GiB），必须为正整数且不小于 soft budget。
-- `XDEBUG_NPI_VC_CACHE_MAX_BYTES`：engine 后置 NPI VC 匿名内存水线预算，默认
-  `67108864`（64 MiB，上限 16 GiB）；`0` 表示每次波形/combined action 完成后立即调用
-  `npi_fsdb_unload_vc` 释放 NPI VC 缓存。
-- 以上 cache 变量只在 engine 启动时严格解析一次；空字符串、负数、空白/尾随字符、溢出、
-  hard=0 或 soft>hard 都会令 session 启动失败，不会静默使用默认值。
+- `XDEBUG_ANALYSIS_CACHE_MAX_BYTES`（`session.open` 可按会话通过 `args.analysis_cache_max_bytes` 覆盖）：protocol `AnalysisRepository` soft LRU budget，默认 `1073741824`（1 GiB，上限 `274877906944` = 256 GiB）；`0` 关闭主动 soft LRU，但 hard limit 仍生效。
+- `XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES`（`session.open` 可按会话通过 `args.analysis_cache_hard_max_bytes` 覆盖）：protocol `AnalysisRepository` hard limit，默认 `2147483648`（2 GiB，上限 256 GiB），必须为正整数且不小于 soft budget；后仿/大规模协议分析遇到 `ANALYSIS_MEMORY_LIMIT_EXCEEDED` 时可按需提高。
+- `XDEBUG_NPI_VC_CACHE_MAX_BYTES`（`session.open` 可按会话通过 `args.npi_vc_cache_max_bytes` 覆盖）：engine 后置 NPI VC 匿名内存卸载水线，默认 `67108864`（64 MiB，上限 256 GiB）；`0` 表示每次波形/combined action 完成后立即调用 `npi_fsdb_unload_vc` 释放 NPI VC 缓存。注意：该参数**不是**进程总内存上限，也不控制大波形打开或节点内存申请（选大内存节点请用 LSF `bsub_args` / `resource` 或 Slurm `salloc_args`）。
+- `XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES`（`session.open` 可按会话通过 `args.clock_edge_cache_max_bytes` 覆盖）：会话级 `ClockEdgeCache` LRU 预算，默认 `67108864`（64 MiB，上限 256 GiB）；`0` 关闭缓存并回落流式扫描。
+- 以上四项 cache 参数均在 `SessionManager` 与 engine 启动时严格校验（仅注入该会话子进程环境，不污染其他会话）；空字符串、负数、空白/尾随字符、超过 256 GiB、hard=0 或 soft>hard 都会立即失败，不会静默使用默认值。
 - AXI query/analysis/cursor/export 与四个 AXI AI action 在同一 engine 内复用一份
   canonical `AxiResult`；address、ID 和 handshake index 按需建立。达到 hard limit 时
   action 返回 `ANALYSIS_MEMORY_LIMIT_EXCEEDED` 及预算/key 摘要，不会自动缩小时间范围、

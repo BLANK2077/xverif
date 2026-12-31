@@ -1,5 +1,10 @@
 # xdebug 架构说明书维护日志
 
+## 2026-12-31 `session.open` 调度器提交参数与四类缓存按会话覆盖
+
+- **四类引擎缓存统一 256 GiB 上限与按会话隔离覆盖**：`XDEBUG_NPI_VC_CACHE_MAX_BYTES`（默认保持 64 MiB）、`XDEBUG_ANALYSIS_CACHE_MAX_BYTES`（默认 1 GiB）、`XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES`（默认 2 GiB）与 `XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES`（默认 64 MiB）统一上限提升至 256 GiB（`274877906944` 字节），并在 `session.open` 新增同名可选 `args` 参数。`SessionManager` 对参数与环境变量做严格校验（区分 `INVALID_ARGUMENT` 与 `INVALID_CONFIG`、`soft <= hard`、`hard >= 1`），仅在 `spawn_server` 的 `execve` 子进程环境中注入该会话覆盖值，不污染父进程或其他会话；`server_main` 启动时同样对 `XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES` 做严格校验并记录 `npi_vc_cache.initialized` / `clock_edge_cache.initialized` 生命周期事件。
+- **LSF `bsub_args` 与 Slurm `salloc_args` 对称按会话覆盖**：`xverif_loop` 与 `xverif_mcp` 新增 `XVERIF_LSF_BSUB_ARGS` / `XVERIF_SLURM_SALLOC_ARGS` 环境变量，并在 `xverif_debug_session_open`、`xverif_cov_session_open`、UDS loop wrapper 与 SDK-free `xdebug_lsf`/`xcov_lsf`/`xdebug_slurm`/`xcov_slurm` 支持按会话传 `bsub_args` / `salloc_args`（含 `-q` / `-p/--partition` 队列覆盖、`-M`/`--mem`、`-n`/`-c`、多 `-R` 等安全白名单参数）。锁定可执行前缀（禁止通过参数改写 `bsub`/`salloc` 可执行文件或注入位置命令）、禁止覆盖 xverif 托管的 `-J`/`-W`/`-env`/`-t`/`-N`/`-n`/`--` 及破坏 stdio-loop 的 IO 参数、按后端 fail-closed（非目标后端立即拒绝）、在 `scheduler.requested/effective/submitted` 发布真实提交证据；明确区分“节点机器内存（`bsub_args`/`salloc_args`）”与“xdebug 内部缓存预算（四个 `*_cache_max_bytes`，其中 `npi_vc_cache_max_bytes` 仅为动作后 VC 卸载水线，不限制进程总 RSS）”。
+
 ## 2026-12-30 轻量波形查询与长会话内存优化（方案 1）
 
 - **纯波形初始化瘦身与实测约束**：纯波形 session（仅 `fsdb` 无 `daidir`）初始化 `npi_init` 不再重复透传 `-ssf`，降低 session 打开阶段固定匿名内存；经真实 VCS AXI VIP 多块 FSDB 实测验证，`OffsetCursor::read_at` 保留 `file_min` 预热以避免未预热宽信号 VCT 触发 libNPI 2.6× 大块 mmap VC 分配。

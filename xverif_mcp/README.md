@@ -239,15 +239,7 @@ session 空闲最长存活时间看 `XDEBUG_SESSION_IDLE_TIMEOUT_SEC`（默认 8
 独立 interactive job。xcov native loop 本身只允许一个 live VDB session，多 VDB 并发由
 manager 启动多个 loop/job 实现。
 
-LSF queue/resource 的解析优先级固定为 session open 显式参数、
-`XVERIF_LSF_SESSION_QUEUE`/`XVERIF_LSF_SESSION_RESOURCE`、最后 queue 默认
-`interactive`（resource 默认省略）。session record 始终包含 `scheduler`，分别发布
-`requested/effective/submitted` queue/resource、job name/id 和
-`submitted|ready|startup_timeout|startup_rejected|closed|cleanup_partial` 状态；这些核心调度
-事实不要求 `verbose=true`。已识别的 bsub job submission 与 interactive scheduler framing
-不会进入 backend JSONL 队列，未知非 JSON stdout 仍 fail-closed。queue/resource 的环境值
-和 open 显式值都必须是无首尾空白的非空字符串，禁止记录了 effective 值却在 argv 中静默
-省略 `-q/-R`。
+LSF queue/resource/bsub_args 的解析优先级固定为 session open 显式参数（含 `bsub_args` 中的 `-q`/`-R`）、`XVERIF_LSF_SESSION_QUEUE`/`XVERIF_LSF_SESSION_RESOURCE`/`XVERIF_LSF_BSUB_ARGS`、最后 queue 默认 `interactive`（resource 默认省略）。Slurm 侧对称支持 `XVERIF_SLURM_SALLOC_ARGS` 与 `session.open` 的 `salloc_args`（含 `-p`/`--partition`、`--mem`、`-c`/`--cpus-per-task`、`--exclusive` 等安全白名单提交参数）。显式传 `bsub_args`/`salloc_args` 会替换默认提交参数并锁定可执行前缀，禁止替换 `bsub`/`salloc` 可执行文件或修改 xverif 托管的 `-J`/`-W`/`-env`/`-t`/`-N`/`-n`/`--`，且仅允许在对应后端使用（不匹配后端直接返回 `INVALID_SCHEDULER_OPTION`）。`xverif_debug_session_open`（以及原生/SDK-free `session.open`）还支持按会话覆盖四项 xdebug 内部缓存上限（上限 256 GiB）：`npi_vc_cache_max_bytes`（默认 64 MiB，仅动作后 NPI VC 卸载水线，**不是**进程总内存上限）、`analysis_cache_max_bytes`（soft，默认 1 GiB）、`analysis_cache_hard_max_bytes`（hard，默认 2 GiB）和 `clock_edge_cache_max_bytes`（默认 64 MiB）；为后仿大波形申请大内存机器请使用 `bsub_args`/`resource`（LSF）或 `salloc_args`（Slurm）。session record 始终包含 `scheduler`，分别发布 `requested/effective/submitted` queue/resource（以及启用时的 `bsub_args`/`salloc_args`）、job name/id 和 `submitted|ready|startup_timeout|startup_rejected|closed|cleanup_partial` 状态；这些核心调度事实不要求 `verbose=true`。已识别的 bsub job submission 与 interactive scheduler framing 不会进入 backend JSONL 队列，未知非 JSON stdout 仍 fail-closed。queue/resource 的环境值和 open 显式值都必须是无首尾空白的非空字符串，禁止记录了 effective 值却在 argv 中静默省略 `-q/-R`。
 
 ### 通用参数
 
@@ -578,10 +570,16 @@ symlink、非当前用户 owner 和非 `0600` 文件。
 | `XVERIF_MCP_BATCH_MAX_REQUESTS` | batch 非空请求行 hard limit，严格正整数，默认 10000 |
 | `XVERIF_MCP_BATCH_MAX_OUTPUT_BYTES` | batch 输出 hard limit，严格正整数，默认 67108864（64 MiB） |
 | `XVERIF_LSF_BSUB` | 覆盖 `bsub` 命令（默认 `bsub`） |
+| `XVERIF_LSF_BSUB_ARGS` | 默认 LSF 提交参数（支持 `-q`/`-R`/`-M`/`-n`/`-m`/`-P`/`-G`/`-app`/`-sla`/`-x` 等安全白名单标志）；可在 `session.open` 用 `bsub_args` 按会话覆盖 |
 | `XVERIF_LSF_SESSION_QUEUE` | session job 的 LSF 队列（默认 `interactive`） |
 | `XVERIF_LSF_SESSION_RESOURCE` | session job 的 LSF resource string（默认省略） |
 | `XVERIF_LSF_SESSION_WALL_TIME_SEC` | session job 的 LSF `-W` runtime limit，单位秒（默认 7200，即 `-W 120`）；MCP 与 SDK-free LSF CLI 共用 |
 | `XVERIF_LSF_BKILL` | 覆盖 `bkill` 命令 |
+| `XVERIF_SLURM_SALLOC` | 覆盖 `salloc` 命令（默认 `salloc`） |
+| `XVERIF_SLURM_SALLOC_ARGS` | 默认 Slurm 提交参数（支持 `-p`/`--partition`/`--mem`/`--mem-per-cpu`/`-c`/`--cpus-per-task`/`-C`/`-w`/`-A`/`--qos`/`--exclusive` 等安全白名单标志）；可在 `session.open` 用 `salloc_args` 按会话覆盖 |
+| `XVERIF_SLURM_SESSION_PARTITION` | session job 的 Slurm partition（默认空，使用集群默认） |
+| `XVERIF_SLURM_SESSION_WALL_TIME_SEC` | session job 的 Slurm `-t` runtime limit，单位秒（默认 7200，即 `-t 120`） |
+| `XVERIF_SLURM_SCANCEL` / `XVERIF_SLURM_SQUEUE` | 覆盖 `scancel` / `squeue` 命令 |
 | `XVERIF_XCOV_BIN` | 覆盖 xcov 可执行文件路径，默认 `tools/xcov` |
 | `XVERIF_XCOV_PYTHON` | 覆盖 xcov 使用的 Python runtime |
 | `XVERIF_XCOV_VERDI_HOME` | 覆盖 xcov 使用的 Verdi 安装路径 |

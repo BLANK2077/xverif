@@ -139,7 +139,7 @@ frontend 不链接也不加载 `libNPI.so` / `libnpiL1.so`；所有 NPI/FSDB/eng
 - 管理 engine 子进程、工作目录、transport endpoint、ready/ping/query/quit。
 - 将 action request 转发给 engine service，并把 response 返回 frontend。
 - 纯波形 session（仅 `fsdb` 无 `daidir`）初始化 `npi_init` 时不传 `-ssf`，避免 vendor 在 `npi_fsdb_open` 之前额外构建重复上下文；仅在同时具备 `daidir` 与 `fsdb` 时透传 `-ssf`。
-- `EngineMemoryController` 在所有传输路径（UDS/TCP 的 `handle_client` 与 `file` transport 的 `file_transport_loop`）的请求/响应/claim 缓冲区与 `ActionResourceScope` 全部析构后运行后置内存水线维护：若发包体积 `>= 4 MiB` 先做一次 `malloc_trim(0)`，随后在 `g_npi_request_mutex` 保护下通过零堆分配流式 POSIX 读取 `/proc/self/status` 的 `RssAnon` 扣除 `AnalysisRepository` 与 `ClockEdgeCache` 常驻估算，按 `min(16 MiB, XDEBUG_NPI_VC_CACHE_MAX_BYTES)` 带迟滞水线推进触发 `malloc_trim(0)`（避免常驻 VC 低于预算时逐请求重复修剪），超出 `XDEBUG_NPI_VC_CACHE_MAX_BYTES`（默认 64 MiB，`0` 表示每次波形 action 后立即卸载，上限 16 GiB；启动前由 `SessionManager` 与 `server_main` 严格校验）前先尝试一次修剪，仍超预算则触发 `npi_fsdb_unload_vc` 并回刷基线。
+- `EngineMemoryController` 在所有传输路径（UDS/TCP 的 `handle_client` 与 `file` transport 的 `file_transport_loop`）的请求/响应/claim 缓冲区与 `ActionResourceScope` 全部析构后运行后置内存水线维护：若发包体积 `>= 4 MiB` 先做一次 `malloc_trim(0)`，随后在 `g_npi_request_mutex` 保护下通过零堆分配流式 POSIX 读取 `/proc/self/status` 的 `RssAnon` 扣除 `AnalysisRepository` 与 `ClockEdgeCache` 常驻估算，按 `min(16 MiB, XDEBUG_NPI_VC_CACHE_MAX_BYTES)` 带迟滞水线推进触发 `malloc_trim(0)`（避免常驻 VC 低于预算时逐请求重复修剪），超出 `XDEBUG_NPI_VC_CACHE_MAX_BYTES`（默认 64 MiB，`0` 表示每次波形 action 后立即卸载，上限 256 GiB，支持 `session.open` `args.npi_vc_cache_max_bytes` 按会话覆盖；启动前由 `SessionManager` 与 `server_main` 严格校验）前先尝试一次修剪，仍超预算则触发 `npi_fsdb_unload_vc` 并回刷基线。
 
 修改要求：
 
@@ -290,8 +290,10 @@ tracked `args`/`limits` 合并、结构化 cache error、历史 `end` 归一化�
   FSDB identity、版本化语义 fingerprint 和 scope/range 的 key、typed ensure 入口、
   canonical/index 独立对象、building/ready、generation cursor 及跨协议确定性 LRU。
 - soft/hard 分别由 `XDEBUG_ANALYSIS_CACHE_MAX_BYTES`（默认 1 GiB，0 关闭主动 soft
-  LRU）和 `XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES`（默认 2 GiB，必须大于 0）控制；
-  engine 启动时严格解析一次，非法值直接启动失败，不使用默认值兜底。
+  LRU，上限 256 GiB）和 `XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES`（默认 2 GiB，必须大于 0，
+  上限 256 GiB）控制，且均支持通过 `session.open` 的同名 `args.*` 按会话覆盖（仅注入该
+  `xdebug-engine` 子进程 `execve` 环境，不污染父进程或其他会话）；启动时严格解析一次，
+  非法值、越界或 `soft > hard` 直接失败，不使用默认值兜底。
 - 预算按 estimator bytes 乘冻结 safety factor 2.0 计费；index 先于 canonical 淘汰，
   单一 oversize entry 或 owner+index 可越过 soft 但不能越过 hard。失败构建不发布对象。
 - Phase 2 已迁移 AXI canonical、address/ID/handshake lazy index 与 cursor；Phase 3

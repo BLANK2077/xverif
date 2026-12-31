@@ -19,8 +19,9 @@ salloc --job-name <name> --nodes 1 --ntasks 1 [--partition <p>] --time <分钟> 
 
 ## 环境变量
 
-- `XVERIF_SLURM_SALLOC`、`XVERIF_SLURM_SCANCEL`、`XVERIF_SLURM_SQUEUE`
+- `XVERIF_SLURM_SALLOC`、`XVERIF_SLURM_SALLOC_ARGS`、`XVERIF_SLURM_SCANCEL`、`XVERIF_SLURM_SQUEUE`
 - `XVERIF_SLURM_SESSION_PARTITION`，默认空
+- `session.open` 同样支持 `args.salloc_args`（按会话覆盖 partition 与内存/CPU 标志，锁定可执行前缀）以及 xdebug 的四项 `args.*_cache_max_bytes`（上限 256 GiB，透传给该会话 `xdebug-engine`）
 - `XVERIF_SLURM_SESSION_WALL_TIME_SEC`，默认 `7200`，提交为 `-t <分钟>`
 - `XVERIF_SLURM_CLI_SOCKET`、`XVERIF_SLURM_CLI_LOG_DIR`
 - `XVERIF_SLURM_CLI_STARTUP_TIMEOUT_SEC`

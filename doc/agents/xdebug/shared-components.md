@@ -155,8 +155,9 @@ modport/mpport 是侧向关系，计入 visited/object budget，但不增加 hie
 - `edge_semantics` 只对 point-query（value.at/verify.conditions/expr.eval_at）公开；
   扫描类和 config 不接受该字段。
 - 大窗口时钟扫描（`event.find`、`signal.statistics`、`window.verify`、`table.export`）复用
-  `ClockEdgeCache`（独立于 `AnalysisRepository` canonical store，默认 64 MiB LRU，支持
-  `XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES` 覆盖与 `FsdbIdentity` 失效）+ `ClockIntervalScanner`
+  `ClockEdgeCache`（独立于 `AnalysisRepository` canonical store，默认 64 MiB LRU、上限
+  256 GiB，支持 `XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES` 与 `session.open`
+  `args.clock_edge_cache_max_bytes` 按会话严格覆盖及 `FsdbIdentity` 失效）+ `ClockIntervalScanner`
   区间驱动扫描，缓存不可用或采样信号含时钟本身时无缝回落 L1 `ClockSampleScanner`；表达式热循环
   使用 `Expression::bind_slots` / `evaluate_slots` 槽位求值。
 - 高吞吐逐信号原始扫描（`signal.anomaly.inspect`）复用 `VctScanner`（`npiFsdbBinStrVal` +
@@ -186,10 +187,14 @@ modport/mpport 是侧向关系，计入 visited/object budget，但不增加 hie
 - 通过零堆分配流式 POSIX 读取 `/proc/self/status` 的 `RssAnon`（支持超长 `Groups:` 行且严格校验
   `kB` 单位）扣除 `AnalysisRepository` 与 `ClockEdgeCache` 常驻估算，追踪 untracked NPI VC 增长；
   优先执行带迟滞水线的 `malloc_trim(0)` 收缩 glibc 堆（修剪后推进下一次修剪水线，避免常驻 VC 低于
-  预算时逐请求重复扫描堆），超过 `XDEBUG_NPI_VC_CACHE_MAX_BYTES`（默认 64 MiB，`0` 表示每次
-  波形/combined action 后立即卸载）后先尝试一次修剪再调用 `npi_fsdb_unload_vc(g_fsdb_file)` 并刷新基线。
-- 环境变量在 `SessionManager::ensure_session` 与 `server_main` 均严格校验（拒绝空串、空白、
-  `+`/`-` 号与越界值），非法值返回结构化 `INVALID_CONFIG`，不允许静默回退默认值。
+  预算时逐请求重复扫描堆），超过 `XDEBUG_NPI_VC_CACHE_MAX_BYTES`（默认 64 MiB、上限 256 GiB，
+  `0` 表示每次波形/combined action 后立即卸载；支持 `session.open` `args.npi_vc_cache_max_bytes`
+  按会话覆盖，仅为动作后 VC 卸载水线、不限制进程总 RSS）后先尝试一次修剪再调用
+  `npi_fsdb_unload_vc(g_fsdb_file)` 并刷新基线。
+- 四个 cache 环境变量及 `session.open` 覆盖参数在 `SessionManager::ensure_session` 与
+  `server_main` 均严格校验（拒绝空串、空白、`+`/`-` 号、超过 256 GiB、`hard=0`、`soft>hard`）；
+  参数非法返回 `INVALID_ARGUMENT`，环境非法返回 `INVALID_CONFIG`，不允许静默回退默认值；
+  覆盖值仅通过 `spawn_server` 注入该 session 子进程 `execve` 环境，实现多会话隔离。
 
 ## NPI C++ ABI Compatibility
 

@@ -48,9 +48,10 @@ tools/xverif_lsf_env_capture --include SITE_EDA_ROOT --force
 
 ## 环境变量
 
-- `XVERIF_LSF_BSUB`、`XVERIF_LSF_BKILL`
+- `XVERIF_LSF_BSUB`、`XVERIF_LSF_BSUB_ARGS`、`XVERIF_LSF_BKILL`
 - `XVERIF_LSF_SESSION_QUEUE`，默认 `interactive`
 - `XVERIF_LSF_SESSION_RESOURCE`
+- `session.open` 同样支持 `args.bsub_args`（按会话覆盖队列与资源标志，锁定可执行前缀）以及 xdebug 的四项 `args.*_cache_max_bytes`（上限 256 GiB，透传给该会话 `xdebug-engine`）
 - `XVERIF_LSF_SESSION_WALL_TIME_SEC`，默认 `7200`（2 小时），提交为 `-W <分钟>`；与 MCP LSF 共用同一变量
 - `XVERIF_LSF_CLI_SOCKET`、`XVERIF_LSF_CLI_LOG_DIR`
 - `XVERIF_LSF_CLI_STARTUP_TIMEOUT_SEC`

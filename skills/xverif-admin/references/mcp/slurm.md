@@ -20,6 +20,7 @@ Slurm 模式下对应一个独立 `salloc` job；xcov native loop 只允许一�
 
 - `XVERIF_MCP_BACKEND=slurm`（只接受 `direct|lsf|slurm`）
 - `XVERIF_SLURM_SALLOC`，默认 `salloc`
+- `XVERIF_SLURM_SALLOC_ARGS`：默认 Slurm 提交参数（如 `--partition=bigmem --mem=256G -c 8`）；可由 `session.open` 的 `salloc_args` 按会话覆盖
 - `XVERIF_SLURM_SCANCEL`，默认 `scancel`
 - `XVERIF_SLURM_SQUEUE`，默认 `squeue`（清理核验）
 - `XVERIF_SLURM_SESSION_PARTITION`，默认空（使用集群默认 partition）
@@ -35,10 +36,17 @@ Slurm 模式下对应一个独立 `salloc` job；xcov native loop 只允许一�
 ## 参数语义
 
 - `queue` 在 Slurm 下表示 **partition**，对应 `salloc --partition`。
-- `resource` 只属于 LSF（`bsub -R`）；Slurm 下显式传 `resource` 会在提交前返回
-  `INVALID_SCHEDULER_OPTION`，不静默忽略。
+- `salloc_args` 为 Slurm 侧与 LSF `bsub_args` 对称的按会话提交参数覆盖入口：显式传入时会替换默认
+  提交参数（包括 `XVERIF_SLURM_SALLOC` 的默认标志与整个 `XVERIF_SLURM_SALLOC_ARGS`）但锁定可执行前缀；
+  支持安全白名单标志（`-p`/`--partition`、`--mem`、`--mem-per-cpu`、`-c`/`--cpus-per-task`、
+  `-C`/`--constraint`、`-w`/`--nodelist`、`-x`/`--exclude`、`-A`/`--account`、`--qos`、`--reservation`、
+  `--gres`、`--tmp`、`--nice`/`--nice=<整数>`（禁止空格分隔）、`--licenses`、`--wckey`、`--exclusive`、`--contiguous`，兼容
+  `--flag=val` 与 `--flag val`），拒绝位置命令、`-J/-t/-N/-n/--` 及 IO/环境/prolog 标志；与同次
+  调用的 `queue` 冲突时返回 `INVALID_SCHEDULER_OPTION`。
+- `resource` 与 `bsub_args` 只属于 LSF；Slurm 下显式传入会在提交前返回 `INVALID_SCHEDULER_OPTION`，
+  不静默忽略。
 - 未指定 partition 时不传 `--partition`，使用集群默认；session record 的
-  `scheduler.requested/effective/submitted` 发布实际 queue/job name/job id。
+  `scheduler.requested/effective/submitted` 发布实际 queue（及启用时的 `salloc_args`）/job name/job id。
 
 ## 清理与核验
 

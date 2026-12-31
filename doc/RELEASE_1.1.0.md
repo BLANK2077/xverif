@@ -4,7 +4,10 @@
 
 ## 概览
 
-`xverif 1.1.0` 聚焦 **`xdebug` 波形会话的内存占用压降与高频轻量查询提速**：在不改变任何公开 action 功能语义与输出格式的前提下，显著缓解长会话多信号点查内存持续累积、超多信号层级浏览卡顿与堆膨胀、大波形跳变扫描峰值尖刺以及大跨度时钟采样耗时高等问题。
+`xverif 1.1.0` 聚焦两大核心升级：
+
+1. **`xdebug` 波形会话内存压降与高频轻量查询提速**：在不改变任何公开 action 功能语义与输出格式的前提下，显著缓解长会话多信号点查内存持续累积、超多信号层级浏览卡顿与堆膨胀、大波形跳变扫描峰值尖刺以及大跨度时钟采样耗时高等问题。
+2. **会话级大内存调度与四类缓存预算覆盖（面向后仿等超大波形场景）**：在 `session.open` 时支持直接覆盖 LSF `bsub_args`（含 `-q` 指定队列）与 Slurm `salloc_args`（含 `-p`/`--partition` 指定分区）以按需申请大内存计算节点，并支持逐会话配置四类 `xdebug` 内部缓存预算（统一上限提升至 **`256 GiB`**，默认 NPI 波形缓存水线仍保持 **`64 MiB`**）。
 
 ---
 
@@ -33,9 +36,35 @@
 
 ---
 
-## 新增配置与兼容性
+## 会话级大内存调度与缓存预算覆盖（`session.open`）
 
-- **可选缓存预算环境变量 `XDEBUG_NPI_VC_CACHE_MAX_BYTES`**：
-  - 默认 `67108864`（`64 MiB`，可配置上限 `16 GiB`），兼顾低常驻内存与常规查询速度，开箱即用无需配置。
-  - 若运行在内存极度受限环境，可设为 `0`，在每次波形/组合查询结束后立即释放底层 NPI 波形缓存（会带来少量重复查询的额外加载耗时）。
-- **完全向后兼容**：所有公开 action 的入参合同、输出结构与计算结果保持 100% 一致；仓库内全模块版本统一升级至 `1.1.0`。
+面对后仿（GLS）或超大规模 SoC 波形排查时，单靠默认 `16 GiB` 级别的计算节点或固定默认缓存往往不足。`1.1.0` 支持 AI 与用户在打开会话时按需覆盖调度参数与内部缓存预算（互不影响其他并发会话）：
+
+### 1. LSF / Slurm 大内存节点与队列/分区按需覆盖
+
+覆盖 MCP（`xdebug_session_open` / `xcov_session_open`）与 SDK-free 命令行入口（`xdebug_lsf` / `xcov_lsf` / `xdebug_slurm` / `xcov_slurm`）：
+
+- **LSF `bsub_args`**：完整替换由 `XVERIF_LSF_BSUB` / `XVERIF_LSF_BSUB_ARGS` 继承的默认提交标志（锁定 `bsub` 可执行前缀不变），支持直接指定队列（`-q <queue>`）、内存/槽位（`-M`、`-n`）、主机约束（`-m`）与多条 `-R` 资源需求（如 `-q bigmem -M 262144 -n 8 -R "rusage[mem=262144]" -R "span[hosts=1]"`）。
+- **Slurm `salloc_args`**：与 LSF 对称语义，完整替换由 `XVERIF_SLURM_SALLOC` / `XVERIF_SLURM_SALLOC_ARGS` 继承的默认提交标志（锁定 `salloc` 可执行前缀不变），支持直接指定分区（`-p` / `--partition`）、内存（`--mem`）、CPU 核数（`-c`）、约束（`-C`）与独占（`--exclusive`）等参数（如 `--partition=bigmem --mem=256G -c 8 --exclusive`）。
+- **安全与优先级保护**：仅放行白名单提交标志，拒绝覆盖托管作业名/时长/环境/交互与任意命令注入标志；显式 `queue` / `resource` 若与 `bsub_args` / `salloc_args` 内同类参数同时传入则明确报错拒绝，返回结构化 `scheduler.{requested, effective, submitted}` 供核验。
+
+### 2. 四类 `xdebug` 内部缓存会话级覆盖（上限统一至 `256 GiB`）
+
+支持在 `session.open`（CLI / MCP / SDK-free LSF & Slurm）逐会话覆盖，也支持通过对应环境变量配置默认值，全系列上限均放宽至 **`256 GiB`**（`274877906944` 字节）：
+
+| `session.open` 参数 | 对应环境变量 | 默认值 | 允许范围 | 作用说明 |
+| --- | --- | --- | --- | --- |
+| `npi_vc_cache_max_bytes` | `XDEBUG_NPI_VC_CACHE_MAX_BYTES` | **`64 MiB`** | `0` ~ `256 GiB` | 每次波形/组合 action 结束后的底层 NPI 波形值缓存（VC）卸载水线；设 `0` 每次动作后立即卸载。 |
+| `analysis_cache_max_bytes` | `XDEBUG_ANALYSIS_CACHE_MAX_BYTES` | **`1 GiB`** | `0` ~ `256 GiB` | 分析对象缓存（事务/区间分析）主动 LRU 软水线；设 `0` 仅关闭主动软淘汰，硬上限仍生效（须 `<= hard`）。 |
+| `analysis_cache_hard_max_bytes` | `XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES` | **`2 GiB`** | `1` ~ `256 GiB` | 分析对象缓存硬上限，触发单次动作后强制截断保护（须 `>= soft`）。 |
+| `clock_edge_cache_max_bytes` | `XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES` | **`64 MiB`** | `0` ~ `256 GiB` | 会话内时钟边沿索引缓存预算；设 `0` 关闭缓存以换取更低常驻内存。 |
+
+> **关键区分（防误用）**：`npi_vc_cache_max_bytes` 仅控制动作结束后的 NPI 波形值缓存回落水线，**不是** `xdebug` 进程总内存（RSS）上限，也**不会**向 LSF/Slurm 申请大内存机器。排查后仿等大波形时，应**先**通过 `bsub_args`（LSF）或 `salloc_args`（Slurm）选定大内存队列/分区与节点，再按需在 `session.open` 中调高四类内部缓存预算。
+
+---
+
+## 兼容性说明
+
+- **完全向后兼容**：所有既有公开 action 的入参合同、默认行为（`npi_vc_cache_max_bytes` 默认仍为 `64 MiB`）、输出结构与计算结果保持 100% 一致；未传入新增覆盖参数时完全沿用原有环境配置。
+- **同步更新 AI 工具描述与 Skill**：已在 MCP tool 参数描述、JSON Schema、CLI help 与 `xverif` / `xverif-admin` Skill 中明确标注上述参数语义与防误用指引。
+- **统一版本**：仓库内全模块版本统一为 `1.1.0`。

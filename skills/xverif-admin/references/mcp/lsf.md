@@ -22,6 +22,7 @@ job。xcov native loop 只允许一个 live VDB session，多 session 由 manage
 
 - `XVERIF_MCP_BACKEND=lsf`（`XVERIF_MCP_BACKEND` 只接受 `direct|lsf|slurm`）
 - `XVERIF_LSF_BSUB`
+- `XVERIF_LSF_BSUB_ARGS`：默认 LSF 提交参数（如 `-q bigmem -M 262144 -R "rusage[mem=262144]"`）；可由 `session.open` 的 `bsub_args` 按会话覆盖
 - `XVERIF_LSF_BKILL`
 - `XVERIF_LSF_SESSION_QUEUE`
 - `XVERIF_LSF_SESSION_RESOURCE`
@@ -41,9 +42,15 @@ job。xcov native loop 只允许一个 live VDB session，多 session 由 manage
 
 MCP server 子进程不会自动继承 IDE/shell 外的环境。必须在 MCP 配置里显式列出计算节点需要的 Verdi、NPI、license、PATH、LSF 变量；多版本站点可设置 `XVERIF_TOOLCHAINS_CONFIG`（详见 [../toolchains.md](../toolchains.md)），此时每个 session 会按探测版本构建清洗后的 `child_env` 并直接随 `bsub` 传递，**不会**向 MCP LSF 扩展 `-env all` 或 `remote_env` 指纹校验，也不干扰站点自定义 `XVERIF_LSF_BSUB`；`tools/xverif-lsf-doctor` 同样支持多版本配置。
 
-queue/resource 优先级为 session open 显式参数、`XVERIF_LSF_SESSION_QUEUE` /
-`XVERIF_LSF_SESSION_RESOURCE`，随后 queue 默认 `interactive`、resource 省略。session record
-的 `scheduler` 始终发布 requested/effective/submitted queue/resource、job name/id 与状态；
+queue/resource/bsub_args 优先级为 session open 显式参数（含 `bsub_args` 内的 `-q`/`-R`）、
+`XVERIF_LSF_SESSION_QUEUE` / `XVERIF_LSF_SESSION_RESOURCE` / `XVERIF_LSF_BSUB_ARGS`，随后 queue 默认
+`interactive`、resource 省略。显式传入 `bsub_args` 会替换默认提交参数（包括 `XVERIF_LSF_BSUB` 中的
+默认标志与整个 `XVERIF_LSF_BSUB_ARGS`）但锁定可执行前缀；只接受安全白名单标志（`-q`、可重复 `-R`、
+`-M`、`-n`、`-m`、`-P`、`-G`、`-app`、`-sla`、`-g`、`-U`、`-sp`、`-S`、`-D`、`-v`、`-C`、`-F`、
+`-Lp`、`-ext`、`-We`、`-gpu`、`-I/-x/-hl/-rn`），拒绝位置命令、`-J/-W/-env/--`、`-a/-Is/-Ip/-r` 及
+会破坏 stdio-loop 的 IO/执行参数；与同次调用的 `queue`/`resource` 冲突时返回 `INVALID_LSF_OPTION`；
+在非 LSF 后端传 `bsub_args` 返回 `INVALID_SCHEDULER_OPTION`。session record 的 `scheduler` 始终发布
+requested/effective/submitted queue/resource（及启用时的 `bsub_args`）、job name/id 与状态；
 不需要开启 verbose。`startup_timeout` 常见于 PEND 超时，`startup_rejected` 表示 bsub/job
 在 ready 前退出；两者都会执行原有 process+bkill 清理，不会转 direct。
 环境和 open 参数中的 queue/resource 都必须是无首尾空白的非空字符串；空值不会被接受后

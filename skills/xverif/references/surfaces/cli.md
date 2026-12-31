@@ -11,12 +11,21 @@
 - 进入具体 xdebug action 前可用同一 native envelope 获取完整精简 guide：
   `{"api_version":"xdebug.v1","action":"actions","args":{"output":{"view":"guide"}}}`。
   guide 不含 status/`use_when`，完整文本受 10,000 UTF-8 字节硬门禁约束。
-- engine analysis cache 的 soft/hard 预算分别由
-  `XDEBUG_ANALYSIS_CACHE_MAX_BYTES`（默认 1 GiB，`0` 关闭主动 soft LRU）和
-  `XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES`（默认 2 GiB，必须为正且不小于 soft）设置；
-  engine 后置 NPI VC 缓存水线由 `XDEBUG_NPI_VC_CACHE_MAX_BYTES`（默认 64 MiB，`0` 表示每次波形
-  action 后立即卸载 VC 缓存，上限 16 GiB）设置。以上变量只在 engine 启动时严格解析一次；
-  非法值会使 session 启动失败，不会使用默认值兜底。
+- xdebug 四项内部缓存预算均支持环境变量或 `session.open` 同名 `args.*` 按会话覆盖（上限统一
+  256 GiB = `274877906944` 字节，仅影响该新启动的 `xdebug-engine` 子进程）：
+  - `XDEBUG_NPI_VC_CACHE_MAX_BYTES` / `args.npi_vc_cache_max_bytes`：默认 64 MiB（`0` 每次波形
+    action 后立即卸载 NPI VC）。**仅为动作后 VC 卸载水线，不是进程总 RSS 上限**；打开大波形或
+    申请大内存节点请用 LSF `bsub_args`/`resource` 或 Slurm `salloc_args`。
+  - `XDEBUG_ANALYSIS_CACHE_MAX_BYTES` / `args.analysis_cache_max_bytes`：protocol `AnalysisRepository`
+    soft LRU 预算，默认 1 GiB（`0` 关闭主动 soft LRU，且必须 `<= hard`）。
+  - `XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES` / `args.analysis_cache_hard_max_bytes`：protocol
+    `AnalysisRepository` hard limit，默认 2 GiB（必须 `>= 1` 且 `>= soft`）；后仿/大窗口协议分析
+    触发 `ANALYSIS_MEMORY_LIMIT_EXCEEDED` 时按需提高。
+  - `XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES` / `args.clock_edge_cache_max_bytes`：会话级 `ClockEdgeCache`
+    LRU 预算，默认 64 MiB（`0` 关闭缓存并回落流式扫描）。
+  以上四项均在 `SessionManager` 与 engine 启动时严格解析；非法值、超 256 GiB、hard=0 或
+  soft>hard 会直接启动失败，不会回退默认值。SDK-free `xdebug_lsf` / `xdebug_slurm` 还在
+  `session.open` 支持 `args.bsub_args` / `args.salloc_args` 覆盖默认队列与机器资源参数。
 
 ## 运行前提：解释器
 
