@@ -10,11 +10,14 @@ import uuid as _uuid
 from typing import Any, Dict, Optional
 
 from xverif_loop.config import (
+    MAX_SESSION_CACHE_BYTES,
     RuntimeConfig,
     default_xdebug_bin,
     lsf_wall_time_minutes,
     slurm_wall_time_minutes,
 )
+from xverif_loop.lsf.bsub import format_effective_bsub_args, parse_bsub_args
+from xverif_loop.slurm.salloc import format_effective_salloc_args, parse_salloc_args
 from xverif_loop.logging import StructuredLogger, StructuredLoggingError
 from xverif_loop.sessions.launchers import Launcher, build_launcher
 from xverif_loop.sessions.loop_session import XdebugLoopSession
@@ -39,11 +42,36 @@ def _valid_session_name(s: str) -> bool:
     return bool(re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", s or ""))
 
 
+_DEFAULT_ANALYSIS_CACHE_SOFT_BYTES = 1024 * 1024 * 1024
+_DEFAULT_ANALYSIS_CACHE_HARD_BYTES = 2 * 1024 * 1024 * 1024
+
+
+def _parse_strict_cache_env(
+    env_name: str,
+    default: int,
+    *,
+    minimum: int,
+    environ: Optional[Dict[str, str]] = None,
+) -> Optional[int]:
+    env_map = os.environ if environ is None else environ
+    raw = env_map.get(env_name)
+    if raw is None:
+        return default
+    if not raw or not raw.isascii() or not raw.isdigit():
+        return None
+    val = int(raw)
+    if val < minimum or val > MAX_SESSION_CACHE_BYTES:
+        return None
+    return val
+
+
 def _valid_scheduler_value(value: object) -> bool:
     return (
         isinstance(value, str)
         and bool(value)
         and value == value.strip()
+        and not value.startswith("-")
+        and not any(ch in value for ch in ("\x00", "\n", "\r"))
     )
 
 
@@ -136,12 +164,25 @@ class McpSessionManager:
         if self.mode == "lsf":
             self._session_queue = runtime.session_queue
             self._session_resource = runtime.session_resource
+            self._session_resources = (
+                runtime.session_resources
+                if runtime.session_resources
+                else ((runtime.session_resource,) if runtime.session_resource else ())
+            )
+            self._session_bsub_args = runtime.lsf_bsub_args
+            self._session_salloc_args = None
         elif self.mode == "slurm":
             self._session_queue = runtime.slurm_session_partition
             self._session_resource = None
+            self._session_resources = ()
+            self._session_bsub_args = None
+            self._session_salloc_args = runtime.slurm_salloc_args
         else:
             self._session_queue = None
             self._session_resource = None
+            self._session_resources = ()
+            self._session_bsub_args = None
+            self._session_salloc_args = None
         self.launcher: Launcher = build_launcher(runtime)
         self._job_prefix = (
             f"xverif_{_safe_name(getpass.getuser())}_{os.getpid()}_"
@@ -182,8 +223,14 @@ class McpSessionManager:
     def open_session(self, name: str, fsdb: Optional[str] = None,
                      daidir: Optional[str] = None,
                      queue: Optional[str] = None, resource: Optional[str] = None,
+                     bsub_args: Optional[str] = None,
+                     salloc_args: Optional[str] = None,
                      run_manifest: Optional[str] = None,
                      toolchain: Optional[str] = None,
+                     npi_vc_cache_max_bytes: Optional[int] = None,
+                     analysis_cache_max_bytes: Optional[int] = None,
+                     analysis_cache_hard_max_bytes: Optional[int] = None,
+                     clock_edge_cache_max_bytes: Optional[int] = None,
                      allow_explicit_toolchain: bool = True,
                      native_open_args: Optional[Json] = None,
                      native_open_request_id: Optional[str] = None,
@@ -193,15 +240,120 @@ class McpSessionManager:
             if option_value is not None and not _valid_scheduler_value(option_value):
                 return self._attach_observability(_error(
                     "INVALID_LSF_OPTION",
-                    f"{option_name} must be a non-empty string without surrounding whitespace",
+                    f"{option_name} must be a non-empty single-line string without surrounding whitespace, leading '-', or NUL characters",
                     option=option_name,
                 ), observability_cursor)
         if self.mode == "slurm" and resource is not None:
             return self._attach_observability(_error(
                 "INVALID_SCHEDULER_OPTION",
                 "resource is supported by the LSF backend only; "
-                "the Slurm backend does not accept a resource request",
+                "the Slurm backend uses salloc_args (e.g. '--mem=256G -c 8') instead",
                 option="resource",
+            ), observability_cursor)
+        parsed_bsub = None
+        if bsub_args is not None:
+            if self.mode != "lsf":
+                hint = (
+                    "use salloc_args on the Slurm backend"
+                    if self.mode == "slurm"
+                    else f"bsub_args requires {self.runtime.env_names.backend}=lsf"
+                )
+                return self._attach_observability(_error(
+                    "INVALID_SCHEDULER_OPTION",
+                    f"bsub_args is supported by the LSF backend only (current backend: {self.mode}); {hint}",
+                    option="bsub_args",
+                ), observability_cursor)
+            try:
+                parsed_bsub = parse_bsub_args(bsub_args, source="bsub_args")
+            except ValueError as exc:
+                return self._attach_observability(_error(
+                    "INVALID_LSF_OPTION",
+                    str(exc),
+                    option="bsub_args",
+                ), observability_cursor)
+            if (
+                parsed_bsub.queue is not None
+                and queue is not None
+                and queue != parsed_bsub.queue
+            ):
+                return self._attach_observability(_error(
+                    "INVALID_LSF_OPTION",
+                    f"queue={queue!r} conflicts with '-q {parsed_bsub.queue}' in bsub_args",
+                    option="bsub_args",
+                ), observability_cursor)
+            if parsed_bsub.resources and resource is not None:
+                if list(parsed_bsub.resources) != [resource]:
+                    return self._attach_observability(_error(
+                        "INVALID_LSF_OPTION",
+                        "resource conflicts with -R in bsub_args; specify resource via one parameter only",
+                        option="bsub_args",
+                    ), observability_cursor)
+        parsed_salloc = None
+        if salloc_args is not None:
+            if self.mode != "slurm":
+                hint = (
+                    "use bsub_args on the LSF backend"
+                    if self.mode == "lsf"
+                    else f"salloc_args requires {self.runtime.env_names.backend}=slurm"
+                )
+                return self._attach_observability(_error(
+                    "INVALID_SCHEDULER_OPTION",
+                    f"salloc_args is supported by the Slurm backend only (current backend: {self.mode}); {hint}",
+                    option="salloc_args",
+                ), observability_cursor)
+            try:
+                parsed_salloc = parse_salloc_args(salloc_args, source="salloc_args")
+            except ValueError as exc:
+                return self._attach_observability(_error(
+                    "INVALID_SCHEDULER_OPTION",
+                    str(exc),
+                    option="salloc_args",
+                ), observability_cursor)
+            if (
+                parsed_salloc.partition is not None
+                and queue is not None
+                and queue != parsed_salloc.partition
+            ):
+                return self._attach_observability(_error(
+                    "INVALID_SCHEDULER_OPTION",
+                    f"queue={queue!r} conflicts with '-p/--partition {parsed_salloc.partition}' in salloc_args",
+                    option="salloc_args",
+                ), observability_cursor)
+
+        cache_overrides: Json = {}
+        cache_specs = (
+            ("npi_vc_cache_max_bytes", npi_vc_cache_max_bytes, 0),
+            ("analysis_cache_max_bytes", analysis_cache_max_bytes, 0),
+            ("analysis_cache_hard_max_bytes", analysis_cache_hard_max_bytes, 1),
+            ("clock_edge_cache_max_bytes", clock_edge_cache_max_bytes, 0),
+        )
+        for field_name, field_value, min_val in cache_specs:
+            if field_value is None:
+                continue
+            if self.backend != "xdebug":
+                return self._attach_observability(_error(
+                    "INVALID_ARGUMENT",
+                    f"{field_name} is supported by xdebug sessions only",
+                    invalid_arg=field_name,
+                ), observability_cursor)
+            if type(field_value) is not int or field_value < min_val or field_value > MAX_SESSION_CACHE_BYTES:
+                return self._attach_observability(_error(
+                    "INVALID_ARGUMENT",
+                    f"{field_name} must be an integer in [{min_val}, {MAX_SESSION_CACHE_BYTES}] "
+                    f"(max 256 GiB = {MAX_SESSION_CACHE_BYTES} bytes)",
+                    invalid_arg=field_name,
+                ), observability_cursor)
+            cache_overrides[field_name] = field_value
+        if (
+            "analysis_cache_max_bytes" in cache_overrides
+            and "analysis_cache_hard_max_bytes" in cache_overrides
+            and cache_overrides["analysis_cache_max_bytes"]
+            > cache_overrides["analysis_cache_hard_max_bytes"]
+        ):
+            return self._attach_observability(_error(
+                "INVALID_ARGUMENT",
+                "analysis_cache_max_bytes (soft) must not exceed analysis_cache_hard_max_bytes (hard)",
+                invalid_arg="analysis_cache_max_bytes",
             ), observability_cursor)
         if not _valid_session_name(name):
             self.logger.try_session(
@@ -273,12 +425,76 @@ class McpSessionManager:
             self._opening.add(name)
         try:
             job_name = None
-            actual_queue = (
-                queue if queue is not None else self._session_queue
-            ) if self.launcher.scheduled else None
+            requested_queue = queue
+            if requested_queue is None and parsed_bsub is not None and parsed_bsub.queue is not None:
+                requested_queue = parsed_bsub.queue
+            elif requested_queue is None and parsed_salloc is not None and parsed_salloc.partition is not None:
+                requested_queue = parsed_salloc.partition
+            if self.mode == "lsf":
+                if requested_queue is not None:
+                    actual_queue = requested_queue
+                elif bsub_args is not None:
+                    # Explicit bsub_args overrides XVERIF_LSF_BSUB_ARGS completely;
+                    # only fall back to dedicated XVERIF_LSF_SESSION_QUEUE or default.
+                    actual_queue = self.runtime.explicit_lsf_queue or "interactive"
+                else:
+                    actual_queue = self._session_queue
+            elif self.mode == "slurm":
+                if requested_queue is not None:
+                    actual_queue = requested_queue
+                elif salloc_args is not None:
+                    # Explicit salloc_args overrides XVERIF_SLURM_SALLOC_ARGS completely;
+                    # only fall back to dedicated XVERIF_SLURM_SESSION_PARTITION.
+                    actual_queue = self.runtime.explicit_slurm_partition
+                else:
+                    actual_queue = self._session_queue
+            else:
+                actual_queue = None
+
+            requested_resource = resource
+            actual_resources: tuple[str, ...] = ()
+            if self.mode == "lsf":
+                if resource is not None:
+                    actual_resources = (resource,)
+                elif parsed_bsub is not None and parsed_bsub.resources:
+                    actual_resources = parsed_bsub.resources
+                    requested_resource = (
+                        parsed_bsub.resources[0]
+                        if len(parsed_bsub.resources) == 1
+                        else " ".join(parsed_bsub.resources)
+                    )
+                elif bsub_args is not None:
+                    # Explicit bsub_args replaces XVERIF_LSF_BSUB_ARGS -R values;
+                    # only retain dedicated XVERIF_LSF_SESSION_RESOURCE if configured.
+                    if self.runtime.explicit_lsf_resource is not None:
+                        actual_resources = (self.runtime.explicit_lsf_resource,)
+                elif self._session_resources:
+                    actual_resources = self._session_resources
             actual_resource = (
-                resource if resource is not None else self._session_resource
+                actual_resources[0]
+                if len(actual_resources) == 1
+                else (" ".join(actual_resources) if actual_resources else None)
             ) if self.mode == "lsf" else None
+
+            actual_bsub_args = (
+                format_effective_bsub_args(
+                    explicit_bsub_args=bsub_args,
+                    default_bsub_args=self._session_bsub_args,
+                    effective_queue=actual_queue,
+                    effective_resources=list(actual_resources),
+                )
+                if self.mode == "lsf"
+                else None
+            )
+            actual_salloc_args = (
+                format_effective_salloc_args(
+                    explicit_salloc_args=salloc_args,
+                    default_salloc_args=self._session_salloc_args,
+                    effective_queue=actual_queue,
+                )
+                if self.mode == "slurm"
+                else None
+            )
             if self.launcher.scheduled:
                 job_name = f"{self._job_prefix}_{_safe_name(self.backend)}_{_safe_name(name)}"
             if self.mode == "lsf":
@@ -306,6 +522,8 @@ class McpSessionManager:
                     run_manifest=run_manifest,
                     queue=actual_queue,
                     resource=actual_resource,
+                    bsub_args=actual_bsub_args,
+                    salloc_args=actual_salloc_args,
                     job_name=job_name,
                     wall_time=actual_wall_time,
                 )
@@ -419,11 +637,69 @@ class McpSessionManager:
                     match_mode=resolved.match_mode,
                     warnings_count=len(toolchain_warnings),
                 )
+            if (
+                "analysis_cache_max_bytes" in cache_overrides
+                or "analysis_cache_hard_max_bytes" in cache_overrides
+            ):
+                effective_env = child_env if child_env is not None else dict(os.environ)
+                effective_soft = (
+                    cache_overrides["analysis_cache_max_bytes"]
+                    if "analysis_cache_max_bytes" in cache_overrides
+                    else _parse_strict_cache_env(
+                        "XDEBUG_ANALYSIS_CACHE_MAX_BYTES",
+                        _DEFAULT_ANALYSIS_CACHE_SOFT_BYTES,
+                        minimum=0,
+                        environ=effective_env,
+                    )
+                )
+                effective_hard = (
+                    cache_overrides["analysis_cache_hard_max_bytes"]
+                    if "analysis_cache_hard_max_bytes" in cache_overrides
+                    else _parse_strict_cache_env(
+                        "XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES",
+                        _DEFAULT_ANALYSIS_CACHE_HARD_BYTES,
+                        minimum=1,
+                        environ=effective_env,
+                    )
+                )
+                if (
+                    effective_soft is not None
+                    and effective_hard is not None
+                    and effective_soft > effective_hard
+                ):
+                    with self._manager_lock:
+                        self._opening.discard(name)
+                    bad_arg = (
+                        "analysis_cache_max_bytes"
+                        if "analysis_cache_max_bytes" in cache_overrides
+                        else "analysis_cache_hard_max_bytes"
+                    )
+                    self.logger.try_session(
+                        name,
+                        "manager.open.rejected",
+                        False,
+                        backend=self.backend,
+                        launcher=self.mode,
+                        error_code="INVALID_ARGUMENT",
+                        invalid_arg=bad_arg,
+                    )
+                    return self._attach_observability(_error(
+                        "INVALID_ARGUMENT",
+                        f"effective analysis_cache_max_bytes ({effective_soft}) must not exceed "
+                        f"effective analysis_cache_hard_max_bytes ({effective_hard}); "
+                        "pass both parameters together if crossing the effective soft/hard limits",
+                        invalid_arg=bad_arg,
+                    ), observability_cursor)
+            merged_native_open_args = dict(native_open_args or {})
+            merged_native_open_args.update(cache_overrides)
             session = XdebugLoopSession(
                 alias=name, fsdb=fsdb, daidir=daidir,
                 launcher=self.launcher, xdebug_bin=session_bin,
-                requested_queue=queue, requested_resource=resource,
+                requested_queue=requested_queue, requested_resource=requested_resource,
+                requested_bsub_args=bsub_args, requested_salloc_args=salloc_args,
                 queue=actual_queue, resource=actual_resource,
+                resources=actual_resources,
+                bsub_args=actual_bsub_args, salloc_args=actual_salloc_args,
                 job_name=job_name, wall_time=actual_wall_time,
                 wall_time_sec=actual_wall_time_sec,
                 runtime=self.runtime,
@@ -432,7 +708,7 @@ class McpSessionManager:
                 target_key=self.target_key,
                 recovery_tool=self.recovery_tool,
                 run_manifest=run_manifest, logger=self.logger,
-                native_open_args=dict(native_open_args or {}),
+                native_open_args=merged_native_open_args,
                 native_open_request_id=native_open_request_id,
                 lsf_environment_fingerprint=session_lsf_fingerprint,
                 child_env=child_env,

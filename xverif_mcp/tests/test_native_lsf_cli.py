@@ -463,3 +463,164 @@ def test_native_lsf_rejects_non_object_json_request(tmp_path: Path) -> None:
     combined = (result.stdout + result.stderr).lower()
     assert "invalid" in combined or "object" in combined
 
+
+def test_native_lsf_bsub_args_cache_overrides_and_fingerprint_reload(
+    tmp_path: Path,
+) -> None:
+    env = _environment(tmp_path)
+    for stray in (
+        "XVERIF_LSF_SESSION_QUEUE",
+        "XVERIF_LSF_SESSION_RESOURCE",
+        "XVERIF_LSF_BSUB",
+        "XVERIF_LSF_BSUB_ARGS",
+        "XDEBUG_ANALYSIS_CACHE_MAX_BYTES",
+        "XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES",
+    ):
+        env.pop(stray, None)
+    capture = tmp_path / "open_args.json"
+    cov_capture = tmp_path / "cov_open_args.json"
+    for tool_name, api_ver, proto, cap_path in (
+        ("xdebug", "xdebug.v1", "xdebug-stdio-loop", capture),
+        ("xcov", "xcov.v1", "xcov-stdio-loop", cov_capture),
+    ):
+        tool_path = Path(env["XVERIF_HOME"]) / "tools" / tool_name
+        tool_path.write_text(
+            f"""#!/usr/bin/env python3
+import json, os, sys
+if "--stdio-loop" not in sys.argv:
+    raise SystemExit(0)
+print(json.dumps({{"type": "ready", "protocol": {proto!r}, "version": 1, "pid": os.getpid()}}), flush=True)
+for line in sys.stdin:
+    req = json.loads(line)
+    act = req.get("action", "")
+    rid = req.get("request_id", "r")
+    if act == "stdio.quit":
+        print(json.dumps({{"id": rid, "ok": True, "payload_format": "json", "json": {{"ok": True}}}}), flush=True)
+        raise SystemExit(0)
+    if act == "session.open":
+        with open({str(cap_path)!r}, "w", encoding="utf-8") as fh:
+            json.dump(req.get("args", {{}}), fh)
+        payload = {{"ok": True, "api_version": {api_ver!r}, "action": act,
+                    "session": {{"session_id": req["args"]["name"]}},
+                    "data": {{"session": {{"session_id": req["args"]["name"]}}}},
+                    "summary": {{"status": "opened"}}}}
+    else:
+        payload = {{"ok": True, "api_version": {api_ver!r}, "action": act, "summary": {{"ok": True}}}}
+    print(json.dumps({{"id": rid, "ok": True, "payload_format": "json", "json": payload}}), flush=True)
+""",
+            encoding="utf-8",
+        )
+        tool_path.chmod(0o755)
+
+    # Invalid XVERIF_LSF_BSUB_ARGS fails fast on client with CONFIG_ERROR (no crashing daemon).
+    bad_env = dict(env, XVERIF_LSF_BSUB_ARGS="-W 60")
+    bad = _run("xdebug", {
+        "api_version": "xdebug.v1",
+        "action": "session.open",
+        "target": {"fsdb": "w.fsdb"},
+        "args": {"name": "bad_cfg"},
+    }, bad_env)
+    assert bad.returncode == 1
+    assert json.loads(bad.stdout)["error"]["code"] == "CONFIG_ERROR"
+
+    # Valid XVERIF_LSF_BSUB_ARGS + per-session bsub_args & 4 cache overrides work E2E;
+    # scheduler args are stripped from native session.open while cache args are forwarded.
+    env_a = dict(env, XVERIF_LSF_BSUB_ARGS="-q default_q -M 16384")
+    opened = _run("xdebug", {
+        "api_version": "xdebug.v1",
+        "action": "session.open",
+        "target": {"fsdb": "postsim.fsdb"},
+        "args": {
+            "name": "lsf_e2e",
+            "bsub_args": "-q bigmem -M 262144 -n 8",
+            "npi_vc_cache_max_bytes": 134217728,
+            "analysis_cache_max_bytes": 4 * 1024**3,
+            "analysis_cache_hard_max_bytes": 8 * 1024**3,
+            "clock_edge_cache_max_bytes": 268435456,
+        },
+    }, env_a)
+    assert opened.returncode == 0, opened.stderr + opened.stdout
+    native_args = json.loads(capture.read_text(encoding="utf-8"))
+    assert "bsub_args" not in native_args and "queue" not in native_args
+    assert native_args["npi_vc_cache_max_bytes"] == 134217728
+    assert native_args["analysis_cache_max_bytes"] == 4 * 1024**3
+    assert native_args["analysis_cache_hard_max_bytes"] == 8 * 1024**3
+    assert native_args["clock_edge_cache_max_bytes"] == 268435456
+
+    # Changing XVERIF_LSF_BSUB_ARGS while session is live triggers CONFIG_MISMATCH (never silently ignored).
+    env_b = dict(env, XVERIF_LSF_BSUB_ARGS="-q other_q -M 32768")
+    mismatch = _run("xdebug", {
+        "api_version": "xdebug.v1",
+        "action": "value.at",
+        "target": {"session_id": "lsf_e2e"},
+        "args": {},
+    }, env_b)
+    assert mismatch.returncode == 1
+    assert json.loads(mismatch.stdout)["error"]["code"] == "CONFIG_MISMATCH"
+
+    closed = _run("xdebug", {
+        "api_version": "xdebug.v1",
+        "request_id": "lsf-close-1",
+        "action": "session.close",
+        "target": {"session_id": "lsf_e2e"},
+        "args": {},
+    }, env_a)
+    assert closed.returncode == 0, closed.stderr + closed.stdout
+
+    # After closing live session, changing XVERIF_LSF_BSUB_ARGS evicts the idle manager & reloads cleanly!
+    reloaded = _run("xdebug", {
+        "api_version": "xdebug.v1",
+        "request_id": "lsf-reload-open",
+        "action": "session.open",
+        "target": {"fsdb": "postsim2.fsdb"},
+        "args": {"name": "lsf_reloaded"},
+    }, env_b)
+    assert reloaded.returncode == 0, reloaded.stderr + reloaded.stdout
+    closed2 = _run("xdebug", {
+        "api_version": "xdebug.v1",
+        "request_id": "lsf-close-2",
+        "action": "session.close",
+        "target": {"session_id": "lsf_reloaded"},
+        "args": {},
+    }, env_b)
+    assert closed2.returncode == 0, closed2.stderr + closed2.stdout
+
+    # P2-2: Invalid idle timeout returns CONFIG_ERROR directly without crashing daemon.
+    bad_idle = _run("xdebug", {
+        "api_version": "xdebug.v1",
+        "action": "session.open",
+        "target": {"fsdb": "w.fsdb"},
+        "args": {"name": "bad_idle"},
+    }, dict(env, XVERIF_LSF_CLI_IDLE_TIMEOUT_SEC="abc"))
+    assert bad_idle.returncode == 1
+    assert json.loads(bad_idle.stdout)["error"]["code"] == "CONFIG_ERROR"
+
+    # Passthrough rejects invalid XVERIF_LSF_BSUB_ARGS with exit code 2 (no traceback).
+    bad_pt = subprocess.run(
+        [str(ROOT / "tools" / "xdebug_lsf"), "log", "doctor"],
+        text=True, capture_output=True, env=bad_env, cwd=ROOT, timeout=20, check=False,
+    )
+    assert bad_pt.returncode == 2
+    assert "ERROR:" in bad_pt.stderr
+
+    # xcov_lsf strips & uses bsub_args cleanly without leaking to native xcov.
+    cov_open = _run("xcov", {
+        "api_version": "xcov.v1",
+        "request_id": "cov-lsf-open",
+        "action": "session.open",
+        "target": {"vdb": "merged.vdb"},
+        "args": {"name": "cov_lsf_bsub", "bsub_args": "-q bigmem -M 131072"},
+    }, env_b)
+    assert cov_open.returncode == 0, cov_open.stderr + cov_open.stdout
+    native_cov_args = json.loads(cov_capture.read_text(encoding="utf-8"))
+    assert "bsub_args" not in native_cov_args and "queue" not in native_cov_args
+    assert native_cov_args["name"] == "cov_lsf_bsub"
+    cov_close = _run("xcov", {
+        "api_version": "xcov.v1",
+        "request_id": "cov-lsf-close",
+        "action": "session.close",
+        "target": {"session_id": "cov_lsf_bsub"},
+        "args": {},
+    }, env_b)
+    assert cov_close.returncode == 0, cov_close.stderr + cov_close.stdout
+

@@ -25,6 +25,7 @@ from xverif_loop.env_config import (
     load_environment_config,
 )
 from xverif_loop.config import (
+    ConfigError,
     default_xcov_bin,
     default_xdebug_bin,
     lsf_wall_time_minutes,
@@ -32,6 +33,7 @@ from xverif_loop.config import (
     resolve_loop_wrapper_runtime_config,
     slurm_wall_time_minutes,
 )
+from xverif_loop.sessions.scheduler import combine_manager_config_fingerprint
 from xverif_loop.json_contract import strict_json_dumps, strict_json_loads
 from xverif_loop.lsf.bsub import BsubOptions, BsubRunner
 from xverif_loop.sessions.launchers import wrap_environment_command
@@ -175,11 +177,11 @@ def _ping(socket_path: str, backend: str = "lsf") -> bool:
 def _expected_manager_config_fingerprint(backend: str) -> str | None:
     lsf_fp = os.environ.get(CONFIG_FINGERPRINT_ENV) if backend == "lsf" else None
     tc_fp = toolchains_config_fingerprint()
-    if lsf_fp and tc_fp:
-        return f"{lsf_fp}:tc:{tc_fp}"
-    if tc_fp:
-        return f"tc:{tc_fp}"
-    return lsf_fp
+    return combine_manager_config_fingerprint(
+        backend=backend,
+        lsf_config_fp=lsf_fp,
+        toolchains_fp=tc_fp,
+    )
 
 
 def _retire_mismatched_manager(socket_path: str, status: Json, backend: str = "lsf") -> None:
@@ -187,17 +189,30 @@ def _retire_mismatched_manager(socket_path: str, status: Json, backend: str = "l
     expected = _expected_manager_config_fingerprint(backend)
     if actual == expected:
         return
-    response = send_requests(
-        socket_path,
-        [{"id": "config-change", "method": "server.shutdown_if_idle", "params": {}}],
-        timeout_sec=2.0,
-    )[0]
+    try:
+        response = send_requests(
+            socket_path,
+            [{"id": "config-change", "method": "server.shutdown_if_idle", "params": {}}],
+            timeout_sec=2.0,
+        )[0]
+    except (OSError, RuntimeError):
+        # An idle manager may exit on its own between _manager_status() and shutdown_if_idle.
+        if _manager_status(socket_path, backend) is None:
+            return
+        raise
     if response.get("ok") is not True:
         error = response.get("error") if isinstance(response, dict) else None
         code = error.get("code") if isinstance(error, dict) else "CONFIG_MISMATCH"
         raise ManagerConfigMismatch(
             f"{code}: active SDK-free {backend.upper()} sessions use a different environment config"
         )
+    # Wait for the retiring manager to stop accepting connections and unlink socket_path
+    # before spawning a replacement, avoiding bind/connect races on reload.
+    retire_deadline = time.monotonic() + 2.0
+    while time.monotonic() < retire_deadline:
+        if not os.path.exists(socket_path):
+            return
+        time.sleep(0.02)
 
 
 def _ensure_manager(socket_path: str, backend: str = "lsf") -> None:
@@ -406,6 +421,12 @@ def _run_native_request(
         _TIMEOUT_ENVS[backend]["request"],
         360.0,
     )
+    resolve_env_timeout(
+        _TIMEOUT_ENVS[backend]["startup"],
+        180.0,
+    )
+    resolve_loop_wrapper_runtime_config()
+    _idle_timeout(backend)
     socket_path = default_socket_path(backend)
     _ensure_manager(socket_path, backend)
     response = send_requests(
@@ -468,7 +489,11 @@ def _print_native_help(tool: str, backend: str = "lsf") -> int:
 
 def _run_passthrough(tool: str, argv: list[str], backend: str = "lsf") -> int:
     _configure_backend_environment(backend)
-    runtime = resolve_loop_wrapper_runtime_config()
+    try:
+        runtime = resolve_loop_wrapper_runtime_config()
+    except ConfigError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
     native = default_xdebug_bin() if tool == "xdebug" else default_xcov_bin()
     child_env = dict(os.environ)
     lsf_fp = os.environ.get(ENV_FINGERPRINT_ENV) if backend == "lsf" else None
@@ -540,11 +565,15 @@ def _run_passthrough(tool: str, argv: list[str], backend: str = "lsf") -> int:
         environment_fingerprint=lsf_fp,
     )
     if backend == "lsf":
-        command = BsubRunner(runtime.lsf_bsub_command).build(
+        command = BsubRunner(
+            runtime.lsf_bsub_command,
+            default_bsub_args=runtime.lsf_bsub_args,
+        ).build(
             wrapped,
             BsubOptions(
                 queue=runtime.session_queue,
                 resource=runtime.session_resource,
+                resources=runtime.session_resources,
                 job_name=f"xverif_{tool}_admin_{os.getpid()}",
                 wall_time=lsf_wall_time_minutes(runtime.lsf_session_wall_time_sec),
                 propagate_environment=bool(lsf_fp),
@@ -553,7 +582,10 @@ def _run_passthrough(tool: str, argv: list[str], backend: str = "lsf") -> int:
     else:
         from xverif_loop.slurm.salloc import SallocOptions, SallocRunner
 
-        command = SallocRunner(runtime.slurm_salloc_command).build(
+        command = SallocRunner(
+            runtime.slurm_salloc_command,
+            default_salloc_args=runtime.slurm_salloc_args,
+        ).build(
             wrapped,
             SallocOptions(
                 queue=runtime.slurm_session_partition,
@@ -611,12 +643,13 @@ def _xdebug_main(args: list[str], backend: str) -> int:
     try:
         request = _read_request(input_arg)
         return _run_native_request("xdebug", request, output_format, backend)
-    except (ToolchainConfigError, ManagerConfigMismatch) as exc:
-        code = (
-            "TOOLCHAIN_CONFIG_ERROR"
-            if isinstance(exc, ToolchainConfigError)
-            else "CONFIG_MISMATCH"
-        )
+    except (ConfigError, ToolchainConfigError, ManagerConfigMismatch) as exc:
+        if isinstance(exc, ConfigError):
+            code = "CONFIG_ERROR"
+        elif isinstance(exc, ToolchainConfigError):
+            code = "TOOLCHAIN_CONFIG_ERROR"
+        else:
+            code = "CONFIG_MISMATCH"
         return _emit_transport(
             "xdebug",
             {"ok": False, "json": _native_error("xdebug", "", code, str(exc))},
@@ -676,12 +709,13 @@ def _xcov_main(args: list[str], backend: str) -> int:
     try:
         request = _read_request(input_arg)
         return _run_native_request("xcov", request, output_format, backend)
-    except (ToolchainConfigError, ManagerConfigMismatch) as exc:
-        code = (
-            "TOOLCHAIN_CONFIG_ERROR"
-            if isinstance(exc, ToolchainConfigError)
-            else "CONFIG_MISMATCH"
-        )
+    except (ConfigError, ToolchainConfigError, ManagerConfigMismatch) as exc:
+        if isinstance(exc, ConfigError):
+            code = "CONFIG_ERROR"
+        elif isinstance(exc, ToolchainConfigError):
+            code = "TOOLCHAIN_CONFIG_ERROR"
+        else:
+            code = "CONFIG_MISMATCH"
         return _emit_transport(
             "xcov",
             {"ok": False, "json": _native_error("xcov", "", code, str(exc))},

@@ -120,6 +120,19 @@ def test_session_actions_use_the_dedicated_mcp_tool() -> None:
         "mode": "dedicated_tool",
     }
     assert payload["args_schema"]["required"] == ["name"]
+    props = payload["args_schema"]["properties"]
+    for key in (
+        "bsub_args",
+        "salloc_args",
+        "npi_vc_cache_max_bytes",
+        "analysis_cache_max_bytes",
+        "analysis_cache_hard_max_bytes",
+        "clock_edge_cache_max_bytes",
+    ):
+        assert key in props, key
+    assert props["npi_vc_cache_max_bytes"]["maximum"] == 256 * 1024 * 1024 * 1024
+    assert props["analysis_cache_hard_max_bytes"]["minimum"] == 1
+    assert any("npi_vc_cache_max_bytes" in item for item in payload.get("constraints", []))
 
 
 def test_session_selector_schema_and_invalid_example_are_consistent() -> None:

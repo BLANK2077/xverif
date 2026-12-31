@@ -38,8 +38,10 @@ class LsfAdapter:
             BsubOptions(
                 queue=options.queue,
                 resource=options.resource,
+                resources=options.resources,
                 job_name=options.job_name,
                 wall_time=options.wall_time_minutes,
                 propagate_environment=options.propagate_environment,
+                bsub_args=options.bsub_args,
             ),
         )

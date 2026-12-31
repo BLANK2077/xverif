@@ -14,7 +14,11 @@ from xverif_loop.lsf.bsub import BsubOptions, BsubRunner
 from xverif_loop.lsf.protocol import JsonlProcess
 from xverif_loop.config import RuntimeConfig
 from xverif_loop.logging import StructuredLogger, argv_hash
-from xverif_loop.sessions.scheduler import SchedulerCodec, SchedulerOptions
+from xverif_loop.sessions.scheduler import (
+    ResolvedSubmission,
+    SchedulerCodec,
+    SchedulerOptions,
+)
 from xverif_loop.slurm.adapter import SLURM_CODEC, SallocRunner
 from xverif_loop.slurm.salloc import slurm_job_gone
 
@@ -31,6 +35,9 @@ class LaunchConfig:
     tool_bin: Optional[str] = None
     queue: Optional[str] = None
     resource: Optional[str] = None
+    resources: tuple[str, ...] = ()
+    bsub_args: Optional[str] = None
+    salloc_args: Optional[str] = None
     job_name: Optional[str] = None
     wall_time: Optional[str] = None
     startup_timeout_sec: float = 60.0
@@ -399,8 +406,25 @@ class ScheduledLauncher(Launcher):
     ) -> Json:
         raise NotImplementedError
 
-    def _log_start(self, cfg: LaunchConfig, argv: list[str]) -> None:
+    def _log_start(
+        self,
+        cfg: LaunchConfig,
+        submission: ResolvedSubmission,
+    ) -> None:
         raise NotImplementedError
+
+    def _resolve(
+        self,
+        command: list[str],
+        options: SchedulerOptions,
+    ) -> ResolvedSubmission:
+        return ResolvedSubmission(
+            argv=self._argv(command, options),
+            queue=options.queue,
+            resource=options.resource,
+            effective_bsub_args=options.bsub_args,
+            effective_salloc_args=options.salloc_args,
+        )
 
     def start(self, cfg: LaunchConfig) -> JsonlProcess:
         cmd = wrap_environment_command(
@@ -413,8 +437,9 @@ class ScheduledLauncher(Launcher):
             environment_fingerprint=cfg.lsf_environment_fingerprint,
         )
         options = self._options(cfg)
-        argv = self._argv(cmd, options)
-        self._log_start(cfg, argv)
+        submission = self._resolve(cmd, options)
+        argv = submission.argv
+        self._log_start(cfg, submission)
         proc = JsonlProcess.start(
             argv,
             runtime=cfg.runtime,
@@ -428,8 +453,10 @@ class ScheduledLauncher(Launcher):
             env=cfg.env,
         )
         proc.job_name = cfg.job_name
-        proc.submitted_queue = cfg.queue
-        proc.submitted_resource = cfg.resource
+        proc.submitted_queue = submission.queue
+        proc.submitted_resource = submission.resource
+        proc.submitted_bsub_args = submission.effective_bsub_args
+        proc.submitted_salloc_args = submission.effective_salloc_args
         proc.submitted_wall_time = cfg.wall_time
         proc.expected_environment_fingerprint = cfg.lsf_environment_fingerprint
         return proc
@@ -502,12 +529,34 @@ class LsfLauncher(ScheduledLauncher):
         self.bsub = bsub
 
     def _options(self, cfg: LaunchConfig) -> SchedulerOptions:
+        if cfg.salloc_args:
+            raise ValueError("salloc_args is not supported by the LSF backend")
         return SchedulerOptions(
             queue=cfg.queue,
             resource=cfg.resource,
+            resources=cfg.resources,
             job_name=cfg.job_name,
             wall_time_minutes=cfg.wall_time,
             propagate_environment=cfg.lsf_environment_fingerprint is not None,
+            bsub_args=cfg.bsub_args,
+        )
+
+    def _resolve(
+        self,
+        command: list[str],
+        options: SchedulerOptions,
+    ) -> ResolvedSubmission:
+        return self.bsub.resolve(
+            command,
+            BsubOptions(
+                queue=options.queue,
+                resource=options.resource,
+                resources=options.resources,
+                job_name=options.job_name,
+                wall_time=options.wall_time_minutes,
+                propagate_environment=options.propagate_environment,
+                bsub_args=options.bsub_args,
+            ),
         )
 
     def _argv(
@@ -515,27 +564,27 @@ class LsfLauncher(ScheduledLauncher):
         command: list[str],
         options: SchedulerOptions,
     ) -> list[str]:
-        return self.bsub.build(
-            command,
-            BsubOptions(
-                queue=options.queue,
-                resource=options.resource,
-                job_name=options.job_name,
-                wall_time=options.wall_time_minutes,
-                propagate_environment=options.propagate_environment,
-            ),
-        )
+        return self._resolve(command, options).argv
 
-    def _log_start(self, cfg: LaunchConfig, argv: list[str]) -> None:
+    def _log_start(
+        self,
+        cfg: LaunchConfig,
+        submission: ResolvedSubmission,
+    ) -> None:
         cfg.logger.lsf(cfg.alias, "bsub.start", True,
-                       argv_hash=argv_hash(argv), queue=cfg.queue,
-                       resource=cfg.resource, job_name=cfg.job_name,
+                       argv_hash=argv_hash(submission.argv),
+                       queue=submission.queue,
+                       resource=submission.resource,
+                       bsub_args=submission.effective_bsub_args,
+                       job_name=cfg.job_name,
                        wall_time=cfg.wall_time)
         cfg.logger.lsf(cfg.alias, "launcher.lsf.start", True,
                        backend=cfg.backend, launcher=self.mode,
-                       queue=cfg.queue, resource=cfg.resource,
+                       queue=submission.queue,
+                       resource=submission.resource,
+                       bsub_args=submission.effective_bsub_args,
                        job_name=cfg.job_name, wall_time=cfg.wall_time,
-                       argv_hash=argv_hash(argv))
+                       argv_hash=argv_hash(submission.argv))
 
     def _cancel(
         self,
@@ -577,10 +626,30 @@ class SlurmLauncher(ScheduledLauncher):
     def _options(self, cfg: LaunchConfig) -> SchedulerOptions:
         if cfg.resource:
             raise ValueError("resource is not supported by the Slurm backend")
+        if cfg.bsub_args:
+            raise ValueError("bsub_args is not supported by the Slurm backend")
         return SchedulerOptions(
             queue=cfg.queue,
             job_name=cfg.job_name,
             wall_time_minutes=cfg.wall_time,
+            salloc_args=cfg.salloc_args,
+        )
+
+    def _resolve(
+        self,
+        command: list[str],
+        options: SchedulerOptions,
+    ) -> ResolvedSubmission:
+        from xverif_loop.slurm.salloc import SallocOptions
+
+        return self.salloc.resolve(
+            command,
+            SallocOptions(
+                queue=options.queue,
+                job_name=options.job_name,
+                wall_time=options.wall_time_minutes,
+                salloc_args=options.salloc_args,
+            ),
         )
 
     def _argv(
@@ -588,25 +657,25 @@ class SlurmLauncher(ScheduledLauncher):
         command: list[str],
         options: SchedulerOptions,
     ) -> list[str]:
-        from xverif_loop.slurm.salloc import SallocOptions
+        return self._resolve(command, options).argv
 
-        return self.salloc.build(
-            command,
-            SallocOptions(
-                queue=options.queue,
-                job_name=options.job_name,
-                wall_time=options.wall_time_minutes,
-            ),
-        )
-
-    def _log_start(self, cfg: LaunchConfig, argv: list[str]) -> None:
+    def _log_start(
+        self,
+        cfg: LaunchConfig,
+        submission: ResolvedSubmission,
+    ) -> None:
         cfg.logger.slurm(cfg.alias, "salloc.start", True,
-                         argv_hash=argv_hash(argv), queue=cfg.queue,
+                         argv_hash=argv_hash(submission.argv),
+                         queue=submission.queue,
+                         salloc_args=submission.effective_salloc_args,
                          job_name=cfg.job_name, wall_time=cfg.wall_time)
         cfg.logger.slurm(cfg.alias, "launcher.slurm.start", True,
                          backend=cfg.backend, launcher=self.mode,
-                         queue=cfg.queue, job_name=cfg.job_name,
-                         wall_time=cfg.wall_time, argv_hash=argv_hash(argv))
+                         queue=submission.queue,
+                         salloc_args=submission.effective_salloc_args,
+                         job_name=cfg.job_name,
+                         wall_time=cfg.wall_time,
+                         argv_hash=argv_hash(submission.argv))
 
     def _cancel(
         self,
@@ -659,7 +728,17 @@ def build_launcher(runtime: RuntimeConfig) -> Launcher:
     """Construct the launcher selected by one resolved runtime config."""
 
     if runtime.backend == "lsf":
-        return LsfLauncher(BsubRunner(runtime.lsf_bsub_command))
+        return LsfLauncher(
+            BsubRunner(
+                runtime.lsf_bsub_command,
+                default_bsub_args=runtime.lsf_bsub_args,
+            )
+        )
     if runtime.backend == "slurm":
-        return SlurmLauncher(SallocRunner(runtime.slurm_salloc_command))
+        return SlurmLauncher(
+            SallocRunner(
+                runtime.slurm_salloc_command,
+                default_salloc_args=runtime.slurm_salloc_args,
+            )
+        )
     return DirectLauncher()

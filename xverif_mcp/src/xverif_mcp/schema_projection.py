@@ -24,9 +24,15 @@ _SESSION_TOOL_CONTRACTS: dict[str, Json] = {
         "daidir": {"type": "string", "description": "Optional simulation daidir path."},
         "fsdb": {"type": "string", "description": "Optional waveform FSDB path."},
         "run_manifest": {"type": "string", "description": "Optional published run-manifest path to verify before opening."},
-        "queue": {"type": "string", "description": "Optional LSF queue or Slurm partition selection."},
-        "resource": {"type": "string", "description": "Optional LSF resource request (-R); rejected by the Slurm backend."},
+        "queue": {"type": "string", "description": "Optional LSF -q queue or Slurm --partition override."},
+        "resource": {"type": "string", "description": "Optional LSF -R resource requirement override; rejected on Slurm (use salloc_args)."},
+        "bsub_args": {"type": "string", "description": "LSF-only override for default bsub flags (supports -q/-R/-M/-n/-m/-P/-G/-app/-sla/-x etc., executable locked); rejected on direct/Slurm."},
+        "salloc_args": {"type": "string", "description": "Slurm-only override for default salloc flags (supports -p/--partition/--mem/-c/-C/-w/--exclusive etc., executable locked); rejected on direct/LSF."},
         "toolchain": {"type": "string", "description": "Optional explicit toolchain key from XVERIF_TOOLCHAINS_CONFIG."},
+        "npi_vc_cache_max_bytes": {"type": "integer", "minimum": 0, "maximum": 274877906944, "description": "Optional per-session XDEBUG_NPI_VC_CACHE_MAX_BYTES override (bytes; default 64 MiB, max 256 GiB, 0 unloads every action). Post-action NPI VC cache unload watermark only — NOT total process RSS cap."},
+        "analysis_cache_max_bytes": {"type": "integer", "minimum": 0, "maximum": 274877906944, "description": "Optional per-session XDEBUG_ANALYSIS_CACHE_MAX_BYTES override (protocol AnalysisRepository soft LRU budget, bytes; default 1 GiB, max 256 GiB; 0 disables proactive soft LRU eviction while the hard limit still applies; must be <= hard limit)."},
+        "analysis_cache_hard_max_bytes": {"type": "integer", "minimum": 1, "maximum": 274877906944, "description": "Optional per-session XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES override (protocol AnalysisRepository hard rejection limit, bytes; default 2 GiB, max 256 GiB; must be >= soft limit)."},
+        "clock_edge_cache_max_bytes": {"type": "integer", "minimum": 0, "maximum": 274877906944, "description": "Optional per-session XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES override (session ClockEdgeCache budget, bytes; default 64 MiB, max 256 GiB; 0 disables)."},
     }},
     "session.list": {"tool": "xverif_debug_session_list", "properties": {
         "include_tombstones": {"type": "boolean", "default": False, "description": "Include terminal tombstone records."},
@@ -163,6 +169,7 @@ def _constraints(action: str, args_schema: Json) -> list[str]:
         "stream.export": "cache_scope 默认 full，并与 stream.query 和 dynamic validate 复用同一 base；一次性窄 time_range 可显式使用 range。",
         "stream.validate": "cache_scope 仅在 dynamic=true 时合法；dynamic=false 必须省略。默认 full，窄窗口可显式使用 range。",
         "protocol.handshake.inspect": "check_data_stable_when_stalled 仅在提供 data 时产生 data-stability finding。",
+        "session.open": "LSF 选大内存机器或指定队列用 bsub_args（或 queue/resource），Slurm 用 salloc_args（或 queue）；四个 *_cache_max_bytes 仅控制 xdebug 内部缓存（上限 256 GiB，默认 npi_vc=64 MiB、analysis=1 GiB/hard=2 GiB、clock=64 MiB），其中 npi_vc_cache_max_bytes 仅为动作后 NPI VC 卸载水位，不限制进程总 RSS。",
         "signal.anomaly.inspect": "checks 的每项由 type 判别；glitch 必须带 min_pulse_width，stuck 必须带 min_duration。",
     }
     return [action_constraints[action]] if action in action_constraints else []

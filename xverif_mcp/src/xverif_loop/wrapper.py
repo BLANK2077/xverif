@@ -31,6 +31,10 @@ from xverif_loop.logging import (
 )
 from xverif_loop.json_contract import strict_json_dumps, strict_json_loads
 from xverif_loop.sessions.launchers import LaunchConfig, build_launcher
+from xverif_loop.sessions.scheduler import (
+    active_scheduler_env_keys,
+    combine_manager_config_fingerprint,
+)
 from xverif_loop.sessions.session_manager import McpSessionManager
 from xverif_loop.toolchains import (
     ToolchainConfigError,
@@ -65,7 +69,13 @@ METHOD_PARAM_CONTRACTS: dict[str, dict[str, Any]] = {
             "run_manifest": str,
             "queue": str,
             "resource": str,
+            "bsub_args": str,
+            "salloc_args": str,
             "toolchain": str,
+            "npi_vc_cache_max_bytes": int,
+            "analysis_cache_max_bytes": int,
+            "analysis_cache_hard_max_bytes": int,
+            "clock_edge_cache_max_bytes": int,
         },
         "any_of": ("fsdb", "daidir"),
     },
@@ -102,6 +112,8 @@ METHOD_PARAM_CONTRACTS: dict[str, dict[str, Any]] = {
             "run_manifest": str,
             "queue": str,
             "resource": str,
+            "bsub_args": str,
+            "salloc_args": str,
             "toolchain": str,
         },
         "any_of": (),
@@ -139,6 +151,7 @@ def _type_name(expected: type) -> str:
     return {
         bool: "boolean",
         dict: "object",
+        int: "integer",
         str: "non-empty string",
     }[expected]
 
@@ -324,27 +337,36 @@ class LoopWrapperService:
         tc_fp = None
         if scheduler_manager:
             tc_fp = toolchains_config_fingerprint()
-        if lsf_cfg_fp and tc_fp:
-            self.config_fingerprint = f"{lsf_cfg_fp}:tc:{tc_fp}"
-        elif tc_fp:
-            self.config_fingerprint = f"tc:{tc_fp}"
-        else:
-            self.config_fingerprint = lsf_cfg_fp
+        self.config_fingerprint = (
+            combine_manager_config_fingerprint(
+                backend=self.mode,
+                lsf_config_fp=lsf_cfg_fp,
+                toolchains_fp=tc_fp,
+            )
+            if scheduler_manager
+            else None
+        )
         if scheduler_manager and self.config_fingerprint is not None:
             event_name = (
                 "sdk_free.lsf_environment.loaded"
                 if self.mode == "lsf"
                 else f"sdk_free.{self.mode}_environment.loaded"
             )
-            self.logger.server(
-                event_name,
-                True,
-                config_path=os.environ.get("XVERIF_LSF_CLI_LOADED_CONFIG_PATH"),
-                variable_names=[
+            if self.mode == "lsf":
+                loaded_config_path = os.environ.get("XVERIF_LSF_CLI_LOADED_CONFIG_PATH")
+                var_names = [
                     name
                     for name in os.environ.get("XVERIF_LSF_ENV_KEYS", "").split(",")
                     if name
-                ],
+                ]
+            else:
+                loaded_config_path = None
+                var_names = active_scheduler_env_keys(self.mode)
+            self.logger.server(
+                event_name,
+                True,
+                config_path=loaded_config_path,
+                variable_names=var_names,
                 config_fingerprint=self.config_fingerprint,
             )
 
@@ -408,7 +430,13 @@ class LoopWrapperService:
                 run_manifest=params.get("run_manifest"),
                 queue=params.get("queue"),
                 resource=params.get("resource"),
+                bsub_args=params.get("bsub_args"),
+                salloc_args=params.get("salloc_args"),
                 toolchain=params.get("toolchain"),
+                npi_vc_cache_max_bytes=params.get("npi_vc_cache_max_bytes"),
+                analysis_cache_max_bytes=params.get("analysis_cache_max_bytes"),
+                analysis_cache_hard_max_bytes=params.get("analysis_cache_hard_max_bytes"),
+                clock_edge_cache_max_bytes=params.get("clock_edge_cache_max_bytes"),
             )
         if method == "debug.session.list":
             return self.debug.list_sessions(
@@ -460,6 +488,8 @@ class LoopWrapperService:
                 run_manifest=params.get("run_manifest"),
                 queue=params.get("queue"),
                 resource=params.get("resource"),
+                bsub_args=params.get("bsub_args"),
+                salloc_args=params.get("salloc_args"),
                 toolchain=params.get("toolchain"),
             )
         if method == "cov.session.list":
@@ -552,13 +582,54 @@ class LoopWrapperService:
             name = args.get("name")
             if not isinstance(name, str) or not name:
                 return self._transient_native_request(tool, request, output_format)
+            scheduler_keys = ("queue", "resource", "bsub_args", "salloc_args")
+            cache_keys = (
+                "npi_vc_cache_max_bytes",
+                "analysis_cache_max_bytes",
+                "analysis_cache_hard_max_bytes",
+                "clock_edge_cache_max_bytes",
+            )
+            for key in scheduler_keys:
+                if key in args and args[key] is None:
+                    return self._transport_error(
+                        tool=tool,
+                        request=request,
+                        error={
+                            "code": "INVALID_SCHEDULER_OPTION",
+                            "message": f"{key} must be a non-empty string, not null",
+                            "option": key,
+                        },
+                    )
+            for key in cache_keys:
+                if key in args and args[key] is None:
+                    return self._transport_error(
+                        tool=tool,
+                        request=request,
+                        error={
+                            "code": "INVALID_ARGUMENT",
+                            "message": f"{key} must be an integer (omit when unused; null is not allowed)",
+                            "invalid_arg": key,
+                        },
+                    )
+            scheduler_and_cache_keys = set(scheduler_keys) | set(cache_keys)
+            cleaned_native_args = {
+                k: v for k, v in args.items() if k not in scheduler_and_cache_keys
+            }
             open_result = manager.open_session(
                 name=name,
                 fsdb=(target.get("fsdb") if tool == "xdebug" else target.get("vdb")),
                 daidir=(target.get("daidir") if tool == "xdebug" else None),
+                queue=args.get("queue"),
+                resource=args.get("resource"),
+                bsub_args=args.get("bsub_args"),
+                salloc_args=args.get("salloc_args"),
                 run_manifest=target.get("run_manifest"),
+                npi_vc_cache_max_bytes=args.get("npi_vc_cache_max_bytes"),
+                analysis_cache_max_bytes=args.get("analysis_cache_max_bytes"),
+                analysis_cache_hard_max_bytes=args.get("analysis_cache_hard_max_bytes"),
+                clock_edge_cache_max_bytes=args.get("clock_edge_cache_max_bytes"),
                 allow_explicit_toolchain=False,
-                native_open_args=args,
+                native_open_args=cleaned_native_args,
                 native_open_request_id=(
                     request.get("request_id")
                     if isinstance(request.get("request_id"), str)
@@ -708,6 +779,11 @@ class LoopWrapperService:
                 self.runtime.session_resource
                 if self.runtime.backend == "lsf"
                 else None
+            ),
+            resources=(
+                self.runtime.session_resources
+                if self.runtime.backend == "lsf"
+                else ()
             ),
             job_name=f"xverif_{alias}",
             wall_time=(

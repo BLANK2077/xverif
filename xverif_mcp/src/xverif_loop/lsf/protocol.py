@@ -134,6 +134,8 @@ class JsonlProcess:
     scheduler: Optional[SchedulerCodec] = None
     submitted_queue: Optional[str] = None
     submitted_resource: Optional[str] = None
+    submitted_bsub_args: Optional[str] = None
+    submitted_salloc_args: Optional[str] = None
     submitted_wall_time: Optional[str] = None
     log_alias: Optional[str] = None
     log_backend: Optional[str] = None

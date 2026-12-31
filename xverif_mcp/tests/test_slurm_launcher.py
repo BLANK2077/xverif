@@ -184,3 +184,80 @@ def test_slurm_resource_option_is_rejected_before_start(tmp_path: Path) -> None:
     )
     assert result["ok"] is False
     assert result["error"]["code"] == "INVALID_SCHEDULER_OPTION"
+
+
+def test_slurm_salloc_args_override_end_to_end(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = _runtime(
+        tmp_path,
+        XVERIF_SLURM_SALLOC_ARGS="--partition=default_p --mem=32G",
+    )
+    logger = resolve_logger(runtime)
+    fake_loop = _make_fake_loop(tmp_path)
+    monkeypatch.setenv("FAKE_SALLOC_JOB_ID", "8899")
+    manager = McpSessionManager(
+        runtime=runtime,
+        xdebug_bin=fake_loop,
+        backend="xdebug",
+        logger=logger,
+    )
+    manager.launcher = SlurmLauncher(
+        SallocRunner(
+            runtime.slurm_salloc_command + " --mem=16G",
+            default_salloc_args=runtime.slurm_salloc_args,
+        )
+    )
+    opened = manager.open_session(
+        name="slurm_bigmem",
+        fsdb="postsim.fsdb",
+        salloc_args="--partition=bigmem --mem=256G -c 8 --exclusive",
+    )
+    opened_no_part = manager.open_session(
+        name="slurm_mem_only",
+        fsdb="postsim2.fsdb",
+        salloc_args="--mem=128G",
+    )
+    try:
+        assert opened["ok"] is True, opened
+        session = manager.managed_session("slurm_bigmem")
+        assert session is not None and session.handle is not None
+        argv = session.handle.argv
+        assert argv.count("--partition") == 1
+        assert argv[argv.index("--partition") + 1] == "bigmem"
+        assert "default_p" not in " ".join(argv)
+        assert "--mem=16G" not in argv
+        assert "--mem=32G" not in argv
+        assert "--mem=256G" in argv
+        assert "-c" in argv and argv[argv.index("-c") + 1] == "8"
+        assert "--exclusive" in argv
+
+        assert opened_no_part["ok"] is True, opened_no_part
+        s2 = manager.managed_session("slurm_mem_only")
+        assert s2 is not None and s2.handle is not None
+        assert "--partition" not in s2.handle.argv
+        assert "default_p" not in " ".join(s2.handle.argv)
+        assert "--mem=128G" in s2.handle.argv
+
+        scheduler = opened["session"]["scheduler"]
+        assert scheduler["mode"] == "slurm"
+        assert scheduler["requested"]["salloc_args"] == (
+            "--partition=bigmem --mem=256G -c 8 --exclusive"
+        )
+        assert scheduler["effective"]["queue"] == "bigmem"
+        assert scheduler["submitted"]["queue"] == "bigmem"
+        assert scheduler["submitted"]["salloc_args"] == (
+            "--partition=bigmem --mem=256G -c 8 --exclusive"
+        )
+
+        rejected = manager.open_session(
+            name="slurm_bad_bsub",
+            fsdb="postsim.fsdb",
+            bsub_args="-q bigmem",
+        )
+        assert rejected["ok"] is False
+        assert rejected["error"]["code"] == "INVALID_SCHEDULER_OPTION"
+    finally:
+        closed = manager.close_all()
+        assert closed["ok"] is True, closed

@@ -217,12 +217,17 @@ def test_capture_main_dry_run_write_and_force(
 
     monkeypatch.setenv("PATH", "/captured/bin")
     monkeypatch.setenv("XVERIF_SITE", "enabled")
+    monkeypatch.setenv("XVERIF_LSF_BSUB_ARGS", "-q bigmem -M 262144")
     assert capture_main(["--dry-run"]) == 0
-    assert "PATH" in capsys.readouterr().out
+    out_dry = capsys.readouterr().out
+    assert "PATH" in out_dry
+    assert "XVERIF_LSF_BSUB_ARGS" in out_dry
 
     output = tmp_path / "captured.json"
     assert capture_main(["--output", str(output)]) == 0
     assert output.stat().st_mode & 0o777 == 0o600
+    captured_payload = json.loads(output.read_text(encoding="utf-8"))
+    assert captured_payload["variables"]["XVERIF_LSF_BSUB_ARGS"] == "-q bigmem -M 262144"
     assert capture_main(["--output", str(output)]) == 2
     assert capture_main(["--output", str(output), "--force"]) == 0
     assert capture_main(["--include", "BAD-NAME"]) == 2

@@ -17,17 +17,57 @@ def _env_int(name: str, default: int = 0) -> int:
         return default
 
 
+_FAKE_BSUB_UNARY_FLAGS = frozenset({
+    "-q",
+    "-R",
+    "-J",
+    "-W",
+    "-env",
+    "-M",
+    "-n",
+    "-m",
+    "-P",
+    "-G",
+    "-app",
+    "-sla",
+    "-g",
+    "-U",
+    "-sp",
+    "-S",
+    "-D",
+    "-v",
+    "-C",
+    "-F",
+    "-Lp",
+    "-ext",
+    "-We",
+    "-gpu",
+    "-a",
+    "-o",
+    "-oo",
+    "-e",
+    "-eo",
+    "-i",
+    "-is",
+    "-E",
+    "-Ep",
+    "-f",
+    "-L",
+    "-cwd",
+})
+
+
 def _split_command(argv: List[str]) -> List[str]:
     args = list(argv)
-    # Consume -I / -Is flag
-    if args and args[0] in ("-I", "-Is"):
+    # Consume -I / -Is / -Ip flag
+    if args and args[0] in ("-I", "-Is", "-Ip"):
         args.pop(0)
     while args and args[0].startswith("-"):
         if args[0] == "--":
             args.pop(0)
             break
         flag = args.pop(0)
-        if flag in {"-q", "-R", "-J", "-W", "-env"} and args:
+        if flag in _FAKE_BSUB_UNARY_FLAGS and args:
             args.pop(0)
     return args
 

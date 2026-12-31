@@ -452,6 +452,7 @@ suites:
         - xverif_mcp/tests/test_process_termination.py
         - xverif_mcp/tests/test_session_capabilities.py
         - xverif_mcp/tests/test_session_errors.py
+        - xverif_mcp/tests/test_session_open_overrides.py
         - xverif_mcp/tests/test_schema_projection.py
         - xverif_mcp/tests/test_slurm_backend.py
         - xverif_mcp/tests/test_shared_loop_layer.py

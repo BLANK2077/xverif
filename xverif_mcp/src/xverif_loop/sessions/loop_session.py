@@ -177,8 +177,13 @@ class XdebugLoopSession:
     run_manifest: Optional[str] = None
     requested_queue: Optional[str] = None
     requested_resource: Optional[str] = None
+    requested_bsub_args: Optional[str] = None
+    requested_salloc_args: Optional[str] = None
     queue: Optional[str] = None
     resource: Optional[str] = None
+    resources: tuple[str, ...] = ()
+    bsub_args: Optional[str] = None
+    salloc_args: Optional[str] = None
     job_name: Optional[str] = None
     wall_time: Optional[str] = None
     wall_time_sec: Optional[float] = None
@@ -189,6 +194,8 @@ class XdebugLoopSession:
     scheduler_status: str = "not_started"
     submitted_queue: Optional[str] = None
     submitted_resource: Optional[str] = None
+    submitted_bsub_args: Optional[str] = None
+    submitted_salloc_args: Optional[str] = None
     submitted_wall_time: Optional[str] = None
     submitted_job_name: Optional[str] = None
     submitted_job_id: Optional[str] = None
@@ -584,6 +591,9 @@ class XdebugLoopSession:
                            backend=self.backend,
                            tool_bin=self.xdebug_bin,
                            queue=self.queue, resource=self.resource,
+                           resources=self.resources,
+                           bsub_args=self.requested_bsub_args,
+                           salloc_args=self.requested_salloc_args,
                            job_name=self.job_name,
                            wall_time=self.wall_time,
                            lsf_environment_fingerprint=self.lsf_environment_fingerprint,
@@ -1784,36 +1794,57 @@ class XdebugLoopSession:
         return out
 
     def scheduler_json(self) -> Json:
-        """Publish requested, resolved and actually submitted LSF settings."""
+        """Publish requested, resolved and actually submitted scheduler settings."""
         with self._lifecycle_lock:
             handle = self.handle
             if handle is not None:
                 self._capture_scheduler_handle(handle)
+            requested: Json = {
+                "queue": self.requested_queue,
+                "resource": self.requested_resource,
+                "wall_time_sec": self.wall_time_sec,
+            }
+            effective: Json = {
+                "queue": self.queue,
+                "resource": self.resource,
+                "wall_time_sec": self.wall_time_sec,
+            }
+            submitted: Json = {
+                "queue": self.submitted_queue,
+                "resource": self.submitted_resource,
+                "wall_time_minutes": self.submitted_wall_time,
+                "job_name": self.submitted_job_name,
+                "job_id": self.submitted_job_id,
+            }
+            if (
+                self.requested_bsub_args is not None
+                or self.bsub_args is not None
+                or self.submitted_bsub_args is not None
+            ):
+                requested["bsub_args"] = self.requested_bsub_args
+                effective["bsub_args"] = self.bsub_args
+                submitted["bsub_args"] = self.submitted_bsub_args
+            if (
+                self.requested_salloc_args is not None
+                or self.salloc_args is not None
+                or self.submitted_salloc_args is not None
+            ):
+                requested["salloc_args"] = self.requested_salloc_args
+                effective["salloc_args"] = self.salloc_args
+                submitted["salloc_args"] = self.submitted_salloc_args
             return {
                 "mode": self.launcher.mode,
                 "status": self.scheduler_status,
-                "requested": {
-                    "queue": self.requested_queue,
-                    "resource": self.requested_resource,
-                    "wall_time_sec": self.wall_time_sec,
-                },
-                "effective": {
-                    "queue": self.queue,
-                    "resource": self.resource,
-                    "wall_time_sec": self.wall_time_sec,
-                },
-                "submitted": {
-                    "queue": self.submitted_queue,
-                    "resource": self.submitted_resource,
-                    "wall_time_minutes": self.submitted_wall_time,
-                    "job_name": self.submitted_job_name,
-                    "job_id": self.submitted_job_id,
-                },
+                "requested": requested,
+                "effective": effective,
+                "submitted": submitted,
             }
 
     def _capture_scheduler_handle(self, handle: JsonlProcess) -> None:
         self.submitted_queue = getattr(handle, "submitted_queue", None)
         self.submitted_resource = getattr(handle, "submitted_resource", None)
+        self.submitted_bsub_args = getattr(handle, "submitted_bsub_args", None)
+        self.submitted_salloc_args = getattr(handle, "submitted_salloc_args", None)
         self.submitted_wall_time = getattr(handle, "submitted_wall_time", None)
         self.submitted_job_name = getattr(handle, "job_name", None)
         job_id = getattr(handle, "job_id", None)

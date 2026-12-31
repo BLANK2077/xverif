@@ -716,6 +716,19 @@ class TestUnreachableRetire:
         self, tmp_path, monkeypatch,
     ):
         fake = _fake_loop_with_retire_admin(tmp_path)
+        for stray in (
+            "XVERIF_LSF_SESSION_QUEUE",
+            "XVERIF_LSF_SESSION_RESOURCE",
+            "XVERIF_LSF_BSUB",
+            "XVERIF_LSF_BSUB_ARGS",
+            "XVERIF_SLURM_SESSION_PARTITION",
+            "XVERIF_SLURM_SALLOC",
+            "XVERIF_SLURM_SALLOC_ARGS",
+            "XVERIF_TOOLCHAINS_CONFIG",
+            "XDEBUG_ANALYSIS_CACHE_MAX_BYTES",
+            "XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES",
+        ):
+            monkeypatch.delenv(stray, raising=False)
         monkeypatch.setenv("FAKE_BSUB_STDOUT_NOISE_BEFORE_READY", "1")
         monkeypatch.setenv("FAKE_BSUB_WALL_TIME_KILL_MS", "700")
         monkeypatch.setenv(
@@ -915,6 +928,19 @@ class TestTimeoutSessionLost:
 class TestLsfStructuredLog:
     def test_fake_lsf_logs_bsub_job_and_cleanup(self, tmp_path, monkeypatch):
         fake = _fake_loop_script(tmp_path)
+        for stray in (
+            "XVERIF_LSF_SESSION_QUEUE",
+            "XVERIF_LSF_SESSION_RESOURCE",
+            "XVERIF_LSF_BSUB",
+            "XVERIF_LSF_BSUB_ARGS",
+            "XVERIF_SLURM_SESSION_PARTITION",
+            "XVERIF_SLURM_SALLOC",
+            "XVERIF_SLURM_SALLOC_ARGS",
+            "XVERIF_TOOLCHAINS_CONFIG",
+            "XDEBUG_ANALYSIS_CACHE_MAX_BYTES",
+            "XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES",
+        ):
+            monkeypatch.delenv(stray, raising=False)
         monkeypatch.setenv("FAKE_BSUB_STDOUT_NOISE_BEFORE_READY", "1")
         monkeypatch.setenv("XVERIF_LSF_ENV_FINGERPRINT", "sdk-free-only")
         monkeypatch.setenv("FAKE_BSUB_SCHEDULER_FRAMING", "1")
@@ -949,6 +975,19 @@ class TestLsfStructuredLog:
         self, tmp_path, monkeypatch,
     ):
         fake = _fake_loop_script(tmp_path)
+        for stray in (
+            "XVERIF_LSF_SESSION_QUEUE",
+            "XVERIF_LSF_SESSION_RESOURCE",
+            "XVERIF_LSF_BSUB",
+            "XVERIF_LSF_BSUB_ARGS",
+            "XVERIF_SLURM_SESSION_PARTITION",
+            "XVERIF_SLURM_SALLOC",
+            "XVERIF_SLURM_SALLOC_ARGS",
+            "XVERIF_TOOLCHAINS_CONFIG",
+            "XDEBUG_ANALYSIS_CACHE_MAX_BYTES",
+            "XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES",
+        ):
+            monkeypatch.delenv(stray, raising=False)
         monkeypatch.setenv("FAKE_BSUB_STDOUT_NOISE_BEFORE_READY", "1")
         monkeypatch.setenv(
             "XVERIF_LSF_BKILL",
@@ -1032,6 +1071,19 @@ class TestLsfStructuredLog:
         self, tmp_path, monkeypatch,
     ):
         fake = _fake_loop_script(tmp_path)
+        for stray in (
+            "XVERIF_LSF_SESSION_QUEUE",
+            "XVERIF_LSF_SESSION_RESOURCE",
+            "XVERIF_LSF_BSUB",
+            "XVERIF_LSF_BSUB_ARGS",
+            "XVERIF_SLURM_SESSION_PARTITION",
+            "XVERIF_SLURM_SALLOC",
+            "XVERIF_SLURM_SALLOC_ARGS",
+            "XVERIF_TOOLCHAINS_CONFIG",
+            "XDEBUG_ANALYSIS_CACHE_MAX_BYTES",
+            "XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES",
+        ):
+            monkeypatch.delenv(stray, raising=False)
         monkeypatch.setenv("FAKE_BSUB_STDOUT_NOISE_BEFORE_READY", "1")
         monkeypatch.setenv("FAKE_BSUB_PENDING_DELAY_MS", "250")
         monkeypatch.setenv(
@@ -1073,6 +1125,19 @@ class TestLsfStructuredLog:
         self, tmp_path, monkeypatch,
     ):
         fake = _fake_loop_script(tmp_path)
+        for stray in (
+            "XVERIF_LSF_SESSION_QUEUE",
+            "XVERIF_LSF_SESSION_RESOURCE",
+            "XVERIF_LSF_BSUB",
+            "XVERIF_LSF_BSUB_ARGS",
+            "XVERIF_SLURM_SESSION_PARTITION",
+            "XVERIF_SLURM_SALLOC",
+            "XVERIF_SLURM_SALLOC_ARGS",
+            "XVERIF_TOOLCHAINS_CONFIG",
+            "XDEBUG_ANALYSIS_CACHE_MAX_BYTES",
+            "XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES",
+        ):
+            monkeypatch.delenv(stray, raising=False)
         monkeypatch.setenv("FAKE_BSUB_STDOUT_NOISE_BEFORE_READY", "1")
         monkeypatch.setenv("FAKE_BSUB_EXIT_BEFORE_READY", "1")
         monkeypatch.setenv(
@@ -1111,3 +1176,132 @@ class TestLsfStructuredLog:
         assert response["error"]["cleanup"]["subprocess"] == "terminated"
         assert response["error"]["cleanup"]["lsf_job"] == "confirmed"
         assert session.launcher.mode == "lsf"
+
+    def test_lsf_bsub_args_and_cache_overrides_end_to_end(
+        self, tmp_path, monkeypatch,
+    ):
+        captured_open_path = tmp_path / "captured_open.json"
+        fake = _make_fake_script(tmp_path / "fake_xdebug_capture", [
+            "import json, os, sys",
+            f"capture_path = {str(captured_open_path)!r}",
+            'print(json.dumps({"type":"ready","protocol":"xdebug-stdio-loop","version":1,"pid":os.getpid()}))',
+            "sys.stdout.flush()",
+            "for line in sys.stdin:",
+            "    line = line.strip()",
+            "    if not line: continue",
+            "    req = json.loads(line)",
+            '    rid = req.get("request_id", req.get("id", "unknown"))',
+            '    action = req.get("action", "")',
+            '    if action == "stdio.quit": sys.exit(0)',
+            '    if action == "session.open":',
+            '        with open(capture_path, "w", encoding="utf-8") as fh:',
+            "            json.dump(req, fh)",
+            '        result = {"ok": True, "action": action,',
+            '                  "session": {"session_id": req.get("args", {}).get("name", "test"), "mode": "waveform"},',
+            '                  "summary": {"status": "opened"}}',
+            "    else:",
+            '        result = {"ok": True, "action": action, "summary": {"status": "ok"}}',
+            '    print(json.dumps({"id": rid, "ok": True, "payload_format": "json", "json": result}))',
+            "    sys.stdout.flush()",
+        ])
+        for stray in (
+            "XVERIF_LSF_SESSION_QUEUE",
+            "XVERIF_LSF_SESSION_RESOURCE",
+            "XVERIF_LSF_BSUB",
+            "XVERIF_LSF_BSUB_ARGS",
+            "XVERIF_SLURM_SESSION_PARTITION",
+            "XVERIF_SLURM_SALLOC",
+            "XVERIF_SLURM_SALLOC_ARGS",
+            "XVERIF_TOOLCHAINS_CONFIG",
+            "XDEBUG_ANALYSIS_CACHE_MAX_BYTES",
+            "XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES",
+        ):
+            monkeypatch.delenv(stray, raising=False)
+        monkeypatch.setenv("FAKE_BSUB_STDOUT_NOISE_BEFORE_READY", "1")
+        monkeypatch.setenv(
+            "XVERIF_LSF_BKILL",
+            shlex.join([sys.executable, "-c", "raise SystemExit(0)"]),
+        )
+        monkeypatch.setenv(
+            "XVERIF_LSF_BSUB_ARGS",
+            "-q default_q -R 'select[type==any]' -M 16384",
+        )
+        runtime = _runtime(backend="lsf")
+        manager = McpSessionManager(
+            runtime=runtime,
+            xdebug_bin=fake,
+            backend="xdebug",
+            logger=resolve_logger(runtime),
+        )
+        manager.launcher = LsfLauncher(
+            BsubRunner(
+                f"{sys.executable} -m xverif_loop.lsf.fake_bsub -M 8192 -P baked_proj",
+                default_bsub_args=runtime.lsf_bsub_args,
+            )
+        )
+        opened = manager.open_session(
+            "postsim_lsf",
+            fsdb="postsim.fsdb",
+            bsub_args='-q bigmem -M 262144 -n 8 -R "rusage[mem=262144]" -R "span[hosts=1]"',
+            npi_vc_cache_max_bytes=64 * 1024 * 1024,
+            analysis_cache_max_bytes=32 * 1024**3,
+            analysis_cache_hard_max_bytes=64 * 1024**3,
+            clock_edge_cache_max_bytes=512 * 1024 * 1024,
+        )
+        try:
+            assert opened["ok"] is True, opened
+            session = manager.sessions["postsim_lsf"]
+            argv = session.handle.argv
+            assert argv.count("-q") == 1
+            assert argv[argv.index("-q") + 1] == "bigmem"
+            assert argv.count("-M") == 1
+            assert argv[argv.index("-M") + 1] == "262144"
+            assert argv.count("-n") == 1
+            assert argv[argv.index("-n") + 1] == "8"
+            r_values = [argv[i + 1] for i, tok in enumerate(argv) if tok == "-R"]
+            assert r_values == ["rusage[mem=262144]", "span[hosts=1]"]
+            assert "baked_proj" not in argv and "default_q" not in argv
+
+            scheduler = opened["session"]["scheduler"]
+            assert scheduler["requested"]["bsub_args"] == (
+                '-q bigmem -M 262144 -n 8 -R "rusage[mem=262144]" -R "span[hosts=1]"'
+            )
+            assert scheduler["effective"]["queue"] == "bigmem"
+            assert scheduler["submitted"]["queue"] == "bigmem"
+            assert scheduler["submitted"]["bsub_args"] == (
+                '-q bigmem -M 262144 -n 8 -R "rusage[mem=262144]" -R "span[hosts=1]"'
+            )
+
+            captured = json.loads(captured_open_path.read_text(encoding="utf-8"))
+            assert captured["args"]["npi_vc_cache_max_bytes"] == 64 * 1024 * 1024
+            assert captured["args"]["analysis_cache_max_bytes"] == 32 * 1024**3
+            assert captured["args"]["analysis_cache_hard_max_bytes"] == 64 * 1024**3
+            assert captured["args"]["clock_edge_cache_max_bytes"] == 512 * 1024 * 1024
+
+            opened_mem_only = manager.open_session(
+                "postsim_lsf_mem_only",
+                fsdb="postsim2.fsdb",
+                bsub_args="-M 131072",
+            )
+            assert opened_mem_only["ok"] is True, opened_mem_only
+            argv2 = manager.sessions["postsim_lsf_mem_only"].handle.argv
+            assert argv2[argv2.index("-q") + 1] == "interactive"
+            assert "-R" not in argv2
+            assert argv2[argv2.index("-M") + 1] == "131072"
+            assert "default_q" not in argv2 and "baked_proj" not in argv2
+
+            # Explicit queue override on top of XVERIF_LSF_BSUB_ARGS must update submitted/effective truth.
+            opened_q_override = manager.open_session(
+                "postsim_lsf_q_override",
+                fsdb="postsim3.fsdb",
+                queue="override_q",
+            )
+            assert opened_q_override["ok"] is True, opened_q_override
+            sched3 = opened_q_override["session"]["scheduler"]
+            assert sched3["submitted"]["queue"] == "override_q"
+            assert "default_q" not in (sched3["effective"].get("bsub_args") or "")
+            assert "default_q" not in (sched3["submitted"].get("bsub_args") or "")
+            assert "override_q" in (sched3["submitted"].get("bsub_args") or "")
+        finally:
+            closed = manager.close_all()
+            assert closed["ok"] is True, closed

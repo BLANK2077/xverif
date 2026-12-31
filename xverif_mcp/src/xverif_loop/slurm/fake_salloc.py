@@ -22,6 +22,53 @@ def _env_int(name: str, default: int = 0) -> int:
         return default
 
 
+_FAKE_SALLOC_UNARY_FLAGS = frozenset({
+    "--job-name",
+    "-J",
+    "--nodes",
+    "-N",
+    "--ntasks",
+    "-n",
+    "--partition",
+    "-p",
+    "--time",
+    "-t",
+    "--mem",
+    "--mem-per-cpu",
+    "-c",
+    "--cpus-per-task",
+    "-C",
+    "--constraint",
+    "-w",
+    "--nodelist",
+    "-x",
+    "--exclude",
+    "-A",
+    "--account",
+    "--qos",
+    "--reservation",
+    "--gres",
+    "--tmp",
+    "--licenses",
+    "--wckey",
+    "-D",
+    "--chdir",
+    "--export",
+    "--prolog",
+    "--epilog",
+    "--task-prolog",
+    "--task-epilog",
+    "-i",
+    "--input",
+    "-o",
+    "--output",
+    "-e",
+    "--error",
+    "-m",
+    "--distribution",
+})
+
+
 def _split_command(argv: List[str]) -> List[str]:
     args = list(argv)
     while args:
@@ -32,18 +79,7 @@ def _split_command(argv: List[str]) -> List[str]:
         if not token.startswith("-"):
             break
         flag = args.pop(0)
-        if flag in {
-            "--job-name",
-            "-J",
-            "--nodes",
-            "-N",
-            "--ntasks",
-            "-n",
-            "--partition",
-            "-p",
-            "--time",
-            "-t",
-        } and args:
+        if flag in _FAKE_SALLOC_UNARY_FLAGS and args:
             args.pop(0)
     return args
 

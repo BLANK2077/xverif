@@ -921,23 +921,161 @@ def xverif_debug_get_schema(
 
 @xverif_tool("debug", mutation=True)
 def xverif_debug_session_open(
-    name: str,
-    daidir: Optional[str] = None,
-    fsdb: Optional[str] = None,
-    run_manifest: Optional[str] = None,
-    queue: Optional[str] = None,
-    resource: Optional[str] = None,
-    toolchain: Optional[str] = None,
+    name: Annotated[
+        str,
+        Field(description=(
+            "Stable session name (ASCII letter followed by letters/digits/underscores, "
+            "max 64 chars). Reused as session_id in subsequent queries."
+        )),
+    ],
+    daidir: Annotated[
+        Optional[str],
+        Field(description="Optional compiled simulation .daidir path (for design/combined queries)."),
+    ] = None,
+    fsdb: Annotated[
+        Optional[str],
+        Field(description="Optional waveform .fsdb path (for waveform/combined queries)."),
+    ] = None,
+    run_manifest: Annotated[
+        Optional[str],
+        Field(description="Optional published run-manifest path verified before opening."),
+    ] = None,
+    queue: Annotated[
+        Optional[str],
+        Field(description=(
+            "Optional scheduler queue/partition override: LSF -q (overrides "
+            "XVERIF_LSF_SESSION_QUEUE, default 'interactive') or Slurm --partition "
+            "(overrides XVERIF_SLURM_SESSION_PARTITION). Use to route post-sim/large "
+            "waveforms to a big-memory queue/partition."
+        )),
+    ] = None,
+    resource: Annotated[
+        Optional[str],
+        Field(description=(
+            "LSF-only -R resource requirement override (overrides XVERIF_LSF_SESSION_RESOURCE), "
+            "e.g. \"select[mem>256000] rusage[mem=256000] span[hosts=1]\". Primary knob to "
+            "request sufficient compute-node RAM on LSF so large post-sim daidir/FSDB "
+            "baselines do not get OOM-killed. Rejected on Slurm (use salloc_args instead)."
+        )),
+    ] = None,
+    bsub_args: Annotated[
+        Optional[str],
+        Field(description=(
+            "LSF-only override for default bsub submission flags in XVERIF_LSF_BSUB / "
+            "XVERIF_LSF_BSUB_ARGS (keeps the admin-configured bsub executable locked; "
+            "replaces default flags). Use to pick big-memory LSF machines and queues, e.g. "
+            "\"-q bigmem -M 262144 -n 8 -m bigmem_hosts -R 'rusage[mem=256000]'\". "
+            "Supports -q, -R, -M, -n, -m, -P, -G, -app, -sla, -g, -U, -sp, -S, -D, -v, "
+            "-C, -F, -Lp, -ext, -We, -gpu, -I, -x, -hl, -rn. "
+            "Must NOT include -J, -W, -env, -a, -Is/-Ip, -r, IO redirection, pre/post-exec, or commands; "
+            "must not conflict with explicit queue/resource. Rejected on direct/Slurm."
+        )),
+    ] = None,
+    salloc_args: Annotated[
+        Optional[str],
+        Field(description=(
+            "Slurm-only override for default salloc submission flags in XVERIF_SLURM_SALLOC / "
+            "XVERIF_SLURM_SALLOC_ARGS (keeps the admin-configured salloc executable locked; "
+            "replaces default flags). Use to pick big-memory Slurm nodes and partitions, e.g. "
+            "\"--partition=bigmem --mem=256G -c 8 --constraint=bigmem\". "
+            "Supports -p/--partition, --mem, --mem-per-cpu, -c/--cpus-per-task, "
+            "-C/--constraint, -w/--nodelist, -x/--exclude, -A/--account, --qos, "
+            "--reservation, --gres, --tmp, --nice / --nice=<int> (no space-separated arg), "
+            "--licenses, --wckey, --exclusive, "
+            "--contiguous. Must NOT include -J/--job-name, -t/--time, -N/--nodes, "
+            "-n/--ntasks, --, IO/env/prolog flags, or commands; must not conflict with "
+            "explicit queue. Rejected on direct/LSF."
+        )),
+    ] = None,
+    toolchain: Annotated[
+        Optional[str],
+        Field(description=(
+            "Optional profile key from XVERIF_TOOLCHAINS_CONFIG to override automatic "
+            "daidir/fsdb version routing. Omit unless multi-version config is active."
+        )),
+    ] = None,
+    npi_vc_cache_max_bytes: Annotated[
+        Optional[int],
+        Field(
+            ge=0,
+            le=274877906944,
+            description=(
+                "Optional per-session override for XDEBUG_NPI_VC_CACHE_MAX_BYTES (bytes; "
+                "default 64 MiB = 67108864, max 256 GiB = 274877906944; 0 unloads NPI VC "
+                "after every waveform/combined action). IMPORTANT: this is NOT a total xdebug "
+                "process memory cap and NEVER prevents opening large post-sim daidir/FSDB "
+                "baselines — it only controls how much extra decompressed NPI waveform VC "
+                "block cache stays resident between queries before npi_fsdb_unload_vc runs. "
+                "Raise on high-RAM machines (e.g. 16 GiB=17179869184, 64 GiB=68719476736, "
+                "256 GiB=274877906944) to trade RAM for faster repeated queries on hot signals; "
+                "to request larger compute-node RAM, use bsub_args/resource (LSF) or salloc_args (Slurm)."
+            ),
+        ),
+    ] = None,
+    analysis_cache_max_bytes: Annotated[
+        Optional[int],
+        Field(
+            ge=0,
+            le=274877906944,
+            description=(
+                "Optional per-session override for XDEBUG_ANALYSIS_CACHE_MAX_BYTES (bytes; "
+                "default 1 GiB = 1073741824, max 256 GiB = 274877906944; 0 disables proactive "
+                "soft LRU eviction while the hard limit still applies). Controls only the soft "
+                "LRU residency budget for AXI/APB/Stream "
+                "protocol reconstruction cache (irrelevant to value.at/scope.list). Must be "
+                "<= effective analysis_cache_hard_max_bytes (raise hard limit together if "
+                "setting soft > 2 GiB)."
+            ),
+        ),
+    ] = None,
+    analysis_cache_hard_max_bytes: Annotated[
+        Optional[int],
+        Field(
+            ge=1,
+            le=274877906944,
+            description=(
+                "Optional per-session override for XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES "
+                "(bytes; default 2 GiB = 2147483648, min 1, max 256 GiB = 274877906944). "
+                "Hard rejection ceiling for AXI/APB/Stream protocol reconstruction builds "
+                "(NOT total process RSS). Raise only for heavy large-window/post-sim protocol "
+                "analysis that hits the 2 GiB hard limit; must be >= effective "
+                "analysis_cache_max_bytes."
+            ),
+        ),
+    ] = None,
+    clock_edge_cache_max_bytes: Annotated[
+        Optional[int],
+        Field(
+            ge=0,
+            le=274877906944,
+            description=(
+                "Optional per-session override for XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES (bytes; "
+                "default 64 MiB = 67108864, max 256 GiB = 274877906944; 0 disables clock-edge "
+                "caching). Controls materialized clock-edge timestamp array caching for "
+                "event.find, signal.statistics, window.verify, and table.export(clock_edge); "
+                "overflow evicts via LRU or falls back without error. Raise for very long "
+                "simulations with repeated clock-sampled queries."
+            ),
+        ),
+    ] = None,
 ) -> dict:
-    """Open a loop-backed xdebug session, optionally verifying a published run manifest.
+    """Open a loop-backed xdebug session with optional scheduler sizing and cache-budget overrides.
 
-    toolchain: optional profile key from XVERIF_TOOLCHAINS_CONFIG to override automatic
-    daidir/fsdb version routing. Omit unless multi-version config is active and explicit
-    selection is required.
+    For large/post-sim waveforms, separate machine sizing from in-process cache budgets:
+    - Machine RAM / queue selection: use `queue` + `resource` + `bsub_args` (LSF) or `queue` + `salloc_args` (Slurm).
+    - In-process caches (all optional, max 256 GiB = 274877906944 bytes):
+      `npi_vc_cache_max_bytes` (default 64 MiB; post-action NPI VC unload watermark, NOT total RSS cap),
+      `analysis_cache_max_bytes` / `analysis_cache_hard_max_bytes` (default 1 GiB / 2 GiB; AXI/APB/Stream cache),
+      `clock_edge_cache_max_bytes` (default 64 MiB; clock-edge cache).
     """
     return debug.session_open(
-        name=name, daidir=daidir, fsdb=fsdb, run_manifest=run_manifest, queue=queue,
-        resource=resource, toolchain=toolchain,
+        name=name, daidir=daidir, fsdb=fsdb, run_manifest=run_manifest,
+        queue=queue, resource=resource, bsub_args=bsub_args,
+        salloc_args=salloc_args, toolchain=toolchain,
+        npi_vc_cache_max_bytes=npi_vc_cache_max_bytes,
+        analysis_cache_max_bytes=analysis_cache_max_bytes,
+        analysis_cache_hard_max_bytes=analysis_cache_hard_max_bytes,
+        clock_edge_cache_max_bytes=clock_edge_cache_max_bytes,
     )
 
 
@@ -1188,22 +1326,62 @@ def xverif_cov_get_schema(
 
 @xverif_tool("cov", mutation=True)
 def xverif_cov_session_open(
-    name: str,
-    vdb: str,
-    run_manifest: Optional[str] = None,
-    queue: Optional[str] = None,
-    resource: Optional[str] = None,
-    toolchain: Optional[str] = None,
+    name: Annotated[
+        str,
+        Field(description="Stable session name (ASCII letter + letters/digits/underscores, max 64 chars)."),
+    ],
+    vdb: Annotated[
+        str,
+        Field(description="VDB coverage database path to open."),
+    ],
+    run_manifest: Annotated[
+        Optional[str],
+        Field(description="Optional published run-manifest path verified before opening."),
+    ] = None,
+    queue: Annotated[
+        Optional[str],
+        Field(description=(
+            "Optional scheduler queue/partition override: LSF -q (overrides "
+            "XVERIF_LSF_SESSION_QUEUE) or Slurm --partition (overrides "
+            "XVERIF_SLURM_SESSION_PARTITION)."
+        )),
+    ] = None,
+    resource: Annotated[
+        Optional[str],
+        Field(description=(
+            "LSF-only -R resource requirement override (overrides XVERIF_LSF_SESSION_RESOURCE). "
+            "Rejected on Slurm (use salloc_args instead)."
+        )),
+    ] = None,
+    bsub_args: Annotated[
+        Optional[str],
+        Field(description=(
+            "LSF-only override for default bsub submission flags in XVERIF_LSF_BSUB / "
+            "XVERIF_LSF_BSUB_ARGS (keeps admin bsub executable locked; supports -q, -R, "
+            "-M, -n, -m, -P, -G, -app, -sla, -x, etc.). Rejected on direct/Slurm."
+        )),
+    ] = None,
+    salloc_args: Annotated[
+        Optional[str],
+        Field(description=(
+            "Slurm-only override for default salloc submission flags in XVERIF_SLURM_SALLOC / "
+            "XVERIF_SLURM_SALLOC_ARGS (keeps admin salloc executable locked; supports "
+            "-p/--partition, --mem, --mem-per-cpu, -c/--cpus-per-task, -C/--constraint, "
+            "-w/--nodelist, --exclusive, etc.). Rejected on direct/LSF."
+        )),
+    ] = None,
+    toolchain: Annotated[
+        Optional[str],
+        Field(description=(
+            "Optional profile key from XVERIF_TOOLCHAINS_CONFIG to override automatic "
+            "vdb version routing. Omit unless multi-version config is active."
+        )),
+    ] = None,
 ) -> dict:
-    """Open a loop-backed xcov session, optionally verifying a published run manifest.
-
-    toolchain: optional profile key from XVERIF_TOOLCHAINS_CONFIG to override automatic
-    vdb version routing. Omit unless multi-version config is active and explicit
-    selection is required.
-    """
+    """Open a loop-backed xcov session, optionally overriding scheduler sizing or verifying a run manifest."""
     return cov.session_open(
         name=name, vdb=vdb, run_manifest=run_manifest, queue=queue, resource=resource,
-        toolchain=toolchain,
+        bsub_args=bsub_args, salloc_args=salloc_args, toolchain=toolchain,
     )
 
 

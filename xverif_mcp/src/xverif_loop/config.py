@@ -62,6 +62,12 @@ class RuntimeConfig:
     lsf_session_wall_time_sec: float
     slurm_session_wall_time_sec: float
     log_root: Path
+    lsf_bsub_args: str | None = None
+    slurm_salloc_args: str | None = None
+    session_resources: tuple[str, ...] = ()
+    explicit_lsf_queue: str | None = None
+    explicit_lsf_resource: str | None = None
+    explicit_slurm_partition: str | None = None
 
     def with_overrides(
         self,
@@ -146,6 +152,8 @@ SLURM_SESSION_WALL_TIME_ENV = "XVERIF_SLURM_SESSION_WALL_TIME_SEC"
 DEFAULT_SLURM_SESSION_WALL_TIME_SEC = 7200.0
 MAX_SLURM_SESSION_WALL_TIME_SEC = 31536000.0
 
+MAX_SESSION_CACHE_BYTES = 256 * 1024 * 1024 * 1024  # 256 GiB = 274877906944
+
 
 def _wall_time_expected(maximum: float) -> str:
     return f"a finite positive number of seconds in (0, {maximum:g}]"
@@ -223,7 +231,7 @@ def _env_float(
     raw = environ.get(env_name)
     if raw is None:
         return default
-    if not raw or raw != raw.strip():
+    if not raw or raw != raw.strip() or not raw.isascii() or any(ch in raw for ch in ("\x00", "\n", "\r")):
         raise ConfigError(env_name, raw, expected)
     try:
         value = float(raw)
@@ -281,6 +289,10 @@ def _env_command(
     expected = "a non-empty shell command with valid quoting"
     if not raw or raw != raw.strip():
         raise ConfigError(env_name, raw, expected)
+    if any(ch in raw for ch in ("\x00", "\n", "\r")):
+        raise ConfigError(
+            env_name, raw, "a single-line command without NUL or newline characters"
+        )
     try:
         argv = shlex.split(raw)
     except ValueError as exc:
@@ -300,6 +312,42 @@ def _env_text(
         return default
     if not raw or raw != raw.strip():
         raise ConfigError(env_name, raw, "a non-empty string without surrounding whitespace")
+    if any(ch in raw for ch in ("\x00", "\n", "\r")):
+        raise ConfigError(env_name, raw, "a single-line string without NUL or newline characters")
+    if raw.startswith("-"):
+        raise ConfigError(env_name, raw, "a value that does not start with '-'")
+    return raw
+
+
+def _env_bsub_args(
+    environ: Mapping[str, str],
+    env_name: str,
+) -> str | None:
+    raw = environ.get(env_name)
+    if raw is None:
+        return None
+    from xverif_loop.lsf.bsub import parse_bsub_args
+
+    try:
+        parse_bsub_args(raw, source=env_name)
+    except ValueError as exc:
+        raise ConfigError(env_name, raw, str(exc)) from exc
+    return raw
+
+
+def _env_salloc_args(
+    environ: Mapping[str, str],
+    env_name: str,
+) -> str | None:
+    raw = environ.get(env_name)
+    if raw is None:
+        return None
+    from xverif_loop.slurm.salloc import parse_salloc_args
+
+    try:
+        parse_salloc_args(raw, source=env_name)
+    except ValueError as exc:
+        raise ConfigError(env_name, raw, str(exc)) from exc
     return raw
 
 
@@ -319,9 +367,35 @@ def _resolved_lsf_commands(
         default_bsub = "bsub"
         default_bkill = "bkill"
     return (
-        _env_command(environ, "XVERIF_LSF_BSUB", default_bsub),
+        _env_scheduler_command(environ, "XVERIF_LSF_BSUB", default_bsub, scheduler="lsf"),
         _env_command(environ, "XVERIF_LSF_BKILL", default_bkill),
     )
+
+
+def _env_scheduler_command(
+    environ: Mapping[str, str],
+    env_name: str,
+    default: str,
+    *,
+    scheduler: str,
+) -> str:
+    cmd = _env_command(environ, env_name, default)
+    tokens = shlex.split(cmd)
+    from xverif_loop.sessions.scheduler import split_scheduler_command
+
+    try:
+        _, default_flags = split_scheduler_command(tokens, source=env_name)
+        if scheduler == "lsf":
+            from xverif_loop.lsf.bsub import _validate_bsub_default_flags
+
+            _validate_bsub_default_flags(default_flags)
+        elif scheduler == "slurm":
+            from xverif_loop.slurm.salloc import _validate_salloc_default_flags
+
+            _validate_salloc_default_flags(default_flags)
+    except ValueError as exc:
+        raise ConfigError(env_name, cmd, str(exc)) from exc
+    return cmd
 
 
 def _resolved_slurm_commands(
@@ -344,7 +418,7 @@ def _resolved_slurm_commands(
         default_scancel = "scancel"
         default_squeue = "squeue"
     return (
-        _env_command(environ, "XVERIF_SLURM_SALLOC", default_salloc),
+        _env_scheduler_command(environ, "XVERIF_SLURM_SALLOC", default_salloc, scheduler="slurm"),
         _env_command(environ, "XVERIF_SLURM_SCANCEL", default_scancel),
         _env_command(environ, "XVERIF_SLURM_SQUEUE", default_squeue),
     )
@@ -372,6 +446,66 @@ def _resolve_runtime_config(
         snapshot,
         fake_slurm=fake_slurm,
     )
+    explicit_lsf_queue = _env_text(snapshot, "XVERIF_LSF_SESSION_QUEUE", None)
+    explicit_lsf_resource = _env_text(snapshot, "XVERIF_LSF_SESSION_RESOURCE", None)
+    explicit_slurm_partition = _env_text(
+        snapshot, "XVERIF_SLURM_SESSION_PARTITION", None
+    )
+    lsf_bsub_args = _env_bsub_args(snapshot, "XVERIF_LSF_BSUB_ARGS")
+    slurm_salloc_args = _env_salloc_args(snapshot, "XVERIF_SLURM_SALLOC_ARGS")
+
+    resolved_lsf_queue = explicit_lsf_queue
+    resolved_lsf_resource = explicit_lsf_resource
+    resolved_lsf_resources: tuple[str, ...] = (
+        (explicit_lsf_resource,) if explicit_lsf_resource is not None else ()
+    )
+    if lsf_bsub_args is not None:
+        from xverif_loop.lsf.bsub import parse_bsub_args
+
+        parsed_bsub = parse_bsub_args(lsf_bsub_args, source="XVERIF_LSF_BSUB_ARGS")
+        if parsed_bsub.queue is not None:
+            if explicit_lsf_queue is not None and explicit_lsf_queue != parsed_bsub.queue:
+                raise ConfigError(
+                    "XVERIF_LSF_BSUB_ARGS",
+                    lsf_bsub_args,
+                    f"non-conflicting -q value (conflicts with XVERIF_LSF_SESSION_QUEUE={explicit_lsf_queue!r})",
+                )
+            resolved_lsf_queue = parsed_bsub.queue
+        if parsed_bsub.resources:
+            if explicit_lsf_resource is not None and list(parsed_bsub.resources) != [explicit_lsf_resource]:
+                raise ConfigError(
+                    "XVERIF_LSF_BSUB_ARGS",
+                    lsf_bsub_args,
+                    "no conflicting -R alongside XVERIF_LSF_SESSION_RESOURCE",
+                )
+            resolved_lsf_resources = parsed_bsub.resources
+            resolved_lsf_resource = (
+                parsed_bsub.resources[0]
+                if len(parsed_bsub.resources) == 1
+                else " ".join(parsed_bsub.resources)
+            )
+    if resolved_lsf_queue is None:
+        resolved_lsf_queue = "interactive"
+
+    resolved_slurm_partition = explicit_slurm_partition
+    if slurm_salloc_args is not None:
+        from xverif_loop.slurm.salloc import parse_salloc_args
+
+        parsed_salloc = parse_salloc_args(
+            slurm_salloc_args, source="XVERIF_SLURM_SALLOC_ARGS"
+        )
+        if parsed_salloc.partition is not None:
+            if (
+                explicit_slurm_partition is not None
+                and explicit_slurm_partition != parsed_salloc.partition
+            ):
+                raise ConfigError(
+                    "XVERIF_SLURM_SALLOC_ARGS",
+                    slurm_salloc_args,
+                    f"non-conflicting -p/--partition value (conflicts with XVERIF_SLURM_SESSION_PARTITION={explicit_slurm_partition!r})",
+                )
+            resolved_slurm_partition = parsed_salloc.partition
+
     return RuntimeConfig(
         owner=owner,
         env_names=names,
@@ -399,21 +533,9 @@ def _resolve_runtime_config(
         slurm_salloc_command=slurm_salloc_command,
         slurm_scancel_command=slurm_scancel_command,
         slurm_squeue_command=slurm_squeue_command,
-        session_queue=_env_text(
-            snapshot,
-            "XVERIF_LSF_SESSION_QUEUE",
-            "interactive",
-        ) or "interactive",
-        session_resource=_env_text(
-            snapshot,
-            "XVERIF_LSF_SESSION_RESOURCE",
-            None,
-        ),
-        slurm_session_partition=_env_text(
-            snapshot,
-            "XVERIF_SLURM_SESSION_PARTITION",
-            None,
-        ),
+        session_queue=resolved_lsf_queue,
+        session_resource=resolved_lsf_resource,
+        slurm_session_partition=resolved_slurm_partition,
         lsf_session_wall_time_sec=_env_float(
             snapshot,
             LSF_SESSION_WALL_TIME_ENV,
@@ -431,6 +553,12 @@ def _resolve_runtime_config(
             names=names,
             default_subdir=default_subdir,
         ),
+        lsf_bsub_args=lsf_bsub_args,
+        slurm_salloc_args=slurm_salloc_args,
+        session_resources=resolved_lsf_resources,
+        explicit_lsf_queue=explicit_lsf_queue,
+        explicit_lsf_resource=explicit_lsf_resource,
+        explicit_slurm_partition=explicit_slurm_partition,
     )
 
 

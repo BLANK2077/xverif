@@ -89,7 +89,12 @@ def run(fake: bool = False) -> Dict[str, object]:
 
     try:
         if mode == "lsf":
-            launcher = LsfLauncher(BsubRunner(runtime.lsf_bsub_command))
+            launcher = LsfLauncher(
+                BsubRunner(
+                    runtime.lsf_bsub_command,
+                    default_bsub_args=runtime.lsf_bsub_args,
+                )
+            )
             out["bsub"] = "fake" if runtime.fake_lsf else ("ok" if shutil.which("bsub") else "missing")
         else:
             launcher = DirectLauncher()
@@ -101,6 +106,8 @@ def run(fake: bool = False) -> Dict[str, object]:
             runtime=runtime,
             logger=logger,
             queue=runtime.session_queue,
+            resource=runtime.session_resource if mode == "lsf" else None,
+            resources=runtime.session_resources if mode == "lsf" else (),
             job_name=f"xverif_doctor_{os.getpid()}" if mode == "lsf" else None,
             wall_time=(
                 lsf_wall_time_minutes(runtime.lsf_session_wall_time_sec)
