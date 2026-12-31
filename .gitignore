@@ -96,6 +96,7 @@ __pycache__/
 .xverif-test-results/
 .xverif/
 /tools/xverif_lsf.env.json
+/mk/local.mk
 
 /dist/
 xdebug/build/
