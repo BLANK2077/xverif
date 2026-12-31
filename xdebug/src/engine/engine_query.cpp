@@ -41,6 +41,7 @@ using xdebug_engine::SessionEnsureResult;
 using xdebug_engine::SessionCleanupPrecondition;
 using xdebug_engine::SessionCleanupResult;
 using xdebug_engine::SessionCleanupStatus;
+using xdebug_engine::SessionCacheOptions;
 using xdebug_engine::SessionCloseMode;
 using xdebug_engine::SessionHealth;
 using xdebug_engine::SessionHealthStatus;
@@ -298,6 +299,91 @@ SessionTransportOptions request_transport_options(
     return transport;
 }
 
+bool parse_optional_cache_bytes_arg(const ContractJsonView& args,
+                                    const char* key,
+                                    long long min_value,
+                                    bool& has_value,
+                                    long long& out_value,
+                                    std::string& invalid_arg,
+                                    std::string& error_message) {
+    has_value = false;
+    out_value = 0;
+    if (!args.contains(key)) return true;
+    const ContractJsonView raw = args[key];
+    if (raw.is_boolean() || !raw.is_number_integer()) {
+        invalid_arg = std::string("args.") + key;
+        error_message = invalid_arg + " must be an integer in [" +
+                        std::to_string(min_value) + ", " +
+                        std::to_string(xdebug_core::kSessionCacheMaxBytesLimit) + "]";
+        return false;
+    }
+    long long value = 0;
+    if (raw.is_number_unsigned()) {
+        const unsigned long long uval = raw.get<unsigned long long>();
+        if (uval > static_cast<unsigned long long>(xdebug_core::kSessionCacheMaxBytesLimit)) {
+            invalid_arg = std::string("args.") + key;
+            error_message = invalid_arg + " must be an integer in [" +
+                            std::to_string(min_value) + ", " +
+                            std::to_string(xdebug_core::kSessionCacheMaxBytesLimit) + "]";
+            return false;
+        }
+        value = static_cast<long long>(uval);
+    } else {
+        value = raw.get<long long>();
+    }
+    if (value < min_value || value > xdebug_core::kSessionCacheMaxBytesLimit) {
+        invalid_arg = std::string("args.") + key;
+        error_message = invalid_arg + " must be an integer in [" +
+                        std::to_string(min_value) + ", " +
+                        std::to_string(xdebug_core::kSessionCacheMaxBytesLimit) + "]";
+        return false;
+    }
+    has_value = true;
+    out_value = value;
+    return true;
+}
+
+bool extract_session_cache_options(ContractBoundRequest& request,
+                                   SessionCacheOptions& options,
+                                   std::string& invalid_arg,
+                                   std::string& error_message) {
+    options = SessionCacheOptions();
+    const ContractJsonView args = request.args();
+    if (!parse_optional_cache_bytes_arg(
+            args, "npi_vc_cache_max_bytes", 0LL,
+            options.has_npi_vc_cache_max_bytes,
+            options.npi_vc_cache_max_bytes,
+            invalid_arg, error_message) ||
+        !parse_optional_cache_bytes_arg(
+            args, "analysis_cache_max_bytes", 0LL,
+            options.has_analysis_cache_max_bytes,
+            options.analysis_cache_max_bytes,
+            invalid_arg, error_message) ||
+        !parse_optional_cache_bytes_arg(
+            args, "analysis_cache_hard_max_bytes", 1LL,
+            options.has_analysis_cache_hard_max_bytes,
+            options.analysis_cache_hard_max_bytes,
+            invalid_arg, error_message) ||
+        !parse_optional_cache_bytes_arg(
+            args, "clock_edge_cache_max_bytes", 0LL,
+            options.has_clock_edge_cache_max_bytes,
+            options.clock_edge_cache_max_bytes,
+            invalid_arg, error_message)) {
+        return false;
+    }
+    if (options.has_analysis_cache_max_bytes &&
+        options.has_analysis_cache_hard_max_bytes &&
+        options.analysis_cache_max_bytes >
+            options.analysis_cache_hard_max_bytes) {
+        invalid_arg = "args.analysis_cache_max_bytes";
+        error_message =
+            "args.analysis_cache_max_bytes must not exceed "
+            "args.analysis_cache_hard_max_bytes";
+        return false;
+    }
+    return true;
+}
+
 std::vector<std::string> target_resource_args(const OrderedJson& request) {
     std::vector<std::string> args;
     const OrderedJson routing =
@@ -373,6 +459,7 @@ std::string session_id_from_request(const OrderedJson& request) {
 std::string ensure_error_code(const SessionEnsureResult& result) {
     if (result.status == "session_id_exists") return "SESSION_ID_EXISTS";
     if (result.status == "invalid_session_id") return "INVALID_SESSION_ID";
+    if (result.status == "invalid_cache_arg") return "INVALID_ARGUMENT";
     if (result.status == "invalid_args") return "INVALID_REQUEST";
     if (result.status == "invalid_transport") return "INVALID_REQUEST";
     if (result.status == "secure_random_unavailable")
@@ -413,6 +500,14 @@ OrderedJson session_open_failure_details(const SessionEnsureResult& result) {
     if (result.lifecycle_state == "cleanup_failed") {
         details["lifecycle_state"] =
             "cleanup_failed";
+    }
+    if (result.status == "invalid_cache_arg" && !result.invalid_arg.empty()) {
+        details["invalid_arg"] = result.invalid_arg;
+        const std::string min_str =
+            (result.invalid_arg == "args.analysis_cache_hard_max_bytes") ? "1" : "0";
+        details["expected"] =
+            "valid integer byte budget within [" + min_str + ", 274877906944] and "
+            "analysis_cache_max_bytes <= analysis_cache_hard_max_bytes";
     }
     if (ensure_error_code(result) == "INVALID_CONFIG") {
         const std::string config_key =
@@ -537,11 +632,29 @@ OrderedJson handle_session_action(
             ownership_token.empty()
                 ? std::string()
                 : xdebug_core::sha256_text(ownership_token);
+        SessionCacheOptions cache_options;
+        std::string cache_invalid_arg;
+        std::string cache_arg_error;
+        if (!extract_session_cache_options(
+                bound_request, cache_options,
+                cache_invalid_arg, cache_arg_error)) {
+            return make_error(
+                request,
+                action,
+                "INVALID_ARGUMENT",
+                cache_arg_error,
+                true,
+                {{"invalid_arg", cache_invalid_arg},
+                 {"expected",
+                  "integer byte budget in supported range (max 256 GiB = 274877906944) "
+                  "with analysis_cache_max_bytes <= analysis_cache_hard_max_bytes"}});
+        }
         SessionEnsureResult result = manager.ensure_session(
             open_args,
             name,
             request_transport_options(bound_request),
-            ownership_token_hash);
+            ownership_token_hash,
+            cache_options);
         if (!result.ok) {
             const std::string err_code = ensure_error_code(result);
             return make_error(request, action, err_code, result.message,

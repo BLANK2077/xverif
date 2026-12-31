@@ -246,25 +246,72 @@ int xdebug_session_idle_timeout_sec(std::string& error) {
     return value;
 }
 
-bool xdebug_npi_vc_cache_max_bytes(long long& value, std::string& error) {
-    static constexpr long long kDefaultBytes = 64LL * 1024LL * 1024LL;
-    static constexpr long long kMaxBytes = 16LL * 1024LL * 1024LL * 1024LL;
-    const char* raw = std::getenv("XDEBUG_NPI_VC_CACHE_MAX_BYTES");
+namespace {
+
+bool parse_strict_cache_bytes_env(const char* name,
+                                  long long default_bytes,
+                                  long long min_bytes,
+                                  long long max_bytes,
+                                  long long& value,
+                                  std::string& error) {
+    const char* raw = std::getenv(name);
     if (raw == nullptr) {
-        value = kDefaultBytes;
+        value = default_bytes;
         return true;
     }
     if (raw[0] == '\0' || !std::isdigit(static_cast<unsigned char>(raw[0]))) {
-        error = range_error("XDEBUG_NPI_VC_CACHE_MAX_BYTES", "integer", 0LL, kMaxBytes);
+        error = range_error(name, "integer", min_bytes, max_bytes);
         return false;
     }
     long long parsed = 0;
-    if (!parse_ll_value(raw, parsed) || parsed < 0LL || parsed > kMaxBytes) {
-        error = range_error("XDEBUG_NPI_VC_CACHE_MAX_BYTES", "integer", 0LL, kMaxBytes);
+    if (!parse_ll_value(raw, parsed) || parsed < min_bytes || parsed > max_bytes) {
+        error = range_error(name, "integer", min_bytes, max_bytes);
         return false;
     }
     value = parsed;
     return true;
+}
+
+} // namespace
+
+bool xdebug_npi_vc_cache_max_bytes(long long& value, std::string& error) {
+    return parse_strict_cache_bytes_env(
+        "XDEBUG_NPI_VC_CACHE_MAX_BYTES",
+        kNpiVcCacheDefaultBytes,
+        0LL,
+        kSessionCacheMaxBytesLimit,
+        value,
+        error);
+}
+
+bool xdebug_analysis_cache_max_bytes(long long& value, std::string& error) {
+    return parse_strict_cache_bytes_env(
+        "XDEBUG_ANALYSIS_CACHE_MAX_BYTES",
+        kAnalysisCacheSoftDefaultBytes,
+        0LL,
+        kSessionCacheMaxBytesLimit,
+        value,
+        error);
+}
+
+bool xdebug_analysis_cache_hard_max_bytes(long long& value, std::string& error) {
+    return parse_strict_cache_bytes_env(
+        "XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES",
+        kAnalysisCacheHardDefaultBytes,
+        1LL,
+        kSessionCacheMaxBytesLimit,
+        value,
+        error);
+}
+
+bool xdebug_clock_edge_cache_max_bytes(long long& value, std::string& error) {
+    return parse_strict_cache_bytes_env(
+        "XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES",
+        kClockEdgeCacheDefaultBytes,
+        0LL,
+        kSessionCacheMaxBytesLimit,
+        value,
+        error);
 }
 
 int xdebug_file_transport_timeout_ms() {

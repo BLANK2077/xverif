@@ -38,10 +38,11 @@ bool parse_unsigned_environment(const char* name, std::uint64_t default_value,
     errno = 0;
     char* end = nullptr;
     const unsigned long long parsed = std::strtoull(raw, &end, 10);
-    if (errno != 0 || end == raw || *end != '\0' || (!allow_zero && parsed == 0)) {
+    if (errno != 0 || end == raw || *end != '\0' || (!allow_zero && parsed == 0) ||
+        parsed > kAnalysisCacheMaxBytesLimit) {
         error = std::string(name) + (allow_zero
-            ? " must be a non-negative integer without trailing characters"
-            : " must be a positive integer without trailing characters");
+            ? " must be an integer in [0, 274877906944] without trailing characters"
+            : " must be an integer in [1, 274877906944] without trailing characters");
         return false;
     }
     value = static_cast<std::uint64_t>(parsed);
@@ -397,12 +398,12 @@ void AnalysisRepository::set_memory_error(
     error.key_summary = key.summary();
     if (key.protocol == "stream") {
         error.suggestions = {
-            "For stream analysis, explicitly retry with cache_scope=range or a smaller time_range.",
+            "For stream analysis, explicitly retry with cache_scope=range or a smaller time_range, or increase session.open analysis_cache_hard_max_bytes (or XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES).",
             "If range analysis still exceeds the limit, use x-npi for one-off offline analysis.",
         };
     } else {
         error.suggestions = {
-            "Increase XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES or close unused interfaces/sessions before retrying " +
+            "Increase session.open analysis_cache_hard_max_bytes (or XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES) or close unused interfaces/sessions before retrying " +
                 key.protocol + " analysis.",
             "If the waveform still exceeds the hard memory limit, use x-npi for one-off offline analysis.",
         };

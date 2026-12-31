@@ -86,7 +86,13 @@ void test_key_and_strict_environment() {
     setenv("XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES", "99", 1);
     assert(analysis_cache_config_from_environment(config, error));
     assert(config.soft_max_bytes == 0 && config.hard_max_bytes == 99);
+    setenv("XDEBUG_ANALYSIS_CACHE_MAX_BYTES", "274877906944", 1);
+    setenv("XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES", "274877906944", 1);
+    assert(analysis_cache_config_from_environment(config, error));
+    assert(config.soft_max_bytes == kAnalysisCacheMaxBytesLimit);
+    assert(config.hard_max_bytes == kAnalysisCacheMaxBytesLimit);
     for (const char* invalid : {"", "-1", "+1", "1x", " 1",
+                                "274877906945",
                                 "18446744073709551616"}) {
         setenv("XDEBUG_ANALYSIS_CACHE_MAX_BYTES", invalid, 1);
         assert(!analysis_cache_config_from_environment(config, error));

@@ -184,18 +184,34 @@ Session transport
   default; set XDEBUG_FILE_KEEP_HISTORY=0 to discard successful response
   archives.
 
-Analysis cache memory
----------------------
-  XDEBUG_ANALYSIS_CACHE_MAX_BYTES is the soft budget (default 1073741824;
-  0 disables proactive soft LRU). XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES is the
-  mandatory hard limit (default 2147483648; must be positive and >= soft).
-  XDEBUG_NPI_VC_CACHE_MAX_BYTES is the post-action NPI VC anonymous-memory
-  watermark (default 67108864, max 17179869184; 0 unloads NPI VC after every
-  waveform/combined action).
-  All three values are parsed strictly once when the engine starts. Empty
-  strings, signs, whitespace/trailing characters, overflow, hard=0, or
-  soft>hard make session startup fail; xdebug does not silently substitute
-  defaults.
+Session cache memory
+--------------------
+  All four internal engine cache limits accept integers up to 274877906944
+  (256 GiB) and can be set via environment variables or overridden per-session
+  on session.open args (affecting only the newly spawned xdebug-engine):
+
+    XDEBUG_NPI_VC_CACHE_MAX_BYTES / args.npi_vc_cache_max_bytes
+        Post-action NPI VC unload watermark (default 67108864 = 64 MiB; 0
+        unloads NPI VC after every waveform/combined action). NOT a total
+        process RSS cap and does NOT cap daidir/FSDB open baseline memory.
+
+    XDEBUG_ANALYSIS_CACHE_MAX_BYTES / args.analysis_cache_max_bytes
+        Protocol AnalysisRepository soft LRU budget (default 1073741824 =
+        1 GiB; 0 disables proactive soft LRU; must be <= hard limit).
+
+    XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES / args.analysis_cache_hard_max_bytes
+        Protocol AnalysisRepository mandatory hard limit (default 2147483648 =
+        2 GiB; must be >= 1 and >= soft). Raise for large post-sim AXI/APB/
+        stream analyses that hit ANALYSIS_MEMORY_LIMIT_EXCEEDED.
+
+    XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES / args.clock_edge_cache_max_bytes
+        Session ClockEdgeCache LRU budget (default 67108864 = 64 MiB; 0
+        disables caching and falls back to streaming scan).
+
+  All four values are parsed strictly once when the engine starts. Empty
+  strings, signs, whitespace/trailing characters, overflow (> 256 GiB),
+  hard=0, or soft>hard make session startup fail; xdebug does not silently
+  substitute defaults.
 
 Output control
 --------------

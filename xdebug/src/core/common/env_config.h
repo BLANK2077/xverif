@@ -53,9 +53,22 @@ long long env_ll_or_default(const char* name,
 std::string xdebug_transport();
 bool xdebug_debug_enabled();
 
+static constexpr long long kNpiVcCacheDefaultBytes = 64LL * 1024LL * 1024LL;
+static constexpr long long kAnalysisCacheSoftDefaultBytes =
+    1024LL * 1024LL * 1024LL;
+static constexpr long long kAnalysisCacheHardDefaultBytes =
+    2LL * 1024LL * 1024LL * 1024LL;
+static constexpr long long kClockEdgeCacheDefaultBytes =
+    64LL * 1024LL * 1024LL;
+static constexpr long long kSessionCacheMaxBytesLimit =
+    256LL * 1024LL * 1024LL * 1024LL;
+
 int xdebug_session_start_timeout_sec(std::string& error);
 int xdebug_session_idle_timeout_sec(std::string& error);
 bool xdebug_npi_vc_cache_max_bytes(long long& value, std::string& error);
+bool xdebug_analysis_cache_max_bytes(long long& value, std::string& error);
+bool xdebug_analysis_cache_hard_max_bytes(long long& value, std::string& error);
+bool xdebug_clock_edge_cache_max_bytes(long long& value, std::string& error);
 
 int xdebug_file_transport_timeout_ms();
 int xdebug_file_transport_ping_timeout_ms();

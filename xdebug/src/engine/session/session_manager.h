@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace xdebug_engine {
@@ -46,6 +47,7 @@ struct SessionEnsureResult {
     bool reused = false;
     std::string status;
     std::string message;
+    std::string invalid_arg;
     std::string startup_reason;
     std::string failure_phase;
     std::string diagnostic_log;
@@ -118,6 +120,20 @@ struct SessionTransportOptions {
     bool detached = true;
 };
 
+struct SessionCacheOptions {
+    bool has_npi_vc_cache_max_bytes = false;
+    long long npi_vc_cache_max_bytes = 0;
+
+    bool has_analysis_cache_max_bytes = false;
+    long long analysis_cache_max_bytes = 0;
+
+    bool has_analysis_cache_hard_max_bytes = false;
+    long long analysis_cache_hard_max_bytes = 0;
+
+    bool has_clock_edge_cache_max_bytes = false;
+    long long clock_edge_cache_max_bytes = 0;
+};
+
 struct WaitForServerResult {
     bool ok = false;
     std::string reason;
@@ -156,7 +172,8 @@ public:
         const std::vector<std::string>& design_args,
         const std::string& session_name,
         const SessionTransportOptions& transport,
-        const std::string& ownership_token_hash);
+        const std::string& ownership_token_hash,
+        const SessionCacheOptions& cache_options = SessionCacheOptions());
 
     // Close a specific session.  Graceful mode never sends a signal and
     // retains managed evidence unless process exit is proven.  Force mode may
@@ -224,8 +241,12 @@ private:
     std::map<pid_t, std::string> owned_children_;
 
     // Fork and exec server process
-    pid_t spawn_server(const std::string& session_id, const std::vector<std::string>& args,
-                       const SessionInfo& endpoint, bool detached);
+    pid_t spawn_server(
+        const std::string& session_id,
+        const std::vector<std::string>& args,
+        const SessionInfo& endpoint,
+        bool detached,
+        const std::vector<std::pair<std::string, std::string>>& env_overrides = {});
 
     // Wait until the server responds to PING
     WaitForServerResult wait_for_server(const std::string& session_id, pid_t pid);

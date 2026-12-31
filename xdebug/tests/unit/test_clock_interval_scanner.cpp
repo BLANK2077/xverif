@@ -75,11 +75,13 @@ int main() {
     assert(!parse_clock_edge_cache_max_bytes_env("64MB", parsed));
     assert(!parse_clock_edge_cache_max_bytes_env("64 32", parsed));
     assert(!parse_clock_edge_cache_max_bytes_env("99999999999999999999999999", parsed));
-    assert(!parse_clock_edge_cache_max_bytes_env("2147483648", parsed)); // > 1 GiB
+    assert(!parse_clock_edge_cache_max_bytes_env("274877906945", parsed)); // > 256 GiB
+    assert(!parse_clock_edge_cache_max_bytes_env(" 67108864 ", parsed));
+    assert(!parse_clock_edge_cache_max_bytes_env("67108864 ", parsed));
     assert(parse_clock_edge_cache_max_bytes_env("0", parsed) && parsed == 0);
-    assert(parse_clock_edge_cache_max_bytes_env(" 67108864 ", parsed) &&
+    assert(parse_clock_edge_cache_max_bytes_env("67108864", parsed) &&
            parsed == 67108864ULL);
-    assert(parse_clock_edge_cache_max_bytes_env("1073741824", parsed) &&
+    assert(parse_clock_edge_cache_max_bytes_env("274877906944", parsed) &&
            parsed == ClockEdgeCache::kHardMaxBytes);
 
     // Round 3 regression (P0-1): single-pass clock value classifier must match

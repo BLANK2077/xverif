@@ -1077,6 +1077,25 @@ int server_main(int argc, char** argv) {
     }
     g_memory_controller.configure(
         static_cast<std::uint64_t>(npi_vc_cache_max_bytes));
+    xdebug_core::log_lifecycle_event(
+        "engine", g_session_id, "npi_vc_cache.initialized", true,
+        {{"max_bytes", npi_vc_cache_max_bytes}});
+    long long clock_edge_cache_max_bytes =
+        static_cast<long long>(xdebug_core::kClockEdgeCacheDefaultBytes);
+    std::string clock_cache_error;
+    if (!xdebug_core::xdebug_clock_edge_cache_max_bytes(
+            clock_edge_cache_max_bytes, clock_cache_error)) {
+        fprintf(stderr, "%s\n", clock_cache_error.c_str());
+        xdebug_core::log_lifecycle_event(
+            "engine", g_session_id, "server.invalid_config", false,
+            {{"message", clock_cache_error}, {"component", "clock_edge_cache"}});
+        return 1;
+    }
+    xdebug_waveform::global_clock_edge_cache().set_max_bytes(
+        static_cast<std::size_t>(clock_edge_cache_max_bytes));
+    xdebug_core::log_lifecycle_event(
+        "engine", g_session_id, "clock_edge_cache.initialized", true,
+        {{"max_bytes", clock_edge_cache_max_bytes}});
     log_environment_snapshot(argc, argv);
     open_crash_marker();
     maybe_run_crash_marker_test_hook();

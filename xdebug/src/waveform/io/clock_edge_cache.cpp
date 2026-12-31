@@ -57,18 +57,16 @@ int classify_clock_value_for_edge(const char* raw) {
 }
 
 bool parse_clock_edge_cache_max_bytes_env(const char* raw, std::size_t& out) {
-    if (!raw) return false;
-    const char* p = raw;
-    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
-    // Require first non-whitespace byte to be an ASCII digit so negative or
-    // signed inputs like "-1", " -1", "+64" can never wrap via strtoull.
-    if (*p < '0' || *p > '9') return false;
+    if (!raw || raw[0] == '\0') return false;
+    // Strict decimal unsigned integer with no leading/trailing whitespace,
+    // signs, or suffixes (matching xdebug_core::xdebug_clock_edge_cache_max_bytes).
+    for (const char* p = raw; *p != '\0'; ++p) {
+        if (*p < '0' || *p > '9') return false;
+    }
     errno = 0;
     char* end = nullptr;
-    const unsigned long long parsed = std::strtoull(p, &end, 10);
-    if (errno == ERANGE || end == p) return false;
-    while (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n') ++end;
-    if (*end != '\0') return false;
+    const unsigned long long parsed = std::strtoull(raw, &end, 10);
+    if (errno == ERANGE || end == raw || *end != '\0') return false;
     if (parsed > static_cast<unsigned long long>(ClockEdgeCache::kHardMaxBytes)) {
         return false;
     }
@@ -105,14 +103,18 @@ void ClockEdgeCache::set_max_bytes(std::size_t max_bytes) {
         oversized_limits_.clear();
     }
     max_bytes_ = clamped;
+    max_bytes_explicitly_set_ = true;
     if (max_bytes_ == 0) {
         clear();
     } else {
-        evict_until_fits(0, effective_max_bytes());
+        evict_until_fits(0, max_bytes_);
     }
 }
 
 std::size_t ClockEdgeCache::effective_max_bytes() const {
+    if (max_bytes_explicitly_set_) {
+        return max_bytes_;
+    }
     std::size_t override_bytes = 0;
     if (parse_clock_edge_cache_max_bytes_env(
             std::getenv("XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES"), override_bytes)) {

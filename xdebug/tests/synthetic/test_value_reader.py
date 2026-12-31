@@ -744,6 +744,229 @@ def test_entry_offsets_reject_unknown_key(
 
 @pytest.mark.synthetic
 @pytest.mark.waveform
+def test_session_open_per_session_cache_overrides_and_256gib_cap(
+    cli_runner: CliRunner, xverif_fixture: Any
+) -> None:
+    fsdb = xverif_fixture("xdebug.ai_complex_wave") / "out" / "waves.fsdb"
+    assert fsdb.is_file(), fsdb
+    max_256g = 256 * 1024 * 1024 * 1024
+
+    # Soft > default hard (2 GiB) without raising hard limit fails closed with INVALID_ARGUMENT.
+    bad_soft = cli_runner.run(
+        {
+            "api_version": "xdebug.v1",
+            "action": "session.open",
+            "target": {"fsdb": str(fsdb)},
+            "args": {
+                "name": "cache_override_bad_soft",
+                "analysis_cache_max_bytes": 4 * 1024 * 1024 * 1024,
+            },
+        },
+        output_format="json",
+    )
+    assert not bad_soft.ok, bad_soft.response
+    assert bad_soft.response["error"]["code"] == "INVALID_ARGUMENT"
+
+    # Hard < default soft (1 GiB) without lowering soft limit also fails closed with INVALID_ARGUMENT.
+    bad_hard = cli_runner.run(
+        {
+            "api_version": "xdebug.v1",
+            "action": "session.open",
+            "target": {"fsdb": str(fsdb)},
+            "args": {
+                "name": "cache_override_bad_hard",
+                "analysis_cache_hard_max_bytes": 512 * 1024 * 1024,
+            },
+        },
+        output_format="json",
+    )
+    assert not bad_hard.ok, bad_hard.response
+    assert bad_hard.response["error"]["code"] == "INVALID_ARGUMENT"
+    assert bad_hard.response["error"]["invalid_arg"] == "args.analysis_cache_hard_max_bytes"
+    assert "[1, 274877906944]" in bad_hard.response["error"].get("expected", "")
+
+    # Invalid XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES (including surrounding whitespace) fails with INVALID_CONFIG.
+    prev_clock_env = cli_runner.base_env.get("XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES")
+    try:
+        cli_runner.base_env["XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES"] = " 64 "
+        bad_clk_env = cli_runner.run(
+            {
+                "api_version": "xdebug.v1",
+                "action": "session.open",
+                "target": {"fsdb": str(fsdb)},
+                "args": {"name": "cache_override_bad_clk_env"},
+            },
+            output_format="json",
+        )
+        assert not bad_clk_env.ok, bad_clk_env.response
+        assert bad_clk_env.response["error"]["code"] == "INVALID_CONFIG"
+        assert bad_clk_env.response["error"]["config_key"] == "XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES"
+    finally:
+        if prev_clock_env is None:
+            cli_runner.base_env.pop("XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES", None)
+        else:
+            cli_runner.base_env["XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES"] = prev_clock_env
+
+    # Above 256 GiB (including uint64 values > INT64_MAX) fails cleanly without signed wrap.
+    for over_val in (max_256g + 1, 1 << 63, (1 << 64) - 1):
+        bad_max = cli_runner.run(
+            {
+                "api_version": "xdebug.v1",
+                "action": "session.open",
+                "target": {"fsdb": str(fsdb)},
+                "args": {
+                    "name": "cache_override_over_256g",
+                    "npi_vc_cache_max_bytes": over_val,
+                },
+            },
+            output_format="json",
+        )
+        assert not bad_max.ok, (over_val, bad_max.response)
+
+    # Explicit per-session overrides up to 256 GiB (and explicit 0) open cleanly and isolate per session.
+    sid_big = "cache_override_big_256g"
+    sid_zero = "cache_override_zero"
+    sid_default = "cache_override_default"
+    sid_override_bad_env = "cache_override_masks_bad_env"
+    prev_vc_env = cli_runner.base_env.get("XDEBUG_NPI_VC_CACHE_MAX_BYTES")
+    try:
+        opened_big = _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "session.open",
+                "target": {"fsdb": str(fsdb)},
+                "args": {
+                    "name": sid_big,
+                    "npi_vc_cache_max_bytes": max_256g,
+                    "analysis_cache_max_bytes": 4 * 1024 * 1024 * 1024,
+                    "analysis_cache_hard_max_bytes": max_256g,
+                    "clock_edge_cache_max_bytes": max_256g,
+                },
+            },
+        )
+        assert opened_big["ok"] is True
+
+        opened_zero = _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "session.open",
+                "target": {"fsdb": str(fsdb)},
+                "args": {
+                    "name": sid_zero,
+                    "npi_vc_cache_max_bytes": 0,
+                    "analysis_cache_max_bytes": 0,
+                    "clock_edge_cache_max_bytes": 0,
+                },
+            },
+        )
+        assert opened_zero["ok"] is True
+
+        opened_def = _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "session.open",
+                "target": {"fsdb": str(fsdb)},
+                "args": {"name": sid_default},
+            },
+        )
+        assert opened_def["ok"] is True
+
+        # Explicit override succeeds even when parent env holds an invalid value for that same key,
+        # while omitting the override still fails closed with INVALID_CONFIG.
+        cli_runner.base_env["XDEBUG_NPI_VC_CACHE_MAX_BYTES"] = "bad"
+        opened_masked = _run(
+            cli_runner,
+            {
+                "api_version": "xdebug.v1",
+                "action": "session.open",
+                "target": {"fsdb": str(fsdb)},
+                "args": {
+                    "name": sid_override_bad_env,
+                    "npi_vc_cache_max_bytes": 64 * 1024 * 1024,
+                },
+            },
+        )
+        assert opened_masked["ok"] is True
+        unmasked_fail = cli_runner.run(
+            {
+                "api_version": "xdebug.v1",
+                "action": "session.open",
+                "target": {"fsdb": str(fsdb)},
+                "args": {"name": "cache_override_unmasked_bad_env"},
+            },
+            output_format="json",
+        )
+        assert not unmasked_fail.ok
+        assert unmasked_fail.response["error"]["code"] == "INVALID_CONFIG"
+        if prev_vc_env is None:
+            cli_runner.base_env.pop("XDEBUG_NPI_VC_CACHE_MAX_BYTES", None)
+        else:
+            cli_runner.base_env["XDEBUG_NPI_VC_CACHE_MAX_BYTES"] = prev_vc_env
+
+        # Verify engine lifecycle logs confirm exact per-session cache isolation (zero parent env leak).
+        def _lifecycle_events(sid: str) -> dict[str, dict[str, Any]]:
+            import json
+            from pathlib import Path
+
+            home_dir = Path(cli_runner.base_env["HOME"])
+            sessions_root = home_dir / ".xverif" / "xdebug" / "engine" / "sessions"
+            found: dict[str, dict[str, Any]] = {}
+            for log_file in sessions_root.glob("*/owners/*/logs/lifecycle.ndjson"):
+                for line in log_file.read_text(encoding="utf-8").splitlines():
+                    if not line.strip():
+                        continue
+                    evt = json.loads(line)
+                    if evt.get("session_id") == sid and evt.get("phase") in {
+                        "npi_vc_cache.initialized",
+                        "analysis_cache.initialized",
+                        "clock_edge_cache.initialized",
+                    }:
+                        found[evt["phase"]] = evt.get("context", {})
+            return found
+
+        big_evts = _lifecycle_events(sid_big)
+        assert big_evts["npi_vc_cache.initialized"]["max_bytes"] == max_256g
+        assert big_evts["analysis_cache.initialized"]["soft_max_bytes"] == 4 * 1024 * 1024 * 1024
+        assert big_evts["analysis_cache.initialized"]["hard_max_bytes"] == max_256g
+        assert big_evts["clock_edge_cache.initialized"]["max_bytes"] == max_256g
+
+        zero_evts = _lifecycle_events(sid_zero)
+        assert zero_evts["npi_vc_cache.initialized"]["max_bytes"] == 0
+        assert zero_evts["analysis_cache.initialized"]["soft_max_bytes"] == 0
+        assert zero_evts["clock_edge_cache.initialized"]["max_bytes"] == 0
+
+        def_evts = _lifecycle_events(sid_default)
+        assert def_evts["npi_vc_cache.initialized"]["max_bytes"] == 64 * 1024 * 1024
+        assert def_evts["analysis_cache.initialized"]["soft_max_bytes"] == 1024 * 1024 * 1024
+        assert def_evts["analysis_cache.initialized"]["hard_max_bytes"] == 2 * 1024 * 1024 * 1024
+        assert def_evts["clock_edge_cache.initialized"]["max_bytes"] == 64 * 1024 * 1024
+
+        # Verify both sessions return identical values.
+        val_req = lambda sid: {
+            "api_version": "xdebug.v1",
+            "action": "value.at",
+            "target": {"session_id": sid},
+            "args": {"signal": "ai_complex_top.sig_a", "time": "20ns"},
+        }
+        assert _run(cli_runner, val_req(sid_big))["data"] == _run(
+            cli_runner, val_req(sid_default)
+        )["data"]
+    finally:
+        if prev_vc_env is None:
+            cli_runner.base_env.pop("XDEBUG_NPI_VC_CACHE_MAX_BYTES", None)
+        else:
+            cli_runner.base_env["XDEBUG_NPI_VC_CACHE_MAX_BYTES"] = prev_vc_env
+        _close_session(cli_runner, sid_big)
+        _close_session(cli_runner, sid_zero)
+        _close_session(cli_runner, sid_default)
+        _close_session(cli_runner, sid_override_bad_env)
+
+
+@pytest.mark.synthetic
+@pytest.mark.waveform
 def test_vc_cache_max_bytes_invalid_value_fails_session_open(
     cli_runner: CliRunner, xverif_fixture: Any
 ) -> None:

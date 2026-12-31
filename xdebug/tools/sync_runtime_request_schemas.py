@@ -98,7 +98,47 @@ ADDITIONAL_ARG_SCHEMAS: dict[str, dict[str, Any]] = {
     "apb": {"type": "string", "minLength": 1},
     "address": {"type": "string"},
     "aggregate": {"type": "object"},
+    "analysis_cache_hard_max_bytes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 274877906944,
+        "description": (
+            "Optional per-session override for XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES "
+            "(protocol AnalysisRepository hard rejection limit in bytes; default 2 GiB = "
+            "2147483648, range [1, 256 GiB = 274877906944]). Controls only AXI/APB/Stream "
+            "protocol reconstruction memory ceiling — NOT total xdebug process RSS. "
+            "Raise for large-window/post-sim protocol analysis that hits the 2 GiB hard "
+            "limit; must be >= effective analysis_cache_max_bytes."
+        ),
+    },
+    "analysis_cache_max_bytes": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 274877906944,
+        "description": (
+            "Optional per-session override for XDEBUG_ANALYSIS_CACHE_MAX_BYTES "
+            "(protocol AnalysisRepository soft LRU budget in bytes; default 1 GiB = "
+            "1073741824, range [0, 256 GiB = 274877906944], 0 disables proactive soft "
+            "LRU eviction while the hard limit still applies). "
+            "Controls only AXI/APB/Stream protocol cache residency — does not affect "
+            "value.at or scope.list. Must be <= effective analysis_cache_hard_max_bytes "
+            "(raise hard limit together if setting soft > 2 GiB)."
+        ),
+    },
     "bind_host": {"type": "string", "minLength": 1},
+    "clock_edge_cache_max_bytes": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 274877906944,
+        "description": (
+            "Optional per-session override for XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES "
+            "(session ClockEdgeCache budget in bytes; default 64 MiB = 67108864, "
+            "range [0, 256 GiB = 274877906944], 0 disables clock-edge caching). "
+            "Accelerates event.find, signal.statistics, window.verify, and "
+            "table.export(clock_edge); overflow evicts via LRU or falls back cleanly "
+            "without error. Raise for very long simulations with repeated clock-sampled queries."
+        ),
+    },
     "cache_scope": {"type": "string", "enum": ["full", "range"], "default": "full"},
     "child_action": {"type": "string", "minLength": 1},
     "channel": {"type": "string"},
@@ -179,6 +219,23 @@ ADDITIONAL_ARG_SCHEMAS: dict[str, dict[str, Any]] = {
             "verbose": {"type": "boolean"},
         },
         "additionalProperties": False,
+    },
+    "npi_vc_cache_max_bytes": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 274877906944,
+        "description": (
+            "Optional per-session override for XDEBUG_NPI_VC_CACHE_MAX_BYTES "
+            "(post-action NPI VC decompressed block watermark in bytes; default 64 MiB = "
+            "67108864, range [0, 256 GiB = 274877906944], 0 unloads NPI VC after every "
+            "waveform/combined action). NOT a total process memory limit and NEVER blocks "
+            "opening large post-sim daidir/FSDB files; it only controls how much extra "
+            "decompressed VC cache may stay resident across queries before npi_fsdb_unload_vc "
+            "runs. Raise on high-RAM machines when repeatedly querying hot signals to trade "
+            "memory for faster repeat reads (e.g. 16 GiB=17179869184, 64 GiB=68719476736, "
+            "256 GiB=274877906944); for compute-node RAM selection use LSF bsub_args/resource "
+            "or Slurm salloc_args."
+        ),
     },
     "ownership_token": {
         "type": "string",
@@ -618,7 +675,17 @@ RUNTIME_CONSUMER_CONTRACTS_BY_ACTION: dict[
     "session.open": _named_runtime_consumer_contract(
         "xdebug/src/engine/engine_query.cpp"
         "::handle_session_action[action=session.open](ContractBoundRequest&)",
-        {"bind_host", "host", "ownership_token", "port", "transport"},
+        {
+            "analysis_cache_hard_max_bytes",
+            "analysis_cache_max_bytes",
+            "bind_host",
+            "clock_edge_cache_max_bytes",
+            "host",
+            "npi_vc_cache_max_bytes",
+            "ownership_token",
+            "port",
+            "transport",
+        },
     ),
     "signal.changes": _runtime_consumer_contract(
         "signal.changes",

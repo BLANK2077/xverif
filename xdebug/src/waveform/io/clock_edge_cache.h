@@ -44,7 +44,8 @@ int classify_clock_value_for_edge(const char* raw);
 class ClockEdgeCache {
 public:
     static constexpr std::size_t kDefaultMaxBytes = 64ULL * 1024ULL * 1024ULL;
-    static constexpr std::size_t kHardMaxBytes = 1024ULL * 1024ULL * 1024ULL;
+    static constexpr std::size_t kHardMaxBytes =
+        256ULL * 1024ULL * 1024ULL * 1024ULL;
     static constexpr std::size_t kMaxColdSkipEntries = 1024U;
     static constexpr std::size_t kMaxOversizedEntries = 256U;
 
@@ -126,6 +127,7 @@ private:
     FsdbIdentity configured_identity_;
     bool has_configured_identity_ = false;
     std::size_t max_bytes_ = kDefaultMaxBytes;
+    bool max_bytes_explicitly_set_ = false;
     std::size_t resident_bytes_ = 0;
     LruList lru_;
     EntryMap entries_;

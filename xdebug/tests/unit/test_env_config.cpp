@@ -14,6 +14,9 @@ void reset_env() {
     unsetenv("XDEBUG_SESSION_START_TIMEOUT_SEC");
     unsetenv("XDEBUG_FILE_TRANSPORT_TIMEOUT_MS");
     unsetenv("XDEBUG_NPI_VC_CACHE_MAX_BYTES");
+    unsetenv("XDEBUG_ANALYSIS_CACHE_MAX_BYTES");
+    unsetenv("XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES");
+    unsetenv("XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES");
 }
 
 } // namespace
@@ -71,9 +74,9 @@ int main() {
     assert(setenv("XDEBUG_NPI_VC_CACHE_MAX_BYTES", "134217728", 1) == 0);
     assert(xdebug_core::xdebug_npi_vc_cache_max_bytes(vc_max_bytes, error));
     assert(vc_max_bytes == 134217728LL);
-    assert(setenv("XDEBUG_NPI_VC_CACHE_MAX_BYTES", "17179869184", 1) == 0);
+    assert(setenv("XDEBUG_NPI_VC_CACHE_MAX_BYTES", "274877906944", 1) == 0);
     assert(xdebug_core::xdebug_npi_vc_cache_max_bytes(vc_max_bytes, error));
-    assert(vc_max_bytes == 16LL * 1024LL * 1024LL * 1024LL);
+    assert(vc_max_bytes == 256LL * 1024LL * 1024LL * 1024LL);
     const char* invalid_vc_values[] = {
         "",
         " ",
@@ -84,7 +87,7 @@ int main() {
         "-1",
         "abc",
         "64MB",
-        "17179869185",
+        "274877906945",
         "99999999999999999999999999",
     };
     for (const char* invalid : invalid_vc_values) {
@@ -93,6 +96,42 @@ int main() {
         assert(!xdebug_core::xdebug_npi_vc_cache_max_bytes(vc_max_bytes, error));
         assert(error.find("XDEBUG_NPI_VC_CACHE_MAX_BYTES") != std::string::npos);
     }
+
+    long long analysis_soft = -1;
+    long long analysis_hard = -1;
+    long long clock_edge_max = -1;
+    unsetenv("XDEBUG_ANALYSIS_CACHE_MAX_BYTES");
+    unsetenv("XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES");
+    unsetenv("XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES");
+    assert(xdebug_core::xdebug_analysis_cache_max_bytes(analysis_soft, error));
+    assert(analysis_soft == 1024LL * 1024LL * 1024LL);
+    assert(xdebug_core::xdebug_analysis_cache_hard_max_bytes(analysis_hard, error));
+    assert(analysis_hard == 2LL * 1024LL * 1024LL * 1024LL);
+    assert(xdebug_core::xdebug_clock_edge_cache_max_bytes(clock_edge_max, error));
+    assert(clock_edge_max == 64LL * 1024LL * 1024LL);
+
+    assert(setenv("XDEBUG_ANALYSIS_CACHE_MAX_BYTES", "274877906944", 1) == 0);
+    assert(xdebug_core::xdebug_analysis_cache_max_bytes(analysis_soft, error));
+    assert(analysis_soft == 256LL * 1024LL * 1024LL * 1024LL);
+    assert(setenv("XDEBUG_ANALYSIS_CACHE_MAX_BYTES", "274877906945", 1) == 0);
+    assert(!xdebug_core::xdebug_analysis_cache_max_bytes(analysis_soft, error));
+
+    assert(setenv("XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES", "0", 1) == 0);
+    assert(!xdebug_core::xdebug_analysis_cache_hard_max_bytes(analysis_hard, error));
+    assert(setenv("XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES", "274877906944", 1) == 0);
+    assert(xdebug_core::xdebug_analysis_cache_hard_max_bytes(analysis_hard, error));
+    assert(analysis_hard == 256LL * 1024LL * 1024LL * 1024LL);
+    assert(setenv("XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES", "274877906945", 1) == 0);
+    assert(!xdebug_core::xdebug_analysis_cache_hard_max_bytes(analysis_hard, error));
+
+    assert(setenv("XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES", "0", 1) == 0);
+    assert(xdebug_core::xdebug_clock_edge_cache_max_bytes(clock_edge_max, error));
+    assert(clock_edge_max == 0LL);
+    assert(setenv("XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES", "274877906944", 1) == 0);
+    assert(xdebug_core::xdebug_clock_edge_cache_max_bytes(clock_edge_max, error));
+    assert(clock_edge_max == 256LL * 1024LL * 1024LL * 1024LL);
+    assert(setenv("XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES", "274877906945", 1) == 0);
+    assert(!xdebug_core::xdebug_clock_edge_cache_max_bytes(clock_edge_max, error));
 
     reset_env();
     return 0;

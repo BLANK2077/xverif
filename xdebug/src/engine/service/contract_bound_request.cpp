@@ -68,6 +68,10 @@ bool ContractJsonView::is_number_integer() const {
     return value_ != nullptr && value_->is_number_integer();
 }
 
+bool ContractJsonView::is_number_unsigned() const {
+    return value_ != nullptr && value_->is_number_unsigned();
+}
+
 bool ContractJsonView::empty() const {
     return value_ == nullptr || value_->empty();
 }

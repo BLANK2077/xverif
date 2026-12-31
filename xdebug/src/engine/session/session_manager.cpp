@@ -183,8 +183,12 @@ SessionManager::~SessionManager() {
     }
 }
 
-pid_t SessionManager::spawn_server(const std::string& session_id, const std::vector<std::string>& args,
-                                   const SessionInfo& endpoint, bool detached) {
+pid_t SessionManager::spawn_server(
+    const std::string& session_id,
+    const std::vector<std::string>& args,
+    const SessionInfo& endpoint,
+    bool detached,
+    const std::vector<std::pair<std::string, std::string>>& env_overrides) {
     // Get path to current executable
     char self_path[1024] = {};
     ssize_t len = readlink("/proc/self/exe", self_path, sizeof(self_path) - 1);
@@ -219,15 +223,33 @@ pid_t SessionManager::spawn_server(const std::string& session_id, const std::vec
     std::vector<std::string> env_storage;
     const std::string auth_env_prefix =
         std::string(xdebug_core::kTransportAuthTokenEnv) + "=";
+    std::vector<std::string> override_prefixes;
+    override_prefixes.reserve(env_overrides.size());
+    for (const auto& kv : env_overrides) {
+        override_prefixes.push_back(kv.first + "=");
+    }
     for (char** entry = ::environ; entry != nullptr && *entry != nullptr; ++entry) {
         if (std::strncmp(*entry, auth_env_prefix.c_str(),
                          auth_env_prefix.size()) == 0) {
+            continue;
+        }
+        bool overridden = false;
+        for (const auto& prefix : override_prefixes) {
+            if (std::strncmp(*entry, prefix.c_str(), prefix.size()) == 0) {
+                overridden = true;
+                break;
+            }
+        }
+        if (overridden) {
             continue;
         }
         env_storage.emplace_back(*entry);
     }
     if (!endpoint.auth_token.empty()) {
         env_storage.emplace_back(auth_env_prefix + endpoint.auth_token);
+    }
+    for (const auto& kv : env_overrides) {
+        env_storage.emplace_back(kv.first + "=" + kv.second);
     }
     std::vector<char*> envp;
     envp.reserve(env_storage.size() + 1);
@@ -631,7 +653,8 @@ SessionEnsureResult SessionManager::ensure_session(
     const std::vector<std::string>& design_args,
     const std::string& session_name,
     const SessionTransportOptions& transport_options,
-    const std::string& ownership_token_hash) {
+    const std::string& ownership_token_hash,
+    const SessionCacheOptions& cache_options) {
     SessionEnsureResult result;
 
     std::string canonical_dbdir;
@@ -664,17 +687,133 @@ SessionEnsureResult SessionManager::ensure_session(
                                          {{"transport", requested_transport}});
         return result;
     }
-    long long npi_vc_cache_max_bytes = 0;
-    std::string vc_cache_error;
-    if (!xdebug_core::xdebug_npi_vc_cache_max_bytes(
-            npi_vc_cache_max_bytes, vc_cache_error)) {
+    std::vector<std::pair<std::string, std::string>> cache_env_overrides;
+    auto fail_cache_config = [&](const char* component, const std::string& msg) {
         result.status = "invalid_config";
-        result.message = "invalid_config: " + vc_cache_error;
+        result.message = "invalid_config: " + msg;
         result.startup_reason = result.message;
         xdebug_core::log_lifecycle_event(
             "engine", session_name, "ensure_session.invalid_config", false,
-            {{"message", vc_cache_error}, {"component", "npi_vc_cache"}});
+            {{"message", msg}, {"component", component}});
         return result;
+    };
+    auto fail_cache_arg = [&](const char* arg_name, const std::string& msg) {
+        result.status = "invalid_cache_arg";
+        result.invalid_arg = arg_name;
+        result.message = msg;
+        result.startup_reason = msg;
+        xdebug_core::log_lifecycle_event(
+            "engine", session_name, "ensure_session.invalid_cache_arg", false,
+            {{"invalid_arg", arg_name}, {"message", msg}});
+        return result;
+    };
+
+    long long npi_vc_cache_max_bytes = 0;
+    if (cache_options.has_npi_vc_cache_max_bytes) {
+        if (cache_options.npi_vc_cache_max_bytes < 0LL ||
+            cache_options.npi_vc_cache_max_bytes >
+                xdebug_core::kSessionCacheMaxBytesLimit) {
+            return fail_cache_arg(
+                "args.npi_vc_cache_max_bytes",
+                "args.npi_vc_cache_max_bytes must be an integer in [0, " +
+                    std::to_string(xdebug_core::kSessionCacheMaxBytesLimit) + "]");
+        }
+        npi_vc_cache_max_bytes = cache_options.npi_vc_cache_max_bytes;
+        cache_env_overrides.emplace_back(
+            "XDEBUG_NPI_VC_CACHE_MAX_BYTES",
+            std::to_string(npi_vc_cache_max_bytes));
+    } else {
+        std::string vc_cache_error;
+        if (!xdebug_core::xdebug_npi_vc_cache_max_bytes(
+                npi_vc_cache_max_bytes, vc_cache_error)) {
+            return fail_cache_config("npi_vc_cache", vc_cache_error);
+        }
+    }
+
+    long long analysis_cache_soft_bytes = 0;
+    if (cache_options.has_analysis_cache_max_bytes) {
+        if (cache_options.analysis_cache_max_bytes < 0LL ||
+            cache_options.analysis_cache_max_bytes >
+                xdebug_core::kSessionCacheMaxBytesLimit) {
+            return fail_cache_arg(
+                "args.analysis_cache_max_bytes",
+                "args.analysis_cache_max_bytes must be an integer in [0, " +
+                    std::to_string(xdebug_core::kSessionCacheMaxBytesLimit) + "]");
+        }
+        analysis_cache_soft_bytes = cache_options.analysis_cache_max_bytes;
+        cache_env_overrides.emplace_back(
+            "XDEBUG_ANALYSIS_CACHE_MAX_BYTES",
+            std::to_string(analysis_cache_soft_bytes));
+    } else {
+        std::string soft_error;
+        if (!xdebug_core::xdebug_analysis_cache_max_bytes(
+                analysis_cache_soft_bytes, soft_error)) {
+            return fail_cache_config("analysis_cache", soft_error);
+        }
+    }
+
+    long long analysis_cache_hard_bytes = 0;
+    if (cache_options.has_analysis_cache_hard_max_bytes) {
+        if (cache_options.analysis_cache_hard_max_bytes < 1LL ||
+            cache_options.analysis_cache_hard_max_bytes >
+                xdebug_core::kSessionCacheMaxBytesLimit) {
+            return fail_cache_arg(
+                "args.analysis_cache_hard_max_bytes",
+                "args.analysis_cache_hard_max_bytes must be an integer in [1, " +
+                    std::to_string(xdebug_core::kSessionCacheMaxBytesLimit) + "]");
+        }
+        analysis_cache_hard_bytes = cache_options.analysis_cache_hard_max_bytes;
+        cache_env_overrides.emplace_back(
+            "XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES",
+            std::to_string(analysis_cache_hard_bytes));
+    } else {
+        std::string hard_error;
+        if (!xdebug_core::xdebug_analysis_cache_hard_max_bytes(
+                analysis_cache_hard_bytes, hard_error)) {
+            return fail_cache_config("analysis_cache", hard_error);
+        }
+    }
+
+    if (analysis_cache_soft_bytes > analysis_cache_hard_bytes) {
+        if (cache_options.has_analysis_cache_max_bytes ||
+            cache_options.has_analysis_cache_hard_max_bytes) {
+            const char* culprit = cache_options.has_analysis_cache_max_bytes
+                                      ? "args.analysis_cache_max_bytes"
+                                      : "args.analysis_cache_hard_max_bytes";
+            return fail_cache_arg(
+                culprit,
+                "effective analysis_cache_max_bytes (" +
+                    std::to_string(analysis_cache_soft_bytes) +
+                    ") must not exceed effective analysis_cache_hard_max_bytes (" +
+                    std::to_string(analysis_cache_hard_bytes) +
+                    "); raise analysis_cache_hard_max_bytes or lower analysis_cache_max_bytes");
+        }
+        return fail_cache_config(
+            "analysis_cache",
+            "XDEBUG_ANALYSIS_CACHE_MAX_BYTES must not exceed "
+            "XDEBUG_ANALYSIS_CACHE_HARD_MAX_BYTES");
+    }
+
+    long long clock_edge_cache_max_bytes = 0;
+    if (cache_options.has_clock_edge_cache_max_bytes) {
+        if (cache_options.clock_edge_cache_max_bytes < 0LL ||
+            cache_options.clock_edge_cache_max_bytes >
+                xdebug_core::kSessionCacheMaxBytesLimit) {
+            return fail_cache_arg(
+                "args.clock_edge_cache_max_bytes",
+                "args.clock_edge_cache_max_bytes must be an integer in [0, " +
+                    std::to_string(xdebug_core::kSessionCacheMaxBytesLimit) + "]");
+        }
+        clock_edge_cache_max_bytes = cache_options.clock_edge_cache_max_bytes;
+        cache_env_overrides.emplace_back(
+            "XDEBUG_CLOCK_EDGE_CACHE_MAX_BYTES",
+            std::to_string(clock_edge_cache_max_bytes));
+    } else {
+        std::string clock_cache_error;
+        if (!xdebug_core::xdebug_clock_edge_cache_max_bytes(
+                clock_edge_cache_max_bytes, clock_cache_error)) {
+            return fail_cache_config("clock_edge_cache", clock_cache_error);
+        }
     }
 
     SessionLifecycleLease lease(session_name);
@@ -822,7 +961,8 @@ SessionEnsureResult SessionManager::ensure_session(
         session_name,
         canonical_args,
         session,
-        transport_options.detached);
+        transport_options.detached,
+        cache_env_overrides);
     if (pid < 0) {
         compensate(
             "spawn_failed",

@@ -26,6 +26,7 @@ public:
     bool is_string() const;
     bool is_boolean() const;
     bool is_number_integer() const;
+    bool is_number_unsigned() const;
     bool empty() const;
     size_t size() const;
 

@@ -18,6 +18,8 @@ namespace xdebug_waveform {
 
 constexpr std::uint64_t kAnalysisCacheSoftDefaultBytes = 1073741824ULL;
 constexpr std::uint64_t kAnalysisCacheHardDefaultBytes = 2147483648ULL;
+constexpr std::uint64_t kAnalysisCacheMaxBytesLimit =
+    256ULL * 1024ULL * 1024ULL * 1024ULL;
 constexpr double kAnalysisCacheEstimatorSafetyFactor = 2.0;
 
 struct FsdbIdentity {
