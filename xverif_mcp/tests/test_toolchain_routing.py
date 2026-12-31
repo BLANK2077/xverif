@@ -1399,8 +1399,107 @@ def test_env_builder_isolates_python_schema_dir_ucapi_home_and_fingerprint_track
     assert res.tool_bin == str(alt_repo_a / "tools" / "xcov")
 
 
+def test_common_flags_local_mk_override_precedence(tmp_path: Path) -> None:
+    mk_dir = tmp_path / "mk"
+    sub_dir = tmp_path / "sub"
+    xcov_like_dir = tmp_path / "xcov_like"
+    mk_dir.mkdir()
+    sub_dir.mkdir()
+    xcov_like_dir.mkdir()
+
+    shutil.copy2(ROOT / "mk" / "common_flags.mk", mk_dir / "common_flags.mk")
+    (sub_dir / "Makefile").write_text(
+        "TOP ?= ..\n"
+        "include $(TOP)/mk/common_flags.mk\n"
+        ".PHONY: show\n"
+        "show:\n"
+        "\t@printf 'CXX=%s CXXSTD=%s\\n' '$(CXX)' '$(CXXSTD)'\n",
+        encoding="utf-8",
+    )
+    (xcov_like_dir / "Makefile").write_text(
+        "TOP ?= ..\n"
+        "CXXSTD := -std=c++17\n"
+        "include $(TOP)/mk/common_flags.mk\n"
+        ".PHONY: show\n"
+        "show:\n"
+        "\t@printf 'CXX=%s CXXSTD=%s\\n' '$(CXX)' '$(CXXSTD)'\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "Makefile").write_text(
+        ".PHONY: sub\n"
+        "sub:\n"
+        "\t@$(MAKE) --no-print-directory -C sub show\n",
+        encoding="utf-8",
+    )
+
+    def run_show(args: list[str], extra_env: dict[str, str] | None = None) -> str:
+        env = {k: v for k, v in os.environ.items() if k not in {"CXX", "CXXSTD", "LOCAL_MK"}}
+        if extra_env:
+            env.update(extra_env)
+        proc = subprocess.run(
+            ["make", "--no-print-directory", *args],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        return proc.stdout.strip()
+
+    # Without mk/local.mk: default g++ and env override work.
+    assert run_show(["-C", str(sub_dir), "show"]) == "CXX=g++ CXXSTD=-std=c++11"
+    assert run_show(["-C", str(sub_dir), "show"], {"CXX": "env-g++"}) == "CXX=env-g++ CXXSTD=-std=c++11"
+
+    # With mk/local.mk using ?= : clears Make's built-in CXX default while preserving env/CLI/xcov CXXSTD.
+    local_mk = mk_dir / "local.mk"
+    local_mk.write_text("CXX ?= site-g++\nCXXSTD ?= -std=c++14\n", encoding="utf-8")
+    assert run_show(["-C", str(sub_dir), "show"]) == "CXX=site-g++ CXXSTD=-std=c++14"
+    assert run_show(["-C", str(tmp_path), "sub"]) == "CXX=site-g++ CXXSTD=-std=c++14"
+    assert run_show(["-C", str(sub_dir), "show"], {"CXX": "env-g++"}) == "CXX=env-g++ CXXSTD=-std=c++14"
+    assert run_show(["-C", str(sub_dir), "show", "CXX=cli-g++"]) == "CXX=cli-g++ CXXSTD=-std=c++14"
+    assert run_show(["-C", str(sub_dir), "show", "LOCAL_MK="]) == "CXX=g++ CXXSTD=-std=c++11"
+    assert run_show(["-C", str(sub_dir), "show"], {"LOCAL_MK": ""}) == "CXX=g++ CXXSTD=-std=c++11"
+    assert run_show(["-C", str(xcov_like_dir), "show"]) == "CXX=site-g++ CXXSTD=-std=c++17"
+
+    # With mk/local.mk using = : overrides env, still yields to CLI and LOCAL_MK= isolation.
+    local_mk.write_text("CXX = site-g++\n", encoding="utf-8")
+    assert run_show(["-C", str(sub_dir), "show"]) == "CXX=site-g++ CXXSTD=-std=c++11"
+    assert run_show(["-C", str(sub_dir), "show"], {"CXX": "env-g++"}) == "CXX=site-g++ CXXSTD=-std=c++11"
+    assert run_show(["-C", str(sub_dir), "show", "CXX=cli-g++"]) == "CXX=cli-g++ CXXSTD=-std=c++11"
+    assert (
+        run_show(["-C", str(sub_dir), "show", "LOCAL_MK="], {"CXX": "env-g++"})
+        == "CXX=env-g++ CXXSTD=-std=c++11"
+    )
 
 
-
-
-
+def test_build_toolchains_disables_local_mk_override(tmp_path: Path) -> None:
+    doc = {
+        "schema_version": SCHEMA_VERSION,
+        "dist_root": str(tmp_path / "dist"),
+        "toolchains": {
+            "X-2025.06-SP1": {
+                "env": {
+                    "VERDI_HOME": str(tmp_path / "verdi"),
+                    "VCS_HOME": str(tmp_path / "vcs"),
+                }
+            }
+        },
+    }
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "tools" / "build_toolchains.py"),
+            "--config",
+            json.dumps(doc),
+            "--dry-run",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    make_lines = [line for line in proc.stdout.splitlines() if line.startswith("DRY-RUN: make ")]
+    assert len(make_lines) == 2
+    assert all("LOCAL_MK=" in line for line in make_lines), proc.stdout

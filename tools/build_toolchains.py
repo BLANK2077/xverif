@@ -170,6 +170,7 @@ def build_entry(
         f"OUT_DIR={out_dir}",
         f"PYTHON={helper_python}",
         f"XDEBUG_GIT_REVISION_OVERRIDE={git_rev}",
+        "LOCAL_MK=",
     ]
     if entry.build and entry.build.cxx:
         make_vars.append(f"CXX={entry.build.cxx}")
